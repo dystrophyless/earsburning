@@ -1,2 +1,8 @@
 # Local editor and indexing metadata
 /.serena/
+
+# Local gstack checkout and generated Codex skills
+/.claude/skills/gstack/
+/.agents/skills/gstack/
+/.agents/skills/gstack.gstack-*/
+/.agents/skills/gstack-*/
