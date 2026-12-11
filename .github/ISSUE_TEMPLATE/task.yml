@@ -1,0 +1,22 @@
+name: Task
+description: Define the work and acceptance criteria before making changes.
+body:
+  - type: markdown
+    attributes:
+      value: Choose the relevant labels in the sidebar before starting work.
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What should change and why? Include the scope.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: List observable outcomes and how to verify them.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
