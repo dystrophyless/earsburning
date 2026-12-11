@@ -1,0 +1,25 @@
+# Mandatory GitHub workflow
+
+**1 Issue → 1 Branch → N Commits → 1 Pull Request**
+
+Apply this to every change, including source, documentation, review results,
+specifications, skills, configuration, tests and infrastructure.
+
+1. Before starting a new task, create a GitHub Issue with a description,
+   testable acceptance criteria and appropriate labels. For work already
+   tracked, verify the existing Issue and continue there. If no matching
+   Issue exists or GitHub is unavailable, stop before editing.
+2. Work on exactly one dedicated branch per Issue, named
+   `issue-<number>/<short-description>` and based on current `main`.
+   Keep unrelated changes out. Never push directly to `main`.
+3. Include the exact Issue number in every commit message, for example
+   `Add validation for #42`. Leave closing keywords for the PR body.
+   Never list the assistant as a contributor, author or co-author.
+4. Verify the acceptance criteria, push only the Issue branch, and open
+   one PR into `main`. Put `Closes #42` on its own line for finished work
+   or `Refs #42` for partial work. Describe verification and remaining work.
+5. Continue partial work and review fixes on the same branch and PR.
+   Switch to `Closes` when complete. Reopen the original PR if necessary.
+   Keep the Issue number when merging. Never bypass the required check.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for examples and troubleshooting.
