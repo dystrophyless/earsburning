@@ -1,7 +1,7 @@
 product,domain,buyer_task,competitor,problem_phrases,baseline_evidence
 Fathom Analytics,usefathom.com,privacy-friendly web analytics,Google Analytics,web analytics|website analytics,https://news.ycombinator.com/item?id=50210534
-Buttondown,buttondown.com,send email newsletters,Substack,newsletter platform|mailing list,send newsletters,https://news.ycombinator.com/item?id=50439050
-Migadu,migadu.com,host email on a custom domain,Fastmail,email hosting|custom domain email,mail hosting,https://news.ycombinator.com/item?id=50409201
+Buttondown,buttondown.com,send email newsletters,Substack,newsletter platform|mailing list|send newsletters,https://news.ycombinator.com/item?id=50439050
+Migadu,migadu.com,host email on a custom domain,Fastmail,email hosting|custom domain email|mail hosting,https://news.ycombinator.com/item?id=50409201
 SimpleLogin,simplelogin.io,create email aliases,Firefox Relay,email aliases|email alias,https://news.ycombinator.com/item?id=50386164
 Healthchecks.io,healthchecks.io,detect missing cron jobs,Cronitor,cron monitoring|monitor cron,https://news.ycombinator.com/item?id=50158951
 ntfy,ntfy.sh,send push notifications from scripts,Pushover,push notifications|notification service,https://news.ycombinator.com/item?id=50431065
