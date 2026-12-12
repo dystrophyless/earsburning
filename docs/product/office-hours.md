@@ -13,6 +13,7 @@ The [approved gstack decision memo](../memos/earsburning.md) records the test ag
 | Cohort and decision rule before retrieval | [Frozen commit](https://github.com/dystrophyless/earsburning/commit/2a76a87eb7991c2660e5f3b5499b0ec1d89e8b6a) |
 | Frequency test, classification decisions and launch fallback | [Experiment report](hn/README.md) · [30 rows](hn/results.csv) · [Item-level evidence](hn/screen.csv) |
 | Independent follow-up review | [Variant K, scores, objections and exact brief](review-k.md) |
+| Shared hypothesis for sections 1.3 and 1.4 | [Product brief, interview prompts and experiment choices](product-brief.md) |
 
 ## Original idea and initial assumptions
 
