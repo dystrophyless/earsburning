@@ -6,8 +6,8 @@
 
 ## What we actually tested
 
-- **A · Free ChatGPT.** A fresh signed-out Chrome session showed “Один момент…” with no visible composer after 4.5 seconds. Stopped before submission under the access rule, including the second product. No output, submission time, generation time, source coverage or hallucination rate. Thirty seconds is the input budget. Whether a free user can complete the task remains open.
-- **B · Supplied facts.** With no fresh ChatGPT run, the investigating assistant applied the written instructions to all 22 neutral summaries for both products. It had seen the earlier report and examples. [Decisions](walkthrough.csv) were recorded before comparing the full key. This exposed walkthrough tests how much judgment the rules leave. It cannot estimate independent model performance. Collecting summaries and checking capabilities fall outside the paste budget.
+- **A · Free ChatGPT.** The initial attempt stopped at an access screen. A [later live test](chatgpt.md) returned real discussions from a URL alone. The two Post Bridge recommendations in the link audit both needed clarification under the earlier screen. Repurpose.io received no recommendations in that audit.
+- **B · Supplied facts.** The investigating assistant applied the written instructions to all 22 neutral summaries for both products. It had seen the earlier report and examples. [Decisions](walkthrough.csv) were recorded before comparing the full key. This exposed walkthrough tests how much judgment the rules leave. It cannot estimate independent model performance. Collecting summaries and checking capabilities fall outside the paste budget.
 - **C–E · Later events.** We executed the [six synthetic branches](replay.md) as a Python truth table. The same history suffices for a configured assistant, a manual sheet and the proposed workflow. No scheduler, alert delivery, live integration or publishing was tested.
 
 ## Discover · Can a founder decide where to respond?
