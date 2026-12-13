@@ -1,6 +1,6 @@
 # What makes a monitoring alert worth opening?
 
-14 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [20 alternatives](competitors.md) · [Frozen sampling rules](https://github.com/dystrophyless/earsburning/commit/7366cb13ed8277e07eecd22ada12294f76b02d1c) · [Review ledger](screen.csv)
+14 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [20 products](competitors.md) · [Frozen sampling rules](https://github.com/dystrophyless/earsburning/commit/7366cb13ed8277e07eecd22ada12294f76b02d1c) · [Review ledger](screen.csv)
 
 **Test whether founders can reject irrelevant matches faster without missing good requests.** Four reviewers across four products describe ambiguous or noisy results. Only one of those four reports is dated 2026. This signal merits a test alongside the [interview evidence](../cusdev-synthesis.md). It does not justify developing a $19 subscription.
 
@@ -42,7 +42,7 @@ Screening reached 100 eligible accounts on Sprout Social page 3. Finishing that 
 
 ## Decision for EarsBurning
 
-1. Compare a founder's saved searches and a simple sheet with [SubSignal and ReddLeads](competitors.md) where access allows. Give all methods the same product facts and review time. Have founders judge shuffled results, including withheld cards. Record known prior discoveries and unknown verdicts.
+1. Compare a founder's saved searches and a simple sheet with repeated AI searches. Include ReddLeads only if a usable feed becomes available. [SubSignal has closed](access.md). Give all methods the same product facts and review time. Have founders judge shuffled results, including withheld cards. Record known prior discoveries and unknown verdicts.
 2. Test a narrow intervention first. Show why the name matches, which required capability is missing and what changed since the last decision. Measure unique conversations the founder would answer, review minutes and missed cases. If a saved search plus a sheet ties, drop the paid monitoring hypothesis for that segment.
 3. Keep pricing transparent and cancellation easy. Half of this mixed sample concerns billing or contract terms. It offers no estimate of what founders would pay for better results. Defer a broader suite and test payment separately.
 

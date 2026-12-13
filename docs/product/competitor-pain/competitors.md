@@ -2,16 +2,16 @@
 
 [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · 14 December 2026 · [Complaint study](README.md)
 
-**Start the comparison with ReddLeads and SubSignal.** The former advertises intent scoring, a lead inbox and follow-up tracking near our [$19 hypothesis](../pricing-strategy.md). The latter offers a free starting point for both monitoring and finding buyers. A dashboard that only ranks keyword hits has little to distinguish it.
+**Compare against saved searches first.** ReddLeads advertises intent scoring, a lead inbox and follow-up tracking near our [$19 hypothesis](../pricing-strategy.md). Its public scan did not return a list during our [access check](access.md). SubSignal has closed. The table includes it for historical context.
 
-## 20 alternatives by job
+## 20 products by job, including one closed service
 
 Public offers in USD per month unless specified. Annual means the monthly equivalent requires annual billing. Prices describe the named offer, which may exclude listening or specific networks. Vendor pages describe capabilities. We did not test accounts. Review counts are all ratings on one indexed Trustpilot profile unless marked G2. A dash means no reliable number established, including inaccessible pages. Only [screened pages](protocol.md) contribute to the new complaint sample.
 
 | Product and plan source | Closest job | Advertised price or access | Reviews | Revenue evidence |
 |---|---|---|---:|---|
 | [ReddLeads](https://reddleads.com/) | Reddit intent scores and lead CRM, seven communities, 30-minute scans | 19.99 Starter | [3](https://www.trustpilot.com/review/reddleads.com) | [Expired feed](https://trustmrr.com/startup/reddleads) |
-| [SubSignal](https://www.subsignal.ai/alternative/gummysearch) | Reddit leads and brand mentions | Free for one community and keyword, Growth 29.99 | — | [Inconsistent feed](https://trustmrr.com/startup/reddit-brand-monitoring-find-customers) |
+| [SubSignal](https://www.subsignal.ai/shutdown) | Formerly Reddit leads and brand mentions | Closed after loss of Reddit API access | — | [Inconsistent historical feed](https://trustmrr.com/startup/reddit-brand-monitoring-find-customers) |
 | [Redreach](https://redreach.ai/) | Reddit opportunities and competitive mentions | [Older Pro offer](https://redreach.ai/blog/reddit-brand-monitoring-essential-tools-and-techniques) from 19, current price unclear | — | — |
 | [Bazzly](https://www.bazzly.ai/pricing) | Reddit acquisition with posting services | 199 per project | [13](https://www.trustpilot.com/review/bazzly.ai) | [49,537 MRR on Dec 12](../pricing-strategy.md) |
 | [Awario](https://awario.com/pricing/) | [Leads](https://awario.com/features/) and listening | 49 or 29 annual | [18](https://www.trustpilot.com/review/awario.com) | — |
