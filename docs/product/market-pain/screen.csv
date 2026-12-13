@@ -1,0 +1,148 @@
+slot,page,position,stars,source,primary,detail,summary_or_exclusion
+1,1,1,1,https://www.trustpilot.com/reviews/6b1bb4c85e33d6d2a5d2210a,B,double,Duplicate charge recurred after escalation
+2,1,2,1,https://www.trustpilot.com/reviews/6afae724dd58a0830ebbde32,B,renew,Annual debit during account lockout
+3,1,3,1,https://www.trustpilot.com/reviews/6abbabcb44e72d8fc8566331,B,other_payment,Unrecognized charge reversed by bank
+4,1,4,1,https://www.trustpilot.com/reviews/6a94e207696e339a801343a8,U,,Connected profiles disappeared
+5,1,5,1,https://www.trustpilot.com/reviews/69d764230e33f09645bf80b7,B,double,Bank transfers overlapped card payments
+6,1,6,1,https://www.trustpilot.com/reviews/69cba2da486e50263bd5b141,B,exit,Annual debits continued after closure
+7,1,7,1,https://www.trustpilot.com/reviews/69c73a342f6c904c31011be6,X,,vague
+8,1,8,1,https://www.trustpilot.com/reviews/69b4bda6b2bc2707af08dbf5,B,trial,Trial converted despite cancellation after login problems
+9,1,9,1,https://www.trustpilot.com/reviews/69b3375c90c4ec30d1ac8aef,B,renew,Renewal terms were hard to find
+10,1,10,1,https://www.trustpilot.com/reviews/69a8760a7277a9bac3dfc9c1,B,exit,Repeated debit attempts after leaving
+11,1,11,2,https://www.trustpilot.com/reviews/69a63f6bc4936f58a27e928c,X,,vague
+12,1,12,1,https://www.trustpilot.com/reviews/69a1b99b7dcae30914d9f472,X,,vague
+13,1,13,1,https://www.trustpilot.com/reviews/69a0423f27c9285a2fd1532c,X,,politics
+14,1,14,1,https://www.trustpilot.com/reviews/699a59087affdf449bf9f081,P,,Video frame rate validation blocked upload
+15,1,15,1,https://www.trustpilot.com/reviews/6997530f58a14394b9277d33,S,,Payment receipts delayed for days
+16,1,16,1,https://www.trustpilot.com/reviews/698f49fa591b0894a44ca95d,S,,No live support and long response intervals
+17,1,17,1,https://www.trustpilot.com/reviews/698c0c8d11309f0fab11ed64,X,,politics
+18,1,18,1,https://www.trustpilot.com/reviews/698a2c3a37754c561e5dad9b,X,,vague
+19,1,19,1,https://www.trustpilot.com/reviews/6983f695012fd229881d5a9a,X,,vague
+20,1,20,1,https://www.trustpilot.com/reviews/698169e5889982b42cbe48db,B,other_payment,Charge without prior contact and unresolved email case
+21,2,1,1,https://www.trustpilot.com/reviews/6980ba0f401c1f2a506eb53d,X,,politics
+22,2,2,1,https://www.trustpilot.com/reviews/697e4f90095b48dc6e19f4d6,X,,politics
+23,2,3,1,https://www.trustpilot.com/reviews/697da12fe43f4cbe4fcc3298,X,,politics
+24,2,4,1,https://www.trustpilot.com/reviews/697ae29cadf066c4aba73d53,X,,vague
+25,2,5,1,https://www.trustpilot.com/reviews/6978ff2606fdc63589b45d40,X,,vague
+26,2,6,1,https://www.trustpilot.com/reviews/6976e76bddeb3ce8b439ab1a,X,,politics
+27,2,7,1,https://www.trustpilot.com/reviews/6976ab037e4d86397d0be5b6,B,trial,Trial cancellation blocked alongside unreliable posting
+28,2,8,1,https://www.trustpilot.com/reviews/69767fd10e9056cf0b735430,X,,politics
+29,2,9,1,https://www.trustpilot.com/reviews/69763dd80b1a86ee732b91b4,X,,politics
+30,2,10,1,https://www.trustpilot.com/reviews/6975b003bab2b11ff405f1b7,X,,politics
+31,2,11,1,https://www.trustpilot.com/reviews/69753ca6f7e522f15f17ebe8,X,,politics
+32,2,12,1,https://www.trustpilot.com/reviews/697441008ea4351b69194132,X,,politics
+33,2,13,1,https://www.trustpilot.com/reviews/69743fee24fa82141a70522a,X,,politics
+34,2,14,1,https://www.trustpilot.com/reviews/6973be77e7c1f40e3e197a9b,B,trial,Debit after trial cancellation
+35,2,15,1,https://www.trustpilot.com/reviews/69722b31e3eee98cb3c031d1,X,,vague
+36,2,16,1,https://www.trustpilot.com/reviews/697183d6cd4761f6e692e32a,X,,politics
+37,2,17,1,https://www.trustpilot.com/reviews/69701c40eec6c258c4f7709c,X,,politics
+38,2,18,1,https://www.trustpilot.com/reviews/696fd6262068172d4c4d8911,S,,Dismissive technical ticket replies
+39,2,19,1,https://www.trustpilot.com/reviews/69592f5cc92f309fd1b9f20c,B,trial,Trial charge despite cancellation evidence
+40,2,20,1,https://www.trustpilot.com/reviews/694a7e79a4759c75db42f7ac,B,other_payment,Unrecognized subscription payment
+41,3,1,1,https://www.trustpilot.com/reviews/693b538c11506e614c74f4ca,B,exit,Late cancellation notice locked in renewal
+42,3,2,1,https://www.trustpilot.com/reviews/6939918ab22ced7d2e220855,U,,Social accounts remained linked after trial
+43,3,3,1,https://www.trustpilot.com/reviews/69334aeba71e452f5bc834ec,B,double,Double billing after replacing account
+44,3,4,1,https://www.trustpilot.com/reviews/69173e026d2201ab46fc9232,X,,vague
+45,3,5,2,https://www.trustpilot.com/reviews/69094d7b0091d5838568ea08,P,,Instagram disconnections interrupted client publishing
+46,3,6,4,https://www.trustpilot.com/reviews/68f7c05e2556bd9d58c096da,X,,rating
+47,3,7,1,https://www.trustpilot.com/reviews/68dd06d3163b4a4c68124af2,P,,Repeated disconnections and unexplained publishing failures
+48,3,8,1,https://www.trustpilot.com/reviews/68cafc01b785863d7200b4bb,U,,Login produced an error during testing
+49,3,9,1,https://www.trustpilot.com/reviews/68be9178de55b60f21a1abd2,B,other_payment,Payment portal repeatedly failed
+50,3,10,1,https://www.trustpilot.com/reviews/68937a8c0d789c8ed2d40b9d,B,exit,PayPal charge after cancellation
+51,3,11,1,https://www.trustpilot.com/reviews/6867e144b1cd12e623fec327,U,,Setup loop prevented onboarding
+52,3,12,1,https://www.trustpilot.com/reviews/685c647d87abeddc7a90e364,S,,Chatbot obstructed phone assistance
+53,3,13,1,https://www.trustpilot.com/reviews/685b9de529792c45e886721c,B,refund,Refund denied after unusable service and failed chargeback
+54,3,14,1,https://www.trustpilot.com/reviews/684dc08112951961eb1c4689,X,,unclear
+55,3,15,5,https://www.trustpilot.com/reviews/68460089e224dcc3dcc28beb,X,,rating
+56,3,16,1,https://www.trustpilot.com/reviews/68408a54af5a5b0922e8050a,B,renew,Automatic renewal omitted in sales discussion
+57,3,17,1,https://www.trustpilot.com/reviews/68303fb5afe4aa0631cd3f90,B,refund,Refund refused then communication stopped
+58,3,18,1,https://www.trustpilot.com/reviews/681002d691931a91efd8ce07,B,refund,Promised refund did not arrive
+59,3,19,1,https://www.trustpilot.com/reviews/680bae79edde4352f6dc7dcd,B,refund,Immediate refund request rejected
+60,3,20,4,https://www.trustpilot.com/reviews/68035a3bb8b884a570dd3d00,X,,rating
+61,4,1,1,https://www.trustpilot.com/reviews/67f52e3aef1b0452d4fccc7b,B,renew,Higher annual debit later recovered through dispute
+62,4,2,1,https://www.trustpilot.com/reviews/67effeb97b827035e7fc3969,O,,Training lacked transcripts or captions
+63,4,3,5,https://www.trustpilot.com/reviews/67d746cfc1de471de621caa8,X,,rating
+64,4,4,1,https://www.trustpilot.com/reviews/67cfcf9b51d630f9e3c06c71,P,,Posting conflicts on Twitter and Facebook
+65,4,5,1,https://www.trustpilot.com/reviews/67c56e01db058b7f48206c4d,X,,unrelated
+66,4,6,1,https://www.trustpilot.com/reviews/67b89c5c3ba3363e12acee20,B,exit,Client kept paying after presumed closure
+67,4,7,1,https://www.trustpilot.com/reviews/67a49b98deff007877ee644c,B,refund,Annual fee retained despite platform failures
+68,4,8,1,https://www.trustpilot.com/reviews/6797b23cbf58e09dda9ed069,B,trial,PayPal charge after expected trial termination
+69,4,9,4,https://www.trustpilot.com/reviews/678c53027e25262e5742d105,X,,rating
+70,4,10,1,https://www.trustpilot.com/reviews/678502abacfb4d2d3825d603,S,,App issue unanswered for months
+71,4,11,1,https://www.trustpilot.com/reviews/6761a28c192b05b1f20c679c,B,other_payment,Invoice after one month and unsuccessful debit
+72,4,12,5,https://www.trustpilot.com/reviews/67521890059525852d7ed7cf,X,,rating
+73,4,13,1,https://www.trustpilot.com/reviews/674da2cddcaf53e5140331d8,B,trial,Debit attempted halfway through trial
+74,4,14,1,https://www.trustpilot.com/reviews/674624b808c69051a9151cb9,S,,Agent stopped replying before money recovered
+75,4,15,5,https://www.trustpilot.com/reviews/671fee4a2e95c4e64a2c3a66,X,,rating
+76,4,16,1,https://www.trustpilot.com/reviews/66f9e7cb9dfea3d5c7260df9,U,,Login failure blocked account deletion
+77,4,17,1,https://www.trustpilot.com/reviews/66f1dcd1e96d29203ba3733d,B,trial,Large trial conversion debit and difficult cancellation
+78,4,18,5,https://www.trustpilot.com/reviews/66f10d226beca5da4efc6b73,X,,rating
+79,4,19,2,https://www.trustpilot.com/reviews/66e8a74730fda625f6d2c8db,C,,Repeated yearly increases
+80,4,20,1,https://www.trustpilot.com/reviews/66db800f876c2260f4339727,B,trial,Password reset prevented trial cancellation
+81,5,1,1,https://www.trustpilot.com/reviews/66a2475780d454b7c003587c,B,exit,Difficulty closing both former employee accounts
+82,5,2,1,https://www.trustpilot.com/reviews/669f4ff4d54d561ef4b2a5fb,B,renew,Unexpected jump in annual subscription
+83,5,3,1,https://www.trustpilot.com/reviews/6697ae26953e5ccd9959407b,B,exit,Cancellation difficult on mobile
+84,5,4,1,https://www.trustpilot.com/reviews/6696a469ab4112d4566cfd3f,S,,Repeated emails and missed scheduled call
+85,5,5,1,https://www.trustpilot.com/reviews/668f6c5966a02ea3567d3ba2,B,other_payment,Unexpected withdrawal attempts without known account
+86,5,6,1,https://www.trustpilot.com/reviews/66850a5cb49c464fccb3141d,B,trial,Failed account verification during trial conversion
+87,5,7,1,https://www.trustpilot.com/reviews/6680463faf755c52a5d3362f,B,other_payment,Debit tied to former client
+88,5,8,2,https://www.trustpilot.com/reviews/66719ef0bffa53163abe5c43,U,,Editor unexpectedly returned to home page
+89,5,9,1,https://www.trustpilot.com/reviews/666ed6d2efa9556cb6a46ea5,B,renew,Automatic renewal after switch to Buffer
+90,5,10,1,https://www.trustpilot.com/reviews/66609d22bb0ddcd528aa752c,S,,Generic replies missed questions
+91,5,11,5,https://www.trustpilot.com/reviews/664d80f19bc642db9027bdf7,X,,rating
+92,5,12,2,https://www.trustpilot.com/reviews/664cb8aa1c0ee428bd14a735,B,refund,Disputed debit eventually refunded
+93,5,13,2,https://www.trustpilot.com/reviews/6643cf9c3c08e04fce6d0dae,B,refund,Rate dispute eventually resolved
+94,5,14,1,https://www.trustpilot.com/reviews/664226d508c3b750815aa66a,B,other_payment,Full-year charge proposed during seat change
+95,5,15,1,https://www.trustpilot.com/reviews/66387571b5e75e5278261ed8,P,,Frequent failed posts
+96,5,16,1,https://www.trustpilot.com/reviews/6626256462a2c9570d23164a,B,renew,Enterprise renewal despite earlier objections
+97,5,17,3,https://www.trustpilot.com/reviews/6622746bb3be80cc9f30772e,P,,Scheduled delivery timing unreliable
+98,5,18,4,https://www.trustpilot.com/reviews/661e2bbff7ea1b88cab9966f,X,,rating
+99,5,19,4,https://www.trustpilot.com/reviews/661557cdb31240c5fe10fd72,X,,rating
+100,5,20,5,https://www.trustpilot.com/reviews/6603edef7c555a5dbcda2080,X,,rating
+101,6,1,5,https://www.trustpilot.com/reviews/6603edef7c555a5dbcda2080,X,,duplicate
+102,6,2,1,https://www.trustpilot.com/reviews/65f212253021a828a7a8cbfe,P,,Story scheduling and carousel tagging limits
+103,6,3,1,https://www.trustpilot.com/reviews/65f0203995ea03b4ea7bbe2b,B,exit,Long cancellation notice after signer left
+104,6,4,1,https://www.trustpilot.com/reviews/65e77f1478346a11b15260f5,B,trial,Monthly debit after trial cancellation
+105,6,5,1,https://www.trustpilot.com/reviews/65e1cfed7bbe5d91b6aa3b9c,C,,Basic marketing plan became much more expensive
+106,6,6,1,https://www.trustpilot.com/reviews/65d4d7796bf2133e2fcc363d,S,,Technical question unanswered across several months
+107,6,7,1,https://www.trustpilot.com/reviews/65d4d34ef006a1672a8f98d7,B,other_payment,Dormant account still billed
+108,6,8,1,https://www.trustpilot.com/reviews/65cf7862b6c948b696749a4e,B,trial,Card debit during cancelled trial
+109,6,9,3,https://www.trustpilot.com/reviews/65c1125e8870ffe9cf28f0ea,B,trial,Missed trial cutoff and difficult escalation
+110,6,10,1,https://www.trustpilot.com/reviews/6599d30bc3f7b3b44a381d68,B,exit,Charge a year after cancellation
+111,6,11,5,https://www.trustpilot.com/reviews/658404dd54ddbea988d6dc58,X,,rating
+112,6,12,1,https://www.trustpilot.com/reviews/65831aa3bc810bc4a277524f,B,other_payment,Dormant account charged without warning
+113,6,13,4,https://www.trustpilot.com/reviews/657850b0ac7223c429e4ad8f,X,,rating
+114,6,14,1,https://www.trustpilot.com/reviews/6574370e6493daf746047a2e,B,double,Same account charged twice within weeks
+115,6,15,3,https://www.trustpilot.com/reviews/656f6659253d62953b9bc054,C,,Price increase prompted plans to return to native apps
+116,6,16,1,https://www.trustpilot.com/reviews/655e827fd94fa3bda9207372,C,,Cumulative increases prompted cancellation
+117,6,17,3,https://www.trustpilot.com/reviews/65514d855b3dc2129eb65d40,P,,Missing location and image tagging
+118,6,18,2,https://www.trustpilot.com/reviews/65496270cc57c0dfb51e78dd,B,trial,Broken billing control blocked cancellation
+119,6,19,5,https://www.trustpilot.com/reviews/6548988f54c12c66149b489c,X,,rating
+120,6,20,1,https://www.trustpilot.com/reviews/654754287db409169a1e9820,B,renew,Unused account renewal charge
+121,7,1,1,https://www.trustpilot.com/reviews/654754287db409169a1e9820,X,,duplicate
+122,7,2,1,https://www.trustpilot.com/reviews/653fe6e27a11521c96e30cd7,B,renew,No refund for renewed year
+123,7,3,5,https://www.trustpilot.com/reviews/653f922cf4d8f5ce37180594,X,,rating
+124,7,4,1,https://www.trustpilot.com/reviews/6538de66d632673e00cf043f,B,trial,Post-trial charge exceeded displayed monthly rate
+125,7,5,1,https://www.trustpilot.com/reviews/6538d09a6fef8f8f9e1e373d,B,exit,Error during cancellation
+126,7,6,2,https://www.trustpilot.com/reviews/652fddb5252cfdfbb58a51a4,C,,Costly bundle included unnecessary features
+127,7,7,5,https://www.trustpilot.com/reviews/651770e05c687b4505d02d8e,X,,rating
+128,7,8,3,https://www.trustpilot.com/reviews/65052760a77cc516d07cc0ad,B,trial,Unexpected trial conversion later refunded
+129,7,9,3,https://www.trustpilot.com/reviews/64fc4668b0147dc9ffc71bcf,B,renew,Automatic payment and price concerns
+130,7,10,1,https://www.trustpilot.com/reviews/64ed1f98eb22194d16fd0aae,B,trial,Student trial converted without advance email
+131,7,11,1,https://www.trustpilot.com/reviews/64df9e4c46458d2259fc8fe0,B,renew,Price doubled with disputed two-year renewal
+132,7,12,3,https://www.trustpilot.com/reviews/64df8a462a917a686f2ffbc1,X,,language
+133,7,13,1,https://www.trustpilot.com/reviews/64da9ba6e8546b9884c1601b,B,renew,No reminder before automatic payment
+134,7,14,1,https://www.trustpilot.com/reviews/64d3b8454c605d8a38a03485,O,,Paid certificate never arrived
+135,7,15,1,https://www.trustpilot.com/reviews/64c4de7c65668a57d53ab2c4,B,renew,Unannounced higher charge disputed after price increase
+136,7,16,1,https://www.trustpilot.com/reviews/64c28b48524fba1e1889db99,X,,language
+137,7,17,3,https://www.trustpilot.com/reviews/64c26ae3706f837cb115250b,C,,Price too high for small business
+138,7,18,2,https://www.trustpilot.com/reviews/64c228bbaf9f05786d4b0469,B,renew,Higher second-year PayPal debit without warning
+139,7,19,1,https://www.trustpilot.com/reviews/64b827574f0ce74f32210ef5,B,exit,Further billing dispute after closure and refund
+140,7,20,1,https://www.trustpilot.com/reviews/64b68adaa412add5f858ff51,B,trial,No trial expiry notice before charge
+141,8,1,1,https://www.trustpilot.com/reviews/64a849c538136fca6884e5a3,B,exit,Annual debit after downgrade
+142,8,2,1,https://www.trustpilot.com/reviews/6492f58a4368dbd5f3bffd6f,B,renew,Unwanted renewal charge and slow help
+143,8,3,1,https://www.trustpilot.com/reviews/6492dac26afee1814fb43767,C,,Loss of free plan blocked access
+144,8,4,1,https://www.trustpilot.com/reviews/6491a0ccb4faa06dcc5aa478,B,double,Two annual charges during cancellation
+145,8,5,1,https://www.trustpilot.com/reviews/648980a5351b05696949f3a2,S,,Loyalty did not improve support
+146,8,6,5,https://www.trustpilot.com/reviews/64877232bbf94720ff3d80e5,X,,rating
+147,8,7,1,https://www.trustpilot.com/reviews/6485b53ca9604d5e7f26de06,C,,Free plan ended and queued work required rebuilding
