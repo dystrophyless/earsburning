@@ -1,0 +1,62 @@
+# What can we learn from Bazzly customers?
+
+14 December 2026 · [Issue #19](https://github.com/dystrophyless/earsburning/issues/19) · [Track A selection](../competitive-analysis.md) · [Review ledger](trustpilot.csv)
+
+**One eligible complaint out of 100 required.** The target remains unmet by 99. The [TrustMRR product](https://trustmrr.com/startup/bazzly) sells Reddit acquisition services. We found a risk around posting links, but no repeated complaint about finding relevant buyers. This audit rechecks the earlier examples. They are not additional observations.
+
+## What the accounts actually say
+
+- [Trustpilot, one star, 6 November](https://www.trustpilot.com/reviews/6aedef7862349356c528a8be). A reviewer reported that Reddit automatically removed submissions linking to their product and they could not resolve it. Count once. The report cannot establish a domain ban, who caused the removals or whether Bazzly recommended the posts.
+- [Trustpilot, four stars, 6 November](https://www.trustpilot.com/reviews/6aedbcbcaa28a7454a2146ca). One reviewer found activation of the Claude connection slow and difficult. [Another reviewer](https://www.trustpilot.com/reviews/6aee38ddad4e35de56027bc1) described easy URL-based setup. These are different tasks. Neither review passes the rating cutoff.
+- [Reddit, reported 30-day trial of the product](https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/). The author liked the relevance of suggested threads but objected to cost, credit consumption and account quality. The update promotes another provider and the author repeated it in a comment. Treat as one unscored account with uncertain incentives. Even allowing it would yield two accounts, not four complaints.
+- [Published credit rules](https://www.bazzly.ai/help/credits-plans-and-billing) describe 170 monthly credits and ten per comment through a supplied account. That allows 17 such comments before other spending, refunds or top-ups. It explains a possible constraint. It does not verify usage, the author's experience or the price someone would pay for search alone.
+
+## Source coverage
+
+This was a retrospective public-source audit. Count one distinct first-person problem per English 1–3 star review of bazzly.ai. Keep unscored experiences separate. Do not combine other vendors, translated listings or multiple issues from one account. The Hootsuite sample contributes zero rows.
+
+| Source | Result and limit |
+|---|---|
+| [Trustpilot](https://www.trustpilot.com/review/bazzly.ai) | Read all 13 entries under All reviews in displayed order. Ten five-star, two four-star, one one-star. Stored the review title link targets. The individual pages were inaccessible through the reader. Use the listing to verify. |
+| [G2 seller](https://www.g2.com/sellers/bazzly) | Zero reviews on the indexed seller profile. The product page was inaccessible. The seller snapshot was about four months old. |
+| [Chrome Web Store](https://chromewebstore.google.com/detail/bazzly/bieangklfflppeihnbhoeclmlldnondb) and [AlternativeTo](https://alternativeto.net/software/bazzly/about/) | Extension listing showed 5.0 across four ratings. Review detail unavailable. AlternativeTo showed no user reviews. |
+| [MRRLens](https://mrrlens.com/product/bazzly) | Its single complaint links to the same Trustpilot ID ending a8be. Excluded as a duplicate. |
+| [Reddit](https://www.reddit.com/search/?q=bazzly) | Indexed relevance page was about two months old. A [tool list](https://www.reddit.com/r/b2bemailing/comments/1tq2jsb/46_places_to_get_leads_other_than_apollo/) is not customer testimony. One result and native comment search were inaccessible. Separate web search surfaced the account above. |
+| [Hacker News](https://news.ycombinator.com/item?id=49877678) and [Telegram](https://t.me/s/it_business_idea?after=1647&q=%23SaaS) | Discussion of platform conduct and startup promotion did not establish a first-person customer complaint. No private channels searched. |
+| Other indexed sources | No qualifying report surfaced from the App Store, 2GIS, Capterra, Product Hunt or AppSumo searches. Coverage is unknown. |
+
+Repeat the following web queries and inspect the source pages above. Search indexes, rankings and reviews change. No customer identities, raw review text or private data are included.
+
+```text
+site:reddit.com "Bazzly" Reddit marketing "Bazzly" reviews credits accounts
+site:reddit.com "bazzly.ai" banned OR expensive OR scam OR cancelled
+"bazzly" "reddit" bad experience refund customer complaints reviews -site:bazzly.ai -site:trustpilot.com
+"bazzly" site:t.me OR site:2gis.kz OR site:2gis.ru OR site:apps.apple.com
+"Bazzly" reviews user complaints site:chromewebstore.google.com OR site:producthunt.com OR site:alternativeto.net OR site:trustmrr.com
+"Баззли" OR "bazzly.ai" отзывы реддит проблемы блокировка
+"Bazzly" "I tried" Reddit comments accounts site:x.com OR site:news.ycombinator.com OR site:indiehackers.com
+"Bazzly" site:apps.apple.com OR site:2gis.kz OR site:2gis.ru
+"Bazzly" reviews user complaints site:producthunt.com OR site:capterra.com OR site:getapp.com OR site:appsumo.com
+"Bazzly" "my account" banned customer experience complaints posts deleted -site:bazzly.ai -site:trustpilot.com
+```
+
+Recount from this directory with Python 3. The review text was checked manually against the eligibility rule. The script verifies the saved decisions and link identities.
+
+```python
+import csv
+from collections import Counter
+with open("trustpilot.csv", encoding="utf8") as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == len({r["url"] for r in rows}) == 13
+assert Counter(r["stars"] for r in rows) == {"5":10, "4":2, "1":1}
+kept = [r for r in rows if r["decision"] == "include"]
+assert [r["url"].split("/")[-1] for r in kept] == ["6aedef7862349356c528a8be"]
+assert all((int(r["stars"]) <= 3) == (r["decision"] == "include") for r in rows)
+print(len(kept), 100 - len(kept))
+```
+
+## Product decision
+
+Keep Discover under founder control. A relevant thread can still be unsuitable for a product link. The [interviews](../cusdev-synthesis.md) already identified restrictions on links and manual review. Test whether showing community rules and reasons to pass helps founders choose where to answer. The unscored account is a counterexample to assuming poor relevance.
+
+No direct complaint here establishes a Monitor or Showcase gap. No observed demand for a paid EarsBurning subscription follows. For Part 1.4, leave the Bazzly method open and prioritize a five-founder concierge test and a priced test with real friction. Neither was run here.
