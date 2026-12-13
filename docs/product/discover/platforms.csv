@@ -1,0 +1,64 @@
+source,root_id,date_utc,eligible,reason,ordinary,discover
+DEV,5094616,2026-11-22,0,Opinion poll on engineering roles,1 1 1 1 1 - - - - -,1 1 1 1 1 - - - - -
+DEV,5123387,2026-11-26,0,Device architecture question,- - - - - 1 1 1 1 1,- - - - - - - - - -
+GH,D_kwDOT4rd-84ArNNv,2026-11-16,0,Vendor migration pitch,- - - - - - - - - -,- - - - - 7 - 10 - 10
+GH,D_kwDOVmzXtc4ArNvk,2026-11-17,0,Feedback on AWS service adapters,- - - - - - - - - -,- - - - - - - - - 9
+GH,D_kwDOPkBcA84ArQAI,2026-11-18,0,Challenge submission,- - - - - - - - - -,- 5 - - - - - - - -
+GH,D_kwDOTggg3M4ArQzK,2026-11-18,0,Shared hosting FAQ,- - - - - - - - - -,- - - - - 6 10 9 - 8
+GH,D_kwDOVx4nQs4ArYiR,2026-11-22,0,Project showcase,- - - - - - - - - -,- 4 - - - - - - - -
+GH,D_kwDOGa48bc4ArdK9,2026-11-24,0,Streaming integration bug,- - - - - - - - - -,- - - - - - - 8 - -
+GH,D_kwDOT4rd-84ArdT_,2026-11-24,0,Vendor migration pitch,- - - - - - - - - -,- - - - - 5 9 - - 7
+GH,D_kwDOT4rd-84ArdUJ,2026-11-24,0,Vendor migration pitch,- - - - - - - - - -,- - - - - - 8 7 - 6
+GH,D_kwDOQcFKE84ArfDw,2026-11-25,0,Contribution proposal,- - - - - - - - - -,- - - - - - 7 6 - -
+GH,D_kwDOIhYHWc4ArjF1,2026-11-27,0,Outdated integration configuration,- - - - - - - - - -,- - - - - - - 5 - -
+GH,D_kwDODMpXOc4Arq3B,2026-12-01,0,Environment variable feature request,- - - - - - - - - -,- - - - - 4 - - 10 -
+GH,D_kwDOI2oX4M4ArtHG,2026-12-02,0,Self-hosting guide,- - - - - - - - - -,- - - - - - - - 8 -
+GH,D_kwDOJneZuc4Arsgj,2026-12-02,0,Deployment architecture feedback,- - - - - - - - - -,- - - - - 3 6 - 9 5
+GH,D_kwDORymbOs4Arsv5,2026-12-02,0,Terminal cursor navigation,- - - - - - - - - -,- 3 - - - - - - - -
+GH,D_kwDOS6aja84ArtJW,2026-12-02,0,Project showcase,- - - - - - - - - -,- 2 - - - - - - - -
+GH,D_kwDOVqxyC84ArunF,2026-12-03,0,Self-hosting support thread,- - - - - - - - - -,- - - - - - - - 7 -
+GH,D_kwDOTfv5GM4ArwRG,2026-12-04,0,Survey of existing users,- - - - - - - - - -,10 - - - - - - - - -
+GH,D_kwDOWG2esc4ArzPJ,2026-12-05,0,Database cursor semantics,- - - - - - - - - -,9 - - - - - - - - -
+GH,D_kwDOANGDBM4Arz9F,2026-12-06,0,Contribution policy,- - - - - - - - - -,- 1 - - - - - - - -
+GH,D_kwDOPng1J84Ar0lk,2026-12-06,0,Read limits in an installed plugin,- - - - - - - - - -,8 - - - - - - - - -
+GH,D_kwDORLtfbc4Ar07h,2026-12-06,0,Official container image request,- - - - - - - - - -,- - - - - - - - 6 -
+GH,D_kwDOEfmk4M4Ar1JO,2026-12-07,0,Repository attribution bug,- - - - - - - - - -,- - - - 10 - - - - -
+GH,D_kwDOF10pvc4Ar2Xe,2026-12-07,0,Diagnostics design proposal,- - - - - - - - - -,- - 9 - 7 - - - - -
+GH,D_kwDOPc1QR84Ar1ls,2026-12-07,0,Automated session report,- - - - - - - - - -,- - - - 9 - - - - -
+GH,D_kwDOPc1QR84Ar2Kh,2026-12-07,0,Documentation audit,- - - - - - - - - -,- - 10 - 8 - - - - -
+GH,D_kwDOV8iaFs4Ar1QH,2026-12-07,0,Privacy FAQ,- - - - - - - - - -,7 - - - - - - - - -
+GH,D_kwDOATHklc4Ar5uz,2026-12-08,0,Deployment announcement,- - - - - - - - - -,- - - - - - 3 - - -
+GH,D_kwDOFn5RYs4Ar5GP,2026-12-08,0,Vendor documentation pitch,- - - - - - - - - -,- - - - - - 5 4 - 4
+GH,D_kwDOHbqSmM4Ar5nt,2026-12-08,0,Self-hosted database experiment,- - - - - - - - - -,- - - - - - 4 - 5 3
+GH,D_kwDOPc1QR84Ar33I,2026-12-08,0,Automated session report,- - - - - - - - - -,- - 8 - 6 - - - - -
+GH,D_kwDOQ2Hahc4Ar4pG,2026-12-08,0,Engineering write-up,- - - - - - - - - -,- - 7 - 5 - - - - -
+GH,D_kwDOU67ERc4Ar5Vs,2026-12-08,0,Extension feedback request,- - - - - - - - - -,- - 5 - - - - - - -
+GH,D_kwDOV8mccs4Ar4xx,2026-12-08,0,Workspace architecture feedback,- - - - - - - - - -,- - 6 - - - - - - -
+GH,D_kwDOWH0Nxs4Ar38Z,2026-12-08,0,Pointer control issue,- - - - - - - - - -,6 - - - - - - - - -
+GH,D_kwDOA-zDH84Ar7Hn,2026-12-09,0,Vendor deployment guide,- - - - - - - - - -,- - - - - - - - 4 -
+GH,D_kwDOAIrna84Ar53Z,2026-12-09,0,Installation workarounds,- - - - - - - - - -,- - - - - - - 3 - -
+GH,D_kwDOPc1QR84Ar6YH,2026-12-09,0,Automated session report,- - - - - - - - - -,- - - - 4 - - - - -
+GH,D_kwDOT3T1g84Ar7g5,2026-12-09,0,Configuration advice,- - - - - - - - - -,- - 4 - - - - - - -
+GH,D_kwDOQBkEf84Ar912,2026-12-10,0,Permission configuration feature request,- - - - - - - - - -,- - 3 10 - - - - - -
+GH,D_kwDORLtfbc4Ar97I,2026-12-10,0,Interface suggestion,- - - - - - - - - -,3 - - 8 - - - - - -
+GH,D_kwDORrRGB84Ar95e,2026-12-10,0,Map pointer feature request,- - - - - - - - - -,4 - - 9 - - - - - -
+GH,D_kwDOT4rd-84Ar9RS,2026-12-10,0,Vendor migration pitch,- - - - - 9 9 9 9 9,- - - - - 2 2 2 3 2
+GH,D_kwDOT4rd-84Ar9Rz,2026-12-10,0,Vendor migration pitch,- - - - - 8 8 8 8 8,- - - - - 1 1 1 2 1
+GH,D_kwDOWKucM84Ar901,2026-12-10,0,Release announcement,- - - - - - - - - -,5 - - - - - - - - -
+GH,D_kwDOWNGK-c4Ar8Cp,2026-12-10,0,Community welcome,- - - - - 10 10 10 10 10,- - - - - - - - - -
+GH,D_kwDOATHklc4Ar_v1,2026-12-11,0,Deployment announcement,- - - - - 6 6 6 6 6,- - - - - - - - - -
+GH,D_kwDOB9KESs4Ar-gg,2026-12-11,0,Plugin announcement,- - - - - 7 7 7 7 7,- - - - - - - - - -
+GH,D_kwDONWxnec4Ar_bE,2026-12-11,0,Project showcase,8 8 8 8 8 - - - - -,- - - - - - - - - -
+GH,D_kwDOP1Bqpc4Ar_MY,2026-12-11,0,Integration request for existing subscription,9 9 9 9 9 - - - - -,- - - 6 2 - - - - -
+GH,D_kwDOPc1QR84Ar-kU,2026-12-11,0,Automated session report,- - - - - - - - - -,- - - 7 3 - - - - -
+GH,D_kwDOPc1QR84Ar_He,2026-12-11,0,Documentation audit,10 10 10 10 10 - - - - -,- - - - - - - - - -
+GH,D_kwDORSm4FM4Ar_8j,2026-12-11,0,Transport design feedback,6 6 6 6 6 4 4 4 4 4,- - - - - 9 - - 1 -
+GH,D_kwDOT3T1g84Ar_xj,2026-12-11,0,Pagination cursor bug,7 7 7 7 7 5 5 5 5 5,2 10 - 5 - 10 - - - -
+GH,D_kwDOAAOeZ84AsBp6,2026-12-12,0,Request for project-maintained skills,1 1 1 1 1 - - - - -,- - - - - - - - - -
+GH,D_kwDOGW5OAc4AsAiA,2026-12-12,0,Project showcase,- - - - - 2 2 2 2 2,- - - - - - - - - -
+GH,D_kwDOKALCgc4AsBlX,2026-12-12,0,Team policy proposal,2 2 2 2 2 - - - - -,- 6 1 1 - - - - - -
+GH,D_kwDOPYEk1M4AsB1w,2026-12-12,0,Infrastructure outreach proposal,- - - - - 1 1 1 1 1,- - - - - 8 - - - -
+GH,D_kwDOPc1QR84AsAig,2026-12-12,0,Automated session report,4 4 4 4 4 - - - - -,- 8 - 3 1 - - - - -
+GH,D_kwDORLtfbc4AsALp,2026-12-12,0,Integration configuration request,5 5 5 5 5 3 3 3 3 3,1 9 - 4 - - - - - -
+GH,D_kwDOVYJbYc4AsAuG,2026-12-12,0,Checkout demonstration,3 3 3 3 3 - - - - -,- 7 2 2 - - - - - -
+SE,95836,2026-11-24,0,Agent memory and model routing,- - - - - 1 1 1 1 1,- - - - - 1 1 1 1 1
