@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Would you reply? · EarsBurning</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #f5f4ee; color: #202e29; font: 16px/1.5 system-ui, sans-serif }
+main { width: min(680px, 94%); margin: 4vh auto; padding: 8px }
+header, footer, .row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px }
+header { padding-bottom: 18px; border-bottom: 1px solid #c4cdc4 }
+strong { letter-spacing: -.04em; font-size: 21px }
+h1, h2 { font: 500 clamp(26px, 5vw, 40px)/1.1 Georgia, serif; letter-spacing: -.025em; margin: .55em 0 }
+h2 { font-size: clamp(24px, 4vw, 32px) }
+small, label, #status { font-size: 14px; color: #4a5a53 }
+p { margin: 10px 0 }
+article { padding: clamp(16px, 4vw, 30px); background: white; border: 1px solid #d7dbd4; border-radius: 14px; margin: 12px 0 }
+a { color: #15614b; text-underline-offset: .2em }
+button, select, textarea { font: inherit; border-radius: 8px; padding: 10px 13px; border: 1px solid #a4b3aa; background: white; color: inherit; max-width: 100% }
+button, select { cursor: pointer }
+button:disabled { opacity: .48; cursor: default }
+button:hover:enabled { border-color: #135943; background: #e2f1e6; color: #163f32 }
+:focus-visible { outline: 3px solid #2872c3; outline-offset: 3px }
+progress { width: 100%; height: 9px; accent-color: #19684e }
+#choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 14px }
+#choices button { flex: 1 0 auto }
+#choices [aria-pressed="true"], #save { background: #15533f; color: white; border-color: #15533f }
+textarea { display: block; width: 100%; resize: vertical; margin-top: 4px; font-size: 16px }
+footer { margin-bottom: 16px }
+#status { margin: 18px 0 0; font-variant-numeric: tabular-nums }
+</style>
+<main>
+  <header><strong>EarsBurning</strong>
+    <label>Review for <select id="team"><option>Post Bridge</option><option>Repurpose.io</option></select></label>
+  </header>
+  <h1>Would you have replied?</h1>
+  <p>Imagine you saw this request the day it appeared. Would you take time to answer for your product? These are historical examples. Please leave the threads untouched.</p>
+  <div id="status" aria-live="polite"></div>
+  <progress id="meter" aria-label="Requests rated"></progress>
+  <article>
+    <div class="row"><small id="source"></small><a id="original" target="_blank" rel="noreferrer">Read on Reddit ↗</a></div>
+    <h2 id="title"></h2>
+    <p id="summary"></p>
+    <div id="choices" role="group" aria-label="Your decision">
+      <button data-choice="reply">Would reply</button>
+      <button data-choice="unsure">Need context</button>
+      <button data-choice="pass">Would pass</button>
+    </div>
+    <label>What decided it? <textarea rows="2" id="reason" placeholder="Optional. Avoid names and private details."></textarea></label>
+  </article>
+  <footer><div><button id="prev">Back</button> <button id="next">Next</button></div>
+    <button id="save">Export answers ↓</button>
+  </footer>
+  <small>Answers stay in this tab, separately for each product. Export before closing or refreshing. No responses are sent. Only the Reddit links open external pages.</small>
+  <noscript>This local review requires JavaScript.</noscript>
+</main>
+<script>
+const cases = [
+  ["2026-11-16","SocialMediaMarketing","https://www.reddit.com/r/SocialMediaMarketing/comments/1xxu2yn/what_software_do_agency_social_media_managers_use/","One place for client accounts","A new agency manager wants to manage several clients across networks without signing in to each account separately."],
+  ["2026-11-19","AskMarketing","https://www.reddit.com/r/AskMarketing/comments/1y0bhvf/what_tools_do_you_use_for_scheduling_posts_and/","More than three accounts for free","The free Buffer account limit is too low. The author needs an ongoing free alternative for scheduling and cross-posting."],
+  ["2026-11-20","ClaudeAI","https://www.reddit.com/r/ClaudeAI/comments/1y1ef25/automatic_uploading_to_instagram_tiktok/","Claude video workflow","How can Claude take a batch of videos and schedule uploads to Instagram or TikTok? The author asks how to build the workflow."],
+  ["2026-11-23","contentcreation","https://www.reddit.com/r/contentcreation/comments/1y39xrg/what_are_the_essential_tools_for_managing_social/","Keep messages and schedules together","A creator trying Hootsuite needs scheduling, a common inbox for DMs and less switching to check analytics. Which features justify spending?"],
+  ["2026-11-24","DigitalMarketing","https://www.reddit.com/r/DigitalMarketing/comments/1y4a4uy/need_help_automating_bulk_posting_across_multiple/","Daily bulk scheduling","A business has content ready for several accounts. It prefers a free tier and has ruled out n8n. Media format is unspecified."],
+  ["2026-11-27","SocialMediaManagers","https://www.reddit.com/r/SocialMediaManagers/comments/1y6ku0f/is_there_waystools_to_automate_publishing_content/","Publish from a command","An engineer wants a platform that can publish across networks from a command instead of opening each app."],
+  ["2026-11-28","SocialMediaMarketing","https://www.reddit.com/r/SocialMediaMarketing/comments/1y7av60/any_api_to_schedule_social_posts_for/","Scheduling API for multiple locations","Only the search title was available. A business needs an API for scheduling across locations. Required networks are unknown."],
+  ["2026-11-30","digital_marketing","https://www.reddit.com/r/digital_marketing/comments/1y9544m/reasonably_priced_social_media_scheduling_platform/","Five venues across three networks","A restaurant marketer wants an affordable scheduler for five venues on Instagram, Facebook and TikTok. Instagram volume is a concern."],
+  ["2026-11-30","vibecoding","https://www.reddit.com/r/vibecoding/comments/1y9e80s/whats_your_favourite_social_media/","Publish from AI tools","A developer wants programmatic scheduling, several brands and per-network captions across X, LinkedIn, Facebook, Instagram, Threads and Bluesky. Paid tools are welcome."],
+  ["2026-12-01","SocialMediaManagers","https://www.reddit.com/r/SocialMediaManagers/comments/1yaco9o/anyone_facing_challenge_on_scheduling_and/","Client sign-off for four accounts","A manager handles approvals and scheduling across two TikTok and two Instagram accounts and wants to save time."],
+  ["2026-12-03","SocialMediaMarketing","https://www.reddit.com/r/SocialMediaMarketing/comments/1ybvt1x/can_anyone_recommend_free_social_media_scheduling/","Free scheduling without a monthly cap","A Meta Business Suite user wants free scheduling across at least two accounts without a monthly posting quota."],
+  ["2026-12-06","SocialMediaMarketing","https://www.reddit.com/r/SocialMediaMarketing/comments/1ydyite/moving_account_from_tiktok_to_ig/","Move existing TikTok slides to Instagram","A creator wants to migrate existing gaming carousels and short videos to Instagram. A Claude connector would be useful."],
+  ["2026-12-07","SocialMediaScheduling","https://www.reddit.com/r/SocialMediaScheduling/comments/1yf37z7/can_anyone_recommend_a_free_simple_and_easy/","Queue a week of posts at once","A nonprofit with no budget needs to load 21 posts in one sitting for three releases per day."],
+  ["2026-12-07","automation","https://www.reddit.com/r/automation/comments/1yfefwp/crosspost_automatically_when_i_publish_in_the/","Start inside the native apps","A creator wants to use TikTok and Instagram effects, then automatically send new posts to YouTube Shorts, Threads and LinkedIn."],
+  ["2026-12-07","BlueskySocial","https://www.reddit.com/r/BlueskySocial/comments/1yfeis5/best_tool_to_automatically_crosspost_from/","Send Instagram and TikTok posts to Bluesky","Only the search title was available. The author wants automatic cross-posting from Instagram and TikTok to Bluesky."],
+  ["2026-12-08","SocialMediaManagers","https://www.reddit.com/r/SocialMediaManagers/comments/1yflseu/tool_to_republish_youtube_shorts_as_instagram/","Try Shorts to Reels before paying","A two-brand manager wants new YouTube Shorts copied automatically to Instagram Reels with captions intact. Budget is tight and a trial is preferred."],
+  ["2026-12-08","appmarketing","https://www.reddit.com/r/appmarketing/comments/1yg24mm/social_media_tools/","Regular posts on Facebook and Instagram","An app marketer is comparing tools for affordable automatic publishing to Facebook and Instagram."],
+  ["2026-12-08","SocialMediaManagers","https://www.reddit.com/r/SocialMediaManagers/comments/1yg9qxr/what_do_you_use_to_schedule_social_media_posts_etc/","Preview a photography feed","A photographer wants scheduling and a preview of the feed before posting to Instagram, Facebook, LinkedIn and possibly TikTok. Account access is a concern."],
+  ["2026-12-09","SocialMediaManagers","https://www.reddit.com/r/SocialMediaManagers/comments/1yh16of/reccs_on_scheduling_platforms_that_actually_work/","Mixed formats for ten accounts","A restaurant team needs reliable video, carousels, stories and audio pairings across Instagram and TikTok. Compression and failed uploads are concerns."],
+  ["2026-12-10","GrowthHacking","https://www.reddit.com/r/GrowthHacking/comments/1yho3wh/what_social_media_scheduler_are_you_using_if_you/","Move AI drafts into a calendar","A team manually copies drafts from an AI chat for six accounts and wants a direct route into a visual publishing calendar."],
+  ["2026-12-11","socialmedia","https://www.reddit.com/r/socialmedia/comments/1yi258n/how_do_content_creators_manage_posting_so/","Outsource posting or use software","A creator with edited videos posts about five times daily and is weighing a hire against a scheduler. Limited account access matters."],
+  ["2026-12-11","SaaS","https://www.reddit.com/r/SaaS/comments/1yicyrz/wasting_hours_manually_copying_updates_everywhere/","Six accounts on a zero budget","A small software team wants a free shared calendar for recurring product updates across six accounts. An API would be a bonus."]
+];
+const el = id => document.getElementById(id);
+const team = el('team');
+const choices = document.querySelectorAll('[data-choice]');
+const sessions = Array.from(team.options, () => ({
+  index: 0, answers: cases.map((item, i) => ({case: i + 1, post_id: item[2].split('/')[6], choice: null, reason: ''}))
+}));
+const current = () => sessions[team.selectedIndex];
+const answer = () => current().answers[current().index];
+
+function render() {
+  const {index, answers} = current();
+  const [date, sub, url, title, summary] = cases[index];
+  const count = answers.filter(a => a.choice).length;
+  el('status').textContent = 'Request ' + (index + 1) + ' of ' + cases.length + ' · ' + count + ' rated';
+  el('meter').max = cases.length;
+  el('meter').value = count;
+  el('source').textContent = 'r/' + sub + ' · ' + date;
+  el('original').href = url;
+  el('title').textContent = title;
+  el('summary').textContent = summary;
+  el('reason').value = answer().reason;
+  el('prev').disabled = index === 0;
+  el('next').disabled = index === cases.length - 1;
+  for (const button of choices) {
+    button.setAttribute('aria-pressed', button.dataset.choice === answer().choice);
+  }
+}
+for (const button of choices) {
+  button.onclick = () => {
+    answer().choice = button.dataset.choice === answer().choice ? null : button.dataset.choice;
+    render();
+  };
+}
+el('reason').oninput = event => { answer().reason = event.target.value; };
+team.onchange = render;
+el('prev').onclick = () => { current().index--; render(); };
+el('next').onclick = () => { current().index++; render(); };
+el('save').onclick = () => {
+  const result = {study: 14, product: team.value, answers: current().answers};
+  const file = new Blob([JSON.stringify(result, null, 2)], {type: 'application/json'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = 'review-14-' + team.value.replaceAll(' ', '-') + '.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+render();
+</script>
+</html>
