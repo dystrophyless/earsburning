@@ -1,0 +1,23 @@
+case,post_bridge,repurpose,rationale
+1,review,review,Connect client accounts once for distribution
+2,skip,skip,Ongoing free use exceeds trial allowances
+3,skip,skip,How-to only
+4,skip,skip,Shared inbox required
+5,review,check,Ready uploads fit scheduling but connected source unknown
+6,review,check,Agent tools fit commands but direct workflow control unclear
+7,check,check,Title only
+8,review,check,Fifteen accounts fit P1 but source and volume unclear
+9,review,check,P3 supports overrides but direct scheduling interface unclear for R
+10,skip,skip,Sign-off required
+11,skip,skip,Unlimited free scheduling required
+12,check,check,Existing media origin and carousel constraints unresolved
+13,skip,skip,No budget for continuing use
+14,skip,review,Native source conflicts with fresh uploads but video redistribution fits
+15,check,check,Title only
+16,skip,check,Automatic pickup required and trial plus captions unresolved
+17,review,check,Standard scheduling possible but original source unknown
+18,check,check,Feed preview unverified
+19,check,check,Audio pairing and quality unverified
+20,review,check,Agent scheduling to calendar fits but chat connection unclear for R
+21,review,check,Ready video uploads fit but source and access need checking
+22,skip,skip,Recurring free use required
