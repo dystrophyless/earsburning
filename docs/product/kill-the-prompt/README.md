@@ -6,6 +6,8 @@
 
 ## What we actually tested
 
+Two [follow-up searches and a 30-day replay](repeat.md) tested repeated results and explicit memory. Neither follow-up established a new recommendation. A live daily delivery comparison remains open.
+
 - **A · Free ChatGPT.** The initial attempt stopped at an access screen. A [later live test](chatgpt.md) returned real discussions from a URL alone. The two Post Bridge recommendations in the link audit both needed clarification under the earlier screen. Repurpose.io received no recommendations in that audit.
 - **B · Supplied facts.** The investigating assistant applied the written instructions to all 22 neutral summaries for both products. It had seen the earlier report and examples. [Decisions](walkthrough.csv) were recorded before comparing the full key. This exposed walkthrough tests how much judgment the rules leave. It cannot estimate independent model performance. Collecting summaries and checking capabilities fall outside the paste budget.
 - **C–E · Later events.** We executed the [six synthetic branches](replay.md) as a Python truth table. The same history suffices for a configured assistant, a manual sheet and the proposed workflow. No scheduler, alert delivery, live integration or publishing was tested.
