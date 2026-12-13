@@ -94,7 +94,7 @@ The owner selected Discover as the primary reason to pay, with Monitor and Showc
 
 ### Selected search comparison
 
-**Completed on 13 December.** [Study results and decisions](discover/README.md). Discover returned 1 eligible pair per 100 cards, ordinary search 8 per 100. Stop this method for the tested sample. The original criteria follow.
+**Completed on 13 December.** [Study results and decisions](discover/README.md). On Ask HN alone, Discover returned one eligible pair in 100 cards and ordinary search returned eight. Adding GitHub Discussions, Software Recommendations and DEV yielded no new eligible threads in the displayed sample. With ten shared slots per product the methods returned one and zero pairs respectively. The extra feeds displaced the useful ordinary results. Retire this ranking for these samples. The original criteria follow.
 
 - Freeze ten SaaS across two categories, one permitted archive and 30 complete days in advance. Compare against configured category searches at ten cards per product. Blind the assessor to the method. Deduplicate threads and exclude forbidden promotion, closed decisions and mismatched requirements.
 - Require five products with three applicable threads on different days and at least 70% precision among displayed cards. Also require 30% more eligible threads than the baseline at equal attention. If the baseline is zero, report the absolute difference and leave relative lift inconclusive.
