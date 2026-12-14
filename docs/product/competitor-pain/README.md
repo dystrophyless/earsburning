@@ -1,5 +1,7 @@
 # What makes a monitoring alert worth opening?
 
+[Sprout Social follow-up](sprout.md) · 121 low-rated records for one adjacent suite across three sources. Seven mention listening problems. Removing known invitations leaves 64 records. The earlier samples below remain frozen.
+
 [Combined direct competitor results](synthesis.md) · Six of 17 targets supplied 84 observations, nine rated 1–3. Removing flagged sources across the full screen leaves 63 observations, six rated 1–3. The single-competitor requirement remains open.
 
 [Senja review audit](remaining.md) · All 28 Product Hunt cards screened. Both concrete complaints were already recorded.
@@ -56,7 +58,7 @@ Screening reached 100 eligible accounts on Sprout Social page 3. Finishing that 
 2. Test a narrow intervention first. Show why the name matches, which required capability is missing and what changed since the last decision. Measure unique conversations the founder would answer, review minutes and missed cases. If a saved search plus a sheet ties, drop the paid monitoring hypothesis for that segment.
 3. Keep pricing transparent and cancellation easy. Half of this mixed sample concerns billing or contract terms. It offers no estimate of what founders would pay for better results. Defer a broader suite and test payment separately.
 
-**Course boundary.** This is cross-vendor product research. No single competitor contributes 100 reports. No Hootsuite or Bazzly complaint was reused. Keep the chosen-competitor requirement open.
+**Course boundary.** No single competitor contributes 100 reports in the frozen cross-vendor sample. No Hootsuite or Bazzly complaint was reused. The [separate Sprout Social study](sprout.md) reaches the numerical threshold. Its eligibility as the chosen competitor remains open.
 
 ## Audit and recount
 

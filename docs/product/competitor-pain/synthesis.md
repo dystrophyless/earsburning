@@ -1,5 +1,7 @@
 # What did the replies change?
 
+Update after this screen · [Sprout Social across three sources](sprout.md) reaches 121 low-rated records. The Trustpilot-only figures below describe the earlier sample.
+
 15 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [Earlier screen](coverage.md)
 
 **Support eventually replied to the Octolens buyer.** In the [Tier 3 discussion](https://appsumo.com/products/octolens/questions/how-come-new-platforms-not-available-for-1510593/), the original poster followed up twice. They still could not access newer sources and later reported an offer to move to a regular account. This is the buyer's account of the reply. We cannot verify a working upgrade, a fix to invitations or a purchase. The third comment expresses disappointment without describing a separate failed attempt. Keep one case.
