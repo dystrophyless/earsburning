@@ -1,0 +1,33 @@
+product,key,date,stars,decision,reason,url
+EmbedSocial,gf04-1,10/20/2026,4,repeat,Same setup report as g0-2,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-2,11/3/2025,4,report,Low volume made the price unattractive. Team chose manual uploads,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-3,6/3/2025,4,exclude,Consultation wish without obstacle,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-4,10/22/2025,4,exclude,No problem,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-5,9/24/2024,4,report,Limited free layout choices,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-6,11/14/2023,4,report,Had to wait a day before reordering playlist videos. Live widget out of sync,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-7,12/1/2023,4,exclude,No downside,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,gf04-8,6/21/2019,4,exclude,General wish for flexibility,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews
+EmbedSocial,wpd0,,1,report,No controls found after activation. Uninstalled immediately,https://wordpress.org/support/topic/install-activate-nothing-no-settings-nor-controls/
+EmbedSocial,wpd1,,5,exclude,Request to keep plugin updated,https://wordpress.org/support/topic/super-praktisches-plugin/
+EmbedSocial,wpd2,,5,exclude,Positive sync description,https://wordpress.org/support/topic/the-best-reviews-platform/
+EmbedSocial,wpd3,,5,exclude,Positive usability,https://wordpress.org/support/topic/great-app-221/
+EmbedSocial,wpd4,,5,exclude,Positive galleries,https://wordpress.org/support/topic/useful-plugin-314/
+EmbedSocial,wpd5,,5,report,Found the link back annoying but accepted free version,https://wordpress.org/support/topic/free-version-is-great-10/
+EmbedSocial,wpd6,,5,exclude,Positive with update request,https://wordpress.org/support/topic/thanks-1545/
+EmbedSocial,wpd7,,5,exclude,Positive client rollout,https://wordpress.org/support/topic/amazing-product-for-marketers/
+EmbedSocial,wpd8,,,report,Could not save Google reviews after connecting account. No visible reply,https://wordpress.org/support/topic/google-reviews-not-showing-2/
+EmbedSocial,wpd9,,,report,Two shortcodes repeated Twitter instead of showing Instagram. Author requested details and user added mixed content issue,https://wordpress.org/support/topic/multiple-feed-widgets-in-a-page/
+EmbedSocial,wpd10,,,report,Could not find admin menu. Author explained external shortcode setup,https://wordpress.org/support/topic/plugin-not-showing-17/
+EmbedSocial,star1,,,check,Filtered list ties wpd0 to one star,https://wordpress.org/support/plugin/embedalbum-pro/reviews/?filter=1
+ReplyAgent,parent,,,conflict,Claims use and criticises costs and output while promoting HeyOP. Do not count quoted third-party allegations,https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/replyagent_review_pros_cons_after_30_days/
+Redreach + ReplyAgent,comparison,,,exclude,Subreddit Signals creator compares competitors. No attributable individual incident,https://www.reddit.com/r/microsaas/comments/1qw6hpw/i_tested_every_reddit_marketing_tool_in_2026_so/
+EmbedSocial,xrr,,,repeat,"Original only in captured posts, no additional reply text",https://x.com/rrmdp/status/1847660931553099970
+Senja + Testimonial.to,xprice,,,repeat,"Original only in captured posts, no additional reply text",https://x.com/dagorenouf/status/1838550092455846293
+Senja,xsen,,,repeat,"Original only in captured posts, no additional reply text",https://x.com/adrian_spataru/status/1838685300270289164
+Testimonial.to,xspend,,,repeat,"Original only in captured posts, no additional reply text",https://x.com/thejustinwelsh/status/1482136995375812611
+replyagent.ai,trustRA,,,unavailable,No usable rendered body,https://www.trustpilot.com/review/replyagent.ai
+replyagent.ai,trustUK,,,unavailable,No usable rendered body,https://uk.trustpilot.com/review/replyagent.ai
+embedsocial.com,trustES,,,unavailable,No usable rendered body,https://www.trustpilot.com/review/embedsocial.com
+senja.io,trustSen,,,unavailable,No usable rendered body,https://www.trustpilot.com/review/senja.io
+redreach.ai,trustRR,,,unavailable,No usable rendered body,https://www.trustpilot.com/review/redreach.ai
+testimonial.to,trustT,,,unavailable,No usable rendered body,https://www.trustpilot.com/review/testimonial.to
