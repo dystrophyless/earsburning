@@ -91,7 +91,22 @@ Another [Reddit commenter](https://www.reddit.com/r/SaaS/comments/1u5ivq4/lookin
 
 Search the public index for the exact product name and domain alongside refund, credits, cancelled, expensive, removed, tried, 1/5, 2/5 and 3/5. Repeat across X, Threads, Bluesky, LinkedIn, Telegram, Reddit and the Edge, Firefox, Google Play and Apple stores. No additional verifiable low-star experience surfaced in those searches. A [reply about possible downtime on an X mirror](https://teapawt.net/tibo_maker/status/2114707463471562763) has no rating or confirmed diagnosis. No alternate product name was verified. Reject similarly spelled products. Search indexing and sign-in requirements limit coverage.
 
-Browser Use also opened native searches for `bazzly` on [X](https://x.com/search?q=bazzly&f=live), [Threads](https://www.threads.com/search?q=bazzly), [Bluesky](https://bsky.app/search?q=bazzly), [LinkedIn](https://www.linkedin.com/search/results/content/?keywords=bazzly) and [Reddit posts](https://www.reddit.com/search/?q=bazzly&sort=new). The first extraction failed and the retry timed out during browser connection. Treat these results as missing. The earlier successful Reddit comment search is separate.
+### Native social search follow-up
+
+Browser Use in Edge returned results on the next attempt. Run these three queries in [X Latest](https://x.com/search?q=bazzly&f=live).
+
+```text
+bazzly
+bazzly (refund OR cancelled OR overpriced OR expensive OR disappointed OR waste OR scam)
+bazzly (removed OR banned OR deleted OR credits OR failed OR tried) -from:bazzlyai -from:FilipPanoski -from:tibo_maker
+```
+
+Inspect up to 13 rendered views per query, stopping on no new links. Screen visible Bazzly text for price, use, failure, moderation and rating terms. Keep matching snippets and the first results for context. Normalize analytics links and repeat appearances to the same status ID. The [21 distinct surfaced posts](x-screen.csv) are a selected subset. Search order changes and collapsed posts can hide details. None of the visible excerpts documented a first-person 1–3 star complaint.
+
+- [One prospect](https://x.com/sorower01/status/2131019574523097540) objected to the monthly cost for 17 comments. [Another](https://x.com/verbove/status/2124128894814970252) expected too little profit left over. Neither establishes purchase or willingness to pay for search alone.
+- [A question about bans](https://x.com/mynameisaniket/status/2129885656755388857) does not establish a Bazzly incident. [A positive report](https://x.com/ArnaudBelingaCX/status/2089714182920774080) describes disappointment with other tools, illustrating why keyword hits need review.
+
+[Threads](https://www.threads.com/search?q=bazzly) displayed no results with a sign-in prompt. [Bluesky](https://bsky.app/search?q=bazzly) offered sign-in with no readable match. [LinkedIn](https://www.linkedin.com/search/results/content/?keywords=bazzly) showed company and pricing snippets without extractable post links. [Reddit posts](https://www.reddit.com/search/?q=bazzly&sort=new) returned grouped results that could not reliably be attributed to individual posts. These checks neither establish absence nor add qualifying complaints. The earlier Reddit comment check is separate.
 
 ## Product decision
 
