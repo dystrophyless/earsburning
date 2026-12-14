@@ -4,7 +4,23 @@
 
 **Three Testimonial.to reviewers described limited control over how testimonials look on their own sites.** The strongest consequence in this sample came from a different problem. A paying Senja customer reported exporting their data and cancelling after unanswered support follow-ups. Neither result shows that founders would buy EarsBurning.
 
-## Expand the shortlist by job
+## Updated count after opening the remaining sources
+
+**25 directly attributed reports across 13 targets, four with 1–3 stars.** EmbedSocial accounts for 13, Senja six and Testimonial.to six. Including the contextual ReddFox reply below gives 26. The [follow-up ledger](followup.csv) records the second Edge pass. The original sample below stays frozen so the change can be reproduced.
+
+The clearest substitute is manual publication. A [four-star EmbedSocial reviewer](https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=4#reviews) on November 3, 2025 said their team received too few reviews to justify the cost and decided to upload the best ones manually. This is a decision about volume and cost. It does not identify a viable monthly price. Ask how often the proof changes before treating sync as a reason to subscribe.
+
+| Source | What changed |
+|---|---|
+| G2 four-star filter | Eight cards including one repeat. Three additional reports concern manual substitution, free layout limits and a day-long playlist update delay. Dates and card order identify the reviews. |
+| WordPress | Eight reviews and three support topics across two plugins yielded five reports. The [one-star filter](https://wordpress.org/support/plugin/embedalbum-pro/reviews/?filter=1) identifies the reviewer who uninstalled after finding no controls. The remaining four reviews for this plugin and all three EmbedStories reviews were five-star by elimination from the histograms. One user accepted a link back in exchange for a useful free version. |
+| WordPress support | The [missing menu](https://wordpress.org/support/topic/plugin-not-showing-17/) was intentional according to the plugin author. Count setup confusion. The [two-feed thread](https://wordpress.org/support/topic/multiple-feed-widgets-in-a-page/) contains a request for details and another symptom from the same user. Count one case, resolution unknown. The [Google reviews thread](https://wordpress.org/support/topic/google-reviews-not-showing-2/) describes a save failure, cause unknown. These three topics are included in the five above. They date back years and cannot establish current defects. |
+| Reddit parent posts | The [ReplyAgent reviewer](https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/replyagent_review_pros_cons_after_30_days/) claims a trial, criticises cost and output, and promotes HeyOP in the post and a comment. Keep this one possible report outside both totals. Commercial affiliation is unknown. The comparison author sells Subreddit Signals. |
+| X and Trustpilot | Four X detail pages yielded only the four known posts in the captured results. Reply coverage remains unknown. Six Trustpilot loads returned empty bodies including two locales for ReplyAgent. We could not substantiate the Reddit author's Trustpilot claims. |
+
+This pass deliberately targeted lower ratings and support discussions for EmbedSocial. The larger count cannot rank its reliability against less thoroughly covered products.
+
+## Original screen by job
 
 Start with the [suite comparison](../competitive-analysis.md) and [pricing review](../discovery-pricing-review.md). Include adjacent Reddit tools even where customer evidence is sparse. These are search targets, with overlapping jobs. The grouping describes why we looked. A mention of a tool does not establish that it offers every workflow.
 
@@ -21,6 +37,17 @@ Start with the [suite comparison](../competitive-analysis.md) and [pricing revie
 
 Count a specific limitation or failure described in use, including setup, in a mixed or positive review or an unrated post. Count one source entry once even with several problems. Keep wishes, generic caveats, supplier comparisons, reader objections and unconfirmed use outside. Decisions are judgments. Different URLs may represent the same person. Zero means no qualifying entry in the captured material. Coverage differs sharply by product.
 
+## What a second pass through the replies changed
+
+The original table covers 17 reports with direct attribution. The [reply ledger](replies.csv) adds **one contextually attributed ReddFox case**. The original screen missed it because the product name appears in the parent. The zero for ReddFox above applies only under the stricter attribution rule.
+
+1. A [reader named ReddFox](https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbbw4ir61gg/) and criticised a promotional post. The [direct reply](https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbjrec5nbog/) reports pausing a campaign, finding relevant comments useful and finding the full posts generic. The reply never explicitly names the tool. [Another reply](https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbi4v14xo0y/) from the same account repeats the pause. Count this once. Neither the reason for pausing nor payment is established.
+2. A [Subreddit Signals user](https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o3sg9jv/) reports more opportunities than they can check and still reviews and replies manually. The overall verdict is positive. This is outside the 13 products. It gives no basis to label the unseen leads irrelevant.
+
+For Discover, score finding a thread separately from writing a reply. In a replay, keep the candidate threads fixed and compare how many suitable requests reach the top of the list under a fixed review budget. The ReddFox exchange shows why a poor post alone cannot settle whether finding conversations was useful. Neither exchange establishes demand for paid ranking.
+
+The second pass used the same ten saved thread captures. All 81 comment IDs were distinct, eight also occurred in the search ledger and five repeated earlier text exactly. These checks overlap in principle. The parent field records the Reddit reference when present. A blank means no reference was captured. Exclusions are relative to the shortlist. No new traffic, customer responses or live experiments are implied.
+
 ## What the reports change
 
 - **Showcase.** On [G2](https://www.g2.com/products/testimonial/reviews), g2-1, g2-3 and g2-6 concern design control. All three were invited reviews. Only g2-3 scored 3 or below. Another user reported that setup identified the hosting platform Coda as the business and stopped there without contacting support. A [Product Hunt reviewer](https://www.producthunt.com/products/testimonial/reviews) limited use because of a policy on social iframe tracking. This describes their policy, with no independent tracker audit.
@@ -32,7 +59,7 @@ Count a specific limitation or failure described in use, including setup, in a m
 
 [One author reports spending $70/month on Testimonial.to](https://x.com/thejustinwelsh/status/1482136995375812611). [Another cites price as a reason to display nothing](https://x.com/dagorenouf/status/1838550092455846293) and names both Senja and Testimonial.to. These are historical statements, with no verified transactions, current price check or measured lost revenue. [A Senja user suggests building the display with Claude](https://x.com/adrian_spataru/status/1838685300270289164). Their estimate is untested. A single prompt can generate markup. Keeping it in sync and recovering from failures require additional work. This evidence does not establish demand for that work as a subscription.
 
-## Collection boundaries
+## Original collection boundaries before the follow-up
 
 Browser Use in Edge, public pages only. Follow the exact URLs in the source log. Card IDs use source key and one-based visible order. G2 dates use month/day/year. Ranking may change. No individual score was inferred from a page average or from sentiment.
 
@@ -68,4 +95,29 @@ low = [r for r in reports if r.get('stars') and 1 <= float(r['stars']) <= 3]
 assert Counter(r['product'] for r in reports) == {'EmbedSocial': 5, 'Senja': 6, 'Testimonial.to': 6}
 assert Counter(r['product'] for r in low) == {'EmbedSocial': 1, 'Testimonial.to': 2}
 print(len(reports), len(low))
+
+replies = read('replies')
+def key(row):
+    return row['url'].rstrip('/').split('/')[-1]
+
+assert len(replies) == len(set(map(key, replies))) == 81
+search_ids = set(map(key, social))
+assert all((key(r) in search_ids) == (r['in_search'] == 'yes') for r in replies)
+assert len(search_ids.intersection(map(key, replies))) == 8
+assert Counter(r['thread'] for r in replies) == {
+    s['key']: int(s['result'].split()[0]) for s in sources if s['key'].startswith('thread')
+}
+assert Counter(r['decision'] for r in replies) == {
+    'repeat': 5, 'contextual': 1, 'same case': 1, 'exclude': 74
+}
+case, = [r for r in replies if r['decision'] == 'contextual']
+assert case['parent'] == 't1_19tbbw4ir61gg' and key(case) == '19tbjrec5nbog'
+extra = read('followup')
+assert len(extra) == len({r['key'] for r in extra}) == 32
+new = [r for r in extra if r['decision'] == 'report']
+assert len({(r['url'], r['date']) for r in new}) == len(new) == 8
+assert Counter(r['product'] for r in reports + new) == {'EmbedSocial': 13, 'Senja': 6, 'Testimonial.to': 6}
+low += [r for r in new if r['stars'] and 1 <= float(r['stars']) <= 3]
+assert len(low) == 4
+print('Direct, low, including contextual attribution', len(reports + new), len(low), len(reports + new) + 1)
 ```
