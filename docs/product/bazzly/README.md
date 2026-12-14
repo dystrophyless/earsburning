@@ -151,6 +151,35 @@ print("without disclosed interests", sum(r["commercial_interest"] != "yes" for r
 print("low-rated", sum(r["stars"] in {"1", "2", "3"} for r in used))
 ```
 
+## Extended search on 14 December 2026
+
+[Additional YouTube screen](video-screen.csv) · 16 candidate videos, 60 returned comments including replies, zero additional attributable complaints. This includes adjacent products and founder interviews. Only four entries came from videos with Bazzly in the displayed title. The earlier two videos are excluded.
+
+Search YouTube for `Bazzly reddit`, `Bazzly review` and `Filip Panoski` with limits of 30, 20 and 15 results. Include titles mentioning the product, its founders, Reddit acquisition or related tools. Deduplicate by video ID. To repeat the comment extraction for each saved URL, run the command below and inspect the comments locally. Search rankings and comments can change.
+
+```sh
+yt-dlp --skip-download --no-playlist --write-comments --extractor-args "youtube:max_comments=200,200,100,10" -J "$url"
+```
+
+Screen comment excerpts for problems during use and check the product in context. The [refund request](https://www.youtube.com/watch?v=mRP4lzyv3Ds&lc=UgxTYuJDPltfufODg9x4AaABAg) concerned ReplyAgent. The [Tibo interview](https://www.youtube.com/watch?v=uTVyLYDOd1M) accounted for 45 entries. Discussion of churn and customer acquisition there did not identify a specific Bazzly failure. Excerpts may miss details in longer comments.
+
+```python
+import csv
+with open("video-screen.csv", encoding="utf8") as f:
+    videos = list(csv.DictReader(f))
+ids = {v["url"].split("v=")[1] for v in videos}
+assert len(ids) == len(videos) == 16
+assert ids.isdisjoint({"Ce_wXQ1BJjE", "yrZYlf1WX4g"})
+assert sum(int(v["entries"]) for v in videos) == 60
+```
+
+### Other leads and limits
+
+- Indexed searches included English, Russian, French, German, Spanish, Portuguese and Chinese queries. Follow-ups paired the brand with first-person use, cancellation, credits, bans or expense on Reddit, LinkedIn, Threads and Indie Hackers. Index visibility varies. This does not establish coverage of signed-in discussions.
+- [ReviewNexa](https://reviewnexa.com/bazzly-review/) and [EasyAI](https://easyai.indevs.in/bazzly/) describe the same two proposed pitches to people joking in a thread in nearly identical language. Both place use in December 2024, before the June 2025 founding date on [TrustMRR](https://trustmrr.com/startup/bazzly). ReviewNexa discloses affiliate links. Earlier access is possible but unverified. Keep sarcasm as a potential Discover test case and count zero independent reports from these pages.
+- The [founder's account of cancellations](https://www.indiehackers.com/post/my-exact-distribution-strategy-i-used-to-go-from-0-to-600-mrr-eKNaVd8RJAsjxtXPSRmT) describes interviewing former customers and revising the offer. It provides no individually attributable complaints to add.
+- Browser Use timed out connecting to Edge before a further 16 X searches could run. Six targeted brand replies, founder replies, price and access. Ten split brand mentions by date from May 2025 to December 2026. These remain untested. The four completed queries above retain their original counts.
+
 ## Product decision
 
 Keep Discover under founder control. A relevant thread can still be unsuitable for a product link. The [interviews](../cusdev-synthesis.md) already identified restrictions on links and manual review. Test whether showing community rules and reasons to pass helps founders choose where to answer. The unscored account is a counterexample to assuming poor relevance.
