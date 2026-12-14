@@ -1,6 +1,8 @@
 # What makes a monitoring alert worth opening?
 
-[Senja review audit](remaining.md) · The founder filter adds eleven cards to the earlier Product Hunt screen. Both concrete complaints were already recorded.
+[Combined direct competitor results](synthesis.md) · 84 product observations across 17 targets, nine rated 1–3. Includes five launch pages and Octolens follow-ups.
+
+[Senja review audit](remaining.md) · All 28 Product Hunt cards screened. Both concrete complaints were already recorded.
 
 [Follow-up coverage across 16 products](coverage.md) · Nine more Octolens reviews with team replies, a Testimonial.to refund complaint and remaining source gaps.
 

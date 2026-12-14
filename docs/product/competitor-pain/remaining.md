@@ -1,8 +1,8 @@
 # How much did the Senja founder filter add?
 
-14 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [Page and card decisions](senja.csv) · [Earlier coverage](coverage.md)
+15 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [Page and card decisions](senja.csv) · [Earlier coverage](coverage.md)
 
-**Eleven additional cards, zero additional complaints.** The earlier reviewer reported 15 of 28 Product Hunt reviews. Rechecking the saved Edge pages brought coverage to 26 of 28. The two concrete accounts remain [p1-5 and p1-7](reviews.csv). One paid user exported their data and cancelled after unanswered follow-ups. Another described a slow widget and unreachable support. The second account gives no evidence of cancellation.
+**Thirteen additional cards, zero additional complaints.** The earlier reviewer reported 15 of 28 Product Hunt reviews. The saved pages covered 26 and a new Edge session supplied the final two. The two concrete accounts remain [p1-5 and p1-7](reviews.csv). One paid user exported their data and cancelled after unanswered follow-ups. Another described a slow widget and unreachable support. The second account gives no evidence of cancellation.
 
 ## Decision and remaining gaps
 
@@ -10,11 +10,11 @@ Stop this round with the [existing single-product result](expanded.md). EmbedSoc
 
 For Showcase, compare a static card against an embedded widget on load time and ease of replacement. For Discover and Monitor, [test whether saved conversations survive filter changes](coverage.md) against a spreadsheet. These are proposed tests. The additional cards provide no evidence about lead generation or response speed.
 
-Two attempts to reconnect Browser Use to the owner's Edge timed out before any new page loaded. This audit uses previously captured pages. Two Product Hunt cards and two G2 cards for Senja remain unseen. Additional launch replies, the second StoryProof review, deeper Octolens questions and the three YouTube comment sections in the [discussion ledger](discussions.csv) remain unverified. No failed request counts as a page with zero complaints.
+The [next pass](synthesis.md) covers the remaining founder cards, launch replies and Octolens follow-ups. Two Senja G2 cards remain unseen.
 
 ## Reproduce the count
 
-Read the [default listing](https://www.producthunt.com/products/senja/reviews) and pages 2 and 3. These exposed nine founder reviews and all six other reviews. The [founder filter](https://www.producthunt.com/products/senja/reviews?filter=founder) exposed ten cards. Its first nine matched the founder cards already seen. [Page two](https://www.producthunt.com/products/senja/reviews?filter=founder&page=2) exposed ten more. Compare the opening line of each review across pages and check repeated bodies. Ignore interface labels and view counts. The ledger records the page order and card position at capture. Live rankings can change.
+Read the [default listing](https://www.producthunt.com/products/senja/reviews) and pages 2 and 3. These exposed nine founder reviews and all six other reviews. The [founder filter](https://www.producthunt.com/products/senja/reviews?filter=founder) exposed ten cards. Its first nine matched the founder cards already seen. [Page two](https://www.producthunt.com/products/senja/reviews?filter=founder&page=2) exposed ten more. [Page three](https://www.producthunt.com/products/senja/reviews?filter=founder&page=3) added the final two. Compare the opening line of each review across pages and check repeated bodies. Ignore interface labels and view counts. The ledger records the page order and card position at capture. Live rankings can change.
 
 Use one ID per distinct visible review. A repeat carries the original ID. Exclude a card when its visible text describes no concrete problem with the product. For example, card 22 endorses Framer without describing a failure. Card 23 mentions having few reviews without attributing that to Senja. A positive rating alone would never exclude a concrete issue. No stars were inferred. A card can be truncated and a reviewer can write more than one card.
 
@@ -29,17 +29,17 @@ def read(name):
         return list(csv.DictReader(f))
 
 rows = read("senja")
-assert len(rows) == len({(r["url"], r["position"]) for r in rows}) == 35
-assert Counter(r["page"] for r in rows) == {"1":9, "2":3, "3":3, "4":10, "5":10}
+assert len(rows) == len({(r["url"], r["position"]) for r in rows}) == 37
+assert Counter(r["page"] for r in rows) == {"1":9, "2":3, "3":3, "4":10, "5":10, "6":2}
 prior = {r["id"] for r in rows if int(r["page"]) <= 3}
 seen = set()
 for r in rows:
     assert (r["decision"] == "repeat") == (r["id"] in seen)
     seen.add(r["id"])
-assert (len(prior), len(seen - prior), 28 - len(seen)) == (15, 11, 2)
+assert (len(prior), len(seen - prior), 28 - len(seen)) == (15, 13, 0)
 cases = {r["card"] for r in read("reviews") if r["product"] == "Senja"
          and "producthunt.com" in r["url"] and r["decision"] == "report"}
 assert cases == {"p1-5", "p1-7"}
-assert Counter(r["decision"] for r in rows) == {"repeat":9, "exclude":24, "p1-5":1, "p1-7":1}
+assert Counter(r["decision"] for r in rows) == {"repeat":9, "exclude":26, "p1-5":1, "p1-7":1}
 print("Senja Product Hunt", len(seen), "distinct cards,", len(cases), "prior reports")
 ```
