@@ -1,5 +1,7 @@
 # What makes a monitoring alert worth opening?
 
+[Direct competitor follow-up](direct.md) · Separate screen of F5Bot, Octolens, Syften and ReddLeads across reviews, posts and replies. Its broader inclusion rule keeps it outside the sample below.
+
 14 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [20 products](competitors.md) · [Frozen sampling rules](https://github.com/dystrophyless/earsburning/commit/7366cb13ed8277e07eecd22ada12294f76b02d1c) · [Review ledger](screen.csv)
 
 **Test whether founders can reject irrelevant matches faster without missing good requests.** Four reviewers across four products describe ambiguous or noisy results. Only one of those four reports is dated 2026. This signal merits a test alongside the [interview evidence](../cusdev-synthesis.md). It does not justify developing a $19 subscription.
