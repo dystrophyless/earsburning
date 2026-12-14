@@ -1,0 +1,135 @@
+platform,id,date,stars,source,primary,job,note
+G2,45664,5/30/2015,0,Organic,X,-,Outside rating range
+G2,468626,11/15/2017,0,Organic,X,-,Outside rating range
+G2,10949938,3/17/2025,0,Organic,X,-,Outside rating range
+G2,9403153,3/8/2024,0,Organic,X,-,Outside rating range
+G2,10836137,2/13/2025,0,Organic,X,-,Outside rating range
+G2,10318564,9/29/2024,0,Seller invite,X,-,Outside rating range
+G2,8060853,5/10/2023,0,Organic,X,-,Outside rating range
+G2,10360969,10/11/2024,0,Organic,X,-,Outside rating range
+G2,11952502,11/13/2025,0,Seller invite,X,-,Outside rating range
+G2,12175943,1/5/2026,0,Seller invite,X,-,Outside rating range
+G2,4365644,8/30/2020,0,Organic,X,-,Outside rating range
+G2,7025136,8/23/2022,0,G2 invite on behalf of seller,X,-,Outside rating range
+G2,6953159,8/8/2022,0,Organic,X,-,Outside rating range
+G2,7082778,9/8/2022,0,Organic,X,-,Outside rating range
+G2,5325415,2/8/2022,0,Organic,X,-,Outside rating range
+G2,6659354,5/24/2022,0,G2 invite on behalf of seller,X,-,Outside rating range
+G2,3209747,9/16/2019,0,Seller invite,X,-,Outside rating range
+G2,13152245,7/23/2026,0,Seller invite,X,-,Outside rating range
+G2,13104776,10/23/2026,1,Seller invite,C,-,Usable features too limited for price
+G2,11960191,11/14/2025,1,Seller invite,U,-,Hard to find internal case notes
+G2,12303840,2/3/2026,0,Seller invite,X,-,Outside rating range
+G2,11960317,11/14/2025,1,Organic,U,-,Must switch cases to reconstruct conversation order
+G2,11912330,11/4/2025,0.5,Seller invite,X,-,Outside rating range
+G2,9422762,8/11/2025,0.5,Seller invite,X,-,Outside rating range
+G2,13849070,10/23/2026,1.5,Seller invite,P,-,Story editing and music restrictions
+G2,13106505,7/14/2026,1.5,Seller invite,U,-,Workflow and tag structure do not fit team processes
+G2,13916956,10/30/2026,2,Seller invite,S,M,No account manager and incomplete use of listening after testing
+G2,13846919,10/23/2026,2,Seller invite,P,-,External calendar approvals require manual scheduling
+G2,11690065,4/15/2026,1.5,Seller invite,X,-,Prospective affordability issue for future business
+G2,6637366,7/16/2026,1.5,Seller invite,S,-,Loss of dedicated support
+G2,13183854,7/29/2026,2,Seller invite,R,-,Must search posts by date to find analytics
+G2,13152491,7/23/2026,2,Seller invite,R,-,Reported metrics appear inflated
+G2,13152346,7/23/2026,1.5,Seller invite,P,-,Image upload requires resizing workaround
+G2,13860932,10/26/2026,2,Seller invite,P,-,Cannot schedule Facebook stories
+G2,11173799,10/30/2026,2.5,Seller invite,X,-,Renewal sales pressure
+G2,13917052,10/30/2026,3,Seller invite,L,M,Manual searches to check client mentions over coverage concerns
+G2,11173908,10/24/2026,2.5,Seller invite,X,-,General competitor comparison without a specific listening failure
+G2,13848114,10/23/2026,3,Seller invite,U,-,Weak contrast obscures draft sections
+G2,13847224,10/23/2026,3,Seller invite,P,-,Missing posts require rework
+G2,11574307,7/23/2026,3,Seller invite,P,-,Repeated reconnections led to abandoning Twitter integration
+G2,11909776,7/14/2026,2.5,Seller invite,R,-,Reports load slowly
+G2,13847047,10/23/2026,3,Seller invite,P,-,Cannot add Facebook crossposters
+G2,13922205,10/30/2026,2.5,Seller invite,P,-,Deletes drafts individually across locations
+G2,13847789,10/23/2026,2.5,Seller invite,P,-,Must reselect profile while using its own calendar
+G2,6939965,8/4/2022,0.5,Organic,X,-,Outside rating range
+G2,657672,3/28/2018,1,G2 invite,U,-,Individual tweet tagging and excessive clicks
+G2,3124970,9/3/2019,1,Seller invite,P,-,Manual override for LinkedIn images
+G2,3034148,8/22/2019,1,Organic,C,-,Tag limits require extra spend
+G2,7753978,2/23/2023,1,Seller invite,X,-,Tentative preference about update frequency
+G2,9774569,6/11/2024,0.5,Seller invite,X,-,Outside rating range
+G2,11872114,10/28/2025,1.5,Seller invite,R,-,Agency stopped using reports over metric discrepancies
+G2,10415447,10/28/2024,2,Organic,S,-,Tickets closed before resolution
+G2,11174146,5/15/2025,2,Seller invite,X,-,No specific publishing failure described
+G2,12302714,2/3/2026,2,Seller invite,R,-,Figures differ from Meta
+G2,5128688,11/16/2021,2.5,G2 invite,R,M,No custom metrics and extra cost for listening
+G2,7403034,11/21/2022,2.5,Seller invite,C,-,Poor value compared with separate analytics and publishing tools
+G2,3710528,11/20/2019,1,G2 invite,X,-,Vague price and ease comparison
+G2,13847204,10/23/2026,1.5,Seller invite,X,-,Feature wish without example of actual use
+G2,373171,8/21/2017,2,Seller invite,R,-,Disconnections make analytics unusable
+G2,3101266,8/30/2019,2,Seller invite,P,-,Unresolved client tagging failure
+G2,8478736,8/15/2023,2.5,Organic Review from User Profile,C,-,Less publishing capability for price than alternatives
+G2,3098856,8/29/2019,2.5,Seller invite,U,-,Cannot reply with personal Twitter handle in thread
+G2,13108806,7/14/2026,2,Seller invite,X,-,General price objection
+G2,7416542,11/23/2022,3,Organic,U,-,Images and videos sometimes fail to load
+G2,6657938,5/31/2022,3,G2 invite on behalf of seller,P,-,Twitter publishing adds unwanted attribution
+G2,12428966,3/2/2026,3,Organic,U,-,Inbox latency slows engagement
+G2,133520,5/23/2016,3.5,Seller invite,X,-,Outside rating range
+G2,5228521,6/27/2022,3.5,G2 invite,X,-,Outside rating range
+G2,7698112,2/9/2023,3.5,Seller invite,X,-,Outside rating range
+G2,14484,6/26/2013,3.5,Organic,X,-,Outside rating range
+G2,9645694,5/13/2024,3.5,Seller invite,X,-,Outside rating range
+G2,12096885,12/16/2025,3.5,Organic,X,-,Outside rating range
+G2,8969253,12/5/2023,0.5,Organic,X,-,Outside rating range
+G2,674419,4/13/2018,1,G2 invite,C,-,Full seat price even for partial use
+G2,9122338,1/17/2024,1.5,Organic,S,-,Slow response to open tickets
+G2,7741081,2/21/2023,1.5,G2 invite,P,-,Missing client posts forced extensive rework
+G2,3103949,8/30/2019,1,Seller invite,S,-,Support sent articles without resolving issue
+G2,5273380,1/14/2022,1,G2 invite,X,-,General objections to pricing and analytics
+G2,11917361,2/3/2026,1.5,Seller invite,R,-,Profile integration leaves metrics missing
+G2,8674539,3/31/2025,1.5,Seller invite,U,-,Switched after difficulty restoring connections
+G2,8674425,9/28/2023,2,Seller invite,P,-,Inconsistent tagging and account restrictions
+G2,10919368,3/6/2025,2.5,Seller invite,U,-,Must open native platform to act on content
+G2,11954121,11/13/2025,2.5,Seller invite,X,-,General comparison for small organizations
+G2,11950138,11/12/2025,2.5,Seller invite,P,-,Uses Instagram directly for creative work
+G2,7854060,3/21/2023,2.5,Seller invite,X,-,Unspecified onboarding dissatisfaction
+G2,11747050,9/30/2025,2.5,Seller invite,P,-,Returns to native app when published format is poor
+G2,13050756,7/2/2026,2.5,Seller invite,R,-,Meta engagement figures differ
+G2,11909829,11/4/2025,2,Seller invite,C,-,Multiple login costs undermine value
+G2,11748910,9/30/2025,2.5,Seller invite,R,-,Manual report preparation
+G2,6637610,5/19/2022,3,G2 invite on behalf of seller,P,-,Dashboard shows publication despite failed delivery
+G2,9141267,1/23/2024,3,Seller invite,U,-,Accounts disconnect and need resubscription
+G2,601060,1/30/2018,3,G2 invite,U,-,Instagram mobile reminders persist
+G2,11495204,8/5/2025,3,Seller invite,C,-,Photo repository requires add-on
+G2,11909354,10/23/2026,3,Seller invite,P,-,Ten-image limit below native allowance
+G2,11689523,9/16/2025,3,Seller invite,C,-,Previously included services now gated
+G2,4134197,2/29/2020,0.5,Organic,X,-,Outside rating range
+G2,9899112,7/17/2024,1.5,Seller invite,P,-,Four days unable to publish before fix
+G2,11429186,7/24/2025,2,Seller invite,L,M,X coverage delayed and impression ranking unhelpful
+G2,7636026,1/25/2023,2.5,Seller invite,S,M,Unanswered requests and difficult listening navigation
+G2,13847306,10/23/2026,2.5,Seller invite,X,-,Unclear helpdesk integration impact
+G2,722439,5/28/2018,3,G2 invite,P,-,Instagram scheduling still requires native steps
+G2,4306367,7/17/2020,3,G2 invite,P,-,Cannot edit after publication
+G2,4016719,1/14/2020,3,Seller invite,U,M,Calendar requires refresh and share of voice costs extra
+G2,10591426,12/2/2024,3,Seller invite,U,-,Slow page loading
+G2,9459599,3/21/2024,1,Seller invite,X,-,Time loss without specific failure
+G2,7467650,12/6/2022,2,Seller invite,P,-,LinkedIn tagging limitation
+G2,271592,4/19/2017,2.5,G2 invite,U,-,Confusing layout and organization
+G2,3660855,11/14/2019,2.5,Organic,R,-,Basic plan limits reporting
+G2,7430388,11/27/2022,2.5,Seller invite,P,-,Calendar publication requires copying a post
+Capterra,C1,2026-12-14,5.0,unknown,X,-,Above three
+Capterra,C2,2026-12-05,4.5,unknown,X,-,Above three
+Capterra,C3,2026-12-03,5.0,unknown,X,-,Above three
+Capterra,C4,2026-11-25,2.5,unknown,U,-,Manual setup effort and reviews outside unified inbox
+Capterra,C5,2026-11-19,4.5,unknown,X,-,Above three
+Capterra,C6,2026-11-18,4.5,unknown,X,-,Above three
+Capterra,C7,2026-11-18,4.0,unknown,X,-,Above three
+Capterra,C8,2026-11-13,3.5,unknown,X,-,Above three
+Capterra,C9,2026-11-12,4.0,unknown,X,-,Above three
+Capterra,C10,2026-11-11,4.5,unknown,X,-,Above three
+Capterra,C11,2026-12-12,3.5,unknown,X,-,Locked summary above three
+Capterra,C12,2026-12-10,4.5,unknown,X,-,Locked summary above three
+Capterra,C13,2026-12-05,4.5,unknown,X,-,Locked summary above three
+Capterra,C14,2026-12-01,4.5,unknown,X,-,Locked summary above three
+Capterra,C15,2026-11-30,4.0,unknown,X,-,Locked summary above three
+Capterra,C16,2026-11-28,4.5,unknown,X,-,Locked summary above three
+Capterra,C17,2026-11-26,5.0,unknown,X,-,Locked summary above three
+Capterra,C18,2026-11-24,5.0,unknown,X,-,Locked summary above three
+Capterra,C19,2026-11-23,4.5,unknown,X,-,Locked summary above three
+Capterra,C20,2026-11-21,5.0,unknown,X,-,Locked summary above three
+Capterra,C21,2026-11-21,5.0,unknown,X,-,Locked summary above three
+Capterra,C22,2026-11-17,4.5,unknown,X,-,Locked summary above three
+Capterra,C23,2026-11-17,4.5,unknown,X,-,Locked summary above three
+Capterra,C24,2026-11-13,3.5,unknown,X,-,Locked summary above three
+Capterra,C25,2026-11-10,4.5,unknown,X,-,Above three
