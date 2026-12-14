@@ -1,0 +1,20 @@
+view,url,cards_in_order
+V1,"https://www.g2.com/products/sprout-social/reviews?order=lowest_rated#reviews",45664 468626 10949938 9403153 10836137 10318564 8060853 10360969 11952502 12175943
+V2,"https://www.g2.com/products/sprout-social/reviews?order=lowest_rated&page=2#reviews",4365644 7025136 6953159 7082778 8060853 5325415 6659354 468626 45664 3209747
+V3,"https://www.g2.com/products/sprout-social/reviews?filters%5Bnps_score%5D%5B%5D=1#reviews",13152245 13104776 11952502 11960191 12303840 11960317 12175943 11912330 10836137 9422762
+V4,"https://www.g2.com/products/sprout-social/reviews?filters%5Bnps_score%5D%5B%5D=2#reviews",13849070 13106505 13916956 13846919 11690065 6637366 13183854 13152491 13152346 13860932
+V5,"https://www.g2.com/products/sprout-social/reviews?filters%5Bnps_score%5D%5B%5D=3#reviews",11173799 13917052 11173908 13848114 13847224 11574307 11909776 13847047 13922205 13847789
+V6,"https://www.g2.com/products/sprout-social/reviews?filters%5Bcompany_segment%5D%5B%5D=179&order=lowest_rated#reviews",4365644 7025136 6953159 7082778 8060853 5325415 6659354 3209747 9403153 10318564
+V7,"https://www.g2.com/products/sprout-social/reviews?filters%5Bcompany_segment%5D%5B%5D=180&order=lowest_rated#reviews",45664 468626 10949938 12175943 9422762 6939965 657672 3124970 3034148 7753978
+V8,"https://www.g2.com/products/sprout-social/reviews?filters%5Bcompany_segment%5D%5B%5D=181&order=lowest_rated#reviews",9774569 11872114 13106505 13152346 10415447 11174146 12302714 13183854 5128688 7403034
+V9,"https://www.g2.com/products/sprout-social/reviews?filters%5Bregion%5D%5B%5D=Europe&order=lowest_rated#reviews",6953159 10949938 11952502 3710528 3034148 13847204 373171 3101266 8478736 3098856
+V10,"https://www.g2.com/products/sprout-social/reviews?filters%5Bregion%5D%5B%5D=Asia&order=lowest_rated#reviews",13108806 7416542 6657938 12428966 133520 5228521 7698112 14484 9645694 12096885
+V11,"https://www.g2.com/products/sprout-social/reviews?filters%5Bregion%5D%5B%5D=North%20America&order=lowest_rated#reviews",7025136 8060853 6659354 45664 3209747 9403153 10318564 12175943 10836137 12303840
+V12,"https://www.g2.com/products/sprout-social/reviews?filters%5Brole%5D%5B%5D=7&order=lowest_rated#reviews",468626 7082778 6953159 8969253 11912330 674419 9122338 11690065 7741081 13847204
+V13,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=333&order=lowest_rated#reviews",9403153 4365644 9774569 11912330 674419 3103949 5273380 13104776 9122338 11917361
+V14,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=346&order=lowest_rated#reviews",6939965 8674539 8674425 10919368 11954121 11950138 7854060 11747050 5128688 13050756
+V15,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=305&order=lowest_rated#reviews",6659354 11909829 13183854 11748910 6637610 9141267 601060 11495204 11909354 11689523
+V16,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=313&order=lowest_rated#reviews",4134197 9899112 11429186 7636026 3098856 13847306 722439 4306367 4016719 10591426
+V17,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=292&order=lowest_rated#reviews",45664 7025136 12303840 9459599 7467650 271592 11909776 3660855 7430388 7403034
+V18,"https://www.g2.com/products/sprout-social/reviews?filters%5Bindustry%5D%5B%5D=not(333,346,305,313,292)&order=lowest_rated#reviews",468626 10949938 10836137 10318564 8060853 10360969 11952502 12175943 7082778 5325415
+V19,"https://www.capterra.com/p/121447/Sprout-Social/reviews/",C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 C17 C18 C19 C20 C21 C22 C23 C24 C25
