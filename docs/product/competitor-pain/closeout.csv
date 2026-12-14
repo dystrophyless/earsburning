@@ -1,0 +1,14 @@
+source,url,result,cards_in_order
+gl1,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=1#reviews,Visible cards,g0-3
+gl2,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=2#reviews,No review cards under filter,
+gl3,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=3#reviews,No review cards under filter,
+gold,https://www.g2.com/products/embedsocial/reviews?order=lowest_rated#reviews,Visible cards,g0-3 gf04-4 gf04-8 gf04-3 gf04-2 g0-2 gf04-5 gf04-7 gf04-6 gold-10
+gdate,https://www.g2.com/products/embedsocial/reviews?order=most_recent#reviews,Visible cards,g0-2 g0-1 g0-3 g0-6 g0-4 g0-9 gdate-7 gdate-8 g0-7 g0-8
+gd2,https://www.g2.com/products/embedsocial/reviews?order=most_recent&page=2#reviews,Visible cards,g0-2 g0-1 g0-3 g0-6 g0-4 g0-9 gdate-7 gdate-8 g0-7 g0-8
+gclick,https://www.g2.com/products/embedsocial/reviews?order=most_recent#reviews,Click 2 after sorting by most recent,g0-2 g0-1 g0-3 g0-6 g0-4 g0-9 gdate-7 gdate-8 g0-7 g0-8
+tr,https://www.trustradius.com/products/embedsocial/reviews,0 reviews,
+cat0,https://www.capterra.com/p/166495/EmbedSocial/,No product reviews visible. Comparison subratings 0.0 (0),
+catRev0,https://www.capterra.com/p/166495/EmbedSocial/reviews/,Verification page,
+getlong,https://www.getapp.com/customer-service-support-software/a/embedsocial/,Too many redirects,
+catRev1,https://www.getapp.com/customer-service-support-software/a/embedsocial/reviews/,No usable body,
+getuk,https://www.getapp.co.uk/software/2061377/embedsocial,0 reviews in UK view,
