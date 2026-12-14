@@ -1,6 +1,6 @@
 # What makes a monitoring alert worth opening?
 
-[Combined direct competitor results](synthesis.md) · 84 product observations across 17 targets, nine rated 1–3. Includes five launch pages and Octolens follow-ups.
+[Combined direct competitor results](synthesis.md) · Six of 17 targets supplied 84 observations, nine rated 1–3. Removing flagged sources across the full screen leaves 63 observations, six rated 1–3. The single-competitor requirement remains open.
 
 [Senja review audit](remaining.md) · All 28 Product Hunt cards screened. Both concrete complaints were already recorded.
 
