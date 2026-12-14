@@ -8,7 +8,7 @@
 
 - [Trustpilot, one star, 6 November](https://www.trustpilot.com/reviews/6aedef7862349356c528a8be). A reviewer reported that Reddit automatically removed submissions linking to their product and they could not resolve it. Count once. The report cannot establish a domain ban, who caused the removals or whether Bazzly recommended the posts.
 - [Trustpilot, four stars, 6 November](https://www.trustpilot.com/reviews/6aedbcbcaa28a7454a2146ca). One reviewer found activation of the Claude connection slow and difficult. [Another reviewer](https://www.trustpilot.com/reviews/6aee38ddad4e35de56027bc1) described easy URL-based setup. These are different tasks. Neither review passes the rating cutoff.
-- [Reddit, reported 30-day trial of the product](https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/). The author liked the relevance of suggested threads but objected to cost, credit consumption and account quality. The update promotes another provider and the author repeated it in a comment. Treat as one unscored account with uncertain incentives. Even allowing it would yield two accounts, not four complaints.
+- [Reddit, reported 30-day trial of the product](https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/). The author liked the relevance of suggested threads but objected to cost, credit consumption and account quality. The update promotes another provider and the author repeated it in a comment. Treat as one unscored account with uncertain incentives.
 - [Published credit rules](https://www.bazzly.ai/help/credits-plans-and-billing) describe 170 monthly credits and ten per comment through a supplied account. That allows 17 such comments before other spending, refunds or top-ups. It explains a possible constraint. It does not verify usage, the author's experience or the price someone would pay for search alone.
 
 ## Source coverage
@@ -70,6 +70,16 @@ The follow-up looked for reports missing from indexed review sites. The counts a
 For the two YouTube videos, retrieve public comments including replies without login. The interview returned 45 entries and the product demo four. Screen wording for experience, cost, cancellation, credit use, bans and delivery problems. Inspect the linked comments in context. These are entries including replies, not 49 customers. A question, speculation, promotional reply or repetition is not another customer report. No names or comment bodies are retained.
 
 The first-person Reddit and YouTube accounts both mention price. They may describe different feature needs. Neither establishes a price ceiling for discovery. Keep both outside the rated sample. The YouTube claim merits a direct comparison against an owner-built workflow before assuming that customers need a managed product.
+
+## Browser follow-up · 14 December 2026
+
+Browser Use opened the public pages in Microsoft Edge. On the [Chrome Web Store Reviews tab](https://chromewebstore.google.com/detail/bazzly/bieangklfflppeihnbhoeclmlldnondb/reviews?hl=en), select All reviews and switch Language from English to All languages. The page showed 386 users, four ratings averaging 5.0 and no written reviews. The earlier extension snapshot and this one refer to the same listing. The [G2 product page](https://www.g2.com/products/bazzly/reviews) loaded, but the captured text did not establish a current review count.
+
+[Reddit comment search for Bazzly](https://www.reddit.com/search/?q=bazzly&type=comments) surfaced a [7 December reply](https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/19trs24jm63wg/) in the existing 30-day review thread. The full discussion was also available in an indexed copy. This is a separate report from the original post and its repeated update.
+
+The commenter reports paying $199 and finding nine of 17 comments still visible, with no replacements after the subscription ended. The commenter also discloses running a similar business and promotes a competing service. Neither the payment nor the placement history could be verified. Exclude the secondhand story about another customer. The [published policy](https://www.bazzly.ai/pricing) describes conditional credit returns for removals within 48 hours. The timing and community rules are unknown, so this report cannot establish a policy breach or a typical removal rate.
+
+Another [Reddit commenter](https://www.reddit.com/r/SaaS/comments/1u5ivq4/looking_for_a_reddit_tool/orsm1mw/) described saving manual search time. That is a counterexample to assuming the search itself was the problem. Neither comment carries a star rating. The qualifying total stays at one. For a delivery comparison, record initial publication and continued visibility at a fixed follow-up separately.
 
 ## Product decision
 
