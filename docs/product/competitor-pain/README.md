@@ -1,5 +1,7 @@
 # What makes a monitoring alert worth opening?
 
+[Follow-up coverage across 16 products](coverage.md) · Nine more Octolens reviews with team replies, a Testimonial.to refund complaint and remaining source gaps.
+
 [Thirteen more alternatives](expanded.md) · Discover, Monitor and Showcase, with separate review and social search decisions.
 
 [Direct competitor follow-up](direct.md) · Separate screen of F5Bot, Octolens, Syften and ReddLeads across reviews, posts and replies. Its broader inclusion rule keeps it outside the sample below.
