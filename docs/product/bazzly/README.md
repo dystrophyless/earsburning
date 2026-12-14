@@ -2,7 +2,7 @@
 
 14 December 2026 · [Issue #19](https://github.com/dystrophyless/earsburning/issues/19) · [Track A selection](../competitive-analysis.md) · [Review ledger](trustpilot.csv)
 
-**Five reports of problems during use, including one low-star review.** [The broader screen](#counting-complaints-by-experience) also records three prospective objections. The gaps to 100 are 95 and 99 respectively. The [TrustMRR product](https://trustmrr.com/startup/bazzly) sells Reddit acquisition services. We found problems with promotion delivery but no repeated complaint about finding relevant buyers.
+**Eight reports of problems during use, including one low-star review.** The shortfall is 92 by experience or 99 under the low-star rule. [Three prospective objections](#counting-complaints-by-experience) are separate. Two users of this [TrustMRR product](https://trustmrr.com/startup/bazzly) independently described irrelevant matches, one for suggested posts and one for competitor mentions.
 
 ## What the accounts actually say
 
@@ -112,7 +112,7 @@ Inspect up to 13 rendered views per query, stopping on no new links. Screen visi
 
 A star filter misses real friction. This supplementary screen accepts an explicit adverse experience attributed to Bazzly in a public post, even within a favorable review. Preserve the platform rating when available. One account of use counts once, regardless of the number of problems mentioned. Collapse reposts, repeated updates and obvious copies. Keep prospects separate. The rows identify distinct reports, not verified identities or verified purchases.
 
-[Evidence ledger](experience.csv) · Five experience reports, including the one-star review, the mixed four-star review and three unrated reports. Two Reddit accounts have visible competing interests. Removing both leaves three reports. There are also three prospective objections. The same X observations appear in the earlier search ledger and contribute only once here.
+[Evidence ledger](experience.csv) · Eight experience reports, including the one-star review, the mixed four-star review and six unrated reports. Two Reddit accounts have visible competing interests. Removing both leaves six reports. There are also three prospective objections. Repeated X observations contribute only once.
 
 | Issue | Reports from use | What to take from it |
 | --- | ---: | --- |
@@ -120,8 +120,9 @@ A star filter misses real friction. This supplementary screen accepts an explici
 | Delivery | 2 | Link removal and disappearing placements have different possible causes. Check survival separately from initial delivery. |
 | Account quality | 2 | Both sources promote alternatives. This signal disappears if we remove those sources. |
 | Setup, credit consumption, replacement | 1 each | Distinguish activation friction from operating expense and recourse after failure. |
+| Recommendation relevance, monitoring, suspension | 1 each | Separate product fit, ambiguous names and account risk. |
 
-The counts overlap. No source here demonstrates that founders would pay for a shortlist. Among the five reports the repeat objections concern the economics and delivery of promotion. The narrow course interpretation still yields one qualifying low-star report. Even the broader experience screen falls 95 short of 100.
+The counts overlap. No source here demonstrates that founders would pay for a shortlist. Price and delivery recur. The two matching problems concern different workflows and do not establish a failure rate for either.
 
 ### Follow-up X queries
 
@@ -178,10 +179,33 @@ assert sum(int(v["entries"]) for v in videos) == 60
 - Indexed searches included English, Russian, French, German, Spanish, Portuguese and Chinese queries. Follow-ups paired the brand with first-person use, cancellation, credits, bans or expense on Reddit, LinkedIn, Threads and Indie Hackers. Index visibility varies. This does not establish coverage of signed-in discussions.
 - [ReviewNexa](https://reviewnexa.com/bazzly-review/) and [EasyAI](https://easyai.indevs.in/bazzly/) describe the same two proposed pitches to people joking in a thread in nearly identical language. Both place use in December 2024, before the June 2025 founding date on [TrustMRR](https://trustmrr.com/startup/bazzly). ReviewNexa discloses affiliate links. Earlier access is possible but unverified. Keep sarcasm as a potential Discover test case and count zero independent reports from these pages.
 - The [founder's account of cancellations](https://www.indiehackers.com/post/my-exact-distribution-strategy-i-used-to-go-from-0-to-600-mrr-eKNaVd8RJAsjxtXPSRmT) describes interviewing former customers and revising the offer. It provides no individually attributable complaints to add.
-- Browser Use timed out connecting to Edge before a further 16 X searches could run. Six targeted brand replies, founder replies, price and access. Ten split brand mentions by date from May 2025 to December 2026. These remain untested. The four completed queries above retain their original counts.
+
+### X Latest retry in Edge
+
+After a connection timeout, Browser Use completed [16 searches](x-latest.csv) on 14 December. Six targeted replies, mentions, price and access. Ten used date ranges. Paste each query into X Latest, wait five seconds and inspect up to 14 views, scrolling about 1.65 viewport heights each time. Stop after three or more views when no new status appears. Count visible posts with text and a timestamp link once per query. The 140 hits reduced to 115 status IDs. These include unrelated matches, promotion and repeat authors. Search ranking, collapsed text and limited scrolling constrain coverage.
+
+- [Discover](https://x.com/YassineZaanouni/status/2132473031557886455). A user found recommendations poorly matched to the product and suspected keyword matching. [Another user](https://x.com/charleswaswung/status/1977721928782668267) reported time savings and better targeting. Neither establishes how ranking works.
+- [Monitor](https://x.com/bduffez/status/2093332167288136187). A competitor name was also an ordinary word. Unrelated matches made the user distrust the alerts. This is evidence about competitor tracking. Transfer to own-brand monitoring is a hypothesis.
+- [Account risk](https://x.com/xdylan/status/2102427977770471786). A user attributed a Reddit suspension within a week to Bazzly. The cause is unverified. A [question about pre-existing bans](https://x.com/AshBrownEmpiraa/status/2083318014074851457) does not describe the same experience and is excluded.
+
+Opened seven status pages directly, including the three reports above. The [earlier truncated positive review](https://x.com/ayushtweetshere/status/2079816750645063811) actually describes a deleted comment and a credit refund. The author welcomed the remedy and expressed no dissatisfaction. Track this as a resolved incident outside the eight complaints. Including resolved incidents gives nine accounts of problems and three delivery incidents. [Learning difficulties](https://x.com/ThePresellsGuy/status/2108622808540668272) concerned Squad. The same author [recommended Bazzly](https://x.com/ThePresellsGuy/status/2093405954859761989). [Unspecified private criticism](https://x.com/pawelkarniej/status/2082772167066808816) provided no identifiable product failure.
+
+```python
+import csv
+with open("x-latest.csv", encoding="utf8") as f:
+    searches = list(csv.DictReader(f))
+hits = [s for row in searches for s in row["status_ids"].split("|")]
+assert len({r["query"] for r in searches}) == 16
+assert all(s.isdigit() for s in hits)
+assert (len(hits), len(set(hits))) == (140, 115)
+with open("experience.csv", encoding="utf8") as f:
+    reports = [r for r in csv.DictReader(f) if r["stage"] == "experience"]
+assert len(reports) == 8
+assert sum(r["source"].split("/")[-1] in set(hits) for r in reports) == 3
+```
 
 ## Product decision
 
 Keep Discover under founder control. A relevant thread can still be unsuitable for a product link. The [interviews](../cusdev-synthesis.md) already identified restrictions on links and manual review. Test whether showing community rules and reasons to pass helps founders choose where to answer. The unscored account is a counterexample to assuming poor relevance.
 
-No direct complaint here establishes a Monitor or Showcase gap. No observed demand for a paid EarsBurning subscription follows. For Part 1.4, leave the Bazzly method open and prioritize a five-founder concierge test and a priced test with real friction. Neither was run here.
+For Discover, compare posts sharing a keyword but requiring different products. For Monitor, compare mentions of a company with ordinary uses of its name. Check whether filtering removes false positives while retaining real opportunities. Neither test has run. No direct complaint here establishes a Showcase gap or demand for a paid EarsBurning subscription. Leave the Part 1.4 complaint target open.
