@@ -30,6 +30,28 @@ These are product observations across the [four](direct.md) and [thirteen](expan
 
 Keep the contextual ReddFox reply, Bazzly, Hootsuite and the 102-review sample separate. No direct product meets the single-competitor threshold. For a product test, preserve saved conversations across filter changes and measure how often people actually reuse a relevant testimonial in a reply. No such test was run here.
 
+## Audit across all targets
+
+**63 observations remain, including six low ratings.** Starting from the partial sensitivity check of 74, remove eleven more reviews marked as G2 invitations across all files. Three concern Senja, seven Testimonial.to and one EmbedSocial. The six remaining low ratings are four Octolens and two EmbedSocial cards. Unknown sourcing stays in the sample. This checks recorded flags only. It cannot establish independent authorship. The 63 here have no connection to the 63 Trustpilot reviews left after removing Sprout Social from the original sample.
+
+The two July 30 cards show different reviewer profiles in the saved G2 listing. The refund account describes a small IT services business and the styling account an industrial automation enterprise. They also differ in title and text. Keep two cards without claiming two verified individuals. Both drop out under the invitation rule.
+
+**The single-competitor method in Part 1.4 remains unfulfilled for these products.** In the separate [Trustpilot ledger](screen.csv), Sprout Social contributes 39 in the frozen sample. Across all five pages, 61 survive the original exclusions, including six sales contacts. Removing those leaves 55, of which 35 concern billing or terms and only one explicitly concerns listening. These overlapping counts cannot be added. Even 55 would leave a gap of 45 for this adjacent suite. Its eligibility as the chosen competitor is unestablished.
+
+## What the nine low ratings actually cover
+
+Group by the main obstacle for this comparison only. One card can mention several issues.
+
+| Primary obstacle | Cards | What the reviewer experienced |
+|---|---|---|
+| Finding suitable discussions | [Octolens 327466, 327430, 327252 and 325215](direct.csv) | Regional and source gaps, keyword limits, rapid credit use and matches without buying intent. All four concern a 2024 AppSumo deal. |
+| Publishing proof | [g0-3, g2-3 and g2-5](reviews.csv), [wpd0](followup.csv) | Template editing, brand styling, incorrect site detection and missing plugin controls. The last reviewer uninstalled. |
+| Billing and support | [refund](supplement.csv) | A buyer reported unanswered emails after cancellation. The refund outcome is unknown. |
+
+Only one vendor supplies all four low ratings about finding discussions. None of those four establishes how often a better match would lead to a sale. For example, 325215 describes people with complaints who lacked buying intent. Count that as a reason to check intent separately from negative sentiment. The four publishing cases span two vendors. Neither group tells us what a founder would pay for EarsBurning.
+
+The [supplement](supplement.csv) transcribes four previously counted observations from [the pagination check](expanded.md) and [the Showcase follow-up](coverage.md). On G2, use the date, score and described problem together. The two July 30, 2024 Testimonial.to cards rated three concern different issues, styling and a refund. The links open review lists whose ordering can change.
+
 ## Recount from this directory
 
 ```python
@@ -45,21 +67,38 @@ assert {p["url"] for p in pages} == {r["url"] + "?page=2#comments"
     for r in read("discussions") if r["platform"] == "Product Hunt" and int(r["visible"]) > 10}
 assert sum(int(p["visible"]) for p in pages) == 66
 direct = [r for r in read("direct") if r["decision"] == "report"]
-reports = direct + [r for name in ("reviews","social","followup")
+reports = direct + [r for name in ("reviews","social","followup","supplement")
                     for r in read(name) if r["decision"] == "report"]
 broad = Counter(r["product"] for r in reports)
 low = Counter(r["product"] for r in reports if r.get("stars") and 1 <= float(r["stars"]) <= 3)
-# gdate-7 in expanded.md and additional G2 decisions
-broad["EmbedSocial"] += 1 + sum(r["decision"] in ("consequence","limitation") for r in read("g2-extra"))
+assert all(float(r["stars"]) > 3 for r in read("g2-extra"))
+broad["EmbedSocial"] += sum(r["decision"] in ("consequence","limitation") for r in read("g2-extra"))
 for name in ("octolens", "discussions"):
     broad["Octolens"] += sum(r["decision"] == "report" and
         r.get("subject","Octolens") == "Octolens" for r in read(name))
-# Three additional G2 cards in coverage.md, only the refund case rated 1–3
-broad["Testimonial.to"] += 3
-low["Testimonial.to"] += 1
+targets = {r["product"] for name in ("direct","sources") for r in read(name)}
+assert len(targets) == 17 and len(targets - set(broad)) == 11
+ids = {r.get("card") or r.get("key") or r["source"].rstrip("/").split("-")[-1]
+       for r in reports if r.get("stars") and 1 <= float(r["stars"]) <= 3}
+assert ids == set("327466 327430 327252 325215 g0-3 g2-3 g2-5 wpd0 refund".split())
 assert low == {"EmbedSocial":2,"Octolens":4,"Testimonial.to":3}
 assert broad == {"EmbedSocial":40,"Octolens":17,"F5Bot":11,"Testimonial.to":9,"Senja":6,"Syften":1}
 drop = sum(r["context"] not in ("unknown","organic") for r in direct)
-assert sum(broad.values()) - drop - 1 == 74
+omit = [r for r in read("octolens") if r["id"] == "322253" and r["decision"] == "report"]
+assert len(omit) == 1 and sum(broad.values()) - drop - len(omit) == 74
+invited = [r for r in reports if r.get("source") == "G2 invite"]
+invited += [r for r in read("g2-extra") if r["decision"] != "exclude" and r["source"] == "G2 invite"]
+assert Counter(r.get("product","EmbedSocial") for r in invited) == {"Senja":3,"Testimonial.to":7,"EmbedSocial":1}
+assert sum(broad.values()) - drop - len(omit) - len(invited) == 63
+assert all(not r["stars"] or float(r["stars"]) > 3 for r in direct if r["context"] not in ("unknown","organic"))
+assert sum(low.values()) - sum(float(r["stars"]) <= 3 for r in invited) == 6
+screen = read("screen")
+def sprout(rows):
+    return [r for r in rows if r["domain"] == "sproutsocial.com" and r["primary"] != "X"]
+full = sprout(screen)
+users = [r for r in full if r["primary"] != "A"]
+assert (len(sprout(screen[:190])), len(full), len(users)) == (39, 61, 55)
+assert sum(r["primary"] in ("B","T") for r in users) == 35
+assert sum(r["job"] == "M" for r in users) == 1
 print(broad, low)
 ```
