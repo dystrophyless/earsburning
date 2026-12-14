@@ -49,11 +49,11 @@ These are documented alternatives. No accounts were enrolled. Zero software spen
 
 ## Decision and Part 1.4
 
+See the [Part 1.4 evidence register](part-1-4.md) for the six methods, competitor findings and remaining gaps. Issue #11 covers the first method.
+
 [Interviews](../cusdev-synthesis.md) provide a reason to test less noise (S5J cancelled alerts) and fewer mismatches (C7V skipped a missing integration). Both reported sales came from manual discovery. All 15 core participants reported zero dedicated search spend. Only 5/15 described an online mention. The technical counterexample establishes a limit of one finished answer. It leaves the strongest substitute competitive.
 
-Of six options at least three are required. This documents method 1's narrow distinction. Even if accepted, two more need evidence. Prefer a **five-user concierge pilot** on fresh requests against each founder's own configured search, then **priced smoke testing** with a real high-intent action only if useful. Record unique opportunities they would answer, misses, review minutes and setup separately at equal attention. Apply the [frozen thresholds](protocol.md). Stop if a free setup ties or wins. If only workflow-specific screening helps, narrow to that service. A click still leaves payment and renewal open.
-
-The other options also lack evidence here — 100+ competitor complaints, paid distribution or 100 targeted contacts, and three qualifying commitments. No outreach, sales or application work occurred.
+The Hootsuite study reached 100 complaints for a separate comparator. Bazzly remains below that threshold. The course requires at least three methods. A live priced test and a five-user concierge pilot would avoid relying on the comparator exception. Neither was run. No outreach, sales or application work occurred.
 
 ## Recount
 
