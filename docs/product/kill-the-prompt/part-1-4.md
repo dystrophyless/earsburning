@@ -6,6 +6,8 @@
 
 ## What would the buyer lose?
 
+The [separate ranking and drafting replay](queue.md) found a smaller advantage from sorting daily arrivals than from sorting a full backlog. No buyer assessed the drafts. The [final direct competitor screen](https://github.com/dystrophyless/earsburning/blob/d035666e8d86ea0b706a13a0b5163bfc28dc6c9e/docs/product/competitor-pain/expanded.md) found 14 use problems for EmbedSocial, seven with concrete consequences. No new method qualifies.
+
 | Job | A one-off answer can do today | What requires another observation or action | Decision |
 | --- | --- | --- | --- |
 | Discover | Check the product and suggest threads and drafts | Recognize when the buyer clarifies volume, chooses a competitor or reopens a decision | Keep a narrow owner-reviewed queue as a hypothesis. Drop a paid static list. |
