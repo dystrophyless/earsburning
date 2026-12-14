@@ -6,6 +6,8 @@
 
 ## What we actually tested
 
+The [fixed-budget replay and nine draft comparisons](queue.md) separate ordering from writing. Under a one-card daily limit, product-aware sorting added one reference pick per product over date order. A founder can reproduce this sort from the supplied-facts walkthrough.
+
 Two [follow-up searches and a 30-day replay](repeat.md) tested repeated results and explicit memory. Neither follow-up established a new recommendation. A live daily delivery comparison remains open.
 
 - **A · Free ChatGPT.** The initial attempt stopped at an access screen. A [later live test](chatgpt.md) returned real discussions from a URL alone. The two Post Bridge recommendations in the link audit both needed clarification under the earlier screen. Repurpose.io received no recommendations in that audit.
