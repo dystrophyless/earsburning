@@ -4,7 +4,32 @@
 
 **Three Testimonial.to reviewers described limited control over how testimonials look on their own sites.** The strongest consequence in this sample came from a different problem. A paying Senja customer reported exporting their data and cancelling after unanswered support follow-ups. Neither result shows that founders would buy EarsBurning.
 
-## Final screen on 14 December 2026
+## Updated after checking G2 pagination on 14 December 2026
+
+**88 distinct EmbedSocial cards screened out of 105 listed on G2.** The [38 public views](g2-views.csv) contain 307 card appearances, including all 20 previously seen cards. The [68 additional decisions](g2-extra.csv) yield six concrete consequences, 20 other limitations and 42 exclusions. Every additional rating was above three. These overlapping views deliberately sample different industries, regions, company sizes and roles. They cannot estimate prevalence.
+
+| Scope across sources | Broad use problems | With a consequence | Rated 1–3 |
+|---|---:|---:|---:|
+| EmbedSocial alone | 40 | 13 | 2 |
+| All 13 targets | 52 | 16 | 4 |
+
+The two narrower columns can overlap. Contextual ReddFox remains separate. Even assigning a new use problem to every one of the 17 unseen G2 cards would raise EmbedSocial to only 57 across these sources. This bound assumes the displayed total and current deduplication. It says nothing about unexamined sources elsewhere. Stop the count here for the course decision.
+
+### Why page two was missing
+
+Browser Use in Edge showed a signed-out G2 page. Direct navigation to [page two](https://www.g2.com/products/embedsocial/reviews?page=2#reviews) lost the page parameter and showed page one. The numbered link had a login modal handler. A mouse click on 2 left the current indicator at 1 and the visible text unchanged at 2, 9 and 19 seconds. No visible sign-in dialog confirmed a requirement. A separate scripted click with Most Recent selected eventually left the review section empty. The navigation failure is reproducible in this session. Its cause remains unconfirmed.
+
+Instead, open the public first-page URLs in the view log. Start with Highest Rated, Most Helpful and the five-star filter. Use the displayed industry, role, company size and region filters, then Most Recent and Most Helpful in the larger groups. Check the selected options and wait for review cards. Two initially blank views rendered on a longer wait. No sign-in or account creation. The star filter can return half-star scores. Use each card's displayed rating.
+
+For each visible card inspect the dislike field. Match the US date, score and trimmed dislike text across views. Identical dates and ratings alone would merge different accounts. For example, three five-star reviews on July 12, 2023 have different text. IDs E21–E88 start with the first new appearance in the logged order. Earlier IDs refer to the three frozen ledgers below. Repeated appearances retain the same ID. The files preserve decisions and positions, not full review text, so the recount tests the recorded join. A reviewer must reopen the views to challenge identity or interpretation. Sorting, excerpts and translations can change.
+
+### Signals for Showcase and Monitor
+
+- **Removal.** [E23, July 2023](https://www.g2.com/products/embedsocial/reviews?order=highest_rated#reviews) reports that videos appeared to persist after deletion. [E44, November 2023](https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=282#reviews) requests automatic removal after Instagram deletion and calls it minor. Both gave five stars. Neither establishes a current defect, explicit permission withdrawal or willingness to pay. Test source deletion separately from an explicit withdrawal.
+- **Customization.** E73 describes manual code and CSS work after an AI assistant fell short. E80 reports lost ordering when copying settings. E30 describes broken playback controls. E35, E45 and E66 include support intervention, with positive outcomes reported for the latter two. Count each card once.
+- **Monitoring.** E49 wanted email for ratings below three stars but found manual checking acceptable. One historical request for review alerts cannot establish demand for a paid discussion monitor.
+
+## Frozen screen before the G2 pagination check
 
 **Stop mining these 13 products for the single-competitor threshold.** We found 26 directly attributed use problems including four rated 1–3 stars. Ten describe a concrete consequence under the test below. The separate ReddFox case would bring the broad total to 27. EmbedSocial accounts for 14 direct reports, seven with consequences and two with low ratings. Even the broad count falls 86 short for that vendor. This tells us about the accessible sample, not the total number of dissatisfied customers.
 
@@ -158,4 +183,20 @@ impact = 'g0-3 gf04-2 gf04-6 1847660931553099970 wpd0 wpd8 wpd9 p1-5 p1-7 g2-5'.
 assert Counter(owners[k] for k in impact) == {'EmbedSocial': 7, 'Senja': 2, 'Testimonial.to': 1}
 assert len(owners) == 26 and list(owners.values()).count('EmbedSocial') == 14
 print('Final direct, consequence, other, low', len(owners), len(impact), len(owners)-len(impact), len(low))
+
+views, extra_cards = read('g2-views'), read('g2-extra')
+seen = [k for v in views for k in v['cards_in_order'].split()]
+assert len({v['url'] for v in views}) == len(views) == 38
+assert len(seen) == 307
+known = prior | {'gold-10', 'gdate-7', 'gdate-8'}
+added = {r['id'] for r in extra_cards}
+assert len(extra_cards) == len(added) == 68
+assert set(seen) == known | added and len(set(seen)) == 88
+assert all(float(r['stars']) > 3 for r in extra_cards)
+counts = Counter(r['decision'] for r in extra_cards)
+assert counts == {'consequence': 6, 'limitation': 20, 'exclude': 42}
+increment = counts['consequence'] + counts['limitation']
+vendor = list(owners.values()).count('EmbedSocial') + increment
+print('Updated direct, impact, vendor, vendor ceiling', len(owners)+increment,
+      len(impact)+counts['consequence'], vendor, vendor+105-len(set(seen)))
 ```
