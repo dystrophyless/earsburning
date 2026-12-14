@@ -1,0 +1,82 @@
+thread,url,parent,in_search,decision,reason
+thread3_4,https://www.reddit.com/r/smallbusiness/comments/1i45dun/comment/m7v4tcj/,,no,exclude,Outside target or general discussion
+thread3_4,https://www.reddit.com/r/smallbusiness/comments/1i45dun/comment/m7y665b/,,no,exclude,Recommendation without product failure
+thread3_4,https://www.reddit.com/r/smallbusiness/comments/1i45dun/comment/m7yk38o/,t1_m7y665b,no,repeat,Identical text to m7y665b
+thread3_4,https://www.reddit.com/r/smallbusiness/comments/1i45dun/comment/mged26m/,t1_m7yk38o,yes,exclude,Builder perspective or competing offer
+thread7_1,https://www.reddit.com/r/SaaS/comments/1qmimra/comment/o1medr2/,,no,exclude,Question or acknowledgement
+thread7_1,https://www.reddit.com/r/SaaS/comments/1qmimra/comment/o1mp729/,t1_o1medr2,yes,exclude,Restriction attributed to Tydal by another builder
+thread7_1,https://www.reddit.com/r/SaaS/comments/1qmimra/comment/o1mti1q/,t1_o1mp729,no,exclude,Builder perspective or competing offer
+thread7_1,https://www.reddit.com/r/SaaS/comments/1qmimra/comment/o1myyfm/,t1_o1mti1q,no,exclude,Builder perspective or competing offer
+thread7_1,https://www.reddit.com/r/SaaS/comments/1qmimra/comment/o1mzsvl/,t1_o1myyfm,no,exclude,Builder perspective or competing offer
+thread3_1,https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o3ojt5e/,,no,exclude,Builder perspective or competing offer
+thread3_1,https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o3sg9jv/,,no,exclude,"Subreddit Signals user reviews manually and describes excess volume, outside shortlist"
+thread3_1,https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o3shal6/,t1_o3sg9jv,no,exclude,Question or acknowledgement
+thread3_1,https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o5vitol/,,no,exclude,Question or acknowledgement
+thread3_1,https://www.reddit.com/r/microsaas/comments/1qw6hpw/comment/o5vo141/,t1_o5vitol,no,exclude,Builder perspective or competing offer
+thread10_4,https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/comment/19tgmwlvjblnm/,,yes,exclude,Recommendation without product failure
+thread10_4,https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/comment/19tf38kamw5et/,,no,exclude,Builder perspective or competing offer
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/19t81o8a3ho1x/,,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nysuwx3/,,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nysvnwl/,t1_nysuwx3,no,exclude,Question or acknowledgement
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nysxwag/,t1_nysvnwl,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyt7pl1/,t1_nysxwag,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyy67up/,t1_nyt7pl1,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyyemy2/,t1_nyy67up,no,exclude,Question or acknowledgement
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyxyzr6/,t1_nyt7pl1,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyvtxn1/,t1_nysxwag,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nysx3re/,,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyxjwr6/,,yes,exclude,Prior ReplyAgent use without reason for change
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyz85ea/,,no,exclude,Outside target or general discussion
+thread7_2,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/comment/nyzwd3c/,,no,exclude,Outside target or general discussion
+thread5_3,https://www.reddit.com/r/SideProject/comments/1rz1k9z/comment/objiykg/,,yes,exclude,"Missed Google Alerts mentions, author also promotes Handshake"
+thread5_3,https://www.reddit.com/r/SideProject/comments/1rz1k9z/comment/obk2dr9/,,no,exclude,Outside target or general discussion
+thread5_3,https://www.reddit.com/r/SideProject/comments/1rz1k9z/comment/ozg10f3/,,no,exclude,Question or acknowledgement
+thread5_3,https://www.reddit.com/r/SideProject/comments/1rz1k9z/comment/ozg7r3w/,t1_ozg10f3,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbbw4ir61gg/,,yes,exclude,Audience criticism without use
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbjrec5nbog/,t1_19tbbw4ir61gg,no,contextual,"Campaign paused, useful comment discovery but generic full posts. Brand inferred from parent"
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tb783yli3mr/,,no,exclude,Audience criticism without use
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbi4v14xo0y/,t1_19tb783yli3mr,no,same case,Same campaign and author as 19tbjrec5nbog
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tb8djw9hias/,,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbdc58exgis/,,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbjs1kfnj6o/,t1_19tbdc58exgis,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tayi2pd4k4j/,,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbn87rh2aqq/,,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbne5iaiv34/,t1_19tbn87rh2aqq,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbnys23549x/,t1_19tbne5iaiv34,no,exclude,Outside target or general discussion
+thread9_2,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/comment/19tbo1sjanbhh/,t1_19tbnys23549x,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oojpsvb/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/ook70al/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oomvays/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oomwsym/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oon0bgu/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oon4066/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oop13y0/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oos8g34/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/ootgevj/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/oow64wp/,,no,exclude,Outside target or general discussion
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/op0e30x/,,yes,exclude,Builder perspective or competing offer
+thread6_2,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/comment/op1ceqv/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ns1cvn2/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/nsztgf5/,,no,exclude,Recommendation without product failure
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/19t2z5tm8tgyt/,,yes,exclude,Builder perspective or competing offer
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/nrwcw9v/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ns1bhnk/,t1_nrwcw9v,no,exclude,Question or acknowledgement
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ns1c8fm/,t1_ns1bhnk,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/o3y1d6q/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ofzpfs9/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ou0zyn1/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/p0bpotl/,,no,exclude,Question or acknowledgement
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/o2sngxt/,,no,exclude,Builder perspective or competing offer
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/odxzmwf/,t1_o2sngxt,no,repeat,Identical text to o2sngxt
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/nrwv0y4/,,no,exclude,Question or acknowledgement
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ns1dhc3/,t1_nrwv0y4,no,repeat,Identical text to nrwv0y4
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/nrychbq/,,no,exclude,Question or acknowledgement
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/ns1c8xy/,t1_nrychbq,no,repeat,Identical text to nrychbq
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/p23nlvm/,,no,exclude,Outside target or general discussion
+thread8_1,https://www.reddit.com/r/SaaS/comments/1pcalml/comment/p23nlyl/,t1_p23nlvm,no,repeat,Identical text to p23nlvm
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/19rfknfsd38le/,,no,exclude,Outside target or general discussion
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/19rg1iirx7mmb/,t1_19rfknfsd38le,no,exclude,Outside target or general discussion
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/19rg22n38ikat/,t1_19rg1iirx7mmb,no,exclude,Outside target or general discussion
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/phpt22l/,,no,exclude,Question or acknowledgement
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/phpub7r/,,no,exclude,Outside target or general discussion
+thread4_0,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/comment/phq0qdv/,t1_phpub7r,no,exclude,Question or acknowledgement
