@@ -60,6 +60,23 @@ For [Senja](https://www.g2.com/products/senja/reviews?order=highest_rated#review
 
 Keep this extension separate from the frozen counts. For Testimonial.to the broad count moves from six to nine, including three low scores. The new low score concerns billing and support, not social proof display. No single vendor reaches 100 here. A statement about paying more for Octolens is evidence about that buyer's stated preference only.
 
+## Second discussion pass on 14 December 2026
+
+The [discussion ledger](discussions.csv) adds two unrated Octolens accounts in the AppSumo **questions** section. Keep them separate from the 29 reviews. Including questions brings the broad Octolens count to 17 across sources. The count with low ratings stays at four.
+
+- [May 15, 2026](https://appsumo.com/products/octolens/questions/how-come-new-platforms-not-available-for-1510593/). A Tier 3 buyer reported trouble inviting colleagues and an upgrade redirect to settings when trying to add sources. Count one case with blocked actions. Three nested comments were not captured. The buyer reported no support response at posting time. Subsequent resolution is unknown.
+- [February 11, 2025](https://appsumo.com/products/octolens/questions/updates-please-1301706/). A buyer could not load the roadmap and questioned ongoing development. On March 31 the founder supplied a link and described new sources and features. Count a reported communication problem. The reply challenges the inference that development stopped.
+
+The [product page](https://appsumo.com/products/octolens/) and [question list](https://appsumo.com/products/octolens/questions/) showed the same five distinct questions out of 138 listed. The ledger links to their detail URLs for identification. We read the visible list text, including one founder answer. The [Oldest view](https://appsumo.com/products/octolens/reviews/?sort=oldest) still showed five recent cards already logged. Seven reviews remain unassessed.
+
+**Discover.** The [month-long account](https://www.reddit.com/r/micro_saas/comments/1wwipuz/tried_this_reddit_saas_tool_for_a_month_and_it/) names RedShip and describes daily manual selection from ranked results. The author attributes paying customers to this workflow without verifiable transaction evidence. The other RedShip search hit announces Redylot. A [ReddFox beta discussion](https://www.reddit.com/r/sideprojects/comments/1xqx2lk/reddfoxai_beta_testing_will_promote_your_app_or/) contains reader objections to automation. A competing builder's criticism of ThreadFox does not establish a ReddFox failure.
+
+**Monitor.** One [HN author](https://news.ycombinator.com/item?id=36625126) asked for monitoring scored against example posts. Another [deleted noisy alerts](https://news.ycombinator.com/item?id=32210949) for household devices. That experience concerns Google Alerts. No new direct F5Bot or Syften problem was identified.
+
+**Showcase.** In the [original Testimonial launch](https://www.producthunt.com/products/testimonial/launches/testimonial), the maker argued that collection often happens in batches and updates can be infrequent. Treat this as a historical pricing rationale. It does not establish present pricing or what a buyer would choose.
+
+One Browser Use connection in Edge opened the queued pages sequentially. The ledger counts visible Reddit and Hacker News comment elements, Product Hunt comment blocks identified by adjacent Report and Share controls, and AppSumo question cards. These counts measure screening scope. We inspected relevant text and reply context where visible. They include makers, unrelated comments and repeated speakers. Product Hunt counts cover only the first rendered discussion page. The three YouTube pages returned no readable comment bodies, so their coverage remains unknown. No inference about the absence of comments follows.
+
 ## Recount from this directory
 
 ```python
@@ -82,4 +99,14 @@ octo = [r for r in direct if r["product"]=="Octolens" and r["decision"]=="report
 extra = [r for r in new if r["decision"]=="report"]
 assert (len(octo),len(extra)) == (10,5)
 print("Octolens reports",len(octo)+len(extra),"AppSumo cards unassessed",36-len(old)-len(new))
+
+discussion = read("discussions")
+assert len(discussion) == len({r["url"] for r in discussion}) == 27
+totals = Counter()
+for r in discussion:
+    totals[r["platform"]] += int(r["visible"])
+assert dict(totals) == {"Reddit":20, "HN":83, "Product Hunt":95, "AppSumo":5, "YouTube":0}
+questions = [r for r in discussion if r["decision"] == "report"]
+assert len(questions) == 2 and all("/octolens/questions/" in r["url"] for r in questions)
+print("Including unrated questions",len(octo)+len(extra)+len(questions))
 ```
