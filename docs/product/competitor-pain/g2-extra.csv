@@ -1,0 +1,69 @@
+id,date_us,stars,source,decision,reason
+E21,7/12/2023,5,Organic,exclude,No downside reported
+E22,9/15/2025,5,Organic,exclude,No downside reported
+E23,7/17/2023,5,Organic,limitation,Videos reportedly persisted after deletion at source. No specific corrective work reported
+E24,3/6/2024,5,Organic,exclude,No downside reported
+E25,6/14/2023,5,Organic,exclude,Wants an additional site builder
+E26,3/14/2024,5,Organic,limitation,Initial hashtag processing took time
+E27,12/29/2023,5,Organic,limitation,Learning time for operational setup
+E28,7/12/2023,5,Organic,exclude,No downside reported
+E29,9/8/2021,5,G2 invite,exclude,Hypothetical cost for others
+E30,5/26/2025,4.5,Organic,consequence,Hover playback failed and iPhone audio controls were inaccessible in a layout
+E31,5/27/2025,4.5,Organic,exclude,No downside reported
+E32,12/13/2024,5,Organic,exclude,No downside reported
+E33,9/13/2024,5,Organic,exclude,No downside reported
+E34,8/8/2024,5,Organic,exclude,No downside reported
+E35,3/27/2024,4.5,Organic,consequence,Sign-in trouble required help from support. Assistance received
+E36,11/14/2023,5,Organic,exclude,No downside reported
+E37,3/5/2024,5,Organic,limitation,Initial interface friction eased with familiarity
+E38,1/4/2025,5,Organic,exclude,Speculative onboarding preference
+E39,11/8/2024,4.5,Organic,limitation,Personal LinkedIn feeds unavailable per reviewer. No failed project reported
+E40,12/6/2023,5,Organic,exclude,No downside reported
+E41,9/19/2025,4.5,Organic,exclude,Vague pricing objection
+E42,8/28/2024,5,Organic,exclude,No downside reported
+E43,2/1/2024,5,Organic,limitation,Slow page loads. Cause unclear
+E44,11/12/2023,5,Organic,limitation,Wants Instagram deletions reflected on site. Calls it minor
+E45,2/3/2025,4.5,Organic,consequence,Google post images missing. Support resolved it
+E46,12/4/2024,5,Organic,exclude,No downside reported
+E47,11/25/2024,4.5,Organic,exclude,No downside reported
+E48,3/5/2024,5,Organic,exclude,No downside reported
+E49,11/16/2023,5,Organic,limitation,Wants email below three stars. Manual checks acceptable
+E50,4/23/2025,5,Organic,exclude,Price accepted for value
+E51,11/20/2024,5,Organic,exclude,Vague billing request
+E52,5/20/2019,4.5,G2 invite,limitation,Cannot personalize on free tier
+E53,7/1/2025,5,Organic,exclude,Mentions a limit without specific effect
+E54,6/26/2024,5,Organic,limitation,Reports two to three minutes for changes to appear
+E55,11/20/2023,5,Organic,limitation,Minor friction separating client accounts
+E56,3/6/2025,5,Organic,exclude,No downside reported
+E57,8/20/2025,5,Organic,exclude,No downside reported
+E58,11/19/2024,5,Organic,limitation,Lightbox display issues with no specific failure described
+E59,7/29/2024,5,Organic,exclude,Speculative barriers for others
+E60,5/13/2024,5,Organic,limitation,Restricted content retrieval attributed to source policies
+E61,8/29/2024,5,Organic,exclude,No downside reported
+E62,9/16/2024,5,Organic,limitation,Mobile layout difficulty with positive support feedback
+E63,4/23/2025,4.5,Organic,limitation,Intermittent trouble connecting Instagram posts. No specific loss described
+E64,11/18/2024,4.5,Organic,exclude,Requests more sources and faster updates without an incident
+E65,3/4/2024,5,Organic Review from User Profile,exclude,No downside reported
+E66,11/9/2023,5,Organic,consequence,Widget problems required joint repair with support. Resolved
+E67,7/12/2023,5,Organic,exclude,Subscription cost considered worthwhile
+E68,11/14/2023,4.5,Organic,limitation,Limited widget formatting
+E69,9/12/2025,5,Organic,exclude,No downside reported
+E70,2/23/2025,5,Organic,limitation,Past login issue resolved. No concrete impact described
+E71,5/16/2025,5,Organic,exclude,No downside reported
+E72,1/3/2025,5,Organic,exclude,No downside reported
+E73,11/18/2024,4.5,Organic,consequence,AI customization fell short. Team searched code and adjusted CSS manually
+E74,7/29/2022,5,G2 invite,exclude,No downside reported
+E75,5/27/2025,4.5,Organic,limitation,Time burden of retrieving individual items
+E76,12/10/2024,5,Organic,exclude,No downside reported
+E77,11/19/2024,5,Organic,exclude,Facebook API criticism without a specific obstacle in use
+E78,3/21/2024,5,Organic,exclude,No downside reported
+E79,6/6/2024,5,Organic,exclude,No downside reported
+E80,8/23/2024,5,Organic,consequence,Duplicating a setup lost some settings including review order
+E81,4/13/2021,5,Organic,limitation,Free plan displays branding. Acceptable trade-off
+E82,11/13/2023,5,Organic,exclude,No downside reported
+E83,4/2/2024,5,Organic,exclude,Possible customizations not investigated
+E84,6/6/2024,5,Organic,exclude,No downside reported
+E85,11/14/2023,5,Organic,exclude,Unspecified issue resolved in under two days
+E86,11/22/2023,5,Organic,limitation,Occasional source updates with help. No failed sync specified
+E87,11/15/2024,5,Organic,exclude,No downside reported
+E88,11/16/2023,5,Organic,exclude,No downside reported
