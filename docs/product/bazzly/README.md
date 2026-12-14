@@ -2,7 +2,7 @@
 
 14 December 2026 · [Issue #19](https://github.com/dystrophyless/earsburning/issues/19) · [Track A selection](../competitive-analysis.md) · [Review ledger](trustpilot.csv)
 
-**One eligible complaint out of 100 required.** The target remains unmet by 99. The [TrustMRR product](https://trustmrr.com/startup/bazzly) sells Reddit acquisition services. We found a risk around posting links, but no repeated complaint about finding relevant buyers. This audit rechecks the earlier examples. They are not additional observations.
+**Five reports of problems during use, including one low-star review.** [The broader screen](#counting-complaints-by-experience) also records three prospective objections. The gaps to 100 are 95 and 99 respectively. The [TrustMRR product](https://trustmrr.com/startup/bazzly) sells Reddit acquisition services. We found problems with promotion delivery but no repeated complaint about finding relevant buyers.
 
 ## What the accounts actually say
 
@@ -107,6 +107,49 @@ Inspect up to 13 rendered views per query, stopping on no new links. Screen visi
 - [A question about bans](https://x.com/mynameisaniket/status/2129885656755388857) does not establish a Bazzly incident. [A positive report](https://x.com/ArnaudBelingaCX/status/2089714182920774080) describes disappointment with other tools, illustrating why keyword hits need review.
 
 [Threads](https://www.threads.com/search?q=bazzly) displayed no results with a sign-in prompt. [Bluesky](https://bsky.app/search?q=bazzly) offered sign-in with no readable match. [LinkedIn](https://www.linkedin.com/search/results/content/?keywords=bazzly) showed company and pricing snippets without extractable post links. [Reddit posts](https://www.reddit.com/search/?q=bazzly&sort=new) returned grouped results that could not reliably be attributed to individual posts. These checks neither establish absence nor add qualifying complaints. The earlier Reddit comment check is separate.
+
+## Counting complaints by experience
+
+A star filter misses real friction. This supplementary screen accepts an explicit adverse experience attributed to Bazzly in a public post, even within a favorable review. Preserve the platform rating when available. One account of use counts once, regardless of the number of problems mentioned. Collapse reposts, repeated updates and obvious copies. Keep prospects separate. The rows identify distinct reports, not verified identities or verified purchases.
+
+[Evidence ledger](experience.csv) · Five experience reports, including the one-star review, the mixed four-star review and three unrated reports. Two Reddit accounts have visible competing interests. Removing both leaves three reports. There are also three prospective objections. The same X observations appear in the earlier search ledger and contribute only once here.
+
+| Issue | Reports from use | What to take from it |
+| --- | ---: | --- |
+| Price | 2 | A Reddit reviewer and a YouTube viewer question the price. Two more prospects objected before purchase. A cheaper offer remains untested. |
+| Delivery | 2 | Link removal and disappearing placements have different possible causes. Check survival separately from initial delivery. |
+| Account quality | 2 | Both sources promote alternatives. This signal disappears if we remove those sources. |
+| Setup, credit consumption, replacement | 1 each | Distinguish activation friction from operating expense and recourse after failure. |
+
+The counts overlap. No source here demonstrates that founders would pay for a shortlist. Among the five reports the repeat objections concern the economics and delivery of promotion. The narrow course interpretation still yields one qualifying low-star report. Even the broader experience screen falls 95 short of 100.
+
+### Follow-up X queries
+
+Run in Latest order, inspect the visible post text and deduplicate by status ID against [the earlier screen](x-screen.csv). Collapsed text, search ranking and deleted posts limit recall. An empty result means no post was extracted in this pass.
+
+```text
+(@bazzlyai OR bazzly OR "bazzly.ai") ("I tried" OR "I paid" OR "I used" OR "I stopped" OR "I switched" OR "my subscription")
+(bazzly OR @bazzlyai) (bug OR slow OR broken OR "not working" OR "doesn't work" OR "can't" OR error OR stuck OR down) -from:bazzlyai
+(bazzly OR @bazzlyai) ("too much" OR "too expensive" OR costly OR pricey OR "can't afford" OR "price is" OR "not worth")
+to:bazzlyai (support OR issue OR help OR account OR cancel OR problem OR "not" OR why)
+```
+
+The four queries returned 2, 5, 4 and 0 visible posts. Two price objections and one positive comparison had already been screened. A [spending breakdown](https://x.com/PeterSutarik/status/2105560695387329019) listed Bazzly as a cost. The refunds on a separate line could not be attributed to it. None added an experience report.
+
+Recount from this directory with Python 3. The source classification remains an analyst judgment.
+
+```python
+import csv
+from collections import Counter
+with open("experience.csv", encoding="utf8") as f:
+    rows = list(csv.DictReader(f))
+assert len(rows) == len({r["source"] for r in rows})
+used = [r for r in rows if r["stage"] == "experience"]
+print(Counter(r["stage"] for r in rows))
+print(Counter(t for r in used for t in r["themes"].split("|")))
+print("without disclosed interests", sum(r["commercial_interest"] != "yes" for r in used))
+print("low-rated", sum(r["stars"] in {"1", "2", "3"} for r in used))
+```
 
 ## Product decision
 
