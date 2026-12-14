@@ -202,7 +202,25 @@ with open("experience.csv", encoding="utf8") as f:
     reports = [r for r in csv.DictReader(f) if r["stage"] == "experience"]
 assert len(reports) == 8
 assert sum(r["source"].split("/")[-1] in set(hits) for r in reports) == 3
+targeted, dated = (
+    {s for row in group for s in row["status_ids"].split("|")}
+    for group in (searches[:6], searches[6:])
+)
+with open("x-screen.csv", encoding="utf8") as f:
+    earlier = {r["url"].split("/")[-1] for r in csv.DictReader(f)}
+assert (len(targeted), len(dated), len(targeted & dated)) == (52, 82, 19)
+assert (len(earlier), len(earlier & set(hits)), len(earlier & dated)) == (21, 13, 6)
 ```
+
+### Coverage audit on 14 December
+
+The 16 searches recovered 13 of the 21 previously selected X posts. Date searches alone recovered six. Some authors were deliberately excluded by the filters. Only seven of 115 posts were checked directly, and one revealed a resolved incident hidden by truncation. These checks show incomplete coverage. They cannot estimate the share of all public complaints found. The extra Edge session timed out before testing shorter date ranges.
+
+The [Indie Hackers product feed](https://www.indiehackers.com/product/bazzly) showed 28 posts in its header. The indexed snapshot exposed ten discussions with 70, 34, 45, 51, 62, 25, 72, 46, 76 and 36 comments including replies. Count numbered comment blocks, including nested entries. All 72 opening lines from the separate [Product Hunt discussion](https://www.indiehackers.com/post/why-i-still-havent-launched-on-product-hunt-at-1k-mrr-Y6F471gvNv7n6rPzznSj) matched entries in that feed after stripping link IDs. Add only the 17 entries from the [first customer discussion](https://www.indiehackers.com/post/just-got-my-first-paying-customer-today-heres-how-i-did-it-xysvCk7HuFWzv6e1THdZ). This gives 534 comment blocks across 11 discussions.
+
+Screen indexed text for Bazzly, trial and payment language, cancellation, credits, deletion, suspension and bans. Inspect candidate passages for a problem personally experienced with this product. A general shadowban warning and a question about reproducing the workflow manually did not meet that test. No additional qualifying report surfaced. This was keyword screening, not manual review of every reply. Unnamed references and older discussions could be missing.
+
+For the next pass, prioritize full X posts and replies, replies to the founders without the brand keyword, older Indie Hackers threads and Reddit comments linking to the domain. Require contextual attribution before counting an unnamed product. Keep competitors separate.
 
 ## Product decision
 
