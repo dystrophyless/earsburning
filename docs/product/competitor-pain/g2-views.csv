@@ -1,0 +1,39 @@
+key,url,cards_in_order
+V1,https://www.g2.com/products/embedsocial/reviews?order=highest_rated#reviews,E21 E22 gdate-8 g0-9 E23 E24 E25 E26 g0-8 E27
+V2,https://www.g2.com/products/embedsocial/reviews?order=most_helpful#reviews,E21 gdate-8 g0-9 E28 E24 E25 E26 g0-8 E27 E29
+V3,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=5#reviews,g0-1 g0-4 g0-5 g0-6 g0-7 g0-8 g0-9 g0-10 gdate-8 E30
+V4,https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=333#reviews,E31 E32 E33 E34 gf04-5 E35 E36 E37
+V5,https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=274#reviews,g0-9 E38 E39 E40 gf04-6 E25
+V6,https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=282#reviews,gdate-8 E41 E42 E43 E44
+V7,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=179#reviews,g0-1 g0-2 g0-3 g0-4 g0-6 g0-7 gdate-8 gf04-2 E30 gf04-4
+V8,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=7#reviews,g0-7 E45 E33 E46 E42 E47 E48 E49 E36 E37
+V9,https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=325#reviews,g0-1 E50 E51 E49 E24 gf04-7 E52 gf04-8
+V10,https://www.g2.com/products/embedsocial/reviews?filters%5Bindustry%5D%5B%5D=304#reviews,E53 E54 E48 E55 E21
+V11,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=180#reviews,g0-9 E56 E57 E58 E32 E59 E60 gold-10 E61 E62
+V12,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=181#reviews,g0-5 gf04-3 E63 E50 E64 E65
+V13,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=ANZ#reviews,g0-8 E22 E66 E67 E23 E68
+V14,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Middle%20East#reviews,g0-5 E69 E59 E70 E62
+V15,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Latin%20America#reviews,g0-9 E64 E52 gf04-8
+V16,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Africa#reviews,E71 E72
+V17,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=1#reviews,g0-2 g0-5 g0-6 g0-9 gf04-2 E69 E56 E73 E41 E53
+V18,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=2#reviews,g0-1 g0-3 g0-4 g0-10 gdate-8 E30 gf04-3 gf04-4 E38 E22
+V19,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=3#reviews,E74
+V20,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=4#reviews,gf04-5
+V21,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=6#reviews,E50 E59 E61 E28
+V22,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Europe#reviews,g0-1 g0-2 E30 gdate-7 gf04-4 E56 E73 E41 E31 E75
+V23,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=North%20America#reviews,g0-3 g0-4 g0-6 gdate-8 gf04-2 gf04-3 E53 E38 E76 E77
+V24,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Asia#reviews,g0-7 E61 E43 E26 E78 E74
+V25,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=179&order=most_recent#reviews,g0-2 g0-1 g0-3 g0-6 g0-4 gdate-8 g0-7 gf04-2 gf04-4 E41
+V26,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=179&order=most_helpful#reviews,E21 gdate-8 E28 E24 E25 E26 E27 E29 E79 E80
+V27,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=1&order=most_recent#reviews,g0-2 g0-6 g0-9 gf04-2 g0-5 E41 E69 E57 E53 E31
+V28,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=1&order=most_helpful#reviews,g0-9 E24 E25 E27 gold-10 E80 E81 E68 E55 E67
+V29,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=2&order=most_recent#reviews,g0-1 g0-3 g0-4 gdate-8 gf04-4 g0-10 E22 gf04-3 E75 E30
+V30,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=2&order=most_helpful#reviews,E21 gdate-8 E29 g0-10 E82 E40 E54 E70 E83 E84
+V31,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Europe&order=most_recent#reviews,g0-2 g0-1 gdate-7 gf04-4 E41 E75 E31 E30 E50 E56
+V32,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=Europe&order=most_helpful#reviews,E27 gold-10 E80 gdate-7 E40 E85 E86 E60 E31 g0-2
+V33,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=North%20America&order=most_recent#reviews,g0-3 g0-6 g0-4 gdate-8 gf04-2 E57 E53 gf04-3 E63 E38
+V34,https://www.g2.com/products/embedsocial/reviews?filters%5Bregion%5D%5B%5D=North%20America&order=most_helpful#reviews,E21 gdate-8 E28 E24 E25 E29 E82 E79 E81 E55
+V35,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=180&order=most_recent#reviews,g0-9 E57 E56 E32 E58 gold-10 E87 E62 E61 E59
+V36,https://www.g2.com/products/embedsocial/reviews?filters%5Bcompany_segment%5D%5B%5D=180&order=most_helpful#reviews,g0-9 E82 gold-10 E85 E60 E32 E61 E56 E88 E87
+V37,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=7&order=most_recent#reviews,g0-7 E45 E46 E47 E33 E42 E48 E37 gf04-7 E49
+V38,https://www.g2.com/products/embedsocial/reviews?filters%5Brole%5D%5B%5D=7&order=most_helpful#reviews,E33 E47 E48 E37 E36 E45 E49 g0-7 E46 E42
