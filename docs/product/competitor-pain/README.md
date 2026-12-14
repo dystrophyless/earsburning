@@ -1,5 +1,7 @@
 # What makes a monitoring alert worth opening?
 
+[Thirteen more alternatives](expanded.md) · Discover, Monitor and Showcase, with separate review and social search decisions.
+
 [Direct competitor follow-up](direct.md) · Separate screen of F5Bot, Octolens, Syften and ReddLeads across reviews, posts and replies. Its broader inclusion rule keeps it outside the sample below.
 
 14 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [20 products](competitors.md) · [Frozen sampling rules](https://github.com/dystrophyless/earsburning/commit/7366cb13ed8277e07eecd22ada12294f76b02d1c) · [Review ledger](screen.csv)
