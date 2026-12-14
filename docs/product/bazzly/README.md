@@ -220,7 +220,7 @@ The [Indie Hackers product feed](https://www.indiehackers.com/product/bazzly) sh
 
 Screen indexed text for Bazzly, trial and payment language, cancellation, credits, deletion, suspension and bans. Inspect candidate passages for a problem personally experienced with this product. A general shadowban warning and a question about reproducing the workflow manually did not meet that test. No additional qualifying report surfaced. This was keyword screening, not manual review of every reply. Unnamed references and older discussions could be missing.
 
-For the next pass, prioritize full X posts and replies, replies to the founders without the brand keyword, older Indie Hackers threads and Reddit comments linking to the domain. Require contextual attribution before counting an unnamed product. Keep competitors separate.
+The [comment audit](comments.md) follows up on search depth, replies and domain mentions. It separates firsthand failures from objections by readers and repeated warnings.
 
 ## Product decision
 
