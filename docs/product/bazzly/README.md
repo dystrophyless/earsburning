@@ -55,6 +55,22 @@ assert all((int(r["stars"]) <= 3) == (r["decision"] == "include") for r in rows)
 print(len(kept), 100 - len(kept))
 ```
 
+## Additional public feedback checked on 14 December
+
+The follow-up looked for reports missing from indexed review sites. The counts above still refer to Trustpilot. A new first-person account surfaced on YouTube. It has no star rating.
+
+| Source | Finding | Treatment |
+| --- | --- | --- |
+| [Comment on the Starter Story interview](https://www.youtube.com/watch?v=Ce_wXQ1BJjE&lc=UgxkzwXSR-92Od5wONh4AaABAg) | A viewer reports trying Bazzly, liking it, rejecting the cost and building a substitute with Claude in about 20 minutes. | Unrated price objection. The viewer did not specify the functions reproduced, share the substitute or establish equivalent ongoing delivery. This directly challenges the value of a subscription. |
+| [Comment on the founder demo](https://www.youtube.com/watch?v=yrZYlf1WX4g&lc=Ugwd5ikvY582rLzfjmJ4AaABAg) | A viewer asks about enforcement affecting related accounts. A response describes name-only recommendations. | Risk question, no demonstrated customer loss. |
+| [Show HN launch discussion](https://news.ycombinator.com/item?id=44510355) | A visitor found the project allowance unclear and questioned the time advantage over daily manual search. The founder clarified that each project required a separate subscription. | The visitor explicitly had not tried Bazzly. Historical pricing feedback only. |
+| [Reddit tool list](https://www.reddit.com/r/SaaS/comments/1qt9nfg/building_a_lead_gen_tool/) | Bazzly appears among bookmarks. The commenter identifies another service as their paid choice. | No claim of using Bazzly. |
+| [SourceForge](https://sourceforge.net/software/product/Bazzly/) and [Slashdot](https://slashdot.org/software/p/Bazzly/) | Indexed copies invite the first review. Live readers returned access blocks. | Empty indexed listings cannot establish current totals. |
+
+For the two YouTube videos, retrieve public comments including replies without login. The interview returned 45 entries and the product demo four. Screen wording for experience, cost, cancellation, credit use, bans and delivery problems. Inspect the linked comments in context. These are entries including replies, not 49 customers. A question, speculation, promotional reply or repetition is not another customer report. No names or comment bodies are retained.
+
+The first-person Reddit and YouTube accounts both mention price. They may describe different feature needs. Neither establishes a price ceiling for discovery. Keep both outside the rated sample. The YouTube claim merits a direct comparison against an owner-built workflow before assuming that customers need a managed product.
+
 ## Product decision
 
 Keep Discover under founder control. A relevant thread can still be unsuitable for a product link. The [interviews](../cusdev-synthesis.md) already identified restrictions on links and manual review. Test whether showing community rules and reasons to pass helps founders choose where to answer. The unscored account is a counterexample to assuming poor relevance.
