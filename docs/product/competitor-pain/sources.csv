@@ -1,0 +1,91 @@
+key,product,result,url
+r0,EmbedSocial,0 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22EmbedSocial%22
+rn0,EmbedSocial,5 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22embedsocial.com%22
+x0,EmbedSocial,1 captured,https://x.com/search?f=live&q=%22EmbedSocial%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t0,EmbedSocial,No usable page,https://www.trustpilot.com/review/embedsocial.com
+p0,EmbedSocial,1 visible cards,https://www.producthunt.com/products/embedsocial/reviews
+g0,EmbedSocial,10 visible reviews,https://www.g2.com/products/embedsocial/reviews
+a0,EmbedSocial,No review page at slug,https://appsumo.com/products/embedsocial/reviews/
+r1,Senja,7 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22senja.io%22
+rn1,Senja,8 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22senja.io%22
+x1,Senja,9 captured,https://x.com/search?f=live&q=%22senja.io%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t1,Senja,No usable page,https://www.trustpilot.com/review/senja.io
+p1,Senja,9 visible cards,https://www.producthunt.com/products/senja/reviews
+g1,Senja,10 visible reviews,https://www.g2.com/products/senja/reviews
+a1,Senja,No review page at slug,https://appsumo.com/products/senja/reviews/
+r2,Testimonial.to,7 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22testimonial.to%22
+rn2,Testimonial.to,10 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22testimonial.to%22
+x2,Testimonial.to,16 captured,https://x.com/search?f=live&q=%22Testimonial.to%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t2,Testimonial.to,No usable page,https://www.trustpilot.com/review/testimonial.to
+p2,Testimonial.to,10 visible cards,https://www.producthunt.com/products/testimonial/reviews
+g2,Testimonial.to,10 visible reviews,https://www.g2.com/products/testimonial/reviews
+a2,Testimonial.to,No review page at slug,https://appsumo.com/products/testimonial/reviews/
+r3,Redreach,6 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22redreach%22
+rn3,Redreach,6 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22redreach.ai%22
+x3,Redreach,4 captured,https://x.com/search?f=live&q=%22Redreach%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t3,Redreach,No usable page,https://www.trustpilot.com/review/redreach.ai
+p3,Redreach,0 visible cards,https://www.producthunt.com/products/redreach/reviews
+r4,RedShip,7 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22redship.io%22
+rn4,RedShip,6 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22redship.io%22
+x4,RedShip,1 captured,https://x.com/search?f=live&q=%22redship.io%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t4,RedShip,No usable page,https://www.trustpilot.com/review/redship.io
+p4,RedShip,0 visible cards,https://www.producthunt.com/products/redship/reviews
+r5,Mention Drop,5 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22mentiondrop%22
+rn5,Mention Drop,5 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22mentiondrop.com%22
+x5,Mention Drop,5 captured,https://x.com/search?f=live&q=%22Mention%20Drop%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t5,Mention Drop,No usable page,https://www.trustpilot.com/review/mentiondrop.com
+p5,Mention Drop,404,https://www.producthunt.com/products/mention-drop/reviews
+r6,Reppit AI,3 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22reppit.ai%22
+rn6,Reppit AI,5 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22reppit.ai%22
+x6,Reppit AI,0 captured,https://x.com/search?f=live&q=%22Reppit%20AI%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t6,Reppit AI,No usable page,https://www.trustpilot.com/review/reppit.ai
+p6,Reppit AI,404,https://www.producthunt.com/products/reppit-ai/reviews
+r7,ReplyAgent,4 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22replyagent%22
+rn7,ReplyAgent,3 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22replyagent.ai%22
+x7,ReplyAgent,0 captured,https://x.com/search?f=live&q=%22ReplyAgent%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t7,ReplyAgent,No usable page,https://www.trustpilot.com/review/replyagent.ai
+p7,ReplyAgent,404,https://www.producthunt.com/products/replyagent/reviews
+g7,ReplyAgent,No review page at slug,https://www.g2.com/products/replyagent/reviews
+a7,ReplyAgent,No review page at slug,https://appsumo.com/products/replyagent/reviews/
+r8,Prospy,4 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22prospy.io%22
+rn8,Prospy,4 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22prospy.io%22
+x8,Prospy,0 captured,https://x.com/search?f=live&q=%22prospy.io%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t8,Prospy,No usable page,https://www.trustpilot.com/review/prospy.io
+p8,Prospy,404,https://www.producthunt.com/products/prospy/reviews
+r9,ReddFox,7 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22reddfox%22
+rn9,ReddFox,10 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22reddfox.ai%22
+x9,ReddFox,0 captured,https://x.com/search?f=live&q=%22ReddFox%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t9,ReddFox,No usable page,https://www.trustpilot.com/review/reddfox.ai
+p9,ReddFox,404,https://www.producthunt.com/products/reddfox/reviews
+r10,HeyOP,5 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22heyop.ai%22
+rn10,HeyOP,5 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22heyop.ai%22
+x10,HeyOP,2 captured,https://x.com/search?f=live&q=%22HeyOP%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t10,HeyOP,No usable page,https://www.trustpilot.com/review/heyop.ai
+p10,HeyOP,404,https://www.producthunt.com/products/heyop/reviews
+r11,Xquik,9 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22xquik%22
+rn11,Xquik,1 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22xquik.com%22
+x11,Xquik,2 captured,https://x.com/search?f=live&q=%22Xquik%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t11,Xquik,No usable page,https://www.trustpilot.com/review/xquik.com
+p11,Xquik,0 visible cards,https://www.producthunt.com/products/xquik/reviews
+r12,StoryProof,0 captured,https://www.reddit.com/search/?type=comments&sort=relevance&q=%22storyproof.io%22
+rn12,StoryProof,0 captured,https://www.reddit.com/search/?type=comments&sort=new&q=%22storyproof.io%22
+x12,StoryProof,0 captured,https://x.com/search?f=live&q=%22StoryProof%22%20(expensive%20OR%20refund%20OR%20cancelled%20OR%20switched%20OR%20missed%20OR%20broken%20OR%20%22stopped%20using%22%20OR%20%22I%20tried%22%20OR%20%22not%20working%22%20OR%20%22too%20many%22%20OR%20%22I%20use%22)
+t12,StoryProof,No usable page,https://www.trustpilot.com/review/storyproof.io
+p12,StoryProof,1 visible cards,https://www.producthunt.com/products/storyproof/reviews
+thread3_4,Redreach,4 comment elements for context,https://www.reddit.com/r/smallbusiness/comments/1i45dun/lead_generation_tools_are_they_worth_it/
+thread7_1,ReplyAgent,5 comment elements for context,https://www.reddit.com/r/SaaS/comments/1qmimra/rolling_out_a_10_7day_trial_for_my_saas_that/
+thread3_1,Redreach,5 comment elements for context,https://www.reddit.com/r/microsaas/comments/1qw6hpw/i_tested_every_reddit_marketing_tool_in_2026_so/
+thread10_4,HeyOP,2 comment elements for context,https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/replyagent_review_pros_cons_after_30_days/
+thread7_2,ReplyAgent,13 comment elements for context,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/which_lead_finder_software_do_you_guys_recommend/
+thread5_3,Mention Drop,4 comment elements for context,https://www.reddit.com/r/SideProject/comments/1rz1k9z/i_built_a_google_alerts_replacement_because_it/
+thread9_2,ReddFox,12 comment elements for context,https://www.reddit.com/r/IndieGaming/comments/1y7eszo/why_a_roguelites_first_20_minutes_tell_you_if_the/
+thread6_2,Reppit AI,12 comment elements for context,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/show_the_community_what_youve_been_building/
+thread8_1,Prospy,18 comment elements for context,https://www.reddit.com/r/SaaS/comments/1pcalml/whats_the_best_reddit_marketing_tool/
+thread4_0,RedShip,6 comment elements for context,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/is_it_spam/
+wpdir,EmbedSocial,Two publisher matches,https://wordpress.org/plugins/search/embedsocial/
+wrev1,EmbedSocial,5 ratings including one 1-star,https://wordpress.org/support/plugin/embedalbum-pro/reviews/
+wrev2,EmbedSocial,3 ratings all 5-star,https://wordpress.org/support/plugin/embedstories/reviews/
+wrev3,EmbedSocial,3 support topics,https://wordpress.org/support/plugin/embedalbum-pro/
+wrev4,EmbedSocial,No support topics shown,https://wordpress.org/support/plugin/embedstories/
+srev,EmbedSocial,No ratings shown,https://apps.shopify.com/embedsocial-shoppable-ugc/reviews?locale=en
+gneg,EmbedSocial,One repeat of g0-3,https://www.g2.com/products/embedsocial/reviews?filters%5Bnps_score%5D%5B%5D=1#reviews
