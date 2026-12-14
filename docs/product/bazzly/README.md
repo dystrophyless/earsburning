@@ -81,6 +81,18 @@ The commenter reports paying $199 and finding nine of 17 comments still visible,
 
 Another [Reddit commenter](https://www.reddit.com/r/SaaS/comments/1u5ivq4/looking_for_a_reddit_tool/orsm1mw/) described saving manual search time. That is a counterexample to assuming the search itself was the problem. Neither comment carries a star rating. The qualifying total stays at one. For a delivery comparison, record initial publication and continued visibility at a fixed follow-up separately.
 
+## Further source checks · 14 December 2026
+
+| Source | Observed | Eligible additions |
+| --- | --- | ---: |
+| [Buyersprove](https://buyersprove.com/review/bazzly.ai/) | One five-star rating in the histogram. The displayed 3.9 ProveScore is a site metric, not an individual rating. | 0 |
+| [Uneed](https://www.uneed.best/tool/bazzly-ai) | One launch congratulations message. No problem described. | 0 |
+| [SaaSHub](https://www.saashub.com/bazzly) | Indexed listing showed zero reviews. | 0 |
+
+Search the public index for the exact product name and domain alongside refund, credits, cancelled, expensive, removed, tried, 1/5, 2/5 and 3/5. Repeat across X, Threads, Bluesky, LinkedIn, Telegram, Reddit and the Edge, Firefox, Google Play and Apple stores. No additional verifiable low-star experience surfaced in those searches. A [reply about possible downtime on an X mirror](https://teapawt.net/tibo_maker/status/2114707463471562763) has no rating or confirmed diagnosis. No alternate product name was verified. Reject similarly spelled products. Search indexing and sign-in requirements limit coverage.
+
+Browser Use also opened native searches for `bazzly` on [X](https://x.com/search?q=bazzly&f=live), [Threads](https://www.threads.com/search?q=bazzly), [Bluesky](https://bsky.app/search?q=bazzly), [LinkedIn](https://www.linkedin.com/search/results/content/?keywords=bazzly) and [Reddit posts](https://www.reddit.com/search/?q=bazzly&sort=new). The first extraction failed and the retry timed out during browser connection. Treat these results as missing. The earlier successful Reddit comment search is separate.
+
 ## Product decision
 
 Keep Discover under founder control. A relevant thread can still be unsuitable for a product link. The [interviews](../cusdev-synthesis.md) already identified restrictions on links and manual review. Test whether showing community rules and reasons to pass helps founders choose where to answer. The unscored account is a counterexample to assuming poor relevance.
