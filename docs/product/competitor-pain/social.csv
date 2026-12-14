@@ -1,0 +1,147 @@
+product,queries,decision,reason,url
+EmbedSocial,rn0,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/vibecoding/comments/1peh99w/what_do_you_do_after_your_saasmobile_app_is_live/nsci1vx/
+EmbedSocial,rn0,exclude,Link or listing without a use problem,https://www.reddit.com/r/GoogleMyBusiness/comments/1nqmqzk/im_having_issues_adding_my_website_to_my_gbp/ngas04w/
+EmbedSocial,rn0,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/ChikaPH/comments/1n5m3e8/heart_evangelista_escudero_a_top_tax_payer_to/nccmz4u/
+EmbedSocial,rn0,exclude,Link or listing without a use problem,https://www.reddit.com/r/digitalminimalism/comments/1m9yxqx/youtube_without_youtube_shorts/n5csid2/
+EmbedSocial,rn0,exclude,Link or listing without a use problem,https://www.reddit.com/r/AskReddit/comments/1hmmkwk/what_isnt_the_flex_many_people_think_it_is/m42l2pe/
+EmbedSocial,x0,report,"Instagram feeds stopped across sites, regenerated widgets. Cause unknown",https://x.com/rrmdp/status/1847660931553099970
+Senja,r1 rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/BookCovers/comments/1wjxuwv/looking_for_artist_to_bring_my_book_cover_to_life/pamd2k0/
+Senja,r1 rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/artcommissions/comments/1wj4fq3/hiring_need_an_artist_for_1920s_art_of_four_ocs/pafq1zd/
+Senja,r1 rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/graphic_design/comments/1kqv4m3/official_hiring_job_board/pa21dim/
+Senja,r1 rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/GraphicDesignJobs/comments/1w5dwyo/hiring_for_a_custom_logo_design/p7ecl2u/
+Senja,r1 rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/GraphicDesignJobs/comments/1w4kj1p/looking_for_a_logo_designer_for_a_new_colorado/p789xoh/
+Senja,r1,exclude,Link or listing without a use problem,https://www.reddit.com/r/artcommissions/comments/1ql23cm/hiring_altrockmetalcore_album_cover_artwork_700/o1ayvqx/
+Senja,r1,exclude,Link or listing without a use problem,https://www.reddit.com/r/HungryArtists/comments/1qazypz/hiring_300400_creature_artwork_suitable_for_use/nz6vb5i/
+Senja,rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/GraphicDesignJobs/comments/1wtqvm1/hire_cigar_bar_needs_some_flyer/pcwqasp/
+Senja,rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/HungryArtists/comments/1wigknk/artist_for_logo_hiring/paacp2f/
+Senja,rn1,exclude,Link or listing without a use problem,https://www.reddit.com/r/HungryArtists/comments/1w3shdx/hiring_seeking_artist_for_book_cover_realistic_to/p72gwj9/
+Senja,x1,exclude,Unrelated or ambiguous match,https://x.com/NiccoSilverado/status/1968721485331066935
+Senja,x1,exclude,"Senja user suggests Claude for display, no measured comparison",https://x.com/adrian_spataru/status/1838685300270289164
+Senja + Testimonial.to,x1 x2,exclude,"Price deterred display, usage unconfirmed",https://x.com/dagorenouf/status/1838550092455846293
+Senja,x1,exclude,Use or recommendation without a named failure,https://x.com/thevirgilbrew/status/1669936551868915713
+Senja,x1,exclude,Use or recommendation without a named failure,https://x.com/thisiskp_/status/1653428176687714307
+Senja,x1,exclude,Unrelated or ambiguous match,https://x.com/euboid/status/1649019875896041472
+Senja,x1,exclude,Link or listing without a use problem,https://x.com/soltwagner/status/1644957444995522561
+Senja,x1,exclude,Link or listing without a use problem,https://x.com/soltwagner/status/1625586850868912129
+Senja,x1,exclude,Pitch or supplier commentary,https://x.com/helloitsolly/status/1539215251564118016
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/soccer/comments/1x8v34y/mps_500k_freebies_from_uae_spark_conflict_concerns/phgoph3/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/AMA/comments/1wza4fc/widowed_the_boys_died_young_i_tried_dating_later/pe9wjev/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/oscarrace/comments/1xchir9/the_studios_fyc_priorities/19rhp363je2qo/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/ProgressiveHQ/comments/1wz3go5/trump_supporters_line_up_for_hours_in_the_rain/pe8hkb8/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/HelloKittyIsland/comments/1wvzv8d/clothing_from_fall_fashion_missing/pdgbbt1/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/ManchesterUnited/comments/1woidr5/i_miss_david_de_gea/pbnv78a/
+Testimonial.to,r2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/NoJumper/comments/1wsbfvc/wack_100_takes_a_swing_at_one_of_the_reality/pckxoag/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/baseball/comments/1ykljsz/your_team_needs_a_dh_you_want_frank_thomas_or/19u486fpqlluq/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/TrueChristian/comments/1ykpxpn/if_christianity_is_good_news_why_does_it_sound/19u482lli7t8l/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/worldnews/comments/1yk3zda/us_prepares_plan_for_military_operation_in_cuba/19u47ax0v30si/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/NickReiner/comments/1yk9xw2/jakes_new_interview_with_nbc_news_where_he_claims/19u44utz2ajcy/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/singularity/comments/1yjzp22/gpt_63_astra_unreal_blender_fal_made_in_18_hours/19u43zuuo4rl1/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/NJDrama_uncensored/comments/1yi05zt/came_here_from_twitter_im_a_newjeans_and_illit_fan/19u43yymu11wl/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/whatdoIdo/comments/1yklzp5/update_my_former_driving_instructor_was_using_my/19u43i1ga8yhu/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/Guildwars2/comments/1yklmkk/map_completion_wondering_about_efficiency_or/19u40ml0vqeu8/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/drivingUK/comments/1ygnxfy/the_chances_of_an_idiot_cyclist_launching_a/19u3yg7bqxzs4/
+Testimonial.to,rn2,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/TrueChristian/comments/1ykic28/biblical_doubt/19u3u4w9d21ts/
+Testimonial.to,x2,exclude,Pitch or supplier commentary,https://x.com/damonchen/status/1840803830956720546
+Testimonial.to,x2,exclude,Switch without a reason attributable to this product,https://x.com/StoryGrid/status/1813904423552524613
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/vponamariov/status/1798828697413460048
+Testimonial.to,x2,exclude,Pitch or supplier commentary,https://x.com/damonchen/status/1741251335985750086
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/DaigoTanaka/status/1683279299770736640
+Testimonial.to,x2,exclude,Problem concerns another tool or method,https://x.com/damonchen/status/1656440695404781568
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/thevirgilbrew/status/1641092911323398145
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/Jamiehanratty/status/1613604302882209796
+Testimonial.to,x2,exclude,Problem concerns another tool or method,https://x.com/damonchen/status/1601759632833118208
+Testimonial.to,x2,exclude,Link or listing without a use problem,https://x.com/coleruudjohnson/status/1590458989543886851
+Testimonial.to,x2,exclude,Link or listing without a use problem,https://x.com/TomFrankly/status/1584217259601367041
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/TomFrankly/status/1561763828408274949
+Testimonial.to,x2,exclude,Unrelated or ambiguous match,https://x.com/thejustinwelsh/status/1516306842309304324
+Testimonial.to,x2,exclude,Use or recommendation without a named failure,https://x.com/thejustinwelsh/status/1506244086268891137
+Testimonial.to,x2,exclude,"Self-reported monthly spend, no complaint",https://x.com/thejustinwelsh/status/1482136995375812611
+Redreach,r3,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/worldnews/comments/1y2fy8f/rworldnews_live_thread_russian_invasion_of/19t7spq9fleo0/
+Redreach,r3,exclude,Pitch or supplier commentary,https://www.reddit.com/r/microsaas/comments/1qw6hpw/i_tested_every_reddit_marketing_tool_in_2026_so/p07v0n8/
+Redreach,r3 rn3,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/StartupSoloFounder/comments/1utt5l6/how_to_get_initial_users_for_your_platform/owy89pj/
+Redreach,r3,exclude,Question or comparison without a use problem,https://www.reddit.com/r/SaaS/comments/1t58j51/would_this_be_useful_a_tool_that_helps_builders/ok8zg9w/
+Redreach,r3,exclude,Question or comparison without a use problem,https://www.reddit.com/r/smallbusiness/comments/1i45dun/lead_generation_tools_are_they_worth_it/mged26m/
+Redreach,r3 rn3,exclude,Question or comparison without a use problem,https://www.reddit.com/r/ProductHuntGems/comments/1icai2p/11_jan_hearfluence_reddit_monitoring_and_lead/me2zo3v/
+Redreach,rn3,exclude,Quotes a vendor FAQ about automation,https://www.reddit.com/r/algotrading/comments/1t8013r/update_roast_my_options_strategy_again_now_with_4/ol2owgb/
+Redreach,rn3,exclude,"Reader objects to outreach, no buyer experience",https://www.reddit.com/r/algotrading/comments/1t8013r/update_roast_my_options_strategy_again_now_with_4/okya68a/
+Redreach,rn3,exclude,Pitch or supplier commentary,https://www.reddit.com/r/Startup_Ideas/comments/1rwc8yc/time_to_self_promote_whats_your_startup_idea/obiu4am/
+Redreach,rn3,exclude,Question or comparison without a use problem,https://www.reddit.com/r/content_marketing/comments/1ozfmac/everyone_says_research_your_audience_on_reddit/npfj5k3/
+Redreach,x3,exclude,Pitch or supplier commentary,https://x.com/sobedominik/status/2064640412959039939
+Redreach,x3,exclude,Pitch or supplier commentary,https://x.com/sobedominik/status/2042551230363504913
+Redreach,x3,exclude,Unrelated or ambiguous match,https://x.com/redreach/status/2034234420475970009
+Redreach,x3,exclude,Pitch or supplier commentary,https://x.com/sobedominik/status/2019447471483859411
+RedShip,r4 rn4,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/onlyfansadvice/comments/1x9rnpw/is_it_spam/phraue2/
+RedShip,r4 rn4,exclude,Link or listing without a use problem,https://www.reddit.com/r/classicwowplus/comments/1wfl0ou/the_shendorei_were_metzens_idea/p9nuekk/
+RedShip,r4 rn4,exclude,Link or listing without a use problem,https://www.reddit.com/r/portugueses/comments/1xrulqd/portugal_%C3%A9_lider_na_ue_l%C3%ADder_ide_trabalhar/19sdvv1nmku6a/
+RedShip,r4,exclude,Link or listing without a use problem,https://www.reddit.com/r/AmITheAngel/comments/1uzawv4/my_boyfriend_says_i_owe_him_half_my_paycheck/oy5wst5/
+RedShip,r4 rn4,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/AmITheAngel/comments/1y65hhc/my_hot_tall_and_handsome_husband_is_with_me/19th2tcio6eed/
+RedShip,r4 rn4,exclude,Link or listing without a use problem,https://www.reddit.com/r/SipsTea/comments/1yc6fc0/valid_crash_out/19tr9bdly9tnk/
+RedShip,r4,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/ClubSusan/comments/1vuvjlx/about_moorisland122_problems_with_server_what_i/p56yr8e/
+RedShip,rn4,exclude,Link or listing without a use problem,https://www.reddit.com/r/ClashRoyaleCirclejerk/comments/1xdnm6i/bruh_the_2nd_biggest_clash_page_mods_are/19rjydntczkec/
+RedShip,x4,exclude,Use or recommendation without a named failure,https://x.com/aschapmann/status/2074085144957268412
+Mention Drop,r5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/microsaas/comments/1sgv7ks/what_are_you_building_today_lets_self_promote/ofrdsgg/
+Mention Drop,r5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/microsaas/comments/1sjg8lt/i_got_tired_of_paying_600year_to_track_my_brand/ogj4lrd/
+Mention Drop,r5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/AssetBuilders/comments/1sb2xt9/share_what_you_shipped_this_week/oe4rdc1/
+Mention Drop,r5,exclude,Problem concerns another tool or method,https://www.reddit.com/r/SideProject/comments/1rz1k9z/i_built_a_google_alerts_replacement_because_it/objiykg/
+Mention Drop,r5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SideProject/comments/1rz1noc/friday_checkin_what_are_you_building/obiqbif/
+Mention Drop,rn5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/startups/comments/1tdm91l/feedback_friday/olxn8nm/
+Mention Drop,rn5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SaaS/comments/1k2capl/startups_tools_you_swear_by_for_monitoring_brand/oljekt9/
+Mention Drop,rn5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/micro_saas/comments/1tacipc/show_me_your_saas/ol8asq5/
+Mention Drop,rn5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SocialMediaScheduling/comments/1t96v87/what_are_you_working_on/ol8ah3k/
+Mention Drop,rn5,exclude,Pitch or supplier commentary,https://www.reddit.com/r/indiehackers/comments/1t98v58/sunday_share_fever_lets_share_your_project/ol8a5r3/
+Mention Drop,x5,exclude,Unrelated or ambiguous match,https://x.com/TreeLakeRain/status/2131473666898829754
+Mention Drop,x5,exclude,Unrelated or ambiguous match,https://x.com/AHSoci3ty/status/2114453459315405283
+Mention Drop,x5,exclude,Unrelated or ambiguous match,https://x.com/AlaminTbx/status/2008443715459686776
+Mention Drop,x5,exclude,Unrelated or ambiguous match,https://x.com/swappadex/status/1966223720587899299
+Mention Drop,x5,exclude,Unrelated or ambiguous match,https://x.com/FurrFurr09/status/1827860226650902626
+Reppit AI,r6 rn6,exclude,Question or comparison without a use problem,https://www.reddit.com/r/indiehackers/comments/1ucmiab/share_what_youre_building/ot5wa3i/
+Reppit AI,r6 rn6,exclude,Question or comparison without a use problem,https://www.reddit.com/r/buildinpublic/comments/1uabxe0/please_help_im_new_to_building_apps_and_have_no/osuncej/
+Reppit AI,r6 rn6,exclude,Pitch or supplier commentary,https://www.reddit.com/r/AssetBuilders/comments/1tqvfmk/show_the_community_what_youve_been_building/op0e30x/
+Reppit AI,rn6,exclude,Question or comparison without a use problem,https://www.reddit.com/r/micro_saas/comments/1sp2d3f/beta_testing_and_initial_users/ogyx7cn/
+Reppit AI,rn6,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/micro_saas/comments/1sp2d3f/beta_testing_and_initial_users/ogydfc8/
+ReplyAgent,r7,exclude,"Hearsay, explicitly untried",https://www.reddit.com/r/SideProject/comments/1od5kn3/what_reddit_monitoring_tools_are_you_actually/nlvr7pg/
+ReplyAgent,r7,exclude,Problem concerns another tool or method,https://www.reddit.com/r/SaaS/comments/1qmimra/rolling_out_a_10_7day_trial_for_my_saas_that/o1mp729/
+ReplyAgent,r7,exclude,Switch without a reason attributable to this product,https://www.reddit.com/r/GrowthHacking/comments/1q973xl/which_lead_finder_software_do_you_guys_recommend/nyxjwr6/
+ReplyAgent,r7,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/titanic/comments/17bt5pn/softening_of_the_steel_or_other_metal_might_not/k5nqvud/
+ReplyAgent,rn7,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/n8n/comments/1m7ttqg/need_help_in_reddit_automation_to_extract_reddit/ntr8axy/
+ReplyAgent,rn7,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaS/comments/1p0fvtg/first_saas_ever_product_is_ready_marketing_is/ntffkrf/
+ReplyAgent,rn7,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaSMarketing/comments/1pci531/whats_actually_working_for_you_in_saas_marketing/ntfd55r/
+Prospy,r8 rn8,exclude,Pitch or supplier commentary,https://www.reddit.com/r/MCPservers/comments/1xnr37q/best_mcp_servers_for_sales_and_lead_generation/19t2zdtttkbl0/
+Prospy,r8 rn8,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SaaS/comments/1pcalml/whats_the_best_reddit_marketing_tool/19t2z5tm8tgyt/
+Prospy,r8 rn8,exclude,Pitch or supplier commentary,https://www.reddit.com/r/socialmedia/comments/1urxin6/monitoring_xtwitter_mentions_in_2026_without_the/19t2zbbzcjj42/
+Prospy,r8 rn8,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SaaS/comments/1u5ivq4/looking_for_a_reddit_tool/19t2tpdlc4lqb/
+ReddFox,r9,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/FamilyFeud/comments/1rbf4kn/name_the_funniest_comedian_you_can_remember_dead/o6ta8ed/
+ReddFox,r9,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/Destiny/comments/14ff9it/i_was_neutral_until_she_called_the_queen_a_pickme/jp0zpmr/
+ReddFox,r9,exclude,"Reader objects to outreach, no buyer experience",https://www.reddit.com/r/IndieGaming/comments/1y7eszo/why_a_roguelites_first_20_minutes_tell_you_if_the/19tbbw4ir61gg/
+ReddFox,r9,exclude,Link or listing without a use problem,https://www.reddit.com/r/joinhandshakeai/comments/1y57kru/vpn_problems/19t7i8oloqwpt/
+ReddFox,r9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/Advice/comments/1y4oy1e/where_am_i_supposed_to_promote/19tfr77cqtq79/
+ReddFox,r9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SoloDevelopment/comments/1y8it3k/what_is_the_best_way_to_promote_your_game_if_you/19tfr5vugcaf7/
+ReddFox,r9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/metaads/comments/1y6t42l/can_i_start_promoting_my_app_with_5_bucks_a_day/19tfla2ielles/
+ReddFox,rn9,exclude,Link or listing without a use problem,https://www.reddit.com/r/InternetPH/comments/1yhitcy/is_pldt_restricting_vpn_connections_can_they_do/19u46ewqkkmww/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/RedditforBusiness/comments/1yg2k5z/should_i_use_reddit_for_promoting_my_game/19u42hi0q7gcj/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SoloDevelopment/comments/1yk877p/promoting_game_organically/19u3vz5uhah1e/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/ArtMarketingTalk/comments/1yj57y8/do_you_face_problems_with_marketing/19u3pgummyk3k/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/RobloxDevelopers/comments/1ykawo6/people_who_have_roblox_games_that_actually_make/19u3iyd2tnbj6/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/SoloDevelopment/comments/1yg08eh/how_do_you_market_your_solodeveloped_ios_game_and/19u2r4boqxew3/
+ReddFox,rn9,exclude,Link or listing without a use problem,https://www.reddit.com/r/teamA/comments/1yjsp87/best_vpn_for_firestick_what_should_i_look_for/19u2oto50agbn/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/buildinpublic/comments/1ygacp4/i_shared_my_indie_app_on_reddit_and_someone_gave/19u2klv89ibgj/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/BeReddy/comments/1yidsbm/what_dunder_mifflin_can_teach_us_about_reddit/19u2j5qmsopqc/
+ReddFox,rn9,exclude,Pitch or supplier commentary,https://www.reddit.com/r/AppBusiness/comments/1yjbyxm/what_videos_do_i_post_on_youtube_and_other/19u2e3h2hztwh/
+HeyOP,r10 rn10,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/19tdaty8fpiyq/
+HeyOP,r10 rn10,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/DigitalMarketing/comments/1u72nqr/is_reddit_marketing_actually_a_thing_or_just_hype/19tdw8kljdrz4/
+HeyOP,r10 rn10,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/growmybusiness/comments/1y84mn5/small_business_owners_selling_online_howd_you_get/19tdt3tanf8mc/
+HeyOP,r10 rn10,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaS/comments/1y8gc4c/how_do_you_promote_a_saas_for_free/19tdrsf5v4vk0/
+HeyOP,r10 rn10,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/GrowthHacking/comments/1y7rpwf/replyagent_review_pros_cons_after_30_days/19tgmwlvjblnm/
+HeyOP,x10,exclude,Unrelated or ambiguous match,https://x.com/Foxy1Mihailov/status/1372260914649518080
+HeyOP,x10,exclude,Unrelated or ambiguous match,https://x.com/lowkeyeee/status/1168894177695997955
+Xquik,r11,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/Maplestory/comments/1vj35az/mothers_account/p5nd7vc/
+Xquik,r11 rn11,exclude,Link or listing without a use problem,https://www.reddit.com/r/mcp/comments/1xjb89z/xquik_mcp_server_xquik_is_the_worlds_fastest_and/19rvibmikhxls/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SocialMediaMarketing/comments/18c0ig4/best_social_media_scheduler/19u27g0d23ztv/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaS/comments/1ptwf6d/how_do_you_manage_multiple_x_accounts_without/19u0v740i9o4k/
+Xquik,r11,exclude,Unrelated or ambiguous match,https://www.reddit.com/r/CombatFootage/comments/1ucl9vu/ukranian_fpv_drone_hits_ruaf_bukhanka_van_through/ot75x68/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaS/comments/1dck8qh/hit_a_roadblock_with_xs_api_pricing_need_your/19u2mdz12laaq/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/SaaS/comments/167rabn/looking_for_twitter_x_keyword_monitoring/19u25l0g1wmgw/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/microsaas/comments/1gpvtbe/i_made_a_free_twitter_gif_downloader/19u2kvm4aaetd/
+Xquik,r11,exclude,Use or recommendation without a named failure,https://www.reddit.com/r/automation/comments/1rldynr/how_do_you_guys_automate_x_twitter_for_growth_in/19u2iwxapttb9/
+Xquik,x11,exclude,Link or listing without a use problem,https://x.com/DeRonin_/status/2104190342660510019
+Xquik,x11,exclude,Problem concerns another tool or method,https://x.com/RitOnchain/status/2058059097174364395
