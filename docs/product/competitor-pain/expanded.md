@@ -4,7 +4,31 @@
 
 **Three Testimonial.to reviewers described limited control over how testimonials look on their own sites.** The strongest consequence in this sample came from a different problem. A paying Senja customer reported exporting their data and cancelling after unanswered support follow-ups. Neither result shows that founders would buy EarsBurning.
 
-## Updated count after opening the remaining sources
+## Final screen on 14 December 2026
+
+**Stop mining these 13 products for the single-competitor threshold.** We found 26 directly attributed use problems including four rated 1–3 stars. Ten describe a concrete consequence under the test below. The separate ReddFox case would bring the broad total to 27. EmbedSocial accounts for 14 direct reports, seven with consequences and two with low ratings. Even the broad count falls 86 short for that vendor. This tells us about the accessible sample, not the total number of dissatisfied customers.
+
+### What happened to the user?
+
+Apply this retrospective rule across the whole expansion. Require an explicit blocked action, broken output, corrective work, cancellation or switch to an alternative. A feature limitation, inconvenience or complaint about appearance alone stays in the second group. The unit is a source report, even when it describes multiple symptoms. Ratings are a separate axis. This is one assessor's coding with no adjudication.
+
+| Product | Consequence and ledger ID | Other limitations |
+|---|---|---|
+| EmbedSocial | Template change blocked (g0-3), manual replacement (gf04-2), playlist delay (gf04-6), widgets regenerated ([X](https://x.com/rrmdp/status/1847660931553099970)), uninstall (wpd0), save failure (wpd8), wrong feed (wpd9) | g0-2, g0-5, g0-7, gf04-5, wpd5, wpd10, gdate-7 |
+| Senja | Cancellation (p1-5), site affected by embeds (p1-7) | g1-1, g1-2, g1-7, g1-9 |
+| Testimonial.to | Setup blocked (g2-5) | g2-1, g2-2, g2-3, g2-6, p2-2 |
+
+Borderlines matter. We kept policy-limited use (p2-2) and unspecified intake changes (g1-2) in the second group because the specific failed action or workaround is unclear. Moving both would give 12. All three Testimonial.to design comments are G2 invites, so recurrence may reflect how reviewers were recruited. The cases give no comparative defect rates or proof of payment intent.
+
+### Last Edge pass
+
+[Source log and card order](closeout.csv) · [Original cards](reviews.csv) · [Follow-up](followup.csv) · [Social](social.csv)
+
+- G2 returned the same one-star review and no cards under two or three stars. Lowest first yielded a one-star card followed by four-star cards. Most recent returned ten cards and both the page-two URL and clicking 2 repeated that sequence. Match repeated cards by date, score and dislike text. Combined with the earlier passes this covers 20 distinct cards of 105 displayed on the profile. Three new cards were gold-10 (19 November 2024, 4.5, no downside), gdate-7 (8 January 2026, 5, Mac Safari widget display trouble with no specific outcome) and gdate-8 (21 December 2025, 5, stopped to focus elsewhere). Count only gdate-7. No inference about the remaining 85.
+- [TrustRadius](https://www.trustradius.com/products/embedsocial/reviews) and [GetApp UK](https://www.getapp.co.uk/software/2061377/embedsocial) displayed zero reviews. The US GetApp page ended in a redirect loop. [Capterra](https://www.capterra.com/p/166495/EmbedSocial/) showed zero comparison subratings and no readable product reviews. Its reviews route returned a verification page. Category statistics and search summaries were excluded.
+- **Discover remains a hypothesis.** No directly attributable use report from the seven discovery and outreach tools establishes that ranking beats drafting. The contextual reply motivates testing the two tasks separately. The new evidence is about display.
+
+## Frozen second pass before the last three G2 cards
 
 **25 directly attributed reports across 13 targets, four with 1–3 stars.** EmbedSocial accounts for 13, Senja six and Testimonial.to six. Including the contextual ReddFox reply below gives 26. The [follow-up ledger](followup.csv) records the second Edge pass. The original sample below stays frozen so the change can be reproduced.
 
@@ -120,4 +144,18 @@ assert Counter(r['product'] for r in reports + new) == {'EmbedSocial': 13, 'Senj
 low += [r for r in new if r['stars'] and 1 <= float(r['stars']) <= 3]
 assert len(low) == 4
 print('Direct, low, including contextual attribution', len(reports + new), len(low), len(reports + new) + 1)
+
+pages = {r['source']: r['cards_in_order'].split() for r in read('closeout')}
+assert pages['gl1'] == ['g0-3'] and not pages['gl2'] and not pages['gl3']
+assert pages['gd2'] == pages['gdate'] == pages['gclick']
+prior = {r['card'] for r in reviews if r['card'].startswith('g0-')}
+prior.update(r['key'] for r in extra if r['key'].startswith('gf04-') and r['decision'] != 'repeat')
+assert len(prior) == 17
+assert set().union(*pages.values()) - prior == {'gold-10', 'gdate-7', 'gdate-8'}
+owners = {r.get('card') or r.get('key') or key(r): r['product'] for r in reports + new}
+owners['gdate-7'] = 'EmbedSocial'
+impact = 'g0-3 gf04-2 gf04-6 1847660931553099970 wpd0 wpd8 wpd9 p1-5 p1-7 g2-5'.split()
+assert Counter(owners[k] for k in impact) == {'EmbedSocial': 7, 'Senja': 2, 'Testimonial.to': 1}
+assert len(owners) == 26 and list(owners.values()).count('EmbedSocial') == 14
+print('Final direct, consequence, other, low', len(owners), len(impact), len(owners)-len(impact), len(low))
 ```
