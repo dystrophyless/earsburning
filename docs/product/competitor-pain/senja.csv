@@ -1,0 +1,36 @@
+page,position,id,decision,summary,url
+1,1,1,exclude,Landing page integration,https://www.producthunt.com/products/senja/reviews
+1,2,2,exclude,Import and embedding,https://www.producthunt.com/products/senja/reviews
+1,3,3,exclude,Targeted display,https://www.producthunt.com/products/senja/reviews
+1,4,4,exclude,Support helped with unspecified issues,https://www.producthunt.com/products/senja/reviews
+1,5,5,p1-5,Cancellation after unanswered follow-ups,https://www.producthunt.com/products/senja/reviews
+1,6,6,exclude,Support and updates,https://www.producthunt.com/products/senja/reviews
+1,7,7,p1-7,Slow display and unreachable support,https://www.producthunt.com/products/senja/reviews
+1,8,8,exclude,Sorting and sentiment,https://www.producthunt.com/products/senja/reviews
+1,9,9,exclude,Deployment,https://www.producthunt.com/products/senja/reviews
+2,1,10,exclude,Signup claim,https://www.producthunt.com/products/senja/reviews?page=2
+2,2,11,exclude,Automatic branding,https://www.producthunt.com/products/senja/reviews?page=2
+2,3,12,exclude,Conversion claim,https://www.producthunt.com/products/senja/reviews?page=2
+3,1,13,exclude,Question about the idea,https://www.producthunt.com/products/senja/reviews?page=3
+3,2,14,exclude,Collection and display,https://www.producthunt.com/products/senja/reviews?page=3
+3,3,15,exclude,Testimonial management,https://www.producthunt.com/products/senja/reviews?page=3
+4,1,1,repeat,Landing page integration,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,2,2,repeat,Import and embedding,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,3,3,repeat,Targeted display,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,4,10,repeat,Signup claim,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,5,11,repeat,Automatic branding,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,6,12,repeat,Conversion claim,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,7,13,repeat,Question about the idea,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,8,14,repeat,Collection and display,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,9,15,repeat,Testimonial management,https://www.producthunt.com/products/senja/reviews?filter=founder
+4,10,16,exclude,Chrome store import,https://www.producthunt.com/products/senja/reviews?filter=founder
+5,1,17,exclude,Collection and display,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,2,18,exclude,Design and ease of use,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,3,19,exclude,General praise after months of use,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,4,20,exclude,Simple collection,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,5,21,exclude,Course website,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,6,22,exclude,Framer endorsement,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,7,23,exclude,Low volume without a product complaint,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,8,24,exclude,Design,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,9,25,exclude,Landing pages,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
+5,10,26,exclude,General endorsement,https://www.producthunt.com/products/senja/reviews?filter=founder&page=2
