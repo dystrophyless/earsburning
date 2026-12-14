@@ -1,0 +1,28 @@
+platform,subject,visible,decision,note,url
+Reddit,Redylot,4,exclude,Redylot launch matched RedShip query. Wrong product,https://www.reddit.com/r/SideProject/comments/1ykk3kn/i_built_an_reddit_agent_for_finding_customers/
+Reddit,RedShip,0,exclude,RedShip user claims leads converted to customers. Unverified positive account,https://www.reddit.com/r/micro_saas/comments/1wwipuz/tried_this_reddit_saas_tool_for_a_month_and_it/
+Reddit,ReddFox,16,exclude,ReddFox beta. Audience objections and criticism of ThreadFox by a competitor,https://www.reddit.com/r/sideprojects/comments/1xqx2lk/reddfoxai_beta_testing_will_promote_your_app_or/
+HN,F5Bot and Syften,4,exclude,Syften vendor reports switches from Mention,https://news.ycombinator.com/item?id=40227585
+HN,F5Bot and Syften,2,exclude,F5Bot and Syften suggested,https://news.ycombinator.com/item?id=38544209
+HN,F5Bot and Syften,3,exclude,Example-based scoring requested. Syften recommended,https://news.ycombinator.com/item?id=36625126
+HN,F5Bot and Syften,64,exclude,Syften founder and F5Bot use. Noise complaint concerns Google Alerts,https://news.ycombinator.com/item?id=32210004
+HN,F5Bot and Syften,6,exclude,Semantic matching requested. F5Bot suggested and Syften promoted,https://news.ycombinator.com/item?id=32371233
+HN,F5Bot and Syften,4,exclude,URL search caveat. Old results complaint concerns discu.eu,https://news.ycombinator.com/item?id=32649143
+Product Hunt,senja,20,exclude,Reviewer authentication question. More replies collapsed,https://www.producthunt.com/products/senja/launches/senja
+Product Hunt,senja,16,exclude,Extension launch. No qualifying obstacle identified,https://www.producthunt.com/products/senja/launches/social-proof-everywhere
+Product Hunt,senja,12,exclude,Promotional wheel launch,https://www.producthunt.com/products/senja/launches/testimonial-wheel-by-senja
+Product Hunt,testimonial,17,exclude,Maker explains episodic use and pricing,https://www.producthunt.com/products/testimonial/launches/testimonial
+Product Hunt,testimonial,1,exclude,Hunter introduction,https://www.producthunt.com/products/testimonial/launches/testimonial-2
+Product Hunt,testimonial,19,exclude,Extension launch. Questions and praise,https://www.producthunt.com/products/testimonial/launches/testimonial-chrome-extension
+YouTube,Redreach,0,unknown,No readable comment text captured,https://www.youtube.com/watch?v=XwefdJlF-i0
+YouTube,Redreach,0,unknown,No readable comment text captured,https://www.youtube.com/watch?v=2r4Nd0r9OKI
+Product Hunt,storyproof,1,exclude,Maker invites feedback,https://www.producthunt.com/products/storyproof/launches/storyproof
+Product Hunt,f5bot,7,exclude,Domain matching question answered. Donation link wish,https://www.producthunt.com/products/f5bot/launches/f5bot
+Product Hunt,syften,1,exclude,Email course launch,https://www.producthunt.com/products/syften/launches/social-marketing-for-startups
+Product Hunt,syften,1,exclude,Slack monitoring maker introduction,https://www.producthunt.com/products/syften/launches/twitter-monitoring-straight-to-slack
+YouTube,ReddLeads,0,unknown,No readable comment text captured,https://www.youtube.com/watch?v=vGyvi8U6Vgg
+AppSumo,Octolens,1,report,Tier 3 team invitation and upgrade trouble. Three nested comments not captured,https://appsumo.com/products/octolens/questions/how-come-new-platforms-not-available-for-1510593/
+AppSumo,Octolens,1,report,Roadmap failed to load for buyer. Founder supplied link and product updates,https://appsumo.com/products/octolens/questions/updates-please-1301706/
+AppSumo,Octolens,1,exclude,Upgrade interest without failure,https://appsumo.com/products/octolens/questions/i-want-to-upgrade-to-tier-3-from-t-2-an-1434838/
+AppSumo,Octolens,1,exclude,Return of deal requested,https://appsumo.com/products/octolens/questions/any-plan-to-bring-this-back-1430413/
+AppSumo,Octolens,1,exclude,Return of deal requested,https://appsumo.com/products/octolens/questions/coming-back-1359825/
