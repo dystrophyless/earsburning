@@ -57,7 +57,32 @@ Tests to retire · none. Existing research checks remain separate. Future code m
 
 **P1. Avoid rendering delays from remote assets.** No backend queries or unbounded data. Two outcomes per redraw. Prefer SVG for original art, small local Latin fonts with swap and explicit illustration dimensions. Target under 500 KiB of uncompressed page assets including fonts. No third-party runtime requests or polling. Recheck first paint on narrow screens if art or typography changes.
 
-## Implementation tasks
+## Follow-up after the first local render
+
+The initial plan is preserved at `fd8a8d3`. This addendum records a later check. Both reviews adapted the gstack procedure under delegated authority. Interactive questions, independent challenge and formal exit gates remain incomplete. No owner approval is implied.
+
+The prototype exposed a timing ambiguity. Hold the URL constant and compare the day-four decision after each day-three event. A repeat alone must never qualify a thread.
+
+```
+waiting ┬─ chosen → repost → same link → suppress
+        └─ open   → fits   → same link → review
+invalid panel mapping → keep both histories readable, controls hidden
+```
+
+Keep one branch for #31. The HTML owns the panel IDs used by both script and tests, so splitting that contract across worktrees adds merge risk. Build in order. Roll back a failing enhancement by removing the script reference. The static comparison remains usable. No storage migration or cleanup job is required.
+
+## Implementation Tasks
+
+Estimates only. Track execution in #31.
+
+- [ ] **T1 (P1, human ~1h / CC ~15min)** Evidence · Bind the historical card to case 8 (A1 and Q1).
+  - `landing/index.html`. Compare the URL, plan, date and question with the source row.
+- [ ] **T2 (P1, human ~1h / CC ~15min)** Rendering · Gate controls on two distinct panels (A2 and Q2).
+  - `landing/demo.js`, `landing/style.css`. Disable scripting and confirm native navigation and two explanations.
+- [ ] **T3 (P1, human ~1h / CC ~15min)** Regression · Exercise disk and loopback paths (T1 and P1).
+  - `scripts/check-landing.cjs`, `landing/README.md`. Run node scripts/check-landing.cjs from the repository root.
+
+### Original sequence
 
 1. Build the document with an ordinary link to the example and a source-backed default view.
 2. Add progressive controls and the shared visual system. Test against the two-branch matrix above.

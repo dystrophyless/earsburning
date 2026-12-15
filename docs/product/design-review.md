@@ -58,7 +58,26 @@ At 320–430px, prioritize headline, action, art, then the example. Wrap long pr
 
 The choice of example, placement, failure states and wording above are settled for local implementation. Review on a real narrow viewport before release. External launch would require a separate owner decision on pricing, audience, an actual booking path and data retention. The two-price smoke test remains unrun.
 
-## Implementation tasks
+## Follow-up after the first local render
+
+The initial plan is preserved at `fd8a8d3`. This addendum records a later check. Both reviews adapted the gstack procedure under delegated authority. Interactive questions, independent challenge and formal exit gates remain incomplete. No owner approval is implied.
+
+The first mobile prototype hid the section links. Keep them on a second row at 760px and below. Reading order is brand, demo action, then links on small screens. Preserve a logical keyboard path. Use ink #182033 on sky #dceaff, paper #fffefa for reading, accent #ff7441 for illustration and focus #304ac7. Pair Bricolage Grotesque with DM Sans. The 1140px content cap leaves room for the listener.
+
+The simulation needs a day-four decision. In one history the buyer chose elsewhere on day two and reposted on day three. In the other the buyer confirmed volume and budget on day three. Both produce the same link on day four. Keep the frozen question under the original heading and label the updated next step separately.
+
+## Implementation Tasks
+
+Estimates only. Track execution in #31.
+
+- [ ] **T1 (P1, human ~1h / CC ~15min)** Hierarchy · Build the illustrated entry and persistent navigation (Pass 1 and 4).
+  - `landing/index.html`, `landing/style.css`, `landing/listener.svg`, `landing/ear.svg`. Inspect both header rows at 320px and the split at 1360px.
+- [ ] **T2 (P1, human ~1h / CC ~15min)** Decision · Contrast the two histories of case 8 (Pass 2 and 3).
+  - `landing/index.html`, `landing/demo.js`. Read both paths without script and toggle each twice with it.
+- [ ] **T3 (P1, human ~1h / CC ~15min)** Access · Check focus, type and motion (Pass 5 and 6).
+  - `landing/style.css`. Tab from the skip link and inspect reflow with fallback fonts.
+
+### Original sequence
 
 - Build semantic page and original art, then check its desktop and mobile balance.
 - Implement the simulated update and verify both outcomes against the replay.
