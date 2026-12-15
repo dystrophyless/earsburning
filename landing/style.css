@@ -1,0 +1,162 @@
+@font-face {
+  font-family: Bricolage;
+  src: url("fonts/bricolage-grotesque.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("fonts/dm-sans.woff2") format("woff2");
+  font-weight: 100 1000;
+  font-display: swap;
+}
+:root {
+  --ink: #182033;
+  --body: #39465f;
+  --sky: #dceaff;
+  --accent: #ff7441;
+  --paper: #fffefa;
+  --focus: #304ac7;
+  --muted: #4f5c72;
+  --yes: #15623e;
+  --line: 1.8px solid var(--ink);
+  --display: Bricolage, "Trebuchet MS", sans-serif;
+}
+* {box-sizing: border-box}
+body, h1, h2, h3, h4, h5, p, dd, dl {margin:0}
+body {color:var(--ink); background:var(--paper); font: 450 17px/1.55 "DM Sans",sans-serif}
+[hidden] {display:none!important}
+.wrap {width:min(1140px,88%); margin-inline:auto}
+a {color:inherit; text-underline-offset:.2em}
+a:hover {text-decoration-thickness:2px}
+:focus-visible {outline:3px solid var(--focus); outline-offset:5px}
+.skip {position:fixed; top:-100px; left:10px; background:white; z-index:1;padding:12px}
+.skip:focus {top:10px}
+.symbols {position:absolute}
+.nav, .brand, nav, .button, footer, .metadata {display:flex; align-items:center}
+header, .hero, .closing {background:var(--sky)}
+.nav, footer, .metadata {justify-content:space-between}
+.nav {height:96px}
+.brand, nav a, .button, footer a {text-decoration:none}
+.brand {gap:8px; font:800 28px/1 var(--display); letter-spacing:-1.3px}
+.brand img {transform:rotate(-10deg)}
+nav {gap:42px; margin-right:3%}
+nav a, footer a {font-size:16px; font-weight:650; padding:10px 0}
+nav a:hover, footer a:hover {text-decoration:underline}
+.button {
+  width:fit-content; justify-content:center; gap:16px; border:var(--line);
+  border-radius:100px; font-weight:700; line-height:1.2; transition:background .18s, color .18s;
+}
+.button svg {width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2.25; stroke-linecap:round; stroke-linejoin:round}
+.outline {font-size:16px; padding:12px 21px; gap:10px; background:var(--paper)}
+.outline svg {width:19px; height:19px;transform:rotate(-45deg)}
+.outline:hover {background:var(--ink);color:white}
+.main {color:white; background:var(--ink); font-size:18px; padding:18px 29px}
+.main:hover {background:var(--accent);color:var(--ink)}
+.hero {border-bottom:var(--line)}
+.split {display:grid; grid-template-columns: 1fr 1fr; align-items:center; padding:clamp(44px,5vw,80px) 0 clamp(66px,7vw,108px)}
+h1,h2,h3,h4,h5 {font-family:var(--display); line-height:1.06; font-weight:800}
+h1 {font-size:clamp(52px,6.73vw,89px); letter-spacing:-.056em; line-height:1.01}
+h1 span {position:relative; white-space:nowrap}
+h1 svg {position:absolute; width:103%; height:.22em; left:0; bottom:-.035em}
+.pitch p {max-width:455px; font-size:clamp(18px,1.55vw,21px); line-height:1.55; color:var(--body); margin:32px 0}
+.pitch small {display:block; margin-top:14px; font-size:14px; color:var(--muted); font-weight:550}
+.hero-art {width:106%; max-width:620px; height:auto; justify-self:center; display:block}
+h2 {font-size:clamp(38px,4.1vw,60px); letter-spacing:-.045em}
+h3 {font-size:27px; letter-spacing:-.035em}
+.how, .faq {padding-block:clamp(70px,7vw,100px)}
+.how, .closing {text-align:center}
+.steps {display:grid;grid-template-columns:repeat(3,1fr);gap:6%;margin-top:54px}
+.steps svg {width:97px; fill:none; stroke:var(--ink); stroke-width:3; stroke-linejoin:round;stroke-linecap:round;margin-bottom:18px}
+.steps p,.example-layout>div p,.thread>p,.outcome p,.faq p {color:var(--body);margin-top:14px}
+.steps p {max-width:300px; margin-inline:auto}
+.demo {background:#fff1d6; border-block:var(--line); padding:88px 0}
+.demo:focus {outline:none}
+.example-layout, .faq {display:grid;grid-template-columns: .8fr 1.25fr;gap:8%}
+.example-layout {align-items:center}
+.example-layout>div p {font-size:19px; margin-top:24px}
+.example-layout>div .aside {font-size:15px; color:var(--muted)}
+.thread {border:2px solid;border-radius:24px;background:var(--paper);box-shadow:6px 6px var(--ink);padding:clamp(24px,3.25vw,44px)}
+.thread h3 {font-size:clamp(25px,2.3vw,33px);line-height:1.12}
+.metadata {flex-wrap:wrap;gap:4px 12px;font-size:14px;margin-bottom:20px;color:var(--muted)}
+.metadata span {color:var(--ink);font-weight:700}
+.source,dd a {font-size:15px;font-weight:650}
+.source {display:inline-block;margin-top:9px}
+dl {display:grid;grid-template-columns:auto 1fr;gap:10px 20px;margin-block:24px;font-size:16px}
+dt {font-weight:750}
+dd {color:var(--body)}
+.replay {border-top:1px solid #b2bbca;padding-top:24px}
+h4,h5 {font-size:20px;letter-spacing:-.02em}
+h4 span {font:550 15px "DM Sans",sans-serif;color:var(--muted)}
+.choices {margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+button {background:transparent; color:inherit;border:1.5px solid;border-radius:24px;min-height:44px;cursor:pointer;font:650 15px "DM Sans",sans-serif;padding:8px 15px}
+button:hover {background:var(--sky)}
+button[aria-pressed=true] {background:var(--ink);color:white;border-color:var(--ink)}
+.outcome {margin-top:21px}
+.outcome p {margin-top:7px;font-size:16px}
+#review h5 {color:var(--yes)}
+#close h5 {color:#924019}
+.faq details {border-bottom:1px solid #b5bdc8}
+.faq details:first-child {border-top:1px solid #b5bdc8}
+summary {cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:18px;font-weight:700;padding:22px 0;font-size:19px}
+summary::-webkit-details-marker {display:none}
+summary::after {content:"+"; font:500 28px/1 var(--display)}
+details[open] summary::after {content:"−"}
+.faq p {margin:0 28px 24px 0}
+.closing {padding:80px 0;border-block:var(--line)}
+.closing .main {margin:32px auto}
+.closing p {font-size:16px;color:var(--body)}
+.closing summary {width:fit-content;margin:auto;font-size:16px; padding:12px 0;gap:8px;text-decoration:underline;text-underline-offset:4px}
+.closing summary::after {font-size:20px}
+footer {padding-block:28px}
+footer .brand {font-size:22px}
+@media (max-width:960px) {
+  nav {gap:22px; margin:0}
+  .wrap {width:90%}
+  .pitch p {max-width:355px}
+  .example-layout,.faq {grid-template-columns:.75fr 1.25fr;gap:5%}
+  .steps {gap:3%}
+}
+@media (max-width:760px) {
+  .nav {height:auto;flex-wrap:wrap;padding-top:16px}
+  .brand {font-size:23px;gap:4px}
+  .brand img {width:31px;height:auto}
+  nav {order:1;width:100%;justify-content:center;margin:6px 0 0;gap:7vw}
+  nav a {font-size:15px;min-height:44px}
+  .outline {padding:11px 15px; font-size:14px;gap:6px}
+  .split,.example-layout,.faq,.steps {grid-template-columns:1fr;gap:38px}
+  .split {text-align:center; padding:26px 0 25px;gap:26px}
+  .hero-art {width:min(100%,450px)}
+  h1 {font-size:clamp(42px,12vw,70px)}
+  .pitch p {max-width:430px;margin:24px auto}
+  .pitch .main {margin-inline:auto;padding:15px 24px}
+  .pitch small {margin-top:10px}
+  .how,.faq,.demo,.closing {padding-block:56px}
+  .steps {margin-top:36px}
+  .steps svg {width:76px;margin-bottom:10px}
+  .steps p {margin-top:10px}
+  .example-layout>div p {margin-top:16px;font-size:17px}
+  .example-layout br {display:none}
+  .thread {padding:22px;box-shadow:4px 4px}
+  dl {gap:8px 12px}
+  .faq summary {font-size:17px}
+  footer a {font-size:14px}
+}
+@media (max-width:460px) {
+  .choices {display:grid}
+  dl {grid-template-columns:1fr;gap:3px}
+  dt:not(:first-child) {margin-top:10px}
+  .metadata {font-size:13px}
+}
+@media (max-width:380px) {
+  .brand,footer .brand {font-size:19px;letter-spacing:-.8px}
+  .outline {padding:12px;font-size:13px}
+  .outline svg {display:none}
+  .thread {padding:16px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  html {scroll-behavior:smooth}
+}
+@media (prefers-reduced-motion:reduce) {
+  * {transition:none!important}
+}
