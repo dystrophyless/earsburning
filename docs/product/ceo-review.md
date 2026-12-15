@@ -1,443 +1,527 @@
-# EarsBurning · CEO review, Part 1.2
+# EarsBurning · CEO review, Part 1.2 (interactive revision)
 
-15 December 2026 · [Issue #29](https://github.com/dystrophyless/earsburning/issues/29) · gstack `/plan-ceo-review` · SCOPE REDUCTION · Strategy-only
+15 December 2026 · Issue #29 · PR #32 · gstack `/plan-ceo-review` · SELECTIVE EXPANSION · strategy-only · owner present
 
-**Stop the three-module $19 subscription. Keep one hypothesis: Discover as an owner-reviewed queue that checks mandatory product fit and notices when a thread changes.** Before 17 December, hand in the decision, an amended pilot protocol and a truthful English landing prototype that runs only locally. A frozen historical example drives the prototype. The prototype is a demonstration. It is not validation. A paid product is justified only if the five-founder pilot later beats the founder's best free setup and founders pay for a delivered month. Nothing in the evidence shows that yet.
+The owner confirmed D1–D13. This revision supersedes the provisional review. It authorizes planning only.
 
-**Decision authority.** The coordinating agent answered Q0 using the existing office hours reports. On 15 December the owner delegated autonomous work through the landing page. The reviewer's scope reduction is a recommendation under that delegation. It has no separate owner sign-off. The [open questions](#unresolved-decisions) remain for the owner.
+**Evidence and review inputs**
+
+[Office hours](office-hours.md) · [Interview synthesis](cusdev-synthesis.md) · [Case 8](publishing-alerts/screen.csv) · [Product facts](publishing-alerts/README.md#product-evidence) · [Provisional review](https://github.com/dystrophyless/earsburning/blob/bf9d04dc79b2b14c57b9073d9bc1407a8ac5cd17/docs/product/ceo-review.md) · [Research synthesis](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md) · [Draft comparison](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/queue.md) · [Source restrictions](https://github.com/dystrophyless/earsburning/blob/f7aa4e40d13a83c8a8867354c167bc80bf20cd8e/docs/product/source-access/replies.md) · [Prototype](https://github.com/dystrophyless/earsburning/blob/d6a60179a730df79b7d6d03b5ce76f55dc7cef07/landing/index.html)
+
+## Terms used in this file
+
+| Term | Meaning | Source |
+|---|---|---|
+| **Core sample** | The 15 core interviewees. Counts such as 9/15, 5/15, 4/15 and 0/15 describe the whole core sample, not a segment. | [Interview log](cusdev-log.md) |
+| **Segment A** | Active manual responders: 9 of the 15 core interviewees who answered a request personally. Five of them recall five or more discussions. | Synthesis lines 91–95 |
+| **Segment M** | Potential paying users of small monitoring tools. This is the secondary segment chosen in D1. The D1–D12 question texts called it "B". | D1 |
+| Synthesis segment B | Interviewees who abandoned or declined the channel. They are excluded. This is not segment M. | Synthesis line 96 |
+| Segment G | Publishers who maintain their own testimonial evidence. They are the Showcase check audience. | Synthesis line 101; D6 |
+| Vendor price | The list price a vendor publishes. It is not proof that any buyer paid that amount. | Independent review, finding 1 |
 
 ## Review setup
 
 | Item | Value |
 |---|---|
-| Plan under review | [Research synthesis, PR #28](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md) at `84dffeb`, unmerged |
-| Base | `main` at `3377b06`, equal to `origin/main` by `git ls-remote` on 15 December |
-| Skill | Project-local `.agents/skills/gstack-plan-ceo-review` (gstack 1.110.3.0). Session interactive until the owner delegated, then autonomous. |
-| Review depth | **Strategy-only.** No application exists. Capability rows replace method contracts. Implementation contracts belong to `/plan-eng-review`. |
-| Storage | Only this file. No TODOS.md, CEO archive, task JSONL or other repository writes. Deferrals live in [NOT in scope](#not-in-scope). Local gstack history outside the repository is best-effort. |
-| Deadline | **17 December 2026, 23:59 UTC+5.** A 14-day pilot cannot finish before it. No client participation now. |
-| Q0 prerequisite | `/office-hours` offered because no gstack design doc exists. **The coordinating agent skipped the repeat on 15 December.** [Office hours](office-hours.md) and the memos [#5](../memos/earsburning.md) and [#9](../memos/discover-search.md) supply the problem statement. |
-| Not run | Preamble upgrade and vendoring-migration prompts. They conflict with the no-git-mutation rule and the upgrade rule in [CONTRIBUTING](../../CONTRIBUTING.md). Landscape web search: the owner limited this review to local evidence, so the Layer 2 search findings are missing. |
-| Historical context | The 12–13 December CEO review at commit `dde4b00`. That commit exists only in a private migration remote, not in this repository's GitHub history, so there is no public link. Read it with `git show dde4b00:docs/product/ceo-review.md`. Its approvals do not carry over. |
+| Plan under review | `git show 84dffeb0:docs/product/research-synthesis.md` (Issue #27, PR #28, unmerged) |
+| Prior provisional review | `git show bf9d04d:docs/product/ceo-review.md`. Its delegated decisions were reopened. They are history, not approvals. |
+| Prototype | `d6a6017` on `issue-31/discover-landing`. Context only. |
+| Session | Interactive. The owner answered D1–D13. |
+| Depth | Strategy-only. The local prototype exists. There is no production service. |
+| Deadline | 17 December 2026, 23:59 Asia/Qyzylorda (UTC+5) |
+| Storage | This file, plus the CEO summary in local gstack state. No TODOS.md. Deferrals are listed under NOT in scope. |
+| Q0 prerequisite | No gstack design doc. The owner said: "Reuse existing office-hours and research". `/office-hours` was not offered again. |
+| Not run by this reviewer | The vendoring-migration prompt, because it needs git mutations. Landscape web search, because the owner said to reuse existing research. Spec review and outside voice, because extra agents and external reviewers were prohibited for this reviewer. |
+| Run by the parent | An API check for #23 (PR #24, `docs/product/source-access/replies.md`) and an independent review by a separate Codex agent. That review was not the gstack built-in outside voice. Both were requested in the D12 answer. |
 
 ## Pre-review system audit
 
-- `main` holds 14 commits, all documentation, research data and repository policy. No application code, TODOS.md, architecture document or stash exists. Before this file the branch had no diff against `main`.
-- The plan (#28) and six studies are unmerged in open PRs #16, #18, #20, #22, #24 and #26. Links pin their commits: [#11 `afd326d`](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/README.md), [#17 `700e00e`](https://github.com/dystrophyless/earsburning/blob/700e00e920ca0c76406a5ccfc3f8cb733cbc01a7/docs/product/market-pain/README.md), [#19 `ec0317b`](https://github.com/dystrophyless/earsburning/blob/ec0317b87789af4de096a344db418c4ca2498fbd/docs/product/bazzly/README.md), [#21 `87591fc`](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/README.md), [#23 `faece25`](https://github.com/dystrophyless/earsburning/blob/faece25407b3aecc440b855019244875862674f1/docs/product/source-access/README.md), [#25 `7c36c7b`](https://github.com/dystrophyless/earsburning/blob/7c36c7b6b60ad7c6de75ffc2681685f6afd8312d/docs/product/bazzly-workflow/README.md). Counts here can change if those PRs change.
-- **Retrospective pattern.** The HN subscription test (#5) and the Discover ranking (#9) both failed their frozen criteria. Each later study narrowed the claim rather than reversing a failure. The evidence keeps supporting a free workflow, not a paid one.
-- No gstack design doc, learnings, brain digests or prior gstack review records exist. UI scope: the accepted landing prototype, so Section 11 runs.
+- `main` holds documentation and research only. Branch `issue-31/discover-landing` adds the local landing at `d6a6017` (11 files, 698 lines). There is no TODOS.md, stash or architecture doc.
+- Six studies and the synthesis are unmerged, so their counts can change.
+- Retrospective: the HN subscription test (#5) and the Discover ranking (#9) failed their frozen criteria. Later studies narrowed the claims instead of reversing the failures.
+- gstack state: no design doc, 0 learnings, cross-project learnings off, brain unreachable.
+- UI scope: the landing is accepted scope (D10), so Section 11 applies.
 
 ## Decision ledger
 
-"Delegated" means decided under the owner's 15 December autonomy instruction relayed by the parent thread, following the reviewer's recommendation. It is not explicit owner approval.
-
 | ID and owner | Contract and evidence | Current | Proposed | Status | Exact approval and scope |
 |---|---|---|---|---|---|
-| Q0 · owner | Skill prerequisite offer, no design doc | — | Skip `/office-hours` | approved | Coordinator chose "B) Skip", 15 Dec. Admin choice, approves no plan change. |
-| AUTONOMY · owner | Parent-thread relay of the owner's message, 15 Dec | Interactive review | Finish autonomously with recommended scope reduction | approved | Owner instruction. Authorizes delegated decisions for this review only. No external action, recruitment or payment. |
-| APPROACH-1 · owner | [Synthesis decision table](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md#decision-and-minimum-scope), deadline, no-client rule | No approved direction | C, amended: frozen pilot protocol plus a truthful English **local landing prototype for Discover** that embeds the offline example | approved (delegated) | Recommended option C. The owner's instruction made the landing prototype the priority. Covers the specification in this file only. Building it is a later task. Publishing it, hosting it or collecting sign-ups is excluded. |
-| MODE · owner | 0E | — | SCOPE REDUCTION | approved (delegated) | The owner named "recommended scope reduction". The 0E rule alone would have recommended HOLD SCOPE because the categories overlap. The explicit instruction wins. |
-| SCOPE-BUNDLE · owner | [Pricing brief](pricing-strategy.md) line 5 selected $19 Starter as a first hypothesis. Synthesis line 131 stops the bundle. | $19 three-module hypothesis | Stop the three-module subscription and all tiers | approved (delegated) | **Reverses an earlier explicit owner selection.** Needs ratification. Reversibility 4/5: the brief stays in the repo. |
-| SCOPE-MONITOR · owner | Synthesis line 124. 5/15 mentions, Hootsuite 0/100. | Label plus last check | Defer the brand-mention label and any mention feed. Keep the last successful check and coverage gap inside Discover, because Discover needs them to stay truthful. | approved (delegated) | Defer to NOT in scope. Not a rejection. |
-| SCOPE-SHOWCASE · owner | Synthesis line 125. 13/15 handle testimonials, 4/15 publish. | Consent record if a quote enters a reply | Defer entirely, including the consent record | approved (delegated) | Defer to NOT in scope. The pilot must then forbid quotes in replies. |
-| SCOPE-DRAFTS · owner | [Queue study](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/queue.md): 64-word cues versus 226-word drafts | Synthesis drops drafts | Keep the owner cue and one clarifying question. Cut drafts. | approved (delegated) | Matches the synthesis. No change. |
-| PILOT-ELIG · owner | P1, P2 below | Synthesis eligibility, line 145 | Classify each founder's reach before day one. Founders with mostly group channels are judged on review minutes only and reported separately. | approved (delegated) as protocol text | Amends the proposal only. The pilot itself remains unauthorized. |
-| PILOT-ECON · owner | P4 below | Build if operator cost ≤ $10.35 | Log operator minutes per step. Replace the build branch test with projected cost after automation of measured steps. | approved (delegated) as protocol text | Amends the proposal only. |
-| PILOT-RUN · owner | Synthesis "Status" line 141 | Not authorized | Recruitment, consent wording, any charge, start date | **unresolved** | Not delegable: requires client participation, which the owner excluded for now. |
-| OUTSIDE · reviewer | Closing sequence | — | Outside voice | unavailable | Harness mismatch, no native fallback on this host, extra agents excluded by the owner. |
+| Q0 · owner | No design doc | Skip `/office-hours` and reuse existing work | — | approved | Owner's request text, 15 Dec. Admin choice only. |
+| TARGET · owner | Synthesis lines 91–103 | **Segment A is primary. Segment M is secondary and is used for a separate check of commercial potential. The two are evaluated separately. Interview findings are never carried over to M. There is no public-sources-only restriction.** | — | approved | D1. Evaluate A and M separately. No public-only restriction was selected. |
+| APPROACH · owner | Synthesis lines 127–135; pricing brief line 5 | **All three modules are mandatory in the final product. Staging sets only the build order: Discover, then Monitor, then Showcase. Discover is the core advantage. Each module gets its own demand check. Nothing promises three ready modules at launch.** | — | approved | D2 option D, clarified in D10. Price is separate under D3. |
+| PRICE · owner | Pricing brief line 5; synthesis lines 172 and 179; $10.35 contribution | **$19 per product per month is a hypothesis for Discover only. It is tested by payment for a delivered month. Monitor and Showcase have no price. The $39–149 tiers stay deferred.** | — | approved | D3 answer: "$19 for Discover only (recommended)". Confirmed unchanged in the D10 answer. Authorizes no charge, offer or publication. |
+| MODE · owner | 0E. The rule recommended HOLD SCOPE. | **SELECTIVE EXPANSION** | — | approved | D4 answer: "SELECTIVE EXPANSION". Admin choice. |
+| SCOPE-MONITOR · owner | Synthesis line 124; D2 | **Monitor demand check. The pilot puts a "names the brand" label on each Discover record. Segment A and segment M are reported separately. The check is not a vote on whether Monitor exists.** | — | approved | D5 answer: "Add a Monitor gate now (recommended)". D10 reframed the gate as a demand check. D11 sets what failure means. |
+| SCOPE-SHOWCASE · owner | Synthesis line 125; segment G | **Showcase demand check and a separate study outline for segment G. A consent record (quote, byline, destination, withdrawal) is the stage-3 minimum. It is specified, not built. Pilot replies contain no quotes.** | — | approved | D6 answer: "Add a Showcase gate now". D10 reframed it as a demand check. D11 sets what failure means. |
+| SCOPE-REPLIES · owner | Queue study, 64 vs 226 words; office hours line 57; #23 | **Target UX: the D9 status line, the original post as is, a text field, a "Generate reply" button that drafts only when pressed, and a separate "Post reply" button. Only an explicit "Post reply" press publishes the current text into the original Reddit discussion under the user's account. The user never has to copy text or switch to Reddit. Nothing is generated or sent in the background. Generation never overwrites the user's own text without consent. Fact checking for generation stays internal. API access and the rights to display and publish are unconfirmed. The local demo sends nothing.** | — | approved | D7 option B, amended before D12 and confirmed in D13. Copy reply is outside the primary path. No live action authorized. |
+| SEGMENT-M-CHECK · owner | TARGET; D5; D3 | **A desk-only summary for segment M, built from repo files: TrustMRR snapshots, vendor pages, and complaint studies #17, #19, #21 and #25. No buyer contact. M data is never pooled with A.** | — | approved | D8 answer: "Desk-only B summary". |
+| CARD-STATUS · owner | Synthesis line 123; replay case 8 | **One status line above the post. It shows each mandatory requirement with its source, the unknowns, and a "changed since you last looked" badge.** | — | approved | D9 answer: "One status line (recommended)". |
+| LANDING-STAGES · owner | D2; d6a6017 | **Each module gets a full landing section with a description and an interface visual. The page clearly separates the local interactive demo (Discover) from mockups of planned functions (Monitor, Showcase). No "Under consideration" wording. No mockup is presented as a working service. No availability dates.** | — | approved | D10 answer: owner chose C, with the D2 clarification. |
+| GATE-CONSEQUENCE · owner | D5, D6, D2; synthesis lines 176–185 | **Adaptive development. When demand for a module is weak, revise that module's functionality, positioning and monetization, and keep working on the others. A Discover failure does not block Monitor or Showcase. Results are evaluated per module. Nothing automatically makes a module free or keeps its price.** | — | approved | D11 answer (parent option D). The price that applies after a failure is still **open**. |
+| DOCS-APPROVAL · owner | 0H | **Working plan and CEO summary approved (third version)** | — | approved | D12. The owner approved the third revision on 15 December. Proposals remain open. The checkpoint is day 7. |
+| POST-SAFEGUARDS · owner | Section 2 gaps; #23 | **Required contract for any future Post reply build. (1) Discover drops threads from the queue in advance when a comment from this account through EarsBurning is known to be impossible: deleted, locked, and similar. Unknown availability is never shown as confirmed. (2) Monitor shows mentions that are allowed to be viewed, even in threads closed to comments, with sending disabled where it is forbidden. (3) The preview is built into the editor: the current text, the account and the target discussion are visible. No extra confirmation window. (4) Only an explicit Post reply press sends. (5) If access is lost while typing or sending fails, the typed text stays in the field and the reason is explained. (6) Duplicate protection. (7) A visible result, with a link on success. (8) Disallowed sending is disabled. (9) A per-platform emergency kill switch for sending. (10) One test per rule. The demo still sends nothing.** | — | approved | D13 answer, 15 Dec: owner confirmed A with amendments (no separate confirmation window; queue pre-exclusion; Monitor view-only mentions; text kept on failure). Scope: requirements for the future product. |
+| PILOT-RUN · owner | Synthesis line 141 | Not authorized | — | unresolved | Not asked. |
 
-Approval readiness: PASS. Checked rows Q0, AUTONOMY, APPROACH-1, MODE, SCOPE-BUNDLE, SCOPE-MONITOR, SCOPE-SHOWCASE, SCOPE-DRAFTS, PILOT-ELIG, PILOT-ECON. Each cites the coordinator's administrative answer (Q0) or the 15 December autonomy instruction (all others, delegated). PILOT-RUN stays unresolved and outside accepted work.
+**Superseded rules.** D10 and D11 replace every earlier rule that would stop, cancel or remove a module. That includes the bf9d04d deferrals, the synthesis stop branches "ends the paid direction" and "publish the queue rules as a free template", and any reading of D2, D5 or D6 as an inclusion vote. A missing check result for segment M means **no data**. It is not a failure.
 
 ## Step 0A · Premise challenge
 
-**The real problem.** Founders who answer tool requests by hand spend attention on noise and mismatches. Sometimes they act on a thread after it has changed. The target outcome is more timely threads they would answer, or the same threads with less review, compared with their current free routine. The plan measures a proxy: would-answer labels. It cannot see replies that become payments. Three of 15 core interviewees already could not trace that ([interviews](cusdev-synthesis.md#3-teams-struggle-to-connect-a-reply-to-a-paying-customer)).
+**Real problem.** Founders who answer tool-choice requests by hand spend attention on noise and on mismatches with their product. Sometimes they act after a thread has already changed. The target outcome is more timely threads they would answer, or the same threads with less review time, compared with their free routine. The pilot measures a proxy, "would answer" labels. It cannot see which replies lead to payments.
 
-**Cost of doing nothing.** Unmeasured. Time spent was never quantified ([synthesis limitations](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md#limitations)). Both reported reply-linked sales came from manual search. For the proposed customer, the do-nothing path already works.
+**Cost of doing nothing.** Unmeasured. Both self-reported sales from replies came from manual search.
 
-| # | Premise in the plan | Challenge | Evidence | Verdict |
-|---|---|---|---|---|
-| P1 | Segment A, active manual responders, is the primary customer | They have the pain and a working free method, and 0/15 core spend on search. The pilot needs five founders who recall five or more discussions. Exactly five core interviewees qualify: S5J ~15, N7G 7–8, X4F 6–7, F7X ~6, J3N 5. That leaves zero slack, and interview consent does not carry over. | [Interview log, Q8](cusdev-log.md) lines 256, 372, 517, 575, 662 | **Weak.** Recruitment failure is the most likely outcome from this pool. |
-| P2 | A discovery service can reach where these customers' buyers ask | Three of the five find requests in groups: S5J in relevant groups, J3N in professional groups, X4F in course and peer groups. F7X and N7G keyword-search platforms. The pilot admits private-group threads only as founder-supplied links. For most of the segment the service would triage threads the founder already found. That cannot win the "more timely threads" arm of the value test. | [Log Q4 and Q7](cusdev-log.md) lines 252, 255, 368, 371, 571, 574, 658, 661 · [evidence item 9](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md#evidence-against-the-product) | **Contradicted for 3/5.** Only the review-time arm stays testable for them. Fixed by PILOT-ELIG. |
-| P3 | The fit check and memory are the differentiator | A supplied-facts prompt agreed with the reference on 19/22 and 21/22, with the reference exposed. In the 30-day replay, a sheet, a scheduled assistant and the service suppress the same 106 repeats. The remaining difference is who does the work. | [Kill the Prompt](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/README.md) · [replay](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/replay.md) | **Logic parity, labor unmeasured.** The offer is labor, so it is a service until automated. |
-| P4 | A concierge pilot can show a path to a $19 product | Base renewal contribution at $19 is $10.35. An operator spending 10 minutes a day (5 hours a month) breaches it at about $2.07 an hour. The "build" branch is almost unreachable, and most passing outcomes would land on "hold". | [Pricing review](discovery-pricing-review.md#price-sensitivity), recomputed: 0.95×19 − 0.50 − 3 − 660×0.005 − 200×0.0025 − 20×0.02 = 10.35 · [stopping rule](https://github.com/dystrophyless/earsburning/blob/84dffeb0efe49bf1b5a70a301c7a7f9efde7d529/docs/product/research-synthesis.md#proposed-falsifiable-test-and-stopping-rule) | **Design gap.** Fixed by PILOT-ECON. |
-| P5 | Discover is the job worth keeping | Ordinary search beat the ranking 8/100 to 1/100 on Ask HN (recounted from [pairs.csv](discover/pairs.csv)). The synthesis drops generic ranking. No founder has rated the card it keeps. | [Discover study](discover/README.md) · [queue study](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/queue.md) | **Plausible, unrated.** |
-| P6 | Monitor survives as a label | 5/15 core described an online mention. Hootsuite showed 0/100 Monitor problems. Free alerts cover mentions. | [Interviews](cusdev-synthesis.md) · [Hootsuite](https://github.com/dystrophyless/earsburning/blob/700e00e920ca0c76406a5ccfc3f8cb733cbc01a7/docs/product/market-pain/README.md) | **No standalone value.** Deferred. |
-| P7 | Showcase survives as a consent record | 13/15 handled testimonials, 4/15 published on their own site. A quote entering a reply during a 14-day pilot is unlikely. The consent wording would add load to recruitment. | [Interviews](cusdev-synthesis.md) | **No standalone value.** Deferred. |
-| P8 | The deadline allows a meaningful artifact | A demo on frozen data can show the workflow. It cannot show recurrence, timeliness, preference or payment. | [Office hours](office-hours.md#pricing-and-feasibility) | **Demo only.** Never report it as validation. |
+| # | Premise | Evidence | Verdict |
+|---|---|---|---|
+| P1 | Segment A is the customer | 9/15 of the core sample answered requests. Five recall five or more discussions. 0/15 of the core sample report search spend. | Weak. There is no spare capacity for recruitment. |
+| P2 | The service can reach where these buyers ask | S5J, J3N and X4F find requests in groups | Contradicted for 3 of the 5 recallers |
+| P3 | The fit check plus memory is the differentiator | Exposed prompt agreement was 19/22 and 21/22. In the replay, every method suppresses 106 of 128 repeats. | The logic is matched by free methods. The offer is the labor. |
+| P4 | A concierge can lead to a $19 product | The contribution at $19 is $10.35, which runs out at about $2 an hour of operator time | The build branch is nearly unreachable |
+| P5 | Discover is the right job to lead with | Ask HN pairs: 8/100 vs 1/100. No founder has rated a card. | Plausible but unrated |
+| P6 | Monitor has demand | 5/15 of the core sample described a mention. Hootsuite complaints: 0/100. Segment M: vendor prices only. | No evidence of demand in the core sample. Segment M is unknown. |
+| P7 | Showcase has demand | 13/15 of the core sample handle testimonials and 4/15 publish them. StoryProof shows $5,080 MRR (TrustMRR). | No evidence in the core sample. Segment G is untested. |
+| P8 | The deadline artifact means something | A demo built on frozen data | It is a demo only, never validation |
 
-**Reframing.** The strongest commercial signal is Bazzly at $49,537 MRR. It sells execution and placement for future readers: 35.7% of its live comments went to threads already ranked by Google ([#25](https://github.com/dystrophyless/earsburning/blob/7c36c7b6b60ad7c6de75ffc2681685f6afd8312d/docs/product/bazzly-workflow/README.md)). Buyer search alone is not what customers visibly pay for. EarsBurning rejects that path because of platform rules and the human-control principle. What remains is a narrow bet on saved attention for people already doing the work for free. The synthesis says so honestly. This review makes sure the next step can fail cleanly and that nothing shown before the deadline overclaims.
+**What the evidence says about payment.** Small monitoring vendors list entry prices of $20–29. TrustMRR shows Xquik at $3,007 MRR (87 subscriptions), RedShip at $675 and Mention Drop at $121 (4 subscriptions). List prices and MRR snapshots do not show what any individual buyer paid or which job they paid for. None of these buyers were interviewed.
 
-## Step 0B · What already exists
+**Owner vision against the evidence (recorded).** The owner made all three modules mandatory (D10). The core-sample evidence does not show demand for Monitor or Showcase. The review accepts this as the owner's product decision. It keeps the landing and the checks from turning that decision into a claim of demand.
 
-No code. All reusable assets are local research files.
+## Step 0B · Existing assets
 
-| Sub-problem | Existing asset | Reuse in accepted scope |
-|---|---|---|
-| Frozen request set | [22 Post Bridge-category requests](problem-search/requests.csv) and [44 reference decisions](publishing-alerts/screen.csv) | Landing example and operator calibration |
-| Neutral review form | [review.html](publishing-alerts/review.html) | Founder-side blind labelling in the pilot |
-| Card wording | [Nine cues and drafts](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/queue.md) | Card format: fact plus one question |
-| Later events | [Six-branch replay](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/replay.md), case 8 branches | "What changed" example on the landing |
-| Free substitute | [Prompt C and protocol](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/protocol.md) | Arm S in the pilot. The landing's honest comparison. |
-| Product evidence codes | [P1–P4, R1–R7](publishing-alerts/README.md#product-evidence) | Every product claim on a card cites a code |
-| Cost model | [pricing-model.xlsx](pricing-model.xlsx), [pricing review](discovery-pricing-review.md) | PILOT-ECON |
-| Source rules | [Source access](https://github.com/dystrophyless/earsburning/blob/faece25407b3aecc440b855019244875862674f1/docs/product/source-access/README.md) | Landing must not promise Reddit, X, Threads or Bluesky coverage |
-
-### Reality rows
-
-| Row | Result | Receipt |
-|---|---|---|
-| premise-table | finding | Eight premises. unverified=3: P3 labor, P5 founder rating, cost of inaction. |
-| already-done | pass | `git ls-remote origin main` = `3377b06` = local `main`. `git log origin/main -- docs/product/ceo-review.md` is empty. No fetch, per the owner's rule. |
-| surface-check | pass | The plan names no CLI command, flag or route. External tools appear only as substitutes. |
-| binding-decisions | finding | `gstack-decision-search` returned nothing. Binding repo decisions are the [#5 memo](../memos/earsburning.md) and [#9 memo](../memos/discover-search.md), each approved for its own investigation, and the [pricing brief](pricing-strategy.md) line 5 selecting $19 Starter. SCOPE-BUNDLE reverses that selection under delegation. |
-| numbers | pass | Recounted 8/100 and 1/100 (2 and 1 threads) from `pairs.csv`, 136 requests from `requests.csv`, 6/6/10 and 3/12/7 from `screen.csv`, $10.35 and 2,568 reads from the stated formulas. `[measured]` from local files. Interview counts are `[self-reported]`. |
-| deferred-asks | pass | Issue #29 asks for the skill record, premise challenge, 10-star workflow, alternatives, minimum scope, cuts, evidence status and verification. Each is a section here. |
-| pr-count | pass | No `.gstack/ship-policy.json`. Default one PR. The owner handles Git and the PR. |
+Reusable assets: the 22 frozen requests and the 44 reference decisions in `screen.csv`, `review.html`, the nine cues, the six-branch replay, Prompt C, evidence codes P1–P4 and R1–R7, the pricing model, the source-access rules, the API findings from #23, and the `d6a6017` landing (context).
 
 ```
-REALITY: premise-table finding unverified=3 (labor, founder rating, cost of inaction) docs/product/cusdev-log.md:575
-REALITY: already-done pass origin/main=3377b06, no prior ceo-review.md on main docs/product/ceo-review.md:1
-REALITY: surface-check pass no CLI or route named in the plan research-synthesis.md@84dffeb:137
-REALITY: binding-decisions finding $19 Starter selection reversed under delegation docs/product/pricing-strategy.md:5
-REALITY: numbers pass recounted pairs, requests, screen and contribution docs/product/discover/pairs.csv:1
-REALITY: deferred-asks pass all Issue #29 criteria mapped to sections docs/product/ceo-review.md:1
-REALITY: pr-count pass default one PR, owner-managed AGENTS.md:1
+REALITY: premise-table finding unverified=3 (labor, founder rating, cost of inaction) research-synthesis.md@84dffeb0:91
+REALITY: already-done finding landing exists at d6a6017; FAQ says "never posts" (conflicts with D7) landing/index.html@d6a6017:107
+REALITY: surface-check pass plan names no CLI or route research-synthesis.md@84dffeb0:137
+REALITY: binding-decisions finding owner $19 Starter kept only for Discover (D3) docs/product/pricing-strategy.md:5
+REALITY: numbers pass case 8 = r/digital_marketing, 2026-11-30, P1 P2 per screen.csv docs/product/publishing-alerts/screen.csv:9
+REALITY: deferred-asks pass Issue #29 criteria map to sections ceo-review.md@bf9d04d:94
+REALITY: pr-count pass one PR #32 for #29 AGENTS.md:1
 ```
 
-`PLAN_REALITY`: the `gstack-plan-reality check` command was not run. Its input would have to be this file, and the check writes nothing. The seven rows above were completed by hand. Treat the check as missing tool coverage.
+PLAN_REALITY: the check was not run, because its input is a thread-storage file. The rows above were completed by hand.
 
 ## Step 0C · Dream state
 
 ```
-  CURRENT STATE                    THIS PLAN                          12-MONTH IDEAL
-  11 studies, 0 users,      --->   bundle stopped; Discover    --->   either a queue founders renew
-  0 spend, three unproven          queue only; local landing          because it measurably beats their
-  jobs, no code                    demo; amended 5-founder            free setup at a cost that automation
-                                   pilot ready for approval           can meet, or a clean stop with the
-                                                                      queue rules published free
+  CURRENT STATE                  THIS PLAN                           12-MONTH IDEAL
+  11 studies, 0 users,   --->    three mandatory modules in order;  ---> Discover renewed because it beats
+  0 spend in core sample;        $19 Discover hypothesis; per-module      the founder's free setup at a cost
+  local Discover demo            demand checks that steer design;         automation can meet; Monitor and
+                                 truthful landing; integrations           Showcase shaped by their own checks;
+                                 not cleared                              integrations cleared per source
 ```
 
-## Step 0D · APPROACH-1 decision record
+## Answered decisions (history)
 
-| Commitment | Source/approval or pending | Current | A | B | C (delegated) |
-|---|---|---|---|---|---|
-| $19 three-module bundle | Synthesis line 131 | Hypothesis, pricing brief | Stop | Stop | Stop |
-| Five-founder concierge pilot after 17 Dec | Synthesis lines 143–187 | None | Frozen proposal | None | Frozen proposal, amended by PILOT-ELIG and PILOT-ECON |
-| Artifact before 17 Dec | Owner instruction | None | Decision and protocol only | Free template of the queue rules | Local English landing prototype for Discover with an embedded offline example, labelled a demo |
-| Free template publication | Synthesis line 180, stop branch | None | Only if the pilot fails | Now | Only if the pilot fails. Separate decision. |
-| App code beyond the local prototype, live sources, outreach, payments | Owner constraints | Excluded | Excluded | Excluded | Excluded |
+- **D1 TARGET.** Options were A) Segment A (recommended), B) paid-monitoring switchers, C) A from public sources only. The owner chose both: A primary and M secondary, evaluated separately.
+- **D2 APPROACH.** Options were A) Discover only with no price (recommended), B) Discover at $19, C) the $19 suite. The owner chose D: keep all three modules, build them in stages, decide the price separately. D10 clarified that all three are mandatory.
+- **D3 PRICE.** Options were A) no price, B) $19 for Discover only (recommended), C) $19 for all stages. The owner chose B.
+- **D4 MODE.** HOLD was recommended. The owner chose SELECTIVE EXPANSION.
+- **D5 SCOPE-MONITOR.** Adding the check now was recommended. The owner chose it.
+- **D6 SCOPE-SHOWCASE.** Deferring was recommended. The owner chose to add the check now.
+- **D7 SCOPE-REPLIES.** Cue plus question was recommended. The owner chose an optional draft generated on press. The owner then amended the card (post as is, no cue blocks) and corrected publishing (explicit Post reply). A final clarification after the report confirmed this as target UX only: Copy reply is not primary, and no sending, account connection or real integration is authorized now. It does not answer D8, which stays as recorded (desk-only summary).
+- **D8 SEGMENT-M-CHECK.** A full check was recommended. The owner chose desk-only.
+- **D9 CARD-STATUS.** One status line was recommended. The owner chose it.
+- **D10 LANDING-STAGES.** One honest line was recommended. The owner chose three full sections and made all three modules mandatory.
+- **D11 GATE-CONSEQUENCE.** Order and investment was recommended. The owner chose D, adaptive development.
+- **D12 DOCS-APPROVAL.** Not approved twice. First, for the Post reply and subreddit correction. Second, to wait for the API check and the independent review. Approved on the third version.
 
-Options differed in kind, so no completeness score was given. **D1 answer: C, delegated.** The interactive question was saved and then superseded by the owner's autonomy instruction before it was asked. The recommendation reasoning stands. C reuses frozen local data with no source access or client contact. It gives the design and engineering reviews a concrete workflow. The same material becomes the pilot operator's reference, or the free template if the pilot fails. Its risk is being mistaken for evidence. The [demo versus validation](#demo-versus-validation) table controls that risk.
+## Integration of the API check and the independent review
 
-## Step 0E · Mode
+### API check (#23, PR #24, `docs/product/source-access/replies.md`, relayed by the parent)
 
-`Mode: SCOPE REDUCTION; approved decisions: APPROACH-1 (delegated).` Printed by `gstack-ceo-mode-handoff`. **Provenance:** explicit owner instruction relayed by the parent thread ("Use recommended scope reduction"). No question was asked or logged. Under SCOPE REDUCTION, 0F, 0H and 0I do not apply. 0G runs below.
+No integration is cleared for launch. No authorized requests were made and nothing was published.
 
-## Step 0G · Minimum viable core and cuts
-
-**Minimum scope to keep.** Discover only, one product per founder, as an owner-reviewed queue. Each card shows:
-
-- the open choice;
-- mandatory-fit status against cited product evidence;
-- missing information;
-- one clarifying question;
-- what changed since the last decision;
-- the last successful check per source, with any gap.
-
-The pilot runs in a shared sheet with a human operator. Before the deadline, the only artifact is the local landing prototype.
-
-| Item | Disposition | Answer | Reason |
-|---|---|---|---|
-| $19 three-module subscription and the $39/$79/$149 tiers | Cut | SCOPE-BUNDLE, delegated | No interviewee spend, no commitment to pay, strong free substitutes, failed recurrence and ranking tests |
-| Monitor: mention feed, brand label, sentiment | Defer | SCOPE-MONITOR, delegated | 5/15 mentions, 0/100 Hootsuite complaints, free alerts suffice. Revisit only if pilot founders repeatedly ask for it. |
-| Showcase: widget, wall, consent record, $12 offer | Defer | SCOPE-SHOWCASE, delegated | 4/15 publish. The separate publisher market is untested. No quotes may enter pilot replies. |
-| Generic relevance scores and mixed-source feeds | Cut | Synthesis, kept | Ordinary search beat the ranking 8/100 to 1/100. Mixed feeds displaced useful results. |
-| Automatic drafts, posting, voting, direct messages | Cut | SCOPE-DRAFTS, delegated, and the human-control rule in [office hours](office-hours.md) | Cue plus question carried the decision in 64 words. Platform rules forbid automation. |
-| Delegated distribution like Bazzly | Cut | Synthesis, kept | Relies on provider accounts and votes. Breaks the human-control rule. |
-| Messenger delivery, scrapers, paid APIs, billing | Defer | Synthesis minimum scope, kept | Not needed to test the hypothesis. Reddit commercial access is unresolved. |
-
-## The 10-star core workflow
-
-This describes the ideal product, so design and engineering can see the target. Today's pilot delivers it by hand. The landing shows it with one frozen example.
-
-1. **Setup, once, ten minutes.** The founder states the product, the jobs it does, its hard limits and the sources they are allowed to read. They paste links to private-group threads only where group rules allow. The queue turns this into a list of facts with sources. Nothing is claimed that is not on that list.
-2. **Daily, under two minutes.** At most three cards, newest first, each a 20-second decision. A card shows:
-   - who is choosing and what they asked;
-   - each mandatory requirement against the product (fits ✓, does not fit ✗, unknown ?), with the fact's source;
-   - what is missing;
-   - one question worth asking;
-   - when the thread was last checked.
-3. **The founder acts in their own name.** They open the thread, ask the question, snooze until the buyer replies, or skip with a reason. A skip teaches the filter. The product never posts.
-4. **The thread changes.** If the buyer confirms requirements the product meets, the card comes back once and shows what changed. If the buyer chooses another tool, the card closes with a note. Repeats and cross-posts merge into one canonical thread.
-5. **Weekly, honest accounting.** Minutes spent, threads the founder would answer, threads already known, and whether each source was actually checked. These are shown next to what the founder's free setup produced. If the free setup is as good, the product says so.
-
-**The ten-star moment, from frozen case 8.** On 30 November 2026 someone asked on Reddit for an affordable scheduler for five venues on three networks each. The card says: "Fits: 15 connected accounts on the $39/month tier [P1, P2]. Unknown: posting volume and budget. Ask: how many posts per venue per week?" On day three of the replay the buyer confirms modest volume and accepts $39. The card resurfaces with that one change. In the other branch the buyer chooses another scheduler, and the card closes silently. A one-off prompt answer cannot do both ([replay](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/replay.md)). The branches are synthetic. No founder has seen this card.
-
-## Demo versus validation
-
-| Question | Local landing demo can show | Needs real validation |
+| Source | Reply capability | Blocking condition |
 |---|---|---|
-| What a card looks like and how a thread change appears | Yes, with frozen case 8 and its two synthetic branches | — |
-| Whether founders would answer the cards | No | Founder labels in the pilot |
-| More timely threads or less review than a free setup | No | Blind C versus S comparison at equal cap |
-| How often a founder gets a useful card | No. The 22-request set was preselected. | Live sources over 14 days |
-| Willingness to pay $19 | No. A local page has no visitors. | Payment for a delivered month |
-| Operator cost and how much can be automated | No | Per-step operator minutes (PILOT-ECON) |
+| Reddit | `/api/comment` exists | Commercial access, displaying posts, processing for AI, and price all require agreement with Reddit |
+| X | Self-serve replies are restricted | A reply, even on an explicit click, is not allowed unless the original author mentioned or quoted the replying account |
+| Threads | Searching other people's posts needs app review | Replying needs `basic`, `content_publish` and `manage_replies`, plus `keyword_search` or `manage_mentions` for another account's root post |
+| Bluesky | Authorized replies set `parent` and `root` | Search returned 403 in earlier checks |
 
-Any write-up must label the landing "prototype, not live, illustrative historical example". It must not cite the landing as Part 1.4 evidence. It is not a priced smoke test, because nobody sees it.
+**Effect.** D7 stays the target UX. Post reply and showing posts as is are **design targets with no cleared source**. The landing must not imply live posting or live coverage of any source.
 
-## Landing prototype specification (design and engineering handoff)
+### Independent review (separate Codex agent, run by the parent)
 
-**Constraints.**
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Separate the segment labels. 9/15, 5/15 and 4/15 describe the whole core sample. D1's "B" (potential monitoring payers) is not #27's "B" (channel abandoned). Vendor prices are not actual payments. | **Applied as a factual correction.** See Terms. Segment M renamed. Wording fixed throughout. No decision changed. |
+| 2 | Mark the old D2/D5/D6 stop and cancel rules as superseded by D10–D11. No data for M is not a failure. Zero useful cards by day 7, with the protocol followed, is a value failure. The price after a failure is open. | **Applied.** See Superseded rules and the protocol text. The day-7 rule was already in the synthesis. Under D11 it now triggers a Discover revision, not a stop. |
+| 3 | Local demo truthfulness. Show case 8 as a clearly marked paraphrase with a link until permission to show the original exists. Instead of "Fits 2/2", show the 15-account capacity, with budget and volume unknown. The decision happens on day 4, using events from days 2–3. Use a prepared Generate reply example. Post reply sends nothing. The real FAQ in d6a6017 says "never posts". The pilot has no app, so clicks and edits are unmeasured; rate the card before any draft. Don't present proposals as approvals. | **Applied as corrections to the landing spec and the protocol text.** The card diagram is fixed. D13 subsequently made the amended safeguards mandatory. |
 
-- English. One self-contained local page that opens from the file system or localhost.
-- Zero network requests: no web fonts, CDN, analytics, embedded media or form endpoint.
-- The call to action is inert and visibly says nothing was sent.
-- No logos and no testimonials.
-- No customer, user, lead or revenue counts for EarsBurning.
-- The example names Post Bridge only as "an example scheduling product from public historical posts, not a customer or partner".
+## Working plan (amended by D1–D11, the D7 corrections and the D12 review inputs)
 
-**Information hierarchy.**
+**In one line.** EarsBurning is a three-module product built in order: Discover, then Monitor, then Showcase. Discover leads for segment A, with a $19 price hypothesis. Each module has a demand check that steers its design, positioning and monetization, and never removes it. Before 17 December the deliverables are this decision record, amended protocol text, a desk summary for segment M, and a landing spec for #31. None of them validates anything.
 
-1. **Headline:** the job, in the founder's words. Suggested: "See which tool requests your product actually fits, and what changed since you last looked."
-2. **The card:** frozen case 8 rendered as the card above, with its evidence codes and the date 30 November 2026.
-3. **What changed:** a toggle between the two synthetic day-three branches, labelled "simulated".
-4. **What it never does:** post, vote, send messages, write replies for you, or promise leads.
-5. **Honest comparison:** "If a saved search, a sheet or a scheduled ChatGPT task already works for you, keep it." Link to [Prompt C](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/protocol.md).
-6. **Coverage:** the sources the founder can already read, plus thread links they supply. Reddit, X, Threads and Bluesky coverage is not promised.
-7. **Status:** "Pilot proposal. No customers yet. Recruitment has not started."
-8. **Inert CTA:** "Interested in a 14-day free pilot?" On click: "This is a local prototype. Nothing was sent or stored."
+### Accepted scope
 
-Optional pilot terms may appear only as the synthesis states them: free pilot, and possibly an optional further month at $19, charged only once delivered. Label them "proposed, not offered".
+| # | Item | Audience | Answer |
+|---|---|---|---|
+| S1 | Segment A is primary. Segment M is secondary, evaluated separately. No public-sources-only restriction. | A, M | D1 |
+| S2 | Three mandatory modules, built in the order Discover, Monitor, Showcase. No launch promise for all three. | all | D2, D10 |
+| S3 | $19 per product per month for Discover only, tested by payment for a delivered month | A | D3 |
+| S4 | Monitor check: a "names the brand" label on every Discover record in the pilot. Segment M is described only by desk evidence. | A; M by desk only | D5, D8 |
+| S5 | Showcase check: a segment G study outline. The consent record is specified as the stage-3 minimum. | G | D6 |
+| S6 | Card (target UX; final D7 clarification has priority; Copy reply is not the primary path; no account connection or integration authorized now): status line, post as is (link-only where display isn't permitted), text field, Generate reply on press, Post reply on press to the original Reddit discussion under the user's account. No copy-and-switch step, no background generation or sending, no overwrite without consent, internal fact check. No source is cleared. | A | D7 + corrections, D9 |
+| S7 | Desk-only summary for segment M | M | D8 |
+| S8 | Landing: a full section per module. The Discover demo is clearly separated from the Monitor and Showcase mockups. | all | D10 |
+| S9 | Adaptive consequence for each module's check | all | D11 |
+| S10 | Post reply contract for any future build: drop known-uncommentable threads in advance, never show unknown as confirmed; Monitor shows viewable mentions with sending disabled where forbidden; preview inside the editor (text, account, target thread) with no extra confirmation window; send only on explicit press; keep the text and explain on lost access or failure; duplicate protection; visible result with link; disable disallowed sending; per-platform kill switch; one test per rule | A, M (Monitor view) | D13 |
 
-**Claim checklist (each item blocks release of the prototype for review).** Every sentence maps to a row in this file or a linked study. Banned words: "AI finds buyers", "never miss", "guaranteed", "leads", "customers love". Every number on the page appears in the evidence above with its date.
-
-## Pilot protocol amendments (delegated, pilot still unauthorized)
-
-- **PILOT-ELIG.** Before day one, record where each founder's last five recalled requests appeared: a source the operator can read, or a group the founder must supply links from. If most are group links, that founder is judged on the review-time arm only and reported as a separate subgroup. Recruiting beyond the 15-person interview pool is likely needed to reach five eligible founders. That requires its own owner approval.
-- **PILOT-ECON.** The operator logs minutes per card in four steps: search, fit check, change check and card writing. The build branch now requires that the projected cost per paying founder-month stays at or below $10.35. The projection removes steps a prompt or scheduler reproduced in the dry run, and the hourly rate is fixed before day one. If no step can be automated, the outcome is "hold", as the synthesis already says.
-- **Quotes.** Because Showcase is deferred, C cards and operator notes must contain no customer quotes.
-- **Claims.** Each product claim on a C card cites an evidence code. An uncited claim counts as unsupported, and the synthesis rule then fails that founder.
-
-## Review sections (strategy-only)
-
-### Section 1 · Architecture
-
-**Current scope.** SCOPE REDUCTION, delegated via the owner's autonomy instruction. Accepted, all delegated: APPROACH-1 (C, landing), SCOPE-BUNDLE (cut), SCOPE-DRAFTS (cut), PILOT-ELIG and PILOT-ECON (protocol text). Deferred, delegated: SCOPE-MONITOR, SCOPE-SHOWCASE. Pending: PILOT-RUN.
+### Card (target UX) and the demo variant
 
 ```
-LANDING (before 17 Dec, local only)
-  frozen files: screen.csv case 8 + replay branches + evidence codes P1/P2
-        |
-        v
-  static page (no network) --> reader sees card, toggles simulated change --> inert CTA
-
-PILOT (after owner approval, not before 17 Dec)
-  founder facts + allowed sources + supplied group links
-        |
-        +--> Arm C: operator --> fit check --> change check --> card (cap 5/day) --+
-        |                                                                          +--> pooled, arm hidden --> founder labels --> ledger --> stopping rule
-        +--> Arm S: other person --> prompt C / F5Bot / Bazzly connection --> card -+
-        |
-        +--> Founder log (descriptive only)
+TARGET UX (no source cleared)                         LOCAL DEMO (#31, sends nothing)
++---------------------------------------------------+ +---------------------------------------------------+
+| Status: capacity 15 accounts fits $39 tier [P1,P2]| | same status line (frozen case 8)                  |
+|         budget ? · weekly volume ? · changed: yes | |                                                   |
++---------------------------------------------------+ +---------------------------------------------------+
+| Original post as is (permitted sources only;      | | "Paraphrase of a public post" label + link to     |
+| link-only for private groups / no display right)  | | r/digital_marketing, 30 Nov 2026 (screen.csv)     |
++---------------------------------------------------+ +---------------------------------------------------+
+| [ text field ]  [Generate reply]  [Post reply]    | | [ text field ] [Generate reply] -> prepared       |
+|  generate: on press, never overwrites own text    | |  example draft;  [Post reply] -> "Demo: nothing   |
+|  post: on press, current text -> original thread  | |  was sent"                                        |
+|  under the user's account; no background send     | |                                                   |
++---------------------------------------------------+ +---------------------------------------------------+
+| Day-4 view: decision from day-2/day-3 events      | | Toggle: "simulated" day 2-3 branches -> day 4      |
+|  (resurface once | close quietly)                 | |  resurface | close                                 |
++---------------------------------------------------+ +---------------------------------------------------+
 ```
 
-Coupling: the landing depends only on frozen files. The pilot depends on source access and two isolated operators. Single points of failure: the operator, who is one person, and recruitment from a pool with zero slack. The landing has no auth or API surface. The pilot exposes only a shared sheet, which must restrict access to the founder, the operator and the analyst. Rollback: delete the local file. Stop the pilot by the synthesis rules. Value test for this file: the owner, design and engineering use it to decide what to build. It retires once `/plan-eng-review` accepts or replaces it.
+### Landing specification changes for #31 (d6a6017 is context)
+
+1. Replace the FAQ answer "EarsBurning never posts, votes or sends private messages on your behalf" (`landing/index.html:107` at d6a6017). New meaning: the founder writes the reply, optionally starting from a draft generated on request. The founder publishes it by pressing Post reply under their own account. EarsBurning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing. Live posting is not available.
+2. **Discover section (local interactive demo).** Use case 8 as a clearly labelled paraphrase, with a link to the original r/digital_marketing post of 30 November 2026. Keep the paraphrase until permission to show the original exists. The status line shows the 15-account capacity against the $39 tier [P1, P2], with budget and weekly volume unknown. Do not write "Fits 2/2". The day-2 and day-3 branches are labelled "simulated", and the decision is shown on day 4. Generate reply shows a prepared example. Post reply shows "Demo: nothing was sent".
+3. **Monitor and Showcase sections.** Each has a description and a static interface mockup, visibly labelled as a mockup of a planned function. No "Under consideration", no dates, no working-service implication, no price.
+4. **Price.** "$19 per product per month for Discover" may appear only as a proposed price.
+5. **Coverage.** No source is promised. Reddit, X, Threads and Bluesky access are not cleared (#23).
+6. Unchanged from bf9d04d: zero network requests, inert CTA, no logos or testimonials, no customer or revenue counts, neutral Post Bridge label, banned words, the status "Pilot proposal. No customers yet. Recruitment has not started."
+
+### Protocol amendments (text only; the pilot is still unauthorized)
+
+- **Eligibility.** Segment A only. Group-channel founders are allowed. Their threads use the link-only card.
+- **No app in the pilot.** Founders post the way they do today. Composer use, Generate reply presses, edits and Post reply are **unmeasured**. The founder labels each card before seeing any draft.
+- **Logged per card:** arm, source, check time, status-line values, founder label, label time, and operator minutes per step.
+- **Claims.** The unsupported-claim rule covers status lines and any concierge-prepared draft.
+- **Monitor label.** Recorded on every Discover record.
+- **Stopping rule under D11.** Branches that "end the paid direction" or "publish a free template" now read "revise Discover's functionality, positioning and monetization; Monitor and Showcase continue in order". Day 7 with zero useful cards across active founders, with the protocol followed, is a **value failure**. Recruitment failure, attrition and lost source days are unchanged. **The price after a failed payment test is open** and must be fixed before day one.
+- **Segment M.** No pilot data. The desk summary is descriptive. Missing M data is not a failure.
+
+### Proposals (not approved)
+
+- Post reply safeguards: **resolved by D13** (now S10).
+- Time-box each D11 revision and re-check it against the same frozen check, so revisions can't loop indefinitely.
+- Composer gaps from Section 4: keep an unsent draft per card when the founder navigates away; refresh the status line during typing without touching the text. These go to `/plan-eng-review`.
+
+### Open items
+
+- The segment M side of the Monitor check has no live data source (D5 × D8).
+- No source is cleared for display or publishing (#23).
+- The price after a failed payment test is open (D11).
+- Threshold values for the Monitor and Showcase checks are not set.
+- PILOT-RUN is not authorized.
+
+## NOT in scope
+
+| Item | Disposition | Reason / answer |
+|---|---|---|
+| Background or scheduled sending, voting, direct messages | Cut | D7 corrections: publish only on an explicit Post reply press |
+| Background draft generation | Cut | D7 |
+| Connecting user accounts or any real integration now | Deferred | Final D7 clarification: target UX only; access and permissibility need a separate check (#23) |
+| Live posting in the local demo or in the concierge pilot | Cut | D12 correction; the pilot has no app |
+| Delegated distribution (Bazzly-style) | Cut | Synthesis |
+| Generic relevance scores, mixed-source feeds | Cut | Synthesis; Ask HN 8/100 vs 1/100 |
+| Interviews or a priced test with segment M buyers | Deferred | D8 |
+| Prices for Monitor and Showcase; the $39–149 tiers | Deferred | D3 |
+| Source integrations, scrapers, paid APIs, billing, messenger delivery | Deferred | #23 cleared nothing; owner constraints |
+| Hosting or publishing the landing; outreach, recruitment, charges | Deferred | Owner constraints; PILOT-RUN |
+| Stop or removal of any module | Superseded | D10, D11 |
+
+## Step 0I · Temporal interrogation
+
+This covers the deadline work (documents and the landing spec) and the first build of Discover after the deadline. Effort is given as human team / CC + gstack.
+
+| When | Question the implementer will hit | Status |
+|---|---|---|
+| Hour 1 (foundations) | Which source does Discover read first, given that none is cleared (#23)? | **Feasibility blocker for any live build.** It is not a blocker before 17 Dec, because the deadline work is documents and a local demo only. Owner: source access, #23. |
+| Hour 1 | What does "fits" mean? Requirements come from product evidence codes. | Settled: claims cite evidence codes (bf9d04d, carried) |
+| Hours 2–3 (core logic) | What is the canonical thread key across reposts and cross-posts? | Carried from the synthesis: one record per product and canonical thread |
+| Hours 2–3 | When does a closed card resurface? | Settled by replay case 8: once, on a material change, read at day 4 |
+| Hours 4–5 (integration) | What does Post reply do when the token is expired, the thread is locked, the comment is removed or a call is rate-limited? | Pending. See Section 2. |
+| Hours 4–5 | Where does generation get its facts, and how is a draft prevented from adding an uncited claim? | Settled at the policy level (internal fact check, D7). Mechanism pending for `/plan-eng-review`. |
+| Hour 6+ (polish and tests) | How do we prove that Generate reply never overwrites the user's text? | Test required (Section 6) |
+| Hour 6+ | Threshold values for the Monitor and Showcase checks; the price after a failed payment test | Pending owner decisions before pilot day one. They do not block the 17 Dec deliverables. |
+
+Effort until 17 Dec: integrating this file into #29 takes about 1 hour for a human, or about 15 minutes with CC. The #31 landing changes take about 3 hours for a human, or about 30 minutes with CC.
+
+## Review sections
+
+### Section 1 · Architecture (strategy level)
+
+```
+                  +--------------------------- EarsBurning (target) ---------------------------+
+ product facts -->| evidence codes (P*, R*)                                                    |
+ (founder)        |        |                                                                   |
+                  |        v                                                                   |
+ sources -------->| Discover: fetch -> canonical thread -> fit/status -> card queue (cap)       |
+ (none cleared,   |        |                                   |                               |
+  #23)            |        +--> brand label (Monitor check)    +--> composer --Generate--> LLM  |
+                  |                                            |        (internal fact check)  |
+                  |                                            +--Post reply--> source API ----+--> original thread
+                  |  later: Monitor (stage 2), Showcase (stage 3: consent record)               |   (user's account)
+                  +----------------------------------------------------------------------------+
+ LOCAL DEMO (#31): frozen case 8 paraphrase + simulated days 2-3 + prepared draft; zero network
+ PILOT (unauthorized): sheet + operator, no app; founder posts as today
+```
+
+| Concern | Finding |
+|---|---|
+| New coupling | Post reply couples the product to each platform's write API and terms. This is new, compared with a read-only queue. |
+| Single points of failure | Source access (none cleared), the concierge operator in the pilot, and the LLM endpoint for Generate reply |
+| Security boundary | The user's OAuth token for posting becomes a high-value secret. That is a new surface. |
+| Scale | Not a constraint before the pilot. Operator time is the limiter, as with the $10.35 economics. |
+| Rollback | Demo: revert the file. Product: Post reply needs a kill switch per source. Pending for eng review. |
+| Value test for this file | The owner, #29 and `/plan-eng-review` use it. It retires once eng review accepts or replaces it. |
+| Platform potential | The canonical-thread record serves Discover, Monitor (brand label) and Showcase (consent record). That is coherent with D10. |
+
+No new owner decision. The coupling and the token risk carry into Sections 2–3.
 
 ### Section 2 · Error and rescue map (capability level)
 
-See the [Error and Rescue Registry](#error-and-rescue-registry). Ten capability boundaries are mapped. In the synthesis two were silent gaps: P2's structural value failure and P4's unreachable build branch. Delegated amendments now address both. Neither fix is verified.
+```
+  CAPABILITY / CODEPATH     | WHAT CAN GO WRONG                          | CLASS (capability)     | RESCUED?  | USER SEES
+  --------------------------|--------------------------------------------|------------------------|-----------|---------------------------
+  Source fetch              | access revoked / 403 / rate limit          | SourceUnavailable      | planned   | gap row + last success
+  Source fetch              | thread deleted or locked                   | ThreadUnavailable      | planned   | card closed "unavailable"
+  Status line               | requirement has no evidence code           | UnsupportedClaim       | planned   | "unknown", never "fits"
+  Generate reply (LLM)      | timeout / refusal / empty / malformed      | GenerationFailed       | GAP       | ? (must not touch text)
+  Generate reply (LLM)      | draft adds an uncited product claim        | HallucinatedClaim      | policy    | ? (internal check, D7)
+  Generate reply            | user already typed text                    | OverwriteRisk          | approved  | consent prompt (D7)
+  Post reply                | double press / retry after timeout         | DuplicatePost          | GAP       | two public comments
+  Post reply                | token expired / revoked                    | AuthExpired            | GAP       | ?
+  Post reply                | thread locked, removed, or sub rules block | PostRejected           | GAP       | ?
+  Post reply                | X: author did not mention/quote account    | PolicyForbidden        | GAP       | ? (must be disabled)
+  Post reply                | link-only private-group card               | NoTarget               | proposal  | button disabled
+  Pilot                     | arm leakage, deletion missed, < 5 founders | (bf9d04d, carried)     | planned   | carried
+```
+
+**Critical gaps.** Five Post reply rows are unrescued, and each can cause a public action that is wrong or duplicated under the user's own account. The generation-failure row must leave the user's text untouched. The proposals listed in the working plan cover most of these rows, but they are not approved.
+
+**D13 — POST-SAFEGUARDS (answered).** Options: A) Required contract (recommended), B) Defer to eng review, C) Minimal guard. The owner chose A with amendments (see ledger). Effect on the map: every Post reply row is now planned, with a required test. The generation-failure row is covered by rule (5): the user's text is kept and the reason explained. "Hallucinated claim" stays policy-level (internal fact check). The implementation owner must prove a draft cannot add an uncited product claim.
+
+| Capability | Failure | Safeguard (approved unless marked) | Verification owner |
+|---|---|---|---|
+| Source fetch | revoked, 403, rate limit | Gap row and last successful check (carried) | Eng review |
+| Queue | known-uncommentable thread | Dropped in advance; unknown stays "unknown" (D13-1) | Eng review |
+| Status line | uncited requirement | "unknown", never "fits" (carried) | Eng review |
+| Generate reply | timeout, refusal, empty, malformed | Text kept, reason shown (D13-5) | Eng review |
+| Generate reply | uncited claim or injected link | Internal fact check (D7). The mechanism must be proven. | Eng review |
+| Generate reply | existing user text | Consent before overwrite (D7) | Eng review |
+| Post reply | double press or retry | Duplicate protection (D13-6) | Eng review |
+| Post reply | auth lost or post rejected | Text kept and reason explained (D13-5); visible result (D13-7) | Eng review |
+| Post reply | forbidden by source rules (X, private groups, closed threads) | Disabled (D13-8); per-platform kill switch (D13-9) | Eng review, #23 |
+| Pilot | arm leakage, missed deletion, fewer than 5 founders | Carried from bf9d04d | Research lead |
 
 ### Section 3 · Security and threat model
 
-| Threat | Likelihood | Impact | Mitigation |
+| Threat | Likelihood | Impact | Mitigation in plan |
 |---|---|---|---|
-| Landing makes an external request (font, CDN, script) | Medium | Medium: an external action the owner prohibited | Zero-request rule. Verify by loading with the network blocked. |
-| Landing implies endorsement by Post Bridge or real customers | Medium | High: misleading claim | Neutral label, no logos, claim checklist |
-| Prompt injection from public thread text into an operator's assistant changes a product claim | Medium | Medium | Claims only from evidence codes. Operator verifies each cited code. |
-| Private-group content or member identities stored | Low | High: privacy and group rules | Links only, per the synthesis. Operator never pastes text from private groups. |
-| Shared pilot sheet exposed publicly | Low | High | Named-account sharing only. Owner checks before day one. |
-| Charge for an undelivered month | Low | Medium | Charge only after delivery. Refund any undelivered part. |
+| The user's posting token is stolen or misused | Low | High (public posts under their name) | Not specified. The implementation owner must prove least-scope OAuth, encrypted storage, revocation, and a per-platform kill switch (D13-9). |
+| Prompt injection in a displayed post steers Generate reply (links, claims) | Medium | Medium | Internal fact check (D7). Preview of the exact text before an explicit press (D13-3, D13-4). The implementation owner must prove a draft cannot add URLs or product claims missing from the evidence codes. |
+| Displaying, storing or sending post text to an AI endpoint without platform permission | Medium | High (terms breach, access loss) | No source is cleared (#23). Reddit requires agreement for display and AI processing. Integration is blocked until cleared. |
+| Deleted or private content shown after removal | Medium | Medium | Deleted threads are dropped (D13-1). Private groups are link-only. Removal of already shown cards must be proven. |
+| The demo implies live posting or real customers | Medium | High (misleading claim) | Landing spec: inert Post reply, paraphrase label, mockup labels, FAQ fix |
+| The landing makes network requests | Low | Medium | Zero-request rule (carried) |
+| The pilot sheet is exposed | Low | High | Named-account sharing (carried) |
+
+No owner decision is needed. Every High-impact row has either an approved safeguard or an "implementation owner must prove" note.
 
 ### Section 4 · Data flow and interaction edge cases
 
 ```
-INPUT (thread link) -> VALIDATE (source allowed? group rules?) -> TRANSFORM (fit vs evidence codes, change vs last state)
-  -> PERSIST (sheet row per product + canonical thread) -> OUTPUT (card, cap 5/arm/day)
-shadow: nil link -> reject, log | dead or locked thread -> close "unavailable" | duplicate or cross-post -> merge
-        source check fails -> gap row, last success shown, day counts zero for both arms
-        stale (decision already made) -> close "too late" | unknown capability -> "?" never "✓"
+INPUT (source item) -> VALIDATE (source cleared? commentable? display allowed?) -> TRANSFORM (canonical thread, status line vs evidence codes, change since last look)
+  -> PERSIST (record per product + canonical thread; brand label) -> OUTPUT (card) -> [Generate] -> [Post]
+shadow: source not cleared -> no card | deleted/locked -> dropped (D13-1) | display not allowed -> link-only, Post disabled
+        unknown commentability -> shown as unknown, never confirmed | duplicate/cross-post -> merge
+        generation error -> text kept + reason | post error -> text kept + reason | double press -> one post
 ```
 
 | Interaction | Edge case | Handled? | How |
 |---|---|---|---|
-| Landing CTA | Repeated clicks | Yes | Same inert notice, nothing stored |
-| Landing change toggle | No JavaScript | Gap | Show both branches stacked when scripts are off. Task T1. |
-| Founder labels a card | Label after the thread closed | Yes | Synthesis "too late" label |
-| Founder labels fewer than 80% of cards | Attrition | Yes | Synthesis counts that founder as failure |
-| Same thread delivered by both arms | Same UTC day | Yes | Both credited, per synthesis |
-| Founder withdraws | Data deletion | Partial | Deletion within seven days. Add a deletion log entry. Task T2. |
+| Generate reply | Field already has text | Yes | Consent before overwrite (D7) |
+| Generate reply | Generation fails | Yes | Text kept, reason shown (D13) |
+| Post reply | Double press, slow link, retry | Yes | Duplicate protection (D13) |
+| Post reply | Access lost while typing | Yes | Text kept, reason explained (D13) |
+| Post reply | Thread locked between queue and press | Yes | Visible result with reason, text kept (D13) |
+| Composer | Founder navigates away with unsent text | **Gap** | Not specified. Pending for eng review: keep a per-card draft. |
+| Card | Thread changes while the founder is typing | **Gap** | Not specified. Pending for eng review: refresh the status line without touching the text. |
+| Monitor | Mention in a thread closed to comments | Yes | View-only (D13-2) |
+| Demo | Post reply pressed | Yes | "Demo: nothing was sent" |
+
+The two gaps are non-blocking UX choices for `/plan-eng-review`. Neither causes a public action.
 
 ### Section 5 · Quality
 
-Strategy-only: no code to assess. Over-engineering risk: building a scheduler or scraper before the pilot. The plan excludes it. Under-engineering risk: an untested sheet with no fixed columns. Task T2 fixes the columns.
+Strategy-only. Over-engineering risk: D10 makes all three modules mandatory, which could pull Monitor or Showcase work forward before Discover's check reports. D11 allows parallel work, so this risk is accepted. Under-engineering risk: Post reply is the most complex capability, and no source is cleared. It should not start before #23 clears one source.
 
 ### Section 6 · Test review
 
-| New thing | Test type | Happy path | Failure path | Edge |
+| New thing | Type | Happy path | Failure path | Edge |
 |---|---|---|---|---|
-| Landing page | Manual system check | Renders card, toggle, inert CTA | Network blocked: no request attempted | Scripts off, narrow screen, keyboard only |
-| Claim checklist | Review | Every sentence maps to a source | Banned word present | A number without a date |
-| Pilot sheet | Dry run without participants | Case 8 replay yields "suppress" and "review" | Source down shows a gap row | Cross-post merges once |
-| Stopping rule | Tabletop | Each synthesis branch reachable with PILOT-ECON | Zero baseline handled | Tie fails |
+| Landing demo | Manual system + `scripts/check-landing.cjs` | Three sections render, demo and mockups labelled | Network blocked: zero requests | Scripts off, keyboard only, narrow screen |
+| Demo Post reply | Manual | Shows "nothing was sent" | — | Repeated presses |
+| FAQ and claims | Review | Says Post reply posts only on press; demo sends nothing | Any "never posts" or live-posting claim present | Any unlabelled mockup |
+| Queue exclusion (D13-1) | Unit / integration (future) | Locked thread is dropped | Unknown status is shown as unknown | Thread locked after queueing |
+| Generate reply (D7, D13-5) | Unit (future) | Draft only on press | Error keeps text | Existing text needs consent |
+| Post reply (D13) | Integration with a mocked source (future) | One post and a link | Auth lost keeps text | Double press produces one post; disabled where forbidden; kill switch blocks all |
+| Pilot sheet | Dry run | Case 8 day-4 decision from day-2/3 events | Source down gives a gap row | Cross-post merges once |
 
-Assertion check: "the landing makes zero network requests" rejects any page that loads a font. `no_claim`: says nothing about founders' interest. "Replay yields both branches" rejects a static answer. `no_claim`: live source behavior (synthetic events). A green result at 2am Friday: the page opens offline with all claims sourced. Hostile QA test: find any sentence implying customers or results.
+Assertions. "Double press produces one post" rejects two comments; no_claim: real platform idempotency (mocked source). "Generate never overwrites without consent" rejects silent replacement; no_claim: none beyond protects. "Demo sends nothing" rejects any network request; no_claim: founder interest. Friday-2am test: the demo opens offline and every claim maps to a source. Hostile QA: find a sentence implying live posting, customers or coverage.
 
 ### Section 7 · Performance
 
-The landing is static, under 100 KB, with no slow path. The pilot's limit is operator time: 5 cards per arm per day across five founders means up to 25 C cards a day. That limit bounds the economics question. It is not a technical constraint.
+The landing is static. For the future product: Generate reply latency depends on the LLM endpoint, and the press must show progress without blocking the text field. Source rate limits bound queue freshness. Operator time remains the pilot limiter (the $10.35 economics). No issue needs a decision now.
 
 ### Section 8 · Observability
 
-The pilot ledger is the observability layer. Each card row records arm, source, check timestamp, operator minutes per step, founder label and label time. A daily row records each source check with success or failure. The landing deliberately has no analytics, so it cannot produce traction metrics. Runbook: when a source fails, record the gap, notify the owner and continue. When the operator misses a day, both arms record zero.
+Required for the future product: the last successful check per source, kill-switch state per platform, Post reply results (success link or named error) per card, generation failure counts, and queue exclusions with their reason. Pilot: per-card ledger as amended; clicks and edits unmeasured (no app). Runbook: if a platform starts rejecting posts, flip its kill switch, keep users' texts, show the reason. One gap: the plan names these signals but no dashboard. That is deferred to eng review.
 
 ### Section 9 · Deployment and rollout
 
 ```
-local file --> /plan-design-review --> /plan-eng-review --> owner decision on hosting (not in scope)
-rollback: delete or revert the file; no users, data or state to migrate
+landing (local) -> /plan-design-review -> /plan-eng-review -> #23 clears a source -> Discover read-only
+   -> Post reply behind a per-platform flag + kill switch (D13-9) -> Monitor (stage 2) -> Showcase (stage 3)
+rollback: demo = revert file; Post reply = kill switch per platform (posted comments cannot be unposted)
 ```
 
-No migrations, flags or environments. Post-deploy check: open the page offline and run the claim checklist.
+Risk flagged: Post reply is the only one-way action. Turning the flag off stops new posts, but it cannot remove comments already published.
 
 ### Section 10 · Long-term trajectory
 
-Debt: six unmerged studies feed this review through pinned links, and their counts can change. Reversibility: landing 5/5, bundle stop 4/5, pilot amendments 5/5. Path dependency: low. The sheet's columns become the data model if the queue is later automated, so fix them carefully in T2. A new engineer in a year needs this file, the synthesis and the replay.
+Reversibility: landing 5/5, pricing hypothesis 4/5, mandatory three-module concept 3/5 (path dependency on roadmap and positioning), Post reply 2/5 (public actions). Debt items: (1) six unmerged studies feed this review through pinned links; (2) D11 revisions have no time box, so the proposal to time-box them stays pending with the owner; (3) source clearance is a hard dependency for every module. Platform potential: the canonical-thread record is shared across all three modules. A new engineer in 12 months needs this file, the synthesis, the replay and #23.
 
 ### Section 11 · Design and UX (landing)
 
 ```
-[Hero: the job] -> [Example card, 30 Nov 2026] -> [Toggle: simulated day 3 -> resurface | close]
-      -> [What it never does] -> [Free alternatives] -> [Status: no customers] -> [Inert CTA -> notice]
+[Hero: the job] -> [Discover: interactive demo card (status line -> paraphrase + link -> text field -> Generate (prepared) / Post (inert))]
+   -> [simulated days 2-3 -> day 4 decision] -> [Monitor: labelled mockup] -> [Showcase: labelled mockup]
+   -> [What it never does: vote, DM, post without your press] -> [Free alternatives] -> [Status: no customers] -> [Inert CTA]
 ```
 
 | Feature | Loading | Empty | Error | Success | Partial |
 |---|---|---|---|---|---|
-| Page | None (static) | n/a | n/a (no network) | Renders all sections | Scripts off: both branches stacked |
-| CTA | n/a | n/a | n/a | Notice "Nothing was sent" | n/a |
+| Discover demo | none (static) | n/a | n/a | Card and toggle work | Scripts off: both branches stacked |
+| Generate (demo) | none | n/a | n/a | Prepared example; own text needs consent | n/a |
+| Post (demo) | none | n/a | n/a | "Demo: nothing was sent" | n/a |
+| Monitor/Showcase mockups | none | n/a | n/a | Visible "mockup of a planned function" label | n/a |
 
-AI-slop risk: generic hero copy and invented social proof. The checklist forbids both. Accessibility: semantic headings, readable contrast, keyboard-operable toggle. Mobile: a single column. The emotional arc is recognition ("that is my Tuesday"), trust ("it shows what it does not know"), then a low-pressure next step. Recommended: run `/plan-design-review` on this specification before building.
+Issues: (1) AI-slop risk in the new sections: generic "coming soon" copy. Banned by D10. (2) Visual mockups can read as live. They need a persistent label on the image itself. (3) The FAQ contradiction at d6a6017 line 107. Recommendation: run `/plan-design-review` on this landing spec before building #31.
 
 ## Outside voice
 
-Unavailable. `codex_reviews` is not disabled. The preflight detected Claude Code as the harness (`CODEX_MODE: under_current_harness`). On this host the skill prescribes the unavailable path without a native subagent, and the owner excluded extra agents. Fix: run the review from a Codex session with gstack installed for Codex, or ask the owner to allow an outside reviewer. Missing outside coverage counts as no review, never a clean one.
+This reviewer did not run an outside voice, because the review assignment excluded additional agents and external reviewer calls for this session. The parent ran an independent review with a separate Codex agent as part of the D12 answer. Its three findings were integrated above as factual corrections, and no decision was reopened. That review is the parent's coverage. It was not run through this skill's outside-voice procedure, so no cross-model comparison is claimed.
 
-## NOT in scope
+## Approval readiness
 
-**Cut (rejected, no TODO):** the $19 three-module subscription and all tiers. Generic relevance ranking and mixed feeds. Automatic drafts, posting, voting and direct messages. Delegated distribution. The local landing is never a priced smoke test or validation.
+Checked rows and their answer references: Q0 (owner request), TARGET (D1 + relay), APPROACH (D2 + D10), PRICE (D3), MODE (D4), SCOPE-MONITOR (D5), SCOPE-SHOWCASE (D6), SCOPE-REPLIES (D7 + relay amendment + D12 correction), SEGMENT-M-CHECK (D8), CARD-STATUS (D9), LANDING-STAGES (D10), GATE-CONSEQUENCE (D11), DOCS-APPROVAL (D12, third), POST-SAFEGUARDS (D13). Pending and outside accepted work: PILOT-RUN, the price after a failed payment test, Monitor and Showcase threshold values, the D11 revision time box, and the Section 4 composer gaps.
 
-**Deferred (postponed, recorded here because TODOS.md writes are out of scope):**
-
-| Item | Reason | Revisit when |
-|---|---|---|
-| Monitor: mention label, feed, sentiment | No standalone demand | Pilot founders repeatedly ask for mentions |
-| Showcase: consent record, widget, $12 offer | 4/15 publish, separate buyer untested | A separate publisher study is approved |
-| Messenger delivery, scrapers, paid APIs, billing | Not needed for the test. Source rights unresolved. | Pilot passes value and payment |
-| Hosting or publishing the landing | No external actions now | Owner approves after design and engineering review |
-| Free template publication | Stop-branch outcome | Pilot fails value or payment |
+Approval readiness: PASS
 
 ## What already exists
 
-No application code. Reused: the frozen request set and reference decisions, the neutral review form, the nine cues, the six-branch replay, Prompt C, the evidence codes, the cost model and the source-access rules (see [Step 0B](#step-0b--what-already-exists)). Nothing is rebuilt.
+There is no production service. Reused, with nothing rebuilt: the frozen request set and `screen.csv` decisions (case 8 = r/digital_marketing, 30 Nov 2026, P1/P2), `review.html`, the nine cues, the six-branch replay, Prompt C, evidence codes, the pricing model, source-access rules and the API findings from #23, and the local landing at `d6a6017`. The landing's FAQ and card wording must change, per the landing spec above.
 
 ## Dream state delta
 
-After this plan: one job, one artifact and one test ready for approval. Still missing for the 12-month ideal: any founder's rating, a live comparison against a free setup, measured operator minutes and any payment. The landing moves design forward. It moves evidence nowhere.
+After this plan, one approved product concept, one price hypothesis, one card UX, a Post reply contract and a truthful demo spec are ready. Still missing for the 12-month ideal: any cleared source, any founder rating, a live comparison against a free setup, measured operator minutes, any payment, and any buyer evidence for segment M or G. The plan moves direction and design forward. It moves evidence nowhere.
 
 ## Error and Rescue Registry
 
-| Capability | Failure mechanism | User impact | Safeguard | Verification owner |
-|---|---|---|---|---|
-| Landing | External request | Prohibited external action | Zero-request rule | Engineering: load with network blocked |
-| Landing | Overclaim or implied endorsement | Misleading page | Claim checklist, neutral label | Design review |
-| Landing | CTA looks live | Visitor thinks they signed up | Inert notice | QA |
-| Queue C | Source down or rate-limited | Silent zero | Gap row, last success shown | Operator |
-| Queue C | Thread changed or decided | Stale advice | Change check before delivery | Operator |
-| Queue C | Unsupported product claim | Wrong answer, founder fails | Evidence code per claim | Operator, founder |
-| Queue C | Duplicate or cross-post | Double count | Canonical thread key | Analyst |
-| Pilot | Arm leakage | Biased result | Separate people and accounts, pooled hidden cards | Research lead |
-| Pilot | Group-only founders cannot win the timeliness arm | False "value failure" | PILOT-ELIG subgroup | Research lead |
-| Pilot | Operator cost exceeds contribution in every case | Build branch unreachable | PILOT-ECON step minutes | Owner |
+See the Section 2 capability table after D13. It has ten rows and 0 open critical gaps. Every Post reply row is planned under the approved D13 contract. None is built or verified.
 
 ## Failure Modes Registry
 
 ```
-  CODEPATH (capability) | FAILURE MODE              | RESCUED? | TEST?        | USER SEES?            | LOGGED?
-  ----------------------|---------------------------|----------|--------------|-----------------------|--------
-  landing               | external request          | planned  | planned T1   | nothing (silent)      | no
-  landing               | overclaim                 | planned  | checklist T1 | misleading copy       | n/a
-  landing               | CTA looks live            | planned  | planned T1   | inert notice          | n/a
-  queue C               | source down               | planned  | dry run T2   | gap row               | yes
-  queue C               | stale thread              | planned  | replay T2    | close/resurface       | yes
-  queue C               | unsupported claim         | planned  | dry run T2   | fail rule             | yes
-  queue C               | duplicate                 | planned  | dry run T2   | merged card           | yes
-  pilot                 | arm leakage               | planned  | unknown      | silent                | unknown
-  pilot                 | group-only founders       | amended  | tabletop T3  | subgroup report       | yes
-  pilot                 | build branch unreachable  | amended  | tabletop T3  | hold decision         | yes
-  pilot                 | withdrawal deletion missed| partial  | none         | silent                | add T2
-  pilot                 | recruitment < 5           | yes      | n/a          | reported failure      | yes
+  CODEPATH (capability)  | FAILURE MODE                    | RESCUED?        | TEST?          | USER SEES?                 | LOGGED?
+  -----------------------|---------------------------------|-----------------|----------------|----------------------------|--------
+  landing demo           | network request                 | planned         | planned        | nothing (silent)           | no
+  landing demo           | implies live posting/customers  | planned (spec)  | review         | misleading copy            | n/a
+  queue                  | known-uncommentable thread      | planned (D13)   | planned        | not shown                  | planned
+  queue                  | unknown commentability          | planned (D13)   | planned        | "unknown"                  | planned
+  status line            | uncited requirement             | planned         | planned        | "unknown"                  | planned
+  generate reply         | failure                         | planned (D13)   | planned        | reason, text kept          | planned
+  generate reply         | uncited claim / injected link   | policy (D7)     | unknown        | visible in preview         | unknown
+  post reply             | duplicate                       | planned (D13)   | planned        | one post                   | planned
+  post reply             | auth lost / rejected            | planned (D13)   | planned        | reason, text kept          | planned
+  post reply             | forbidden by source rules       | planned (D13)   | planned        | button disabled            | planned
+  composer               | navigate away with unsent text  | GAP (pending)   | none           | text lost                  | no
+  pilot                  | arm leakage / deletion missed   | planned         | unknown        | silent                     | unknown
 ```
 
-No row has RESCUED=N, TEST=N and a silent result together, so there are **0 open critical gaps**. Three silent rows depend on planned safeguards that nobody has verified: external request, arm leakage and withdrawal deletion.
+0 CRITICAL GAPS: no row combines RESCUED=N, TEST=N and a silent outcome. The composer row is a visible loss, pending for eng review. Three silent rows depend on safeguards nobody has verified: landing network, pilot arm leakage and pilot deletion. The injected-link row needs a test design from `/plan-eng-review`.
+
+## Scope Expansion Decisions
+
+The full record is in the CEO plan at `~/.gstack/projects/dystrophyless-earsburning/ceo-plans/2026-12-15-earsburning-part-1-2-interactive.md`.
+
+- **Accepted:** X1 Monitor check (D5), X2 Showcase check (D6), X3 segment M check in desk-only form (D8), X4 reply help (replaced by D7: Generate reply and Post reply on press), X5 landing stages as full sections (D10).
+- **Deferred:** interviews and a priced test with segment M (D8). No TODOS.md writes.
+- **Skipped:** none.
 
 ## Diagrams
 
-Produced above: system architecture (Section 1), data flow with shadow paths (Section 4), error flow (shadow paths in Section 4), deployment sequence and rollback (Section 9), landing user flow (Section 11). The card state machine:
+1. System architecture (Section 1)
+2. Data flow with shadow paths (Section 4)
+3. Card target UX and demo variant (working plan)
+4. Error map (Section 2)
+5. Deployment sequence and rollback (Section 9)
+6. Landing user flow (Section 11)
+7. Card state machine:
 
 ```
-NEW --fit check--> REVIEW | CHECK (missing info) | SKIP (reason)
-CHECK --buyer clarifies, fits--> REVIEW        CHECK/REVIEW --buyer chose other--> CLOSED_DECIDED
-REVIEW --founder label--> WOULD_ANSWER | KNOWN | IRRELEVANT | TOO_LATE
-any open --thread deleted/locked--> CLOSED_UNAVAILABLE
-CLOSED_* --new event on same canonical thread--> REVIEW (once)
-invalid: any state -> POSTED (no posting exists); SKIP -> WOULD_ANSWER without a new event
+NEW --source cleared & commentable-or-unknown--> QUEUED      NEW --known uncommentable--> DROPPED (D13-1)
+QUEUED --founder opens--> REVIEW (status line + post + text field)
+REVIEW --Generate (press)--> REVIEW [draft in field; consent if own text]
+REVIEW --Post (press, allowed)--> SENDING --ok--> POSTED (link shown)
+                                          --fail--> REVIEW [text kept, reason shown]
+REVIEW --label--> WOULD_ANSWER | KNOWN | IRRELEVANT | TOO_LATE
+any open --thread deleted/locked--> CLOSED_UNAVAILABLE      CLOSED_* --material change--> REVIEW (once)
+invalid: QUEUED->POSTED without REVIEW; SENDING twice for the same card+text (D13-6);
+         Post on link-only or forbidden card (D13-8); any send while the platform kill switch is on (D13-9)
 ```
 
-**Stale diagram audit.** This file had no earlier diagrams on `main`. Diagrams in the historical `dde4b00` review describe a support-question product and are superseded.
-
-## Evidence, assumptions, pending decisions and risks
-
-| Type | Items |
-|---|---|
-| Evidence (measured or documented) | 0/30 HN recurrence. 8/100 versus 1/100 Ask HN. 0/15 core spend. 2 manual reply-linked sales. 136 Reddit requests, 22 in publishing. 19/22 and 21/22 exposed agreement. 106/128 repeats suppressed equally. Bazzly $49,537 MRR on 14 Dec. $10.35 base renewal at $19. |
-| Assumptions | Founders value saved review minutes. Group-channel founders can supply links in time. The case 8 card format transfers to other categories. Five founders can detect only a large effect. |
-| Pending owner decisions | PILOT-RUN. Ratification of every delegated row, especially SCOPE-BUNDLE, which reverses the pricing brief. The Part 1.4 comparator ruling (Hootsuite or Sprout), from the synthesis. |
-| Risks | Recruitment failure (P1). A structural value failure without PILOT-ELIG (P2). An economics hold (P4). Source access (Reddit commercial terms). The landing being read as validation. Six unmerged studies changing counts. |
+**Stale diagram audit.** The bf9d04d card state machine says "invalid: any state -> POSTED (no posting exists)". It is superseded by D7, the D12 correction and D13. bf9d04d's landing flow ("What it never does: post") is superseded by D10 and the FAQ change. The other bf9d04d diagrams (pilot arms, deployment) are still accurate for the pilot.
 
 ## Implementation Tasks
 
-Strategy-only: each task names the next action and owner. Files are to be decided unless known. JSONL task output is **not persisted**, because the owner limited repository writes to this file.
+Strategy-only. Each task names the next action and its owner. The JSONL task artifact was **not persisted**: it would be written inside the shared repository checkout, and repo writes are prohibited. `gstack-tasks prior` returned no earlier lists.
 
-- [ ] **T1 (P1, human: ~4h / CC: ~30min)** — Landing — Build the local English Discover prototype to the specification above
-  - Surfaced by: APPROACH-1 (delegated), Sections 3, 4 and 11
-  - Files: to be determined by `/plan-eng-review`
-  - Verify: open with the network blocked and confirm zero requests. Run the claim checklist. Test keyboard use, scripts off and a narrow screen.
-- [ ] **T2 (P2, human: ~2h / CC: ~20min)** — Pilot sheet — Fix the columns: canonical thread, arm, source check log, per-step minutes, label, deletion log. Dry-run on case 8 with no participants.
-  - Surfaced by: Sections 4 and 8, PILOT-ECON
-  - Files: to be determined
-  - Verify: the replay of case 8 yields "suppress" and "review", and a duplicate merges once.
-- [ ] **T3 (P1, human: ~1h / CC: ~10min)** — Protocol — Apply PILOT-ELIG and PILOT-ECON to the synthesis text in PR #28 or a follow-up Issue
-  - Surfaced by: P2, P4
+- [x] **T1 (P1, human: ~1h / CC: ~15min)** — #29 — Integrate this revised review into `docs/product/ceo-review.md` on `issue-29/ceo-review` (PR #32), replacing the provisional bf9d04d text
+  - Surfaced by: the whole review; the parent's request
+  - Files: `docs/product/ceo-review.md`
+  - Verify: every ledger row cites its D-answer, and the report is the last section
+- [ ] **T2 (P1, human: ~3h / CC: ~30min)** — #31 landing — Apply the landing spec changes: FAQ at `index.html:107`, case 8 paraphrase with link, status line with 15-account capacity and unknowns, prepared Generate example, inert Post reply, labelled Monitor and Showcase mockups, proposed $19 for Discover only
+  - Surfaced by: D10, D13, independent review finding 3, Section 11
+  - Files: `landing/index.html`, `landing/demo.js`, `landing/style.css`, `scripts/check-landing.cjs`
+  - Verify: `node scripts/check-landing.cjs`; open offline with the network blocked; hostile read for any live-posting or customer claim
+- [ ] **T3 (P1, human: ~1h / CC: ~10min)** — #27 synthesis — Apply the protocol amendments: segment terms, D11 stopping rule, no-app measurement limits, Monitor label
+  - Surfaced by: D1, D5, D11, independent review findings 1–2
   - Files: `docs/product/research-synthesis.md` on its own branch
-  - Verify: tabletop each stopping branch and confirm each is reachable.
-- [ ] **T4 (P1, owner)** — Run `/plan-design-review`, then `/plan-eng-review`, on this file before building T1
-  - Surfaced by: Section 11, review chaining
-  - Verify: both review reports exist.
-- [ ] **T5 (P3, owner)** — Decide PILOT-RUN after the deadline: recruitment, consent wording, charge, start date
-  - Surfaced by: ledger
-  - Verify: the owner's answer is recorded in the Issue.
-
-_No new tasks from Sections 5, 7 and 10._
+  - Verify: tabletop each stopping branch against D11
+- [ ] **T4 (P2, human: ~2h / CC: ~20min)** — Segment M desk summary from repo files (D8)
+  - Files: to be determined
+  - Verify: every figure is labelled vendor price or TrustMRR snapshot; none is presented as a buyer payment
+- [ ] **T5 (P2, human: ~2h / CC: ~20min)** — Showcase segment G study outline and consent-record spec (D6)
+  - Files: to be determined
+  - Verify: no outreach; withdrawal path specified
+- [ ] **T6 (P1 before pilot day one, owner)** — Decide the price after a failed payment test, the Monitor and Showcase threshold values, and the D11 revision time box
+  - Verify: answers recorded in the Issue
+- [ ] **T7 (P1, owner and engineering)** — Review D13 and Section 3 during engineering review. Require source clearance before implementing live posting.
+  - Verify: the eng review report exists; the source agreement is documented
+- [ ] **T8 (P2, owner)** — Run `/plan-design-review` on the landing spec before T2 ships
+  - Verify: the design review report exists
 
 ## Completion Summary
 
@@ -445,58 +529,68 @@ _No new tasks from Sections 5, 7 and 10._
   +====================================================================+
   |            MEGA PLAN REVIEW — COMPLETION SUMMARY                   |
   +====================================================================+
-  | Mode selected        | SCOPE REDUCTION (delegated)                 |
-  | System Audit         | docs only, no code; 7 unmerged PRs pinned   |
-  | Step 0               | Q0 skip office-hours; C + local landing     |
-  | Section 1  (Arch)    | 2 issues found (operator SPOF, pool slack)  |
-  | Section 2  (Errors)  | 10 error paths mapped, 0 GAPS open          |
-  | Section 3  (Security)| 6 issues found, 0 High severity likely      |
-  | Section 4  (Data/UX) | 6 edge cases mapped, 2 unhandled -> T1, T2  |
-  | Section 5  (Quality) | 1 issue found                               |
-  | Section 6  (Tests)   | Diagram produced, 0 gaps beyond T1-T3       |
+  | Mode selected        | SELECTIVE EXPANSION                         |
+  | System Audit         | docs only; landing at d6a6017; 7 PRs pinned |
+  | Step 0               | D1–D13: A+M, 3 mandatory modules, $19 Disc. |
+  | Section 1  (Arch)    | 4 issues found                              |
+  | Section 2  (Errors)  | 12 error paths mapped, 6 GAPS -> 0 (D13)    |
+  | Section 3  (Security)| 7 issues found, 3 High impact               |
+  | Section 4  (Data/UX) | 9 edge cases mapped, 2 unhandled            |
+  | Section 5  (Quality) | 2 issues found                              |
+  | Section 6  (Tests)   | Diagram produced, 1 gap (injected link)     |
   | Section 7  (Perf)    | 0 issues found                              |
-  | Section 8  (Observ)  | 1 gap found (landing has no metrics, by design) |
-  | Section 9  (Deploy)  | 1 risk flagged (hosting needs approval)     |
-  | Section 10 (Future)  | Reversibility: 4/5, debt items: 2           |
-  | Section 11 (Design)  | 3 issues (slop, endorsement, no-JS)         |
+  | Section 8  (Observ)  | 1 gap found (no dashboard named)            |
+  | Section 9  (Deploy)  | 1 risk flagged (posts are one-way)          |
+  | Section 10 (Future)  | Reversibility: 3/5, debt items: 3           |
+  | Section 11 (Design)  | 3 issues                                    |
   +--------------------------------------------------------------------+
-  | NOT in scope         | written (10 items)                           |
+  | NOT in scope         | written (10 items)                          |
   | What already exists  | written                                     |
   | Dream state delta    | written                                     |
   | Error/rescue registry| 10 rows, 0 CRITICAL GAPS                    |
   | Failure modes        | 12 total, 0 CRITICAL GAPS                   |
-  | TODOS.md updates     | 0 items (writes out of scope; deferrals in file) |
-  | Scope proposals      | n/a (REDUCTION: 7 dispositions, delegated)  |
-  | CEO plan             | skipped by mode                             |
-  | Outside voice        | Claude Code outside review: unavailable     |
-  | Lake Score           | N/A                                         |
-  | Diagrams produced    | 6 (arch, data, state, error, deploy, flow)  |
-  | Stale diagrams found | 0 (historical review superseded)            |
-  | Unresolved decisions | 3 (listed below)                            |
+  | TODOS.md updates     | 0 items (writes out of scope)               |
+  | Scope proposals      | 5 proposed, 5 accepted (EXP + SEL)          |
+  | CEO plan             | written                                     |
+  | Outside voice        | this skill: not run (owner); parent Codex review completed, integrated |
+  | Lake Score           | N/A (no coverage-scored questions)          |
+  | Diagrams produced    | 7 (arch, data, card, error, deploy, flow, state) |
+  | Stale diagrams found | 2 (bf9d04d state machine, landing flow)     |
+  | Unresolved decisions | 5 (listed below)                            |
   | Reality rows         | 7/7 rows (PLAN_REALITY not run), 3 unverified |
   +====================================================================+
 ```
 
 ## Unresolved Decisions
 
-1. **PILOT-RUN.** The owner must approve recruitment, consent wording, any charge and the start date. This cannot be delegated.
-2. **Ratify delegated decisions.** APPROACH-1, MODE, SCOPE-BUNDLE, SCOPE-MONITOR, SCOPE-SHOWCASE, SCOPE-DRAFTS, PILOT-ELIG and PILOT-ECON. SCOPE-BUNDLE reverses the owner's earlier $19 Starter selection.
-3. **Part 1.4 comparator.** Whether Hootsuite or Sprout Social counts for market pain mining, as raised in the synthesis.
+Every question asked was answered. These choices remain open:
+
+1. **PILOT-RUN.** Recruitment, consent wording, any charge and the start date.
+2. **Price after a failed payment test** (D11 left it open). Must be fixed before pilot day one.
+3. **Threshold values** for the Monitor and Showcase demand checks.
+4. **D11 revision time box.** Proposed, not approved.
+5. **Part 1.4 comparator ruling** (Hootsuite or Sprout Social), carried from the synthesis.
+
+## Next steps
+
+First run interactive `/plan-design-review` on this revision, then `/plan-eng-review`. The abbreviated [earlier reviews](https://github.com/dystrophyless/earsburning/pull/33) cover the previous scope. Run counts below refer to this revision only.
 
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | ISSUES OPEN | mode: SCOPE_REDUCTION, 0 critical gaps |
-| Outside Review | Claude Code outside review (default-on) | Independent 2nd opinion | 1 | unavailable | Harness mismatch and no native fallback on this host; no completed external review |
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | ISSUES OPEN | 5 proposals, 5 accepted, 0 deferred |
+| Outside Review | Independent Codex agent run by the parent (not this skill's outside voice) | Independent 2nd opinion | 1 | completed (parent) | 3 findings; 3 resolved as factual corrections; 0 unresolved |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | — |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** Claude Code outside review, plan-review phase, unavailable. No external or native reviewer completed. Not a clean review.
-- **VERDICT:** No review is CLEAR. CEO review recorded with delegated decisions. Eng review required.
+- **OUTSIDE COVERAGE:** This skill's outside voice was not run, because the review assignment excluded additional agents and external reviewer calls for this reviewer. The parent ran a separate Codex review and an API check (#23), relayed with the D12 answer. Three findings were integrated. No cross-model comparison was run by this skill.
+- **VERDICT:** No review is CLEAR. CEO review recorded with owner decisions D1–D13. Eng review required.
 
 **UNRESOLVED DECISIONS:**
-- PILOT-RUN: owner approval of recruitment, consent wording, charge and start date
-- Owner ratification of the delegated decisions, especially SCOPE-BUNDLE
-- Part 1.4 comparator ruling for market pain mining
+- PILOT-RUN: recruitment, consent wording, charge and start date
+- Price after a failed Discover payment test
+- Threshold values for the Monitor and Showcase demand checks
+- D11 revision time box (proposed, not approved)
+- Part 1.4 comparator ruling (Hootsuite or Sprout Social)
