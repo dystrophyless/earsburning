@@ -1,0 +1,404 @@
+---
+# gstack: design-md-format=spec
+name: EarsBurning
+description: A quiet, careful reader's tool in the affectUI Classic manner — gray trays, white cards, Inter, matte keys — with one burn-red signal that means "this conversation is still warm".
+colors:
+  brand: "#FF360B"
+  brand-dark: "#FF360B"
+  brand-text: "#C42400"
+  brand-tint: "#FFEDE8"
+  brand-text-dark: "#FF8566"
+  brand-tint-dark: "#3A1B14"
+  page: "#FFFFFF"
+  tray: "#F0F0F0"
+  surface: "#FFFFFF"
+  subtle: "#F7F7F7"
+  ink: "#171717"
+  text: "#404040"
+  text-muted: "#6B6B6B"
+  placeholder: "#A3A3A3"
+  border: "#E5E5E5"
+  focus: "#0060E2"
+  primary: "#18181B"
+  on-primary: "#FFFFFF"
+  primary-hover: "#2E2E33"
+  secondary: "#FFFFFF"
+  on-secondary: "#171717"
+  secondary-border: "#E0E0E3"
+  secondary-hover: "#F7F7F7"
+  page-dark: "#121213"
+  tray-dark: "#1C1C1E"
+  surface-dark: "#232326"
+  subtle-dark: "#1A1A1C"
+  ink-dark: "#EDEDED"
+  text-dark: "#C7C7C7"
+  text-muted-dark: "#8F8F8F"
+  placeholder-dark: "#6B6B6B"
+  border-dark: "#2E2E31"
+  primary-dark: "#EDEDED"
+  on-primary-dark: "#121213"
+  primary-hover-dark: "#D9D9D9"
+  secondary-dark: "#232326"
+  secondary-border-dark: "#343437"
+  cooling: "#A35400"
+  cooling-tint: "#FDEEDD"
+  closed: "#525252"
+  closed-tint: "#F0F0F0"
+  info: "#1F5FCC"
+  info-tint: "#E8F0FD"
+  success: "#1B7A46"
+  success-tint: "#E6F5EC"
+  error: "#BE1F4A"
+  error-tint: "#FDE8EE"
+  cooling-dark: "#F2B56B"
+  cooling-tint-dark: "#3A2914"
+  closed-dark: "#B5B5B5"
+  closed-tint-dark: "#2A2A2D"
+  info-dark: "#8DB6FF"
+  info-tint-dark: "#172A47"
+  success-dark: "#72D39B"
+  success-tint-dark: "#15301F"
+  error-dark: "#FF8FAE"
+  error-tint-dark: "#3A1A24"
+typography:
+  display:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 3.5rem
+    lineHeight: 1.07
+    letterSpacing: -0.036em
+  h2:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 2.25rem
+    lineHeight: 1.17
+    letterSpacing: -0.033em
+  h3:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 1.125rem
+    lineHeight: 1.33
+    letterSpacing: -0.017em
+  title:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 0.9375rem
+    lineHeight: 1.47
+  post:
+    fontFamily: Inter
+    fontWeight: 400
+    fontSize: 0.9375rem
+    lineHeight: 1.6
+  body:
+    fontFamily: Inter
+    fontWeight: 400
+    fontSize: 0.875rem
+    lineHeight: 1.43
+  meta:
+    fontFamily: Inter
+    fontWeight: 400
+    fontSize: 0.8125rem
+    lineHeight: 1.38
+  label:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 0.78125rem
+    lineHeight: 1.4
+  wordmark:
+    fontFamily: Inter
+    fontWeight: 700
+    letterSpacing: -0.02em
+rounded:
+  xs: 6px
+  sm: 8px
+  md: 10px
+  lg: 12px
+  card: 16px
+  tray: 20px
+  icon: 22%
+spacing:
+  2xs: 2px
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  2xl: 32px
+  3xl: 48px
+  section: 88px
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.lg}"
+    height: 40px
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+  button-secondary:
+    backgroundColor: "{colors.secondary}"
+    textColor: "{colors.on-secondary}"
+    borderColor: "{colors.secondary-border}"
+    rounded: "{rounded.lg}"
+    height: 40px
+  button-secondary-hover:
+    backgroundColor: "{colors.secondary-hover}"
+  button-small:
+    rounded: "{rounded.md}"
+    height: 32px
+  button-xsmall:
+    rounded: "{rounded.sm}"
+    height: 28px
+  badge-warm:
+    backgroundColor: "{colors.brand-tint}"
+    textColor: "{colors.brand-text}"
+    rounded: "{rounded.sm}"
+  badge-cooling:
+    backgroundColor: "{colors.cooling-tint}"
+    textColor: "{colors.cooling}"
+    rounded: "{rounded.sm}"
+  badge-closed:
+    backgroundColor: "{colors.closed-tint}"
+    textColor: "{colors.closed}"
+    rounded: "{rounded.sm}"
+  tray:
+    backgroundColor: "{colors.tray}"
+    rounded: "{rounded.tray}"
+    padding: 6px
+  card:
+    backgroundColor: "{colors.surface}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.card}"
+  input:
+    backgroundColor: "{colors.surface}"
+    borderColor: "{colors.border}"
+    rounded: "{rounded.md}"
+    height: 36px
+  nav-link:
+    textColor: "{colors.text}"
+---
+
+# EarsBurning
+
+## Overview
+
+**Creative North Star:** A careful reader's desk — quiet gray trays, white cards, plain Inter, and one burn-red signal that only ever means "people are still talking". It fits users who want to answer a real person in their own words, not an automation dashboard.
+
+**Product context:** EarsBurning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); EarsBurning looks deliberately calmer than all of them. The landing and the future app share this one system.
+
+**Mode per surface:**
+- Landing: Persuade. A centred column, and the real Discover card as the picture.
+- App: Operate. A dense list and its detail; nothing moves unless the user presses.
+- Post text: Read. Other people's words at reading size, never truncated mid-sentence on the detail view.
+
+**Reference sites:** https://www.affectui.com/ (Classic style: structure, tokens and component behaviour; researched 2026-12-15). Competitors are listed above, for contrast only.
+
+**Key characteristics:**
+- Gray tray around a white card; actions live on the tray.
+- One family (Inter), weight 500 for every heading. Nothing bold in the UI.
+- Colour carries meaning, never decoration. Burn red means warm.
+- Matte buttons with no gloss, gradient or pill shape.
+- Planned functions are visibly marked as planned.
+
+## Colors
+
+**Strategy:** Restrained. Neutrals do the work. The brand red `brand` appears only in the logo, the wordmark's "burning", and the Warm state. Primary buttons stay near-black, so red never reads as "act now" and never collides with error.
+
+**Light or dark:** Light by default — people use it at a desk in daylight, reading other people's posts. Dark is fully supported with its own surface ladder (page → tray → surface get lighter, not just inverted). In dark theme the primary button becomes the light key (`primary-dark` with `on-primary-dark`).
+
+**Meaning of colour (time, not score):**
+- Warm: `brand-tint` with `brand-text`, plus a live dot. People are still talking.
+- Cooling: amber. The last reply was days ago.
+- Closed: gray. The thread has stopped, or replies are closed.
+- Info and Changed: blue.
+- Posted: green.
+- Error: rose (`error`). It is deliberately a different hue from the burn red, so "failed" never looks like "warm".
+
+**Contrast (WCAG 2.2, checked):**
+
+| Pair | Ratio | Use |
+| --- | --- | --- |
+| `brand` on white | 3.63 | logo, icons, large text only |
+| `brand` on `page-dark` | 5.16 | any size |
+| `brand-text` on `brand-tint` | 5.15 | Warm badge |
+| `text-muted` on `tray` | 4.68 | meta text on the tray |
+| `text-muted` on white | 5.33 | meta text |
+| amber, green and blue text on their tints | 4.76 to 5.13 | badges and notices |
+
+Never set small red text in `brand`; use `brand-text`. Never put white text on `brand` below 18 px (contrast 3.63).
+
+**Focus:** the ring is `focus` at 70% opacity, 2 px, offset 2 px from the page colour. It shows for keyboard focus only.
+
+## Typography
+
+- **Font:** Inter, the variable OFL font affectUI also uses. Self-host it as WOFF2 with Latin and Latin Extended subsets (OFL allows subsetting). Turn on `cv11` and `ss01` for the single-storey a and open digits, and `tnum` for counts and times.
+- **Weights:** 400 for text, 500 for headings and labels, 700 only inside the logo wordmark, which is outlines.
+- **Display** is used once per page, for the landing hero. The 56 px size steps down to 40 px under 900 px width.
+- **Posts** (other people's words) use the `post` style, 15/24, which is larger than body text so they read as content, not chrome.
+- **Mono:** none in the UI. If code ever has to be shown, use JetBrains Mono (OFL); never the system mono, which differs per OS.
+
+Why Inter, although it is on the overused list: the owner asked for affectUI's look, and Inter is what makes it. Identity comes from the logo, the burn red and the tray/card structure, not from the typeface.
+
+## Layout
+
+- **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
+- **Landing:** a centred column. Content max width is 1040 px; text blocks are 560–620 px wide.
+- **App:** a sidebar of 232 px, then an inset page with an 8 px gap, a 12 px radius and a 1 px border. Inside: a list (up to 380 px) and its detail.
+- **Breakpoint at 900 px:** the sidebar hides, list and detail stack, and multi-column card grids become one column.
+- **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
+
+## Elevation & Depth
+
+Depth comes from the tray–card nesting, not from shadows:
+- **Card:** a 1 px `border` plus `0 1px 2px rgba(0,0,0,.06)`.
+- **Popovers, dialogs and toasts:** `0 8px 24px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06)`.
+- **Dark theme:** shadows get stronger (`.4` and `.5` alpha), and popovers add a 1 px `border-dark` ring.
+
+No glow and no coloured shadows.
+
+## Shapes
+
+| Element | Radius |
+| --- | --- |
+| Badge | `sm` 8 |
+| Small button | `md` 10 |
+| Button | `lg` 12 |
+| Card | `card` 16 |
+| Tray | `tray` 20 |
+| App icon | `icon` 22% |
+
+A card inside a tray uses radius 16 because the tray is 20 with 6 px of padding (inner = outer − gap, rounded). Nothing is pill-shaped. Segmented controls and chips use 8–10.
+
+## Components
+
+**Buttons:** matte keys with a solid fill and a 1 px ring, no gradient, highlight or drop shadow.
+
+| Kind | Look |
+| --- | --- |
+| Primary | `primary` |
+| Secondary | white with the `secondary-border` ring |
+| Ghost | transparent, with a 4% ink fill on hover |
+| Danger | `error-tint` with `error` |
+
+States:
+- **Hover:** changes the fill.
+- **Pressed:** moves the button 1 px down.
+- **Focus:** the keyboard ring.
+- **Loading:** a 14 px spinner, and the label breathes at 55–100% opacity; the label stays readable.
+- **Disabled:** 45% opacity and the not-allowed cursor.
+
+Icon-only buttons are square and carry a tooltip.
+
+**Tray + card:** used for the Discover card and for every grouped surface.
+- **Tray head:** title (`title` style), badge, meta and time.
+- **Card:** the content.
+- **Tray foot:** actions, plus a quiet note such as "Draft kept on this card if you leave".
+
+**Discover card:**
+- Shows the original post (marked "Paraphrase of a public post" on the landing) and a reply composer labelled "Posting as u/…".
+- Generate reply and Post reply act only on press (D7).
+- Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
+- If Post fails, the text is kept.
+
+**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot pulses.
+
+**Fields:** 36 px high with a 1 px border; errors show a red ring and the message below.
+
+**Text area:** 15/24 text that grows with the content and shows a character count.
+
+**Other controls:**
+- **Segmented control:** a raised white segment on the tray.
+- **Switch:** 32×20; the on state is ink.
+- **Checkbox:** 16 px, 5 px radius.
+- **Tooltip:** a dark label that opens after a short wait, or at once on keyboard focus; it can show a key hint.
+
+**Required states for every list or card:**
+- empty;
+- loading (skeleton with a sheen);
+- consent before a draft replaces text;
+- post failed with the text kept;
+- posted (toast);
+- posting not allowed on a platform (read only, with "Open on X").
+
+**Posting switches:** one per platform in Settings, which together act as a kill switch.
+
+**Planned functions** (Monitor, Showcase):
+- They appear with a gray "Planned · stage N" badge and a "Mockup of a planned function" note.
+- Their buttons are disabled.
+- They are never shown as if they work.
+
+**Icons:** Hugeicons (free set, MIT) with a 1.5 px stroke at 16 px; 12 px inside badges.
+
+## Brand
+
+Files come from the owner's brand kit (2026-12-15, fixed version). Put them in the repo under `brand/` (the vector files and the PNG exports) and in the site root (`favicon.ico`).
+
+**Logo:** a flame with an ear inside it, plus the wordmark `earsburning`.
+- The wordmark is one lowercase word in Inter Bold outlines.
+- "ears" is in `ink` (white on dark) and "burning" is in `brand`.
+- **Files:** `earsburning-light.svg` for light pages, `earsburning-dark.svg` for dark ones, and `earsburning-icon.svg` for the mark alone.
+
+**Favicon:**
+- Source: `earsburning-favicon.svg`, a simplified mark with a thicker ear cut-out.
+- Exports: `favicon.ico` (16, 32, 48) and `favicon-16/32/48.png`.
+- Never shrink the full mark to 16 px; the ear disappears.
+
+**App icons:** `app-icon-red` (white mark on brand) and `app-icon-white` (brand mark on white), each as SVG and as 180 and 512 PNG. The radius is applied by the platform.
+
+**Clear space and minimum size:**
+- Keep clear space of at least the mark's width around the lockup.
+- The minimum lockup height on screen is 20 px; below that, use the mark only.
+- Running text writes "EarsBurning". The logo is always lowercase.
+
+**Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
+- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, and small spots on the landing below the hero.
+- **Never use it:** in the header, in the hero, on the Discover card, or in working app screens and dialogs.
+- It never speaks sales copy. It has no speech bubbles with claims.
+- Show it at 64–240 px. Do not recolour it, except a one-colour silhouette for print.
+
+## Do's and Don'ts
+
+Do:
+- Do keep every action on the tray foot or the tray head, and every piece of content in the white card.
+- Do use colour only for time states (warm, cooling, closed) and system states (info, posted, error).
+- Do mark every planned function as planned, and disable its controls.
+- Do keep the user's typed text through every error, every Generate and every page leave.
+- Do use the `post` style for other people's words, and show their source.
+
+Don't:
+- Don't use red for primary buttons or calls to action. Red means warm.
+- Don't use pill-shaped buttons, gloss, gradients or glow.
+- Don't add a second typeface to the UI, and don't use bold for UI headings.
+- Don't borrow the category's language or look: "AI finds buyers", "never miss", "leads", relevance scores as big numbers, or flame emoji in the UI.
+- Don't show the mascot near a decision the user makes (posting, consent, settings).
+
+## Motion
+
+- **Approach:** minimal and functional. Nothing moves on its own, except the Warm dot's slow pulse and loading states.
+- **Easing:** `cubic-bezier(0.22, 1, 0.36, 1)` to enter and exit; `cubic-bezier(0.65, 0, 0.35, 1)` to move; `linear` for spinners and sheens. Never ease-in.
+- **Durations (affectUI scale):**
+
+  | Duration | Use |
+  | --- | --- |
+  | 120 ms | press, hover |
+  | 160 ms | controls |
+  | 220 ms | switches, popovers |
+  | 320 ms | toasts, dialogs |
+  | 420 ms | landing sections |
+
+- **The one authored moment:** a thread warms up. When new replies arrive, the Warm badge appears and its dot pulses, at a 1.8 s period, for as long as the thread stays warm.
+- **Reduced motion:** turn off all animation, including the pulse; the states stay visible through colour and text.
+
+## Decisions Log
+
+| Date | Decision | Rationale |
+| --- | --- | --- |
+| 2026-12-15 | The structure follows affectUI Classic: gray tray, white card, Inter 500, soft badges | The owner chose it; affectUI's Email Draft matches the Discover card almost one to one |
+| 2026-12-15 | The first preview was rejected: Schibsted Grotesk, four typefaces, bold hero, stickers | The owner said it looked like a generic SaaS template |
+| 2026-12-15 | Buttons use the affectUI dark-mode key shape on light pages, then made matte; no pills | The owner disliked pill CTAs and the gloss |
+| 2026-12-15 | Inter is the only typeface; the system mono is not used | It matches affectUI; system mono differs per OS |
+| 2026-12-15 | `text-muted` is #6B6B6B, not affectUI's #8F8F8F | Meta text must pass AA on the gray tray |
+| 2026-12-15 | The Landing and App sections were removed from the design-system preview | The real landing and app will be designed later and will not look like the preview |
+| 2026-12-16 | Brand red is #FF360B, from the owner's brand kit; small red text uses #C42400 | Owner's logo; #FF360B is 3.63:1 on white |
+| 2026-12-16 | Logo: a flame-ear mark plus `ears` + `burning` split by colour | Owner's logo and brand kit |
+| 2026-12-16 | Mascot: the flame detective, limited to empty states, 404, onboarding, social posts and small landing spots | Owner's mascot; kept away from decisions and working screens so the UI stays calm |
+| 2026-12-16 | Red is not used for primary buttons; error uses rose, not red | Red means warm; a red "Post reply" would push posting (D13) and collide with error |
