@@ -247,6 +247,38 @@ Key specifics behind the lines: focus contract (See plans → pricing h2; Try th
 
 DR27 and DR30 change DESIGN.md itself; they are applied in the build on this branch. DR45 corrects the D14.8 mechanism (a reveal-page request alone is not a Continue press) and goes to `/plan-eng-review`; D14.4 and D14.6 are unchanged.
 
+## Implementation and engineering resolution (16 Dec 2026)
+
+The engineering conflicts listed under the reconciliation are resolved as below. The proposal was agreed with an independent Codex `gpt-6.3-astra` high review (`thr_9hhtkemau4`, "approve with changes"; every change adopted).
+
+- **Stack.** React, TypeScript and Vite, as in the recommended product stack (`eng-review.md` 1.2; the owner confirmed React on 16 Dec 2026). Every page is prerendered to static HTML at build time, so the demo fallback and the whole checkout work without JavaScript (DR12, DR42). A zero-dependency Python 3 server (`landing/server.py`) serves the build and accepts the two measured actions. It is a temporary experiment server, bound to localhost behind an HTTPS reverse proxy (#35).
+- **Profiles.** Local preview: loopback server, zero external requests, events go to a temporary log. Hosted experiment: same server behind HTTPS. A passing local check is not evidence that hosted measurement works; #35 verifies the full HTTPS-to-report journey before outreach.
+- **Checkout routes.** `POST /reserve/<tier>?p=<id>` → 303 → `GET /reserve/<tier>?p=<id>` (order summary); `POST /continue/<tier>?p=<id>` → 303 → `GET /reserved/<tier>?p=<id>` (reveal). Unknown tiers get the DR44 error page and never fall back to a default tier. Checkout is full-page navigation; the composer discloses "It is lost on reload or when you open a plan" (DR18).
+- **Privacy.** No cookies, no browser storage, no third-party requests, no IP addresses in the event log, Python's default access log disabled. `Referrer-Policy: same-origin` keeps the personal id off external sites while letting the browser send a correct `Origin` on form posts; CSP includes `form-action 'self'`.
+
+## Measurement freeze (before the first external exposure)
+
+Implements D14.4, D14.8 and DR45 without changing them. Frozen at `measurement_version` 1. Any change after the first exposure is reported as a change, with its time.
+
+| Rule | Frozen definition |
+|---|---|
+| Unit | A qualified personal-link id. Ids are random 128-bit values (22 base64url characters), one per invitee. |
+| Recruitment register | id → cohort (`founder`, `internal`, `course`, `qa`, `friend`), kept privately outside the repository and frozen before the first message is sent. Only `founder` ids are qualified (D14.5). Ids not in the register and untagged visits are `unknown` and excluded. |
+| Qualified visit (denominator) | A `landing_requested` event with status 200, a `founder` id, `automated_ua` false and `prefetch` false. The automated-agent pattern is `PREVIEW_UA` in `landing/server.py` at this version. |
+| Reserve | An accepted `POST /reserve/<tier>` (`reserve_activated`, status 303). |
+| Continue (the measured action) | An accepted `POST /continue/<tier>` (`continue_activated`, status 303), written durably before the redirect. Summary and reveal page loads, refreshes and history navigation are diagnostics only. Rejected requests never count. |
+| Matched journey | A Continue counts only if the same id has an earlier qualified visit and an earlier Reserve for the same tier. Unmatched actions are reported separately. |
+| Primary | Qualified ids whose first matched Continue (by `seq`) is Starter, divided by qualified ids. Pro then Starter counts as one any-tier continuation and zero Starter-first. |
+| Secondary | Qualified ids with any matched Continue. Each id counts once. |
+| Pricing exposure | A `pricing_visible` event: the pricing heading entered the viewport while the page was visible (JavaScript only). Missing means exposure unknown, including failed delivery. |
+| First exposure | The time the first approved outreach message is sent, recorded by the owner. |
+| Window | The first 20 qualified ids in order of their first qualified visit; the twentieth is included. Actions by those ids count until the earlier of 14 days after the first exposure or 48 hours after the twentieth qualified visit. Later ids are reported but excluded from the verdict. |
+| Forwarding and automation | A forwarded link cannot be detected and still counts once for its id. Known automation is excluded only by the rule above, never case by case. |
+| Technical failures | Responses 5xx and failed log writes are counted and reported. If any Continue could have been lost, the result is reported as technically compromised. If hosted measurement is missing or unreliable, the test is reported as technically inconclusive. |
+| Interim report (17 Dec, 23:59 UTC+5) | Invitations sent, qualified visits, pricing exposure, Reserve per tier, Starter-first, any-tier, manual replies, exclusions and technical failures. Fewer than 20 qualified visitors: counts only. Wording: "priced checkout intent", never orders, reservations, revenue or validated willingness to pay. |
+
+The log schema and synthetic fixtures with expected counts are in `landing/README.md` and `landing/fixtures/`. The per-id report script belongs to #35.
+
 ## Pending design decisions
 
 Raised by `/plan-design-review`. Each stays **pending** until the owner decides it individually.
