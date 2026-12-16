@@ -231,6 +231,9 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert.equal(r.status, 404);
       r = await fetch(`${ORIGIN}/continue/starter?p=${P}`, { method: 'POST', redirect: 'manual', headers: { Origin: 'https://evil.example' } });
       assert.equal(r.status, 403);
+      r = await fetch(`${ORIGIN}/continue/starter?p=${P}`, { method: 'PUT' });
+      assert.equal(r.status, 405);
+      assert.equal(r.headers.get('referrer-policy'), 'same-origin');
       r = await fetch(`${ORIGIN}/?p=${P}&p=other12345`);
       assert.doesNotMatch(await r.text(), new RegExp(P));
       const added = events().slice(n);
