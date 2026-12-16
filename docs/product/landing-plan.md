@@ -120,7 +120,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 - Primary buttons near-black (`primary`); red `brand` only for the logo, "burning" and the Warm state. Errors rose (`error`). No pills, gloss, gradients or glow.
 - Warm / Cooling / Closed badges carry time meaning only.
 - Mascot: allowed only in small spots below the hero; never in the header, hero, on the Discover card, or near a decision.
-- Motion: the one authored moment is the Warm dot pulse (1.8 s). Reduced motion turns all animation off.
+- Motion: no pulse (owner, 16 Dec 2026, DR41). The Warm dot is static red. Only short UI transitions from DESIGN.md; reduced motion turns all animation off.
 - Logo `earsburning-light.svg`; favicon from `brand/`.
 
 ## Verification (Issue #31 and Section 6, approved)
@@ -143,7 +143,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 | DR6 | **`noindex,nofollow`**, with a real title and description. Revisit only if publishing is ever authorized. | `<head>` |
 | DR7 | **Persistent demo boundary in the composer.** Label "Posting as u/your-account (demo)". Tray foot, beside the actions, always visible: "No account connected. Nothing is sent." After Post reply: an inline `info` notice inside the card, "Demo: nothing was sent". Never a green Posted state, checkmark or success toast. | Discover composer |
 | DR8 | **State badges speak plain language plus a time fact.** Warm → "Still active" + "new reply on day 3"; Cooling → "Going quiet" + "last reply 4 days ago"; Closed → "Closed" + "buyer chose a tool on day 2". Warm / Cooling / Closed remain token names only; colours stay as in DESIGN.md. (Owner: "Warm" alone is not understandable to a visitor.) Whether DESIGN.md and the app adopt the same wording is a separate open question. | Discover card |
-| DR9 | **Replay = one segmented control, cause and effect side by side.** Tray head: "Historical example · 30 Nov 2026" and a two-segment control "What happened next (simulated)": **Budget confirmed** (default) / **Another tool chosen**. Under the post: the day-2 and day-3 events for the selected scenario, then a day-4 result block with the state badge (DR8), the blue "Changed since you last looked" badge where applicable, the decision ("Bring back once for review" / "Close quietly") and its reason. Default is the warm scenario, so the pulsing "Still active" dot is visible on first view; "Another tool chosen" turns it to gray "Closed" with no pulse. Switching keeps the composer text. Events trace to replay rows 1–2 (`afd326d`, `kill-the-prompt/replay.md`). | Discover card |
+| DR9 | **Replay = one segmented control, cause and effect side by side.** Tray head: "Historical example · 30 Nov 2026" and a two-segment control "What happened next (simulated)": **Budget confirmed** (default) / **Another tool chosen**. Under the post: the day-2 and day-3 events for the selected scenario, then a day-4 result block with the state badge (DR8), the blue "Changed since you last looked" badge where applicable, the decision ("Bring back once for review" / "Close quietly") and its reason. Default is the warm scenario, so the red "Still active" dot is visible on first view; "Another tool chosen" turns it to gray "Closed". No pulse (DR41). Switching keeps the composer text. Events trace to replay rows 1–2 (`afd326d`, `kill-the-prompt/replay.md`). | Discover card |
 | DR10 | **Reply field states, all inside the card (no dialogs).** Empty or whitespace only: Generate enabled, Post disabled with the hint "Write or generate a reply first". Generate on an empty field: inserts the prepared example at once, marked "Prepared example" (no fake loading). Generate over typed text: an inline row above the buttons, "Replace your text with a draft?" [Replace] [Keep my text]; Keep or Esc keeps the text and returns focus to Generate. Post: one inline notice (DR7); repeated presses show the same single notice. Character count always visible. | Discover composer |
 | DR11 | **Draft lives only while the page is open.** Text survives scenario switches and scrolling, and is lost on reload. Nothing is written to browser storage. **RC5:** the promise is scoped to the composer ("Your draft stays on this page and is lost on reload"); no page-wide "Nothing was sent or stored", because the hosted page logs requests (D14.8). Documented landing exception to DESIGN.md's "keep typed text through every page leave", which still applies to the app. | Discover composer |
 | DR12 | **Without JavaScript (or if the script fails): a static version, no dead controls.** Both scenarios shown in full, one after the other; the prepared example shown as plain text marked "Prepared example"; the reply field and buttons hidden and replaced by one line, "The interactive demo needs JavaScript." Links and in-page navigation keep working. | Discover |
@@ -202,6 +202,51 @@ The owner delegated design-level decisions to agreement between Claude and an in
 
 **Engineering conflicts for /plan-eng-review (listed, not solved):** single-file local page vs hosted per-step URLs; zero network requests vs access-log measurement; "no analytics" constraint vs D14.8; existing `scripts/check-landing.cjs` checks vs the pricing and checkout journey; the D14.4 pricing-exposure diagnostic vs request-log measurement (a scroll exposure is not a request); Issue #31 verification excluding deployment and outreach vs D14.5/D14.9.
 
+## Design review passes 3–7 (agreed 16 Dec 2026)
+
+Passes 3–7 of `/plan-design-review` (`sections/review-sections.md`) were run by an independent Codex `gpt-6.3-astra` medium review (`thr_n7tasn82xf`) and checked by Claude; both agree on every item below; DR41 was decided by the owner. Scores: Pass 3 journey 8/10, Pass 4 AI slop 9/10 (0 hard rejections), Pass 5 design system 8/10, Pass 6 responsive and accessibility 5/10 before these decisions, Pass 7 decision completeness 6/10 before these decisions. No mockups: the gstack designer has no image API key. Full report: thread `thr_n7tasn82xf`.
+
+Key specifics behind the lines: focus contract (See plans → pricing h2; Try the demo / See the example → Discover h2; Reserve → order summary h1; Continue → reveal h1; Back to plans → originating Reserve; Back to the website → pricing h2; error → error heading). Contrast facts from DESIGN.md tokens: `border` on white 1.26:1, `focus` at 70% on dark 2.0:1, `info-dark` on dark 7.66:1. Responsive targets: 1440×900, 1024×768, 900–1023, 768–899, 390–430, 360–389, 320–359; no horizontal scroll at 320 px; 200% text and 400% zoom usable.
+
+- **DR13 — Header.** Use a centred, nonsticky logo-only header with a 32px desktop and 28px mobile lockup, required clear space and no additional navigation.
+- **DR14 — Historical evidence.** Label the original requirement group “At the time of the post” and keep its facts unchanged across simulated scenarios.
+- **DR15 — Simulated updates.** Place subsequent facts and the Changed treatment with the simulated day-4 result, clearly separated from historical evidence.
+- **DR16 — Summary disclosure.** Repeat “Early access is planned. Nothing is charged.” immediately before Continue on every order summary.
+- **DR17 — Return journey.** Back to plans restores the originating Reserve control, while Back to the website returns to the pricing heading without preselection.
+- **DR18 — Draft continuity.** Preserve draft text during in-document checkout navigation and explicitly disclose any document-navigation boundary that discards it.
+- **DR19 — Pricing to demo.** Place a quiet “See the example” text link after the shared pricing capability sentence, pointing to Discover.
+- **DR20 — Alignment.** Centre the hero and section introductions, and left-align evidence, timelines, tier contents, FAQs, checkout details and mockups.
+- **DR21 — Pricing neutrality.** Use identical tier components, typography, price treatment, action styling and aligned desktop action rows without recommendation cues.
+- **DR22 — Mobile comparison.** Show an equal-weight textual overview of Starter $19/month, Pro $39/month and Business $79/month above the stacked mobile tiers.
+- **DR23 — Monitor.** Show one static illustrative mention record with context, an internal planned-function label and a disabled Review mention action.
+- **DR24 — Showcase.** Show a static permission record with “Not received”, “Blocked” and a disabled Publish action, without fabricated praise.
+- **DR25 — Mascot.** Omit the mascot from the entire landing, order summary and reveal.
+- **DR26 — Theme.** Follow `prefers-color-scheme`, default to light, use the corresponding supplied logo and apply the existing theme tokens across every step.
+- **DR27 — State vocabulary.** Adopt Still active, Going quiet and Closed as public labels in DESIGN.md and future app surfaces, retaining existing internal token names.
+- **DR28 — Pricing components.** Build each tier from the shared tray head, content card and action foot.
+- **DR29 — Disclosures.** Use body-size text or larger at normal opacity for proposal status, availability and payment disclosures.
+- **DR30 — Accessible tokens.** Provide visible field boundaries and keyboard focus with at least 3:1 adjacent contrast, using the dark information colour for dark focus.
+- **DR31 — Browser details.** Define palette-based selection, caret, visited content links, underlines and tabular prices.
+- **DR32 — Status reflow.** Treat the requirement row as one semantic group that wraps naturally at narrow widths without truncation, horizontal scrolling or reduced type.
+- **DR33 — Mobile viewport.** Keep the complete headline, sentence and priced primary button visible at 390×844, 375×667 and 320×568 at normal text size.
+- **DR34 — Mobile actions.** Stack hero actions, use full-width primary buttons with a 44px minimum height and permit complete labels to wrap.
+- **DR35 — Checkout layout.** Use a top-aligned centred tray up to 480px wide, readable price and amount-due rows, full-width Continue and one return link.
+- **DR36 — Reveal layout.** Present D14.7 in a neutral information treatment without receipt styling, celebration, mascot or additional conversion controls.
+- **DR37 — Keyboard replay.** Implement the scenarios as a labelled native radio group with visible focus, arrow-key operation and preserved composer text.
+- **DR38 — Focus.** Move focus to destination headings on navigation and restore the originating control on reversible actions according to the Pass 6 transition contract.
+- **DR39 — Accessible actions.** Give each Reserve control an accessible name containing its visible label, plan and monthly price.
+- **DR40 — Dynamic feedback.** Announce scenario outcomes, draft insertion and Post feedback politely without unnecessary focus movement or duplicate notices.
+- **DR41 — Motion (owner, 16 Dec 2026).** No pulse anywhere: the Warm dot is static red. The owner does not like the pulse. Nothing moves on its own; reduced motion disables the remaining UI transitions.
+- **DR42 — No-JS checkout.** Support native navigation through every tier, summary, reveal and return route without JavaScript, preserving hosted personal-link context.
+- **DR43 — Mockup semantics.** Use readable semantic HTML, visible planned-function labels and genuinely disabled mockup controls.
+- **DR44 — Checkout errors.** Show “This page couldn’t open. No order was placed.” with Back to plans, and never substitute a default tier.
+- **DR45 — Measurement integrity.** Require intentional Continue activation as the measured action and exclude independent reveal loads, refreshes and history restoration.
+- **DR46 — Evidence links.** Keep source references beside their claims, provide descriptive accessible names and expose only verified evidence destinations.
+- **DR47 — Footer.** End after the closing CTA with quiet bottom spacing and omit an empty footer until genuine destinations or required disclosures exist.
+- **DR48 — Verification.** Test both themes, all three checkout journeys, keyboard and screen-reader operation, script failure, reduced motion, text enlargement and 320px reflow.
+
+DR27 and DR30 change DESIGN.md itself; they are applied in the build on this branch. DR45 corrects the D14.8 mechanism (a reveal-page request alone is not a Continue press) and goes to `/plan-eng-review`; D14.4 and D14.6 are unchanged.
+
 ## Pending design decisions
 
 Raised by `/plan-design-review`. Each stays **pending** until the owner decides it individually.
@@ -210,5 +255,5 @@ Raised by `/plan-design-review`. Each stays **pending** until the owner decides 
 
 The owner paused the review at Pass 2, Issue 13, to revisit the page's goal. Resolved by D14–D14.9 (owner) and RC1–RC5 (agreed design reconciliation). Issue 13 is closed by RC2; DR1 and DR5 are revised.
 
-- **Not yet reviewed:** Pass 3 (journey), Pass 4 (AI slop), Pass 5 (design system), Pass 6 (responsive and accessibility, including the status line wrapping at 320–390 px), Pass 7 (unresolved decisions: header contents, Monitor and Showcase mockup contents, mascot spot, dark theme, whether DESIGN.md adopts DR8 wording).
+- **Passes 3–7:** done, see "Design review passes 3–7".
 - **Outside voices (completed, both Codex `gpt-6.3-astra` medium via bb sub-threads):** critique `thr_zi9gp5qgfa`, completeness `thr_ke2ifxa6yh`. Their remaining findings feed Passes 3–7.
