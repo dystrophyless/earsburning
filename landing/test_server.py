@@ -262,6 +262,25 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.events(), [])
         self.assertFalse(server._compromised)
 
+    def test_video_seek_ranges_are_not_visits(self) -> None:
+        for name in ("discover", "discover-mobile"):
+            path = f"/brand/{name}.webm"
+            res, video = self.request("GET", path)
+            size = len(video)
+            self.assertEqual((res.status, res.getheader("Accept-Ranges")), (200, "bytes"))
+            self.assertGreater(size, 1000)
+            for requested, start, end in (("100-199", 100, 199), ("-30", size - 30, size - 1),
+                                          ("200-", 200, size - 1), (f"500-{size}", 500, size - 1)):
+                res, chunk = self.request("GET", path, {"Range": "bytes=" + requested})
+                self.assertEqual(res.status, 206)
+                self.assertEqual(res.getheader("Content-Range"), f"bytes {start}-{end}/{size}")
+                self.assertEqual(chunk, video[start:end + 1])
+            res, chunk = self.request("GET", path, {"Range": f"bytes={size}-"})
+            self.assertEqual((res.status, chunk, res.getheader("Content-Range")), (416, b"", f"bytes */{size}"))
+            res, chunk = self.request("HEAD", path, {"Range": "bytes=0-99"})
+            self.assertEqual((res.status, chunk, res.getheader("Content-Length")), (200, b"", str(size)))
+        self.assertEqual(self.events(), [])
+
     def test_origin_policy(self) -> None:
         host = f"http://127.0.0.1:{self.port}"
         cases = {host: 303, None: 303, "null": 403, f"https://127.0.0.1:{self.port}": 403,
