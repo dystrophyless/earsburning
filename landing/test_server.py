@@ -175,6 +175,18 @@ class LogTests(unittest.TestCase):
         self.assertFalse(server._compromised)
         self.assertEqual(server._seq, 1)
 
+    def test_undecodable_or_kindless_ops_lines_halt(self) -> None:
+        for bad in (b"\xff\xfe broken\n", b'{"kind":null}\n', b'{"ts":"x"}\n', b"[1,2]\n"):
+            server.OPS_PATH.write_bytes(bad)
+            with redirect_stderr(io.StringIO()):
+                server.init_log()
+            self.assertTrue(server._compromised, bad)
+            self.assertEqual(server.unresolved_halt()["reason"], "ops_log_malformed", bad)
+            with redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+                self.assertFalse(server.repair_log())
+                self.assertTrue(server.repair_log(checked=True))
+            self.assertIsNone(server.unresolved_halt(), bad)
+
     def test_repair_refuses_unexpected_rows(self) -> None:
         server.record({"event": "landing_requested"})
         server.halt_path().write_text('{"seq": 9, "offset": 0}', encoding="utf-8")
