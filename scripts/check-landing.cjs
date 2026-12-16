@@ -88,8 +88,13 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert.equal(await page.locator('h1').innerText(), 'Find conversations where people ask for a tool like yours.');
       assert(await inViewport(page, '.hero .button-primary'));
       assert(await inViewport(page, '#demo-title'));
+      assert(await inViewport(page, '.hero-art'));
+      await page.click('.hero a[href="#discover"]');
+      assert(await inViewport(page, '.demo'));
       assert(await inViewport(page, '.requirements li'));
       assert(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded')));
+      assert((await page.locator('.demo').boundingBox()).height <= 560, 'demo too tall');
+      await page.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode(); })));
       assert(await page.evaluate(() => [...document.images].every((i) => i.naturalWidth > 0)));
       assert.deepEqual(page.errors, []);
       await page.context().close();
@@ -144,6 +149,8 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const page = await newPage(browser);
       await page.goto(`${ORIGIN}/?p=${P}`);
       await page.ready();
+      assert(!(await page.locator('#reply').isVisible()));
+      await page.click('.composer summary');
       assert(await page.locator('#post').isDisabled());
       await page.click('#generate');
       assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
@@ -163,7 +170,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await page.click('#generate');
       await page.locator('#replace-row').getByRole('button', { name: 'Replace', exact: true }).click();
       assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
-      assert.equal(await page.locator('#reply').getAttribute('aria-describedby'), 'reply-count draft-note');
+      assert.equal(await page.locator('#reply').getAttribute('aria-describedby'), 'reply-context reply-count draft-note');
       const [g, p] = [await page.locator('#generate').boundingBox(), await page.locator('#post').boundingBox()];
       assert(p.x - (g.x + g.width) >= 8, 'Generate and Post must not touch');
       assert.deepEqual(page.errors, []);
@@ -174,13 +181,23 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const page = await newPage(browser);
       await page.goto(`${ORIGIN}/?p=${P}`);
       await page.ready();
+      const evidence = await page.locator('.evidence').innerText();
+      assert(!(await page.locator('#scenario-budget .timeline').isVisible()));
+      await page.click('#scenario-budget summary');
+      assert(await page.locator('#scenario-budget .timeline').isVisible());
+      await page.click('.composer summary');
       await page.fill('#reply', 'kept');
+      await page.click('.composer summary');
       assert(await page.locator('#scenario-budget').isVisible());
       assert(!(await page.locator('#scenario-tool').isVisible()));
       await page.focus('input[value="budget"]');
       await page.keyboard.press('ArrowRight');
       assert(await page.locator('#scenario-tool').isVisible());
       assert(!(await page.locator('#scenario-budget').isVisible()));
+      assert.equal(await page.locator('.evidence').innerText(), evidence);
+      await page.click('.composer summary');
+      assert.match(await page.locator('#reply-context').innerText(), /before either simulated update/);
+      assert.match(evidence, /14 Dec 2026/);
       assert.equal(await page.inputValue('#reply'), 'kept');
       await page.context().close();
     });
@@ -270,11 +287,13 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const page = await newPage(browser);
       await page.goto(`${ORIGIN}/?p=${P}`);
       await page.ready();
+      await page.click('.composer summary');
       await page.fill('#reply', 'Typed before opening a plan');
       await page.click('#reserve-pro');
       await page.waitForURL((u) => u.pathname === '/reserve/pro');
       await page.goBack();
       await page.ready();
+      if (!(await page.locator('#reply').isVisible())) await page.click('.composer summary');
       const value = await page.inputValue('#reply');
       const count = await page.locator('#reply-count').innerText();
       assert.equal(count, `${value.length} ${value.length === 1 ? 'character' : 'characters'}`);
@@ -293,6 +312,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await late.waitForTimeout(5600);
       assert(await late.locator('#scenario-tool').isVisible(), 'fallback not shown while the script is late');
       await late.waitForFunction(() => document.documentElement.dataset.demoReady === 'true', null, { timeout: 8000 });
+      await late.click('.composer summary');
       assert(await late.locator('#reply').isVisible(), 'demo did not recover after the late script');
       assert(!(await late.locator('#scenario-tool').isVisible()));
       await late.context().close();
@@ -359,7 +379,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const page = await newPage(browser, { viewport: { width: 320, height: 568 } });
       for (const url of [`/?p=${P}`, `/reserve/business?p=${P}`, `/reserved/business?p=${P}`]) {
         await page.goto(ORIGIN + url);
-        if (url === `/?p=${P}`) { await page.ready(); await page.click('#generate'); }
+        if (url === `/?p=${P}`) { await page.ready(); await page.click('.composer summary'); await page.click('#generate'); }
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         assert(overflow <= 0, `${url} scrolls sideways by ${overflow}px at 200% text`);
@@ -410,12 +430,12 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       }
     });
 
-    await step('dark theme follows the system and uses the dark logo (DR26)', async () => {
+    await step('light theme even when the system is dark (DR26, owner 16 Dec)', async () => {
       const page = await newPage(browser, { colorScheme: 'dark' });
       for (const url of ['/', '/reserve/pro', '/reserved/business']) {
         await page.goto(`${ORIGIN}${url}?p=${P}`);
-        assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(18, 18, 19)');
-        assert.match(await page.evaluate(() => document.querySelector('.logo').currentSrc), /earsburning-dark\.svg$/);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)');
+        assert.match(await page.evaluate(() => document.querySelector('.logo').currentSrc), /earsburning-light\.svg$/);
       }
       await page.context().close();
     });
