@@ -21,6 +21,7 @@ export const withParticipant = (path: string, participant?: string) =>
 export const DISCLOSURE = "Early access is planned. Nothing is charged.";
 
 export const LINKS = {
+  study: "https://github.com/dystrophyless/earsburning/blob/3377b06b3e80001e227767bf27d72bdec74263d2/docs/product/publishing-alerts/README.md",
   evidence:
     "https://github.com/dystrophyless/earsburning/blob/3377b06b3e80001e227767bf27d72bdec74263d2/docs/product/publishing-alerts/README.md#product-evidence",
   originalPost:
