@@ -258,26 +258,29 @@ The engineering conflicts listed under the reconciliation are resolved as below.
 
 ## Measurement freeze (before the first external exposure)
 
-Implements D14.4, D14.8 and DR45 without changing them. Frozen at `measurement_version` 1. Any change after the first exposure is reported as a change, with its time.
+Implements D14.4, D14.8 and DR45 without changing them. Frozen at `measurement_version` 1. Any change after the first exposure is reported as a change, with its time. Reviewed by independent Codex `gpt-6.3-astra` high reviews (`thr_9hhtkemau4`, `thr_vmz4qxbihc`).
 
 | Rule | Frozen definition |
 |---|---|
-| Unit | A qualified personal-link id. Ids are random 128-bit values (22 base64url characters), one per invitee. |
-| Recruitment register | id → cohort (`founder`, `internal`, `course`, `qa`, `friend`), kept privately outside the repository and frozen before the first message is sent. Only `founder` ids are qualified (D14.5). Ids not in the register and untagged visits are `unknown` and excluded. |
-| Qualified visit (denominator) | A `landing_requested` event with status 200, a `founder` id, `automated_ua` false and `prefetch` false. The automated-agent pattern is `PREVIEW_UA` in `landing/server.py` at this version. |
-| Reserve | An accepted `POST /reserve/<tier>` (`reserve_activated`, status 303). |
-| Continue (the measured action) | An accepted `POST /continue/<tier>` (`continue_activated`, status 303), written durably before the redirect. Summary and reveal page loads, refreshes and history navigation are diagnostics only. Rejected requests never count. |
-| Matched journey | A Continue counts only if the same id has an earlier qualified visit and an earlier Reserve for the same tier. Unmatched actions are reported separately. |
-| Primary | Qualified ids whose first matched Continue (by `seq`) is Starter, divided by qualified ids. Pro then Starter counts as one any-tier continuation and zero Starter-first. |
-| Secondary | Qualified ids with any matched Continue. Each id counts once. |
-| Pricing exposure | A `pricing_visible` event: the pricing heading entered the viewport while the page was visible (JavaScript only). Missing means exposure unknown, including failed delivery. |
-| First exposure | The time the first approved outreach message is sent, recorded by the owner. |
-| Window | The first 20 qualified ids in order of their first qualified visit; the twentieth is included. Actions by those ids count until the earlier of 14 days after the first exposure or 48 hours after the twentieth qualified visit. Later ids are reported but excluded from the verdict. |
-| Forwarding and automation | A forwarded link cannot be detected and still counts once for its id. Known automation is excluded only by the rule above, never case by case. |
-| Technical failures | Responses 5xx and failed log writes are counted and reported. If any Continue could have been lost, the result is reported as technically compromised. If hosted measurement is missing or unreliable, the test is reported as technically inconclusive. |
-| Interim report (17 Dec, 23:59 UTC+5) | Invitations sent, qualified visits, pricing exposure, Reserve per tier, Starter-first, any-tier, manual replies, exclusions and technical failures. Fewer than 20 qualified visitors: counts only. Wording: "priced checkout intent", never orders, reservations, revenue or validated willingness to pay. |
+| Unit | A qualified personal-link id. Production ids are 128 random bits as 22 base64url characters (`landing/make_ids.py`), one per invitee. The server accepts 8–64 such characters so QA links stay readable; the syntax never qualifies anyone. |
+| Recruitment register | id → cohort (`founder`, `internal`, `course`, `qa`, `friend`), kept privately outside the repository and frozen before the first message is sent. Only `founder` ids are qualified (D14.5). Ids not in the register, invalid or duplicated `p` values and untagged visits are `unknown` and excluded. |
+| Rows considered | Only rows with this `experiment_id` and `measurement_version` 1, ordered by `seq` (strictly increasing). |
+| First exposure | The time the first approved outreach message is sent, recorded by the owner. Rows before it are excluded (QA and rehearsal). |
+| Window | Starts at the first exposure and ends 14 days later, exclusive. Included ids are the first 20 founder ids, in order of their first qualified visit inside the window; the twentieth is included. Their actions count until the window ends. A founder whose first qualified visit falls after the window ends is not included. Later ids are reported but excluded from the verdict. |
+| Automated traffic | A row with `automated_ua` true or `prefetch` true never counts, whether it is a visit or an action. The automated-agent pattern is `PREVIEW_UA` in `landing/server.py` at this version. No case-by-case exclusions. |
+| Qualified visit | A `landing_requested` row with status 200 for an included id that is not automated. |
+| Reserve | An accepted `POST /reserve/<tier>`: `reserve_activated`, status 303, `origin_status` `same` or `absent`, not automated. Reported as distinct ids per tier. |
+| Continue (the measured action) | An accepted `POST /continue/<tier>`: `continue_activated`, status 303, same origin rule, not automated, written durably before the redirect. Summary and reveal loads, refreshes and history navigation are diagnostics only. Rejected rows never count. |
+| Matched journey | For one id: qualified visit `seq` < Reserve `seq` (tier T) < Continue `seq` (tier T). Any other Continue is unmatched and reported separately, once per id and tier. |
+| Primary | Included ids whose first matched Continue (lowest `seq`) is Starter, divided by included ids. Pro then Starter counts as one any-tier continuation and zero Starter-first. |
+| Secondary | Included ids with any matched Continue. Each id counts once. |
+| Pricing exposure | A `pricing_visible` row: the pricing heading was in the viewport while the page was visible (JavaScript only). Missing means exposure unknown, including failed delivery. |
+| Origin policy | Posts with `Origin` equal to `EB_PUBLIC_ORIGIN` (scheme, host and port) or with no `Origin` are accepted. `Origin: null`, other origins and malformed origins are refused with 403 and logged as `rejected`. |
+| Forwarding | A forwarded link cannot be detected and still counts once for its id. |
+| Technical failures | The server writes failures to the operations log (`event_not_recorded`, `page_unavailable`, `server_error`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`). A failed write is rolled back, so it never counts, and the visitor sees "This page couldn’t open. No order was placed." Any `event_not_recorded` for a Reserve or Continue, any failed rollback, or any log validation error inside the window makes the result technically compromised. If hosted measurement is missing or unreliable, the test is reported as technically inconclusive. |
+| Interim report (17 Dec, 23:59 UTC+5) | Invitations sent, qualified visits, pricing exposure, Reserve per tier, Starter-first, any-tier, unmatched actions, manual replies, exclusions and technical failures. Fewer than 20 qualified visitors: counts only. Wording: "priced checkout intent", never orders, reservations, revenue or validated willingness to pay. |
 
-The log schema and synthetic fixtures with expected counts are in `landing/README.md` and `landing/fixtures/`. The per-id report script belongs to #35.
+The log schemas and synthetic fixtures with expected counts are in `landing/README.md` and `landing/fixtures/`. The per-id report script belongs to #35 and must reproduce `landing/fixtures/expected-sample.json`.
 
 ## Pending design decisions
 

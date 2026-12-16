@@ -7,12 +7,15 @@ the prerendered build in landing/dist (run `npm run build` first) and accepts
 the two measured POST actions.
 
 Run locally:   python landing/server.py            -> http://127.0.0.1:4173/
-Production:    bind to localhost behind an HTTPS reverse proxy (see #35).
+Production:    bind to localhost behind an HTTPS reverse proxy (see #35) and
+               set EB_PUBLIC_ORIGIN, for example https://earsburning.app.
 
-Measurement: every page or action request appends one JSON line to the event
-log (schema in landing/README.md). Intentional actions are native POSTs that
-are written durably before the 303 redirect. No cookies, no IP addresses,
-no third-party requests.
+Two append-only logs, schema in landing/README.md:
+- the event log (EB_LOG): one line per page or action request. A measured
+  action is on disk before its 303 redirect; a failed write is rolled back.
+- the operations log (EB_OPS_LOG): technical failures, so the report can tell
+  a quiet experiment from a broken one.
+No cookies, no IP addresses, no third-party requests.
 """
 
 from __future__ import annotations
@@ -35,12 +38,17 @@ EXPERIMENT_ID = os.environ.get("EB_EXPERIMENT", "d14-discover-smoke")
 HOST = os.environ.get("EB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("EB_PORT", "4173"))
 LOG_PATH = Path(os.environ.get("EB_LOG", ROOT.parent / ".landing-data" / "events.jsonl"))
+OPS_PATH = Path(os.environ.get("EB_OPS_LOG", LOG_PATH.with_name(LOG_PATH.stem + "-ops.jsonl")))
+PUBLIC_ORIGIN = os.environ.get("EB_PUBLIC_ORIGIN", "")  # empty: same host as the request, over http
 MAX_BODY = 2048
 
 # One authoritative tier table, shared with the React build (eng-review 2.2).
 TIERS = json.loads((ROOT / "src" / "tiers.json").read_text(encoding="utf-8"))
 
-P_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+# Syntax only. Production ids are 22-character base64url (128-bit, make_ids.py);
+# shorter preview ids are accepted so QA links stay readable. Qualification
+# comes from the recruitment register, never from this pattern.
+P_PATTERN = re.compile(r"[A-Za-z0-9_-]{8,64}")
 PREVIEW_UA = re.compile(
     r"bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|slack|discord|"
     r"linkedin|skype|embedly|vkshare|pinterest|headless|curl|wget|python-requests|go-http-client",
@@ -68,44 +76,114 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
 }
 
+FALLBACK_ERROR = (
+    b"<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Page couldn't open</title>"
+    b"<h1>This page couldn't open. No order was placed.</h1><p><a href=\"/#pricing\">Back to plans</a></p></html>"
+)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+# ---------------------------------------------------------------- logs
+
 _log_lock = threading.Lock()
+_ops_lock = threading.Lock()
 _seq = 0
+_compromised = False  # set when a failed write could not be rolled back
 
 
-def _init_seq() -> None:
-    """Continue the sequence after a restart so ordering stays deterministic."""
-    global _seq
+def ops(kind: str, **fields) -> None:
+    """Record a technical failure. Never raises and never includes addresses."""
+    line = json.dumps({"experiment_id": EXPERIMENT_ID, "ts": _now(), "kind": kind, **fields},
+                      ensure_ascii=False, separators=(",", ":"))
+    with _ops_lock:
+        try:
+            OPS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with OPS_PATH.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except OSError:
+            pass
     try:
-        with LOG_PATH.open("rb") as fh:
-            _seq = sum(1 for _ in fh)
-    except FileNotFoundError:
-        _seq = 0
+        print(line, file=sys.stderr)
+    except OSError:
+        pass
+
+
+def init_log() -> None:
+    """Repair a torn last line, validate the log and continue its sequence."""
+    global _seq, _compromised
+    _seq, _compromised = 0, False
+    if not LOG_PATH.exists():
+        return
+    data = LOG_PATH.read_bytes()
+    end = data.rfind(b"\n") + 1
+    if end < len(data):
+        with LOG_PATH.open("r+b") as fh:
+            fh.truncate(end)
+            fh.flush()
+            os.fsync(fh.fileno())
+        ops("log_tail_repaired", removed_bytes=len(data) - end)
+    last = 0
+    for number, raw in enumerate(data[:end].splitlines(), 1):
+        try:
+            seq = int(json.loads(raw)["seq"])
+        except (ValueError, KeyError, TypeError):
+            _compromised = True
+            ops("log_invalid_line", line=number)
+            continue
+        if seq <= last:
+            _compromised = True
+            ops("log_sequence_error", line=number)
+        last = max(last, seq)
+    _seq = last
 
 
 def record(event: dict) -> bool:
-    """Append one event durably. Returns False if it could not be written."""
-    global _seq
+    """Append one event durably. On any failure the file is rolled back and False returned."""
+    global _seq, _compromised
     with _log_lock:
+        if _compromised:
+            ops("event_not_recorded", reason="log_compromised", event=event.get("event"),
+                tier=event.get("tier"), p=event.get("p"))
+            return False
+        seq = _seq + 1
+        line = {"experiment_id": EXPERIMENT_ID, "measurement_version": MEASUREMENT_VERSION,
+                "seq": seq, "ts": _now(), **event}
+        data = (json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        offset = None
         try:
             LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            _seq += 1
-            line = {
-                "experiment_id": EXPERIMENT_ID,
-                "measurement_version": MEASUREMENT_VERSION,
-                "seq": _seq,
-                "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                **event,
-            }
-            with LOG_PATH.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(line, ensure_ascii=False, separators=(",", ":")) + "\n")
+            with LOG_PATH.open("ab") as fh:
+                offset = fh.seek(0, os.SEEK_END)
+                fh.write(data)
                 fh.flush()
                 os.fsync(fh.fileno())
-            return True
-        except OSError as exc:  # disk full, permissions, ...
-            _seq -= 1
-            print(f"event log write failed: {exc}", file=sys.stderr)
+        except OSError as exc:
+            recovered, synced = True, True
+            if offset is not None:
+                try:
+                    with LOG_PATH.open("r+b") as fh:
+                        fh.truncate(offset)
+                        fh.flush()
+                        try:
+                            os.fsync(fh.fileno())
+                        except OSError:
+                            synced = False
+                except OSError:
+                    recovered = False
+                    _compromised = True
+            ops("event_not_recorded", reason=type(exc).__name__, rolled_back=recovered, rollback_synced=synced,
+                event=event.get("event"), tier=event.get("tier"), p=event.get("p"))
             return False
+        _seq = seq
+        return True
 
+
+# ---------------------------------------------------------------- pages
 
 def with_p(path: str, p: str | None, fragment: str = "") -> str:
     url = path + (f"?p={quote(p, safe='')}" if p else "")
@@ -116,20 +194,26 @@ _INTERNAL_URL = re.compile(r'\b(href|action)="(/(?!/)[^"?#]*)(#[^"]*)?"')
 
 
 def rewrite_internal_links(markup: str, p: str | None) -> str:
-    """Carry the personal id on every internal absolute link and form action."""
+    """Carry the personal id on internal links and forms, and hand it to React.
+
+    The React client builds the same action URLs from `data-p`, so a client
+    re-render keeps the id (no attribution loss after hydration recovery).
+    """
     if not p:
         return markup
+    q = quote(p, safe="")
 
     def repl(m: re.Match) -> str:
         attr, path, frag = m.group(1), m.group(2), m.group(3) or ""
         if path.startswith(("/assets/", "/fonts/", "/brand/", "/js-flag.js")):
             return m.group(0)
-        return f'{attr}="{path}?p={quote(p, safe="")}{frag}"'
+        return f'{attr}="{path}?p={q}{frag}"'
 
-    return _INTERNAL_URL.sub(repl, markup)
+    markup = _INTERNAL_URL.sub(repl, markup)
+    return markup.replace('<div id="root" ', f'<div id="root" data-p="{q}" ', 1)
 
 
-ROUTE = re.compile(r"^/(reserve|reserved|continue)/([a-z]+)/?$")
+ROUTE = re.compile(r"/(reserve|reserved|continue)/([a-z]+)/?")
 
 
 def dist_file(rel: str) -> Path | None:
@@ -144,23 +228,62 @@ def dist_page(rel: str, p: str | None) -> str:
     return rewrite_internal_links((DIST / rel).read_text(encoding="utf-8"), p)
 
 
+def _origin_key(value: str) -> tuple[str, str, int] | None:
+    try:
+        parts = urlsplit(value)
+        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname or port is None:
+        return None
+    return parts.scheme, parts.hostname.lower(), port
+
+
+# ---------------------------------------------------------------- handler
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "EarsBurning"
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
-    # Python's default access log prints client IPs; measurement uses the event log only.
+    # Python's default access log prints client addresses; it stays off.
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return
 
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """Malformed requests and unknown methods get the site headers too."""
+        self.close_connection = True
+        if code == HTTPStatus.NOT_IMPLEMENTED:  # an unknown method on an existing site
+            code = HTTPStatus.METHOD_NOT_ALLOWED
+        try:
+            allow = {"Allow": self._allowed()} if code == HTTPStatus.METHOD_NOT_ALLOWED else None
+        except Exception:  # noqa: BLE001  (request line not parsed)
+            allow = None
+        try:
+            self._send(code, f"{int(code)} {HTTPStatus(code).phrase}".encode(), "text/plain; charset=utf-8", extra=allow)
+        except Exception:  # noqa: BLE001
+            pass
+
     # ---------- helpers ----------
+    def _path(self) -> str:
+        return urlsplit(self.path).path
+
+    def _allowed(self) -> str:
+        path = self._path()
+        m = ROUTE.fullmatch(path)
+        if path == "/event/pricing-visible" or (m and m.group(1) == "continue"):
+            return "POST"
+        if m and m.group(1) == "reserve":
+            return "GET, HEAD, POST"
+        return "GET, HEAD"
+
     def _parse_p(self) -> tuple[str | None, str]:
         values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("p", [])
         if not values:
             return None, "missing"
         if len(values) > 1:
             return None, "duplicate"
-        if not P_PATTERN.match(values[0]):
+        if not P_PATTERN.fullmatch(values[0]):
             return None, "invalid"
         return values[0], "valid"
 
@@ -174,6 +297,17 @@ class Handler(BaseHTTPRequestHandler):
             "prefetch": "prefetch" in purpose or "prerender" in purpose,
             "internal_referrer": bool(referer) and urlsplit(referer).netloc == self.headers.get("Host", ""),
         }
+
+    def _origin_status(self) -> str:
+        """same / absent / null / cross. Only same and absent may act (measurement freeze)."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return "absent"
+        if origin == "null":
+            return "null"
+        expected = PUBLIC_ORIGIN or f"http://{self.headers.get('Host', '')}"
+        mine, theirs = _origin_key(expected), _origin_key(origin)
+        return "same" if mine is not None and mine == theirs else "cross"
 
     def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store", extra: dict | None = None) -> None:
         self.send_response(status)
@@ -191,17 +325,24 @@ class Handler(BaseHTTPRequestHandler):
     def _html(self, status: int, markup: str) -> None:
         self._send(status, markup.encode("utf-8"), "text/html; charset=utf-8")
 
+    def _error_page(self, status: int, p: str | None) -> None:
+        try:
+            body = dist_page("error.html", p).encode("utf-8")
+        except Exception:  # noqa: BLE001  (the error page must not fail)
+            body = FALLBACK_ERROR
+        self._send(status, body, "text/html; charset=utf-8")
+
     def _redirect(self, location: str) -> None:
         self._send(HTTPStatus.SEE_OTHER, b"", "text/plain; charset=utf-8", extra={"Location": location})
 
     def _event(self, event: str, status: int, tier: str | None = None, **extra) -> bool:
-        p, p_status = self._parse_p()
         if self.command == "HEAD":
             return True
+        p, p_status = self._parse_p()
         return record({
             "event": event,
             "method": self.command,
-            "path": urlsplit(self.path).path[:200],
+            "path": self._path()[:200],
             "tier": tier,
             "p": p,
             "p_status": p_status,
@@ -210,27 +351,51 @@ class Handler(BaseHTTPRequestHandler):
             **extra,
         })
 
+    def _guarded(self, handler) -> None:
+        """Request boundary: any unexpected failure becomes a sanitized 500."""
+        try:
+            handler()
+        except (ConnectionError, TimeoutError):
+            self.close_connection = True
+        except Exception as exc:  # noqa: BLE001
+            ops("server_error", method=self.command, path=self._path()[:200], error=type(exc).__name__)
+            self.close_connection = True
+            try:
+                self._error_page(HTTPStatus.INTERNAL_SERVER_ERROR, None)
+            except Exception:  # noqa: BLE001
+                pass
+
     # ---------- GET / HEAD ----------
     def do_HEAD(self) -> None:
-        self.do_GET()
+        self._guarded(self._get)
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
+        self._guarded(self._get)
+
+    def _get(self) -> None:
+        path = self._path()
         p, _ = self._parse_p()
 
+        page, event, tier = None, None, None
         if path in ("/", "/index.html"):
-            self._event("landing_requested", HTTPStatus.OK)
-            self._html(HTTPStatus.OK, dist_page("index.html", p))
-            return
+            page, event = "index.html", "landing_requested"
+        else:
+            m = ROUTE.fullmatch(path)
+            if m and m.group(1) in ("reserve", "reserved") and m.group(2) in TIERS:
+                tier = m.group(2)
+                page = f"{m.group(1)}/{tier}.html"
+                event = "summary_requested" if m.group(1) == "reserve" else "reveal_requested"
 
-        m = ROUTE.match(path)
-        if m and m.group(1) in ("reserve", "reserved") and m.group(2) in TIERS:
-            slug = m.group(2)
-            if m.group(1) == "reserve":
-                self._event("summary_requested", HTTPStatus.OK, slug)
-            else:
-                self._event("reveal_requested", HTTPStatus.OK, slug)
-            self._html(HTTPStatus.OK, dist_page(f"{m.group(1)}/{slug}.html", p))
+        if page:
+            # Prepare the response first, so a broken page is never logged as a visit.
+            try:
+                markup = dist_page(page, p)
+            except OSError as exc:
+                ops("page_unavailable", path=path, error=type(exc).__name__, p=p)
+                self._send(HTTPStatus.SERVICE_UNAVAILABLE, FALLBACK_ERROR, "text/html; charset=utf-8")
+                return
+            self._event(event, HTTPStatus.OK, tier)
+            self._html(HTTPStatus.OK, markup)
             return
 
         suffix = Path(path).suffix
@@ -240,19 +405,16 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._event("not_found", HTTPStatus.NOT_FOUND)
-        self._html(HTTPStatus.NOT_FOUND, dist_page("error.html", p))
-
-    # ---------- other methods ----------
-    def _method_not_allowed(self) -> None:
-        self.close_connection = True
-        self._send(HTTPStatus.METHOD_NOT_ALLOWED, b"Method not allowed", "text/plain; charset=utf-8", extra={"Allow": "GET, HEAD, POST"})
-
-    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _method_not_allowed
+        self._error_page(HTTPStatus.NOT_FOUND, p)
 
     # ---------- POST ----------
     def do_POST(self) -> None:
-        path = urlsplit(self.path).path
+        self._guarded(self._post)
+
+    def _post(self) -> None:
+        path = self._path()
         p, _ = self._parse_p()
+        origin_status = self._origin_status()
 
         try:
             length = int(self.headers.get("Content-Length", "0") or 0)
@@ -260,51 +422,58 @@ class Handler(BaseHTTPRequestHandler):
             length = -1
         if length < 0 or length > MAX_BODY:
             self.close_connection = True
-            self._event("rejected", HTTPStatus.REQUEST_ENTITY_TOO_LARGE, reason="body_size")
-            self._html(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, dist_page("error.html", p))
+            self._event("rejected", HTTPStatus.REQUEST_ENTITY_TOO_LARGE, reason="body_size", origin_status=origin_status)
+            self._error_page(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, p)
             return
         if length:
             self.rfile.read(length)
 
-        origin = self.headers.get("Origin")
-        origin_status = "absent"
-        if origin is not None:
-            if origin == "null":
-                origin_status = "null"
-            elif urlsplit(origin).netloc == self.headers.get("Host", ""):
-                origin_status = "same"
-            else:
-                self._event("rejected", HTTPStatus.FORBIDDEN, reason="cross_origin")
-                self._html(HTTPStatus.FORBIDDEN, dist_page("error.html", p))
-                return
+        if origin_status in ("cross", "null"):
+            self._event("rejected", HTTPStatus.FORBIDDEN, reason=f"origin_{origin_status}", origin_status=origin_status)
+            self._error_page(HTTPStatus.FORBIDDEN, p)
+            return
 
         if path == "/event/pricing-visible":
             self._event("pricing_visible", HTTPStatus.NO_CONTENT, origin_status=origin_status)
             self._send(HTTPStatus.NO_CONTENT, b"", "text/plain; charset=utf-8")
             return
 
-        m = ROUTE.match(path)
+        m = ROUTE.fullmatch(path)
         if m and m.group(1) in ("reserve", "continue") and m.group(2) in TIERS:
-            slug = m.group(2)
+            tier = m.group(2)
             event = "reserve_activated" if m.group(1) == "reserve" else "continue_activated"
             target = "/reserve/" if m.group(1) == "reserve" else "/reserved/"
-            # The action is accepted only once it is on disk (Astra High, item 4).
-            if not self._event(event, HTTPStatus.SEE_OTHER, slug, origin_status=origin_status):
-                self._html(HTTPStatus.SERVICE_UNAVAILABLE, dist_page("error.html", p))
+            # Accepted only once it is on disk; a failed write is rolled back
+            # and reported in the operations log (measurement freeze).
+            if not self._event(event, HTTPStatus.SEE_OTHER, tier, origin_status=origin_status):
+                self._error_page(HTTPStatus.SERVICE_UNAVAILABLE, p)
                 return
-            self._redirect(with_p(target + slug, p))
+            self._redirect(with_p(target + tier, p))
             return
 
-        self._event("rejected", HTTPStatus.NOT_FOUND, reason="unknown_action")
-        self._html(HTTPStatus.NOT_FOUND, dist_page("error.html", p))
+        if m and m.group(1) == "reserved":
+            self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
+            return
+        self._event("rejected", HTTPStatus.NOT_FOUND, reason="unknown_action", origin_status=origin_status)
+        self._error_page(HTTPStatus.NOT_FOUND, p)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:  # noqa: ARG002
+        """Replace the default handler, which prints the client address."""
+        ops("server_error_unhandled", error=type(sys.exc_info()[1]).__name__)
 
 
 def main() -> None:
     if not (DIST / "index.html").is_file():
         sys.exit(f"Build missing: run `npm run build` in {ROOT} first.")
-    _init_seq()
-    httpd = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"EarsBurning landing on http://{HOST}:{PORT}/  (event log: {LOG_PATH})")
+    init_log()
+    httpd = Server((HOST, PORT), Handler)
+    print(f"EarsBurning landing on http://{HOST}:{PORT}/  (event log: {LOG_PATH}, operations log: {OPS_PATH})")
+    if _compromised:
+        print("WARNING: the event log failed validation; measured actions are refused. See the operations log.")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

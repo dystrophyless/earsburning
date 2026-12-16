@@ -1,17 +1,22 @@
 import { hydrateRoot } from "react-dom/client";
+import { PARTICIPANT_PATTERN } from "./content";
 import { Landing } from "./pages/Landing";
 import "./style.css";
 
 const root = document.getElementById("root");
 const page = root?.dataset.page;
+const rawParticipant = root?.dataset.p;
+const participant = rawParticipant && PARTICIPANT_PATTERN.test(rawParticipant) ? rawParticipant : undefined;
 
 if (root && page === "landing") {
-  hydrateRoot(root, <Landing />);
+  hydrateRoot(root, <Landing participant={participant} />);
 }
 
 // Focus contract on arrival (DR17, DR38). Runs after the browser's own
 // fragment scroll, which would otherwise reset focus.
 function focusOnArrival() {
+  // Never take focus from something the visitor already chose.
+  if (document.activeElement && document.activeElement !== document.body) return;
   if (page !== "landing") {
     document.getElementById("checkout-title")?.focus({ preventScroll: true });
     return;
@@ -37,13 +42,19 @@ const pricingTitle = document.getElementById("pricing-title");
 const hosted = window.location.protocol === "http:" || window.location.protocol === "https:";
 if (page === "landing" && hosted && pricingTitle && "IntersectionObserver" in window && "sendBeacon" in navigator) {
   let sent = false;
+  let intersecting = false;
+  const send = () => {
+    if (sent || !intersecting || document.visibilityState !== "visible") return;
+    sent = true;
+    observer.disconnect();
+    document.removeEventListener("visibilitychange", send);
+    const query = participant ? `?p=${encodeURIComponent(participant)}` : "";
+    navigator.sendBeacon(`/event/pricing-visible${query}`, "");
+  };
   const observer = new IntersectionObserver((entries) => {
-    if (sent || document.visibilityState !== "visible") return;
-    if (entries.some((entry) => entry.isIntersecting)) {
-      sent = true;
-      observer.disconnect();
-      navigator.sendBeacon(`/event/pricing-visible${window.location.search}`, "");
-    }
+    intersecting = entries[entries.length - 1].isIntersecting;
+    send();
   });
   observer.observe(pricingTitle);
+  document.addEventListener("visibilitychange", send);
 }

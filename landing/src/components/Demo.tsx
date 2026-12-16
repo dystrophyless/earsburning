@@ -75,8 +75,15 @@ export function Demo() {
     }
   }, [replaceOpen]);
 
-  // Marks the demo as interactive once hydration has attached handlers.
+  // Once handlers are attached: adopt any text or choice the browser restored
+  // (or the visitor typed before hydration), then mark the demo interactive.
+  // Re-adding `js` recovers from the fallback timer in js-flag.js.
   useEffect(() => {
+    const restored = field.current?.value ?? "";
+    if (restored !== "") setText(restored);
+    const checked = document.querySelector<HTMLInputElement>('input[name="scenario"]:checked');
+    if (checked && (checked.value === "budget" || checked.value === "tool")) setScenario(checked.value);
+    document.documentElement.classList.add("js");
     document.documentElement.dataset.demoReady = "true";
   }, []);
 
@@ -92,8 +99,11 @@ export function Demo() {
   }
 
   function onGenerate() {
-    if (empty) insertExample();
-    else if (isPrepared) announceComposer("The prepared example is already in the field.");
+    // Check what is actually in the field, not only React state (DR10 consent).
+    const current = field.current?.value ?? text;
+    if (current !== text) setText(current);
+    if (current.trim() === "") insertExample();
+    else if (current === PREPARED_EXAMPLE) announceComposer("The prepared example is already in the field.");
     else {
       setPosted(false);
       setReplaceOpen(true);
@@ -139,11 +149,11 @@ export function Demo() {
           </legend>
           <div className="segments">
             <label>
-              <input type="radio" name="scenario" value="budget" checked={scenario === "budget"} onChange={() => chooseScenario("budget")} />
+              <input type="radio" name="scenario" value="budget" autoComplete="off" checked={scenario === "budget"} onChange={() => chooseScenario("budget")} />
               <span>Budget confirmed</span>
             </label>
             <label>
-              <input type="radio" name="scenario" value="tool" checked={scenario === "tool"} onChange={() => chooseScenario("tool")} />
+              <input type="radio" name="scenario" value="tool" autoComplete="off" checked={scenario === "tool"} onChange={() => chooseScenario("tool")} />
               <span>Another tool chosen</span>
             </label>
           </div>
@@ -189,8 +199,8 @@ export function Demo() {
             </li>
           </ul>
           <p className="example-note">
-            Post Bridge is an example scheduling product from public historical posts, not a customer or partner. Its prices are
-            shown as published at the time.
+            Post Bridge is an example scheduling product from public historical posts, not a customer or partner. The $39/month
+            price comes from our 14 December 2026 research.
           </p>
         </section>
 
@@ -270,6 +280,7 @@ export function Demo() {
               ref={field}
               className="field textarea"
               rows={4}
+              autoComplete="off"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
