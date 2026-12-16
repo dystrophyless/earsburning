@@ -242,6 +242,13 @@ class Handler(BaseHTTPRequestHandler):
         self._event("not_found", HTTPStatus.NOT_FOUND)
         self._html(HTTPStatus.NOT_FOUND, dist_page("error.html", p))
 
+    # ---------- other methods ----------
+    def _method_not_allowed(self) -> None:
+        self.close_connection = True
+        self._send(HTTPStatus.METHOD_NOT_ALLOWED, b"Method not allowed", "text/plain; charset=utf-8", extra={"Allow": "GET, HEAD, POST"})
+
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = do_CONNECT = _method_not_allowed
+
     # ---------- POST ----------
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
