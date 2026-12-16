@@ -6,3 +6,9 @@
 /.agents/skills/gstack/
 /.agents/skills/gstack.gstack-*/
 /.agents/skills/gstack-*/
+
+# Landing event log (local and hosted); never commit
+.landing-data/
+landing/node_modules/
+landing/dist/
+landing/dist-ssr/
