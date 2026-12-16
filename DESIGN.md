@@ -64,7 +64,7 @@ typography:
   display:
     fontFamily: Inter
     fontWeight: 500
-    fontSize: 3.5rem
+    fontSize: 4rem
     lineHeight: 1.07
     letterSpacing: -0.036em
   h2:
@@ -186,7 +186,7 @@ components:
 **Product context:** EarsBurning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); EarsBurning looks deliberately calmer than all of them. The landing and the future app share this one system.
 
 **Mode per surface:**
-- Landing: Persuade. A centred column, and the real Discover card as the picture.
+- Landing: Persuade. An illustrated introduction and one interactive conversation. The landing stays light for all system preferences.
 - App: Operate. A dense list and its detail; nothing moves unless the user presses.
 - Post text: Read. Other people's words at reading size, never truncated mid-sentence on the detail view.
 
@@ -201,7 +201,7 @@ components:
 
 ## Colors
 
-**Strategy:** Restrained. Neutrals do the work. The brand red `brand` appears only in the logo, the wordmark's "burning", and the Warm state. Primary buttons stay near-black, so red never reads as "act now" and never collides with error.
+**Strategy:** Restrained. Neutrals do the work. The brand red `brand` appears only in the logo, the wordmark's "burning", the detective illustration and the Warm state. Primary buttons stay near-black, so red never reads as "act now" and never collides with error.
 
 **Light or dark:** Light by default — people use it at a desk in daylight, reading other people's posts. Dark is fully supported with its own surface ladder (page → tray → surface get lighter, not just inverted). In dark theme the primary button becomes the light key (`primary-dark` with `on-primary-dark`).
 
@@ -232,7 +232,7 @@ Never set small red text in `brand`; use `brand-text`. Never put white text on `
 
 - **Font:** Inter, the variable OFL font affectUI also uses. Self-host it as WOFF2 with Latin and Latin Extended subsets (OFL allows subsetting). Turn on `cv11` and `ss01` for the single-storey a and open digits, and `tnum` for counts and times.
 - **Weights:** 400 for text, 500 for headings and labels, 700 only inside the logo wordmark, which is outlines.
-- **Display** is used once per page, for the landing hero. The 56 px size steps down to 40 px under 900 px width.
+- **Display** is used once per page, for the landing hero. Use up to 64 px on desktop, 40 px below 900 px and 34 px below 360 px.
 - **Posts** (other people's words) use the `post` style, 15/24, which is larger than body text so they read as content, not chrome.
 - **Mono:** none in the UI. If code ever has to be shown, use JetBrains Mono (OFL); never the system mono, which differs per OS.
 
@@ -241,7 +241,7 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 ## Layout
 
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
-- **Landing:** a centred column. Content max width is 1040 px; text blocks are 560–620 px wide.
+- **Landing:** a split hero up to 1160 px wide, a 960 px Discover example and a 1104 px plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
 - **App:** a sidebar of 232 px, then an inset page with an 8 px gap, a 12 px radius and a 1 px border. Inside: a list (up to 380 px) and its detail.
 - **Breakpoint at 900 px:** the sidebar hides, list and detail stack, and multi-column card grids become one column.
 - **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
@@ -288,7 +288,7 @@ States:
 
 Icon-only buttons are square and carry a tooltip.
 
-**Tray + card:** used for the Discover card and for every grouped surface.
+**Tray + card:** used for the app Discover card, pricing tiers and checkout. The landing example uses one white surface with dividers.
 - **Tray head:** title (`title` style), badge, meta and time.
 - **Card:** the content.
 - **Tray foot:** actions, plus a quiet note such as "Draft kept on this card if you leave".
@@ -350,10 +350,10 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 - Running text writes "EarsBurning". The logo is always lowercase.
 
 **Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
-- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, and small spots on the landing below the hero.
-- **Never use it:** in the header, in the hero, on the Discover card, or in working app screens and dialogs.
+- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero and explanatory illustrations inside the comparison and timeline disclosures.
+- **Never use it:** in the header, reply editor, pricing, checkout, or working app screens and dialogs.
 - It never speaks sales copy. It has no speech bubbles with claims.
-- Show it at 64–240 px. Do not recolour it, except a one-colour silhouette for print.
+- Show it at 64–240 px in supporting illustrations. The landing hero uses a 520 px composition on desktop and 280 px on mobile. Do not recolour it, except a one-colour silhouette for print.
 
 ## Do's and Don'ts
 
