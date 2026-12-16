@@ -2,7 +2,7 @@
 
 16 December 2026 · Issue #31 · PR #34 · input to `/plan-design-review`, then `/plan-eng-review`
 
-This plan collects the approved requirements for the local landing page in one place. It adds no new decision. Items not yet decided are listed under **Pending design decisions** and stay pending until the owner answers each one.
+This plan records the experiment, its design revisions and the implementation rules for the landing page.
 
 ## Goal (D14, owner, 16 Dec 2026)
 
@@ -46,7 +46,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 - Banned words: "AI finds buyers", "never miss", "guaranteed", "leads", "customers love". DESIGN.md adds: relevance scores as big numbers, flame emoji in the UI.
 - No "Under consideration" wording, no availability dates, no mockup presented as a working service (D10).
 
-## Page flow (Section 11, approved)
+## Original page flow (superseded by the revised page structure below)
 
 ```
 [Hero: the job]
@@ -67,7 +67,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 
 - Case 8 from `docs/product/publishing-alerts/screen.csv`: r/digital_marketing, 30 November 2026.
 - Shown as a clearly labelled paraphrase ("Paraphrase of a public post") with a link to the original post. Keep the paraphrase until permission to show the original exists.
-- Status line (D9): one line above the post. It shows each mandatory requirement with its source, the unknowns, and a "changed since you last looked" badge. Content: 15-account capacity against the $39 tier [P1, P2]; budget unknown; weekly volume unknown. Never "Fits 2/2".
+- After the request, compare the requirements with the historical product evidence (D9). Keep the change badge on the simulated result. Content: 15-account capacity against the $39 tier [P1, P2]; budget unknown; weekly volume unknown. Never "Fits 2/2".
 - Reply composer labelled "Posting as u/…" with a text field, **Generate reply** and **Post reply**.
   - Generate reply acts only on press and shows a prepared example draft.
   - Generate never replaces typed text without asking ("Replace your text with a draft?").
@@ -111,15 +111,12 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 | Post (demo) | none | n/a | n/a | "Demo: nothing was sent" | n/a |
 | Monitor/Showcase mockups | none | n/a | n/a | Visible "mockup of a planned function" label | n/a |
 
-## Design system binding (DESIGN.md, approved)
+## Design system binding (DESIGN.md, revised 16 Dec 2026)
 
-- Mode: Persuade. A centred column; the real Discover card is the picture.
-- Content max width 1040 px; text blocks 560–620 px. Breakpoint 900 px.
-- Inter only, self-hosted WOFF2; headings weight 500; Display used once (hero), 56 px, 40 px under 900 px.
-- Tray + card structure for the Discover card: tray head (title, badge, meta, time), white card (content), tray foot (actions and a quiet note).
-- Primary buttons near-black (`primary`); red `brand` only for the logo, "burning" and the Warm state. Errors rose (`error`). No pills, gloss, gradients or glow.
-- Warm / Cooling / Closed badges carry time meaning only.
-- Mascot: allowed only in small spots below the hero; never in the header, hero, on the Discover card, or near a decision.
+- Use a split illustrated hero (1160 px), a single white example with dividers (960 px) and three equal plan cards (1104 px total). Stack columns below 900 px.
+- Use self-hosted Inter. Set headings at weight 500. The hero uses up to 64 px, dropping to 40 px under 900 px and 34 px under 360 px.
+- Keep primary buttons near-black. Reserve brand red for the logo, detective and Warm state. Use rose for errors. No pills, gloss, gradients or glow.
+- Use the detective in the hero and expanded explanations only (DR25).
 - Motion: no pulse (owner, 16 Dec 2026, DR41). The Warm dot is static red. Only short UI transitions from DESIGN.md; reduced motion turns all animation off.
 - Logo `earsburning-light.svg`; favicon from `brand/`.
 
@@ -131,37 +128,40 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 - Reproducible preview and test instructions; keyboard and mobile flows, local links and the mandatory check verified.
 - `scripts/check-landing.cjs`: three module sections render, demo and mockups labelled; zero network requests; scripts off, keyboard only, narrow screen; repeated Post presses; hostile read for any live-posting, customer or coverage claim.
 
-## Design review decisions (approved individually by the owner, 16 Dec 2026)
+## Design review decisions (16 Dec 2026)
+
+The owner approved the original decisions individually, then requested a redesign of the historical example and new mascot illustrations. The updated layout, reply disclosure and light theme below describe the current preview. The redesign leaves the D14 experiment unchanged.
 
 | # | Decision | Where it applies |
 |---|---|---|
 | DR1 | **Revised 16 Dec 2026 after D14 (owner delegated the choice to an independent Astra 6.3 High review, thr_yrrpwrt55a, which chose this):** hero primary `button-primary` "See plans — from $19/month" scrolls to the tier cards; "Try the demo" is a text link beside it. Each tier card has an equal-weight `button-primary` "Reserve early access"; no recommended badge, highlighted Starter card or preselected plan. The disclosure "Early access is planned. Nothing is charged." stays next to the tiers. The hero click is navigation only and is not counted. Reason: pricing reachable in one press without steering visitors to the Starter tier that decides the metric. Supersedes the original "Try the demo" primary action. | Hero, pricing |
-| DR2 | **First viewport = text + the top of the real demo card.** Centred column: logo in the header; Display headline; one supporting sentence; "See plans — from $19/month" with the "Try the demo" text link (DR1 revised). Directly below, the Discover demo itself begins (one card, not a copy): at 1440×900 its tray head and status line are visible without scrolling. On mobile the first viewport holds the headline, the sentence and the button. | Hero, Discover |
+| DR2 | **First viewport = text + the top of the real demo card.** Centred logo, then a split hero with the detective illustration on the right and copy on the left. Stack the illustration below the actions on mobile. Display headline; one supporting sentence; "See plans — from $19/month" with the "Try the demo" text link (DR1 revised). Directly below, the Discover demo itself begins (one card, not a copy): at 1440×900 the full historical request is visible without scrolling. The demo link brings the complete comparison and selected result into view. On mobile the first viewport holds the headline, the sentence and the button. | Hero, Discover |
 | DR3 | **Hero copy.** Headline (Display): "Find conversations where people ask for a tool like yours." Supporting sentence: "See what they need, what your product covers and what's still unknown, then reply in your own words." Final wording still passes the claim checklist. | Hero |
-| DR4 | **Section headings name the user's job; the module name and status sit on a line below the heading** (never a kicker above it). h2 "Check the fit before you reply." + "Discover · Local demo"; h3 inside Discover "See what changed since you last looked."; h2 "See where people mention your product." + "Monitor · Planned · stage 2"; h2 "Share praise only with the author's yes." + "Showcase · Planned · stage 3"; h2 "Nothing is posted without your press."; h2 "Already have a routine that works? Keep it."; ~~status heading is the verbatim status line~~ (RC3: no status heading); h2 "Choose a Discover plan." for pricing (RC1); module line "Discover · Interactive demo" replaces "Discover · Local demo" (RC5). Wording passes the claim checklist. | All sections |
-| DR5 | **Each disclosure sits where its question arises.** Coverage note (spec change 5): one line directly under the Discover card. FAQ (spec change 1): `<details>` questions inside "Nothing is posted without your press." Proposed price (spec change 4): plain text "$19 per product per month for Discover — proposed price" in the status block next to the pilot CTA. Post Bridge's $39 tier appears only inside the card. No pricing card. **Revised by RC4:** coverage note and FAQ placement stay; the plain-text $19 line, the status-block price and "No pricing card" are replaced by the pricing section; inside the card the price is named as Post Bridge's: "15 accounts supported on Post Bridge's $39 plan [P1, P2]". | Discover, safeguards, pricing |
+| DR4 | **Section headings name the user's job; the module name and status sit on a line below the heading** (never a kicker above it). h2 "Check the fit before you reply." + "Discover · Local demo"; h3 inside Discover summarises the historical request; h2 "See where people mention your product." + "Monitor · Planned · stage 2"; h2 "Share praise only with the author's yes." + "Showcase · Planned · stage 3"; h2 "You decide when to post."; h2 "Already have a routine that works? Keep it."; ~~status heading is the verbatim status line~~ (RC3: no status heading); h2 "Choose a Discover plan." for pricing (RC1); module line "Discover · Interactive demo" replaces "Discover · Local demo" (RC5). Wording passes the claim checklist. | All sections |
+| DR5 | **Each disclosure sits where its question arises.** Coverage note (spec change 5): one line directly under the Discover card. FAQ (spec change 1): `<details>` questions inside "You decide when to post." Proposed price (spec change 4): plain text "$19 per product per month for Discover — proposed price" in the status block next to the pilot CTA. Post Bridge's $39 tier appears only inside the card. No pricing card. **Revised by RC4:** coverage note and FAQ placement stay; the plain-text $19 line, the status-block price and "No pricing card" are replaced by the pricing section; inside the card the price is named as Post Bridge's: "15 accounts supported on Post Bridge's $39 plan [P1, P2]". | Discover, safeguards, pricing |
 | DR6 | **`noindex,nofollow`**, with a real title and description. Revisit only if publishing is ever authorized. | `<head>` |
-| DR7 | **Persistent demo boundary in the composer.** Label "Posting as u/your-account (demo)". Tray foot, beside the actions, always visible: "No account connected. Nothing is sent." After Post reply: an inline `info` notice inside the card, "Demo: nothing was sent". Never a green Posted state, checkmark or success toast. | Discover composer |
+| DR7 | **Persistent demo boundary in the composer.** Label "Posting as u/your-account (demo)". Always visible in the reply disclosure, with a reminder beside the actions: "No account connected. Nothing is sent." After Post reply: an inline `info` notice inside the card, "Demo: nothing was sent". Never a green Posted state, checkmark or success toast. | Discover composer |
 | DR8 | **State badges speak plain language plus a time fact.** Warm → "Still active" + "new reply on day 3"; Cooling → "Going quiet" + "last reply 4 days ago"; Closed → "Closed" + "buyer chose a tool on day 2". Warm / Cooling / Closed remain token names only; colours stay as in DESIGN.md. (Owner: "Warm" alone is not understandable to a visitor.) Whether DESIGN.md and the app adopt the same wording is a separate open question. | Discover card |
-| DR9 | **Replay = one segmented control, cause and effect side by side.** Tray head: "Historical example · 30 Nov 2026" and a two-segment control "What happened next (simulated)": **Budget confirmed** (default) / **Another tool chosen**. Under the post: the day-2 and day-3 events for the selected scenario, then a day-4 result block with the state badge (DR8), the blue "Changed since you last looked" badge where applicable, the decision ("Bring back once for review" / "Close quietly") and its reason. Default is the warm scenario, so the red "Still active" dot is visible on first view; "Another tool chosen" turns it to gray "Closed". No pulse (DR41). Switching keeps the composer text. Events trace to replay rows 1–2 (`afd326d`, `kill-the-prompt/replay.md`). | Discover card |
-| DR10 | **Reply field states, all inside the card (no dialogs).** Empty or whitespace only: Generate enabled, Post disabled with the hint "Write or generate a reply first". Generate on an empty field: inserts the prepared example at once, marked "Prepared example" (no fake loading). Generate over typed text: an inline row above the buttons, "Replace your text with a draft?" [Replace] [Keep my text]; Keep or Esc keeps the text and returns focus to Generate. Post: one inline notice (DR7); repeated presses show the same single notice. Character count always visible. | Discover composer |
+| DR9 | **Replay = one segmented control, cause and effect side by side.** Lead with the dated historical request and original post link. Keep the product evidence beside a two-segment control "What happened next (simulated)": **Budget confirmed** (default) / **Another tool chosen**. Show one day-4 result and put days 2–4 in an expandable timeline with its source. The result includes a block with the state badge (DR8), the blue "Changed since you last looked" badge where applicable, the decision ("Bring back once for review" / "Close quietly") and its reason. Default is the warm scenario, so the red "Still active" dot is visible on first view; "Another tool chosen" turns it to gray "Closed". No pulse (DR41). Switching keeps the composer text. Events trace to replay rows 1–2 (`afd326d`, `kill-the-prompt/replay.md`). | Discover card |
+| DR10 | **Reply field states inside the expandable “Try a day 1 reply” section.** Collapsing the editor keeps the text. Empty or whitespace only: Generate enabled, Post disabled with the hint "Write or generate a reply first". Generate on an empty field: inserts the prepared example at once, marked "Prepared example" (no fake loading). Generate over typed text: an inline row above the buttons, "Replace your text with a draft?" [Replace] [Keep my text]; Keep or Esc keeps the text and returns focus to Generate. Post: one inline notice (DR7); repeated presses show the same single notice. Character count always visible. | Discover composer |
 | DR11 | **Draft lives only while the page is open.** Text survives scenario switches and scrolling, and is lost on reload. Nothing is written to browser storage. **RC5:** the promise is scoped to the composer ("Your draft stays on this page and is lost on reload"); no page-wide "Nothing was sent or stored", because the hosted page logs requests (D14.8). Documented landing exception to DESIGN.md's "keep typed text through every page leave", which still applies to the app. | Discover composer |
-| DR12 | **Without JavaScript (or if the script fails): a static version, no dead controls.** Both scenarios shown in full, one after the other; the prepared example shown as plain text marked "Prepared example"; the reply field and buttons hidden and replaced by one line, "The interactive demo needs JavaScript." Links and in-page navigation keep working. | Discover |
+| DR12 | **Without JavaScript (or if the script fails): a static version, no dead controls.** Both outcomes stacked with native expandable timelines; the prepared example shown as plain text marked "Prepared example"; the reply field and buttons hidden and replaced by one line, "The interactive demo needs JavaScript." Links and in-page navigation keep working. | Discover |
 
-### Page structure after D14 and RC1–RC5 (restatement, no new decision)
+### Page structure after D14, RC1–RC5 and the visual revision
 
 ```
 HEADER     logo (earsburning-light.svg)
 HERO       h1 Display "Find conversations where people ask for a tool like yours."
            sentence   "See what they need, what your product covers ..."
            [See plans — from $19/month] (button-primary)   Try the demo (text link)
-           ---- at 1440x900 the demo card's tray head and status line are visible ----
-DISCOVER   h2 "Check the fit before you reply."   line: Discover · Interactive demo
-           [tray head: Historical example · 30 Nov 2026 | What happened next (simulated)]
-           [status line | paraphrase + link | Post Bridge example, historical disclaimer]
-           [h3 "See what changed since you last looked." day 2-3 -> day 4]
-           [Posting as u/your-account (demo) | reply field]
-           [tray foot: Generate reply · Post reply · "No account connected. Nothing is sent."]
+           Detective finding one conversation
+DISCOVER   h2 "Check the fit before you reply."   Discover · Interactive demo
+           Historical example · 30 Nov 2026 | paraphrased request + original link
+           ---- first viewport at 1440x900 ----
+           How the requirements compare | What happened next (simulated)
+           Requirements and sources | Day 4 result, expandable timeline
+           Try a day 1 reply | No account connected. Nothing is sent.
+           Expanded editor with Generate reply and simulated Post reply
            coverage note (one line)
 PRICING    h2 "Choose a Discover plan."
            "Discover is a proposal. There are no customers yet."
@@ -172,10 +172,9 @@ PRICING    h2 "Choose a Discover plan."
            Reserve -> order summary -> Continue with <Plan> -> reveal -> Back to the website
 MONITOR    h2 "See where people mention your product."   line: Monitor · Planned · stage 2
 SHOWCASE   h2 "Share praise only with the author's yes." line: Showcase · Planned · stage 3
-SAFEGUARDS h2 "Nothing is posted without your press."   FAQ <details>
+SAFEGUARDS h2 "You decide when to post."   FAQ <details>
 ALTERNATIVES h2 "Already have a routine that works? Keep it."  Prompt C
 CLOSING    [See plans — from $19/month] -> PRICING
-FOOTER
 ```
 
 ## Reconciliation after D14 (agreed 16 Dec 2026)
@@ -209,19 +208,19 @@ Passes 3–7 of `/plan-design-review` (`sections/review-sections.md`) were run b
 Key specifics behind the lines: focus contract (See plans → pricing h2; Try the demo / See the example → Discover h2; Reserve → order summary h1; Continue → reveal h1; Back to plans → originating Reserve; Back to the website → pricing h2; error → error heading). Contrast facts from DESIGN.md tokens: `border` on white 1.26:1, `focus` at 70% on dark 2.0:1, `info-dark` on dark 7.66:1. Responsive targets: 1440×900, 1024×768, 900–1023, 768–899, 390–430, 360–389, 320–359; no horizontal scroll at 320 px; 200% text and 400% zoom usable.
 
 - **DR13 — Header.** Use a centred, nonsticky logo-only header with a 32px desktop and 28px mobile lockup, required clear space and no additional navigation.
-- **DR14 — Historical evidence.** Label the original requirement group “At the time of the post” and keep its facts unchanged across simulated scenarios.
+- **DR14 — Historical evidence.** Show the 30 November request separately from the Post Bridge plan checked on 14 December. Keep both facts unchanged across simulated scenarios. Frame the draft as practice responding to the original request before either update.
 - **DR15 — Simulated updates.** Place subsequent facts and the Changed treatment with the simulated day-4 result, clearly separated from historical evidence.
 - **DR16 — Summary disclosure.** Repeat “Early access is planned. Nothing is charged.” immediately before Continue on every order summary.
 - **DR17 — Return journey.** Back to plans restores the originating Reserve control, while Back to the website returns to the pricing heading without preselection.
 - **DR18 — Draft continuity.** Preserve draft text during in-document checkout navigation and explicitly disclose any document-navigation boundary that discards it.
 - **DR19 — Pricing to demo.** Place a quiet “See the example” text link after the shared pricing capability sentence, pointing to Discover.
-- **DR20 — Alignment.** Centre the hero and section introductions, and left-align evidence, timelines, tier contents, FAQs, checkout details and mockups.
+- **DR20 — Alignment.** Left-align the split hero on desktop and centre it on smaller screens. Centre the Discover and pricing introductions. Present Monitor and Showcase side by side above 899 px. Left-align evidence, timelines, tier contents, FAQs, checkout details and mockups.
 - **DR21 — Pricing neutrality.** Use identical tier components, typography, price treatment, action styling and aligned desktop action rows without recommendation cues.
 - **DR22 — Mobile comparison.** Show an equal-weight textual overview of Starter $19/month, Pro $39/month and Business $79/month above the stacked mobile tiers.
 - **DR23 — Monitor.** Show one static illustrative mention record with context, an internal planned-function label and a disabled Review mention action.
 - **DR24 — Showcase.** Show a static permission record with “Not received”, “Blocked” and a disabled Publish action, without fabricated praise.
-- **DR25 — Mascot.** Omit the mascot from the entire landing, order summary and reveal.
-- **DR26 — Theme.** Follow `prefers-color-scheme`, default to light, use the corresponding supplied logo and apply the existing theme tokens across every step.
+- **DR25 — Mascot.** Show the detective finding a conversation in the hero. Use small illustrations in the comparison and simulated active timeline disclosures. Keep pricing, reply controls and checkout clear of illustrations.
+- **DR26 — Theme.** Keep every step light regardless of system preference. The dark tokens stay in DESIGN.md for the app.
 - **DR27 — State vocabulary.** Adopt Still active, Going quiet and Closed as public labels in DESIGN.md and future app surfaces, retaining existing internal token names.
 - **DR28 — Pricing components.** Build each tier from the shared tray head, content card and action foot.
 - **DR29 — Disclosures.** Use body-size text or larger at normal opacity for proposal status, availability and payment disclosures.
@@ -243,7 +242,7 @@ Key specifics behind the lines: focus contract (See plans → pricing h2; Try th
 - **DR45 — Measurement integrity.** Require intentional Continue activation as the measured action and exclude independent reveal loads, refreshes and history restoration.
 - **DR46 — Evidence links.** Keep source references beside their claims, provide descriptive accessible names and expose only verified evidence destinations.
 - **DR47 — Footer.** End after the closing CTA with quiet bottom spacing and omit an empty footer until genuine destinations or required disclosures exist.
-- **DR48 — Verification.** Test both themes, all three checkout journeys, keyboard and screen-reader operation, script failure, reduced motion, text enlargement and 320px reflow.
+- **DR48 — Verification.** Check light rendering under both system preferences, all three checkout journeys, keyboard and screen-reader operation, script failure, reduced motion, text enlargement and 320px reflow.
 
 DR27 and DR30 change DESIGN.md itself; they are applied in the build on this branch. DR45 corrects the D14.8 mechanism (a reveal-page request alone is not a Continue press) and goes to `/plan-eng-review`; D14.4 and D14.6 are unchanged.
 
