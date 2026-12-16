@@ -289,12 +289,9 @@ main { padding: 0 24px; }
 .module-line {
   color: var(--text-muted);
   font-size: 0.8125rem !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  line-height: 22px;
 }
+.module-line .badge { vertical-align: middle; }
 .status-line { color: var(--ink); }
 
 /* ---------- Tray + card ---------- */
@@ -716,6 +713,7 @@ html.js .scenario:not(.is-active) { display: none; }
 .checkout form { margin: 0; }
 .checkout .disclosure { font-size: 0.9375rem; color: var(--ink); text-align: center; }
 .checkout .back { text-align: center; font-size: 0.875rem; }
+.checkout .back a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 .reveal-notice {
   background: var(--info-tint);
   color: var(--ink);
@@ -741,13 +739,13 @@ html.js .scenario:not(.is-active) { display: none; }
   .tiers { grid-template-columns: 1fr; max-width: 480px; margin: 0 auto; }
   .tier-overview {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr));
     gap: 8px;
     max-width: 480px;
     margin: -8px auto 20px;
   }
   #pricing { scroll-margin-top: -48px; }
-  .tier-foot .button, .foot-actions .button { min-height: 44px; }
+  .tier-foot .button, .foot-actions .button, .checkout .button-block { min-height: 44px; }
   .tier-disclosure { display: block; }
   .shared-disclosure { display: none; }
 }
@@ -769,4 +767,9 @@ html.js .scenario:not(.is-active) { display: none; }
 
 @media (max-width: 359px) {
   h2 { font-size: 1.5rem; }
+}
+
+/* Touch: give the scenario control full-size targets */
+@media (pointer: coarse) {
+  .segments span { min-height: 44px; display: flex; align-items: center; }
 }
