@@ -206,9 +206,9 @@ components:
 **Light or dark:** Light by default — people use it at a desk in daylight, reading other people's posts. Dark is fully supported with its own surface ladder (page → tray → surface get lighter, not just inverted). In dark theme the primary button becomes the light key (`primary-dark` with `on-primary-dark`).
 
 **Meaning of colour (time, not score):**
-- Warm: `brand-tint` with `brand-text`, plus a live dot. People are still talking.
-- Cooling: amber. The last reply was days ago.
-- Closed: gray. The thread has stopped, or replies are closed.
+- Warm (label "Still active"): `brand-tint` with `brand-text`, plus a static dot. People are still talking. Next to it, a time fact such as "New reply today".
+- Cooling (label "Going quiet"): amber. The last reply was days ago, for example "Last reply 4 days ago".
+- Closed (label "Closed"): gray. The thread has stopped, or replies are closed, with the reason, for example "Buyer chose a tool on day 2".
 - Info and Changed: blue.
 - Posted: green.
 - Error: rose (`error`). It is deliberately a different hue from the burn red, so "failed" never looks like "warm".
@@ -299,7 +299,7 @@ Icon-only buttons are square and carry a tooltip.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
-**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot is static.
+**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot is static. Visitors see the plain labels Still active, Going quiet and Closed; Warm, Cooling and Closed are token names only.
 
 **Fields:** 36 px high with a 1 px border; errors show a red ring and the message below.
 
@@ -385,7 +385,7 @@ Don't:
   | 320 ms | toasts, dialogs |
   | 420 ms | landing sections |
 
-- **No pulse.** When new replies arrive, the Warm badge appears with a static red dot. Nothing pulses.
+- **No pulse.** When new replies arrive, the Still active badge appears with a static red dot. Nothing pulses.
 - **Reduced motion:** turn off all animation; the states stay visible through colour and text.
 
 ## Decisions Log
@@ -403,3 +403,4 @@ Don't:
 | 2026-12-16 | Mascot: the flame detective, limited to empty states, 404, onboarding, social posts and small landing spots | Owner's mascot; kept away from decisions and working screens so the UI stays calm |
 | 2026-12-16 | Red is not used for primary buttons; error uses rose, not red | Red means warm; a red "Post reply" would push posting (D13) and collide with error |
 | 2026-12-16 | The Warm dot no longer pulses; it is static red | The owner does not like the pulse |
+| 2026-12-16 | Badges read Still active, Going quiet and Closed, each with a time fact; Warm, Cooling and Closed stay as token names | "Warm" alone is not understandable to a visitor (DR8, DR27) |
