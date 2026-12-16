@@ -9,7 +9,7 @@ The English landing page for EarsBurning Discover with a two-step fake checkout 
 - `npm run build` type-checks, builds the client bundle with Vite and prerenders every page to static HTML in `dist/`: `index.html`, `reserve/<tier>.html`, `reserved/<tier>.html` and `error.html`. Without JavaScript the page still shows both simulated histories, the prepared example and the full checkout.
 - `server.py` — zero-dependency Python 3 server. It serves `dist/`, adds the personal `?p=<id>` to every internal link and form (and passes it to React as `data-p`), and accepts the two measured actions as native form posts.
 - `make_ids.py` — prints personal link ids for the private recruitment register (`python make_ids.py 30 founder`).
-- `public/` — Inter (self-hosted variable WOFF2, Latin and Latin Extended, [OFL](public/fonts/inter-LICENSE.txt), from Fontsource 5.3.2) and the logo and favicon copied from [`brand/`](../brand).
+- `public/` — Inter (self-hosted variable WOFF2, Latin and Latin Extended, [OFL](public/fonts/inter-LICENSE.txt), from Fontsource 5.3.2) three local WebP illustrations of the flame detective, and the logo and favicon copied from [`brand/`](../brand).
 
 ## Preview locally
 
@@ -42,10 +42,12 @@ The server is the only supported preview: the pages use root-relative paths, so 
 | `GET /reserve/<tier>?p=<id>` | order summary | `summary_requested` (diagnostic) |
 | `POST /continue/<tier>?p=<id>` | 303 to the reveal | `continue_activated` (measured) |
 | `GET /reserved/<tier>?p=<id>` | "Not open yet. You were not charged." | `reveal_requested` (diagnostic) |
-| `POST /event/pricing-visible?p=<id>` | 204 | `pricing_visible` (diagnostic) |
+| `POST /event/pricing-visible?p=<id>` | 204 | `pricing_visible` (pricing heading exposure only) |
 | unknown tier or path | 404 "This page couldn’t open. No order was placed." | `not_found` or `rejected` |
 
-`<tier>` is `starter`, `pro` or `business`. Every logged page and action is written and synced to disk before the response. If the write fails it is rolled back, the visitor sees the error page with 503 (so nobody acts from a page whose visit was not recorded), and the failure goes to the operations log. Posts are accepted only with an `Origin` that is exactly `EB_PUBLIC_ORIGIN` (`scheme://host[:port]`, nothing after it; port 0 is malformed) or without an `Origin`; `Origin: null`, other and malformed origins get 403. Other methods get 405 with an `Allow` header.
+`<tier>` is `starter`, `pro` or `business`. A demo jump can expose the pricing heading while the plan cards are still below the viewport. Report `pricing_visible` as heading exposure only. It cannot establish that a visitor saw any price.
+
+Every logged page and action is written and synced to disk before the response. If the write fails it is rolled back, the visitor sees the error page with 503 (so nobody acts from a page whose visit was not recorded), and the failure goes to the operations log. Posts are accepted only with an `Origin` that is exactly `EB_PUBLIC_ORIGIN` (`scheme://host[:port]`, nothing after it; port 0 is malformed) or without an `Origin`; `Origin: null`, other and malformed origins get 403. Other methods get 405 with an `Allow` header.
 
 ## Event log schema (`measurement_version` 1)
 
@@ -87,4 +89,4 @@ Server contracts and fault injection (failed and unrecoverable writes, halts tha
 python -m unittest landing.test_server -v
 ```
 
-The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id through Reserve, Continue and the reveal after a forced hydration recovery, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, both themes, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
+The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id through Reserve, Continue and the reveal after a forced hydration recovery, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, light rendering under both system preferences, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.

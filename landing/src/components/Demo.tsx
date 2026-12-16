@@ -46,13 +46,15 @@ export function Demo() {
   const empty = text.trim() === "";
   const isPrepared = text === PREPARED_EXAMPLE;
 
+  const [expanded, setExpanded] = useState(false);
+
   // The reply field grows with its content (DESIGN.md "Text area").
   useEffect(() => {
     const el = field.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.max(el.scrollHeight + 2, 112)}px`;
-  }, [text]);
+  }, [text, expanded]);
 
   useEffect(() => {
     const regrow = () => {
@@ -80,7 +82,10 @@ export function Demo() {
   // Re-adding `js` recovers from the fallback timer in js-flag.js.
   useEffect(() => {
     const restored = field.current?.value ?? "";
-    if (restored !== "") setText(restored);
+    if (restored !== "") {
+      setText(restored);
+      field.current?.closest("details")?.setAttribute("open", "");
+    }
     const checked = document.querySelector<HTMLInputElement>('input[name="scenario"]:checked');
     if (checked && (checked.value === "budget" || checked.value === "tool")) setScenario(checked.value);
     document.documentElement.classList.add("js");
@@ -138,186 +143,151 @@ export function Demo() {
   const count = `${text.length} ${text.length === 1 ? "character" : "characters"}`;
 
   return (
-    <article className="tray demo" aria-labelledby="demo-title">
-      <div className="tray-head demo-head">
-        <h3 id="demo-title" className="tray-title">
-          Historical example · <time dateTime="2026-11-30">30 Nov 2026</time>
-        </h3>
-        <fieldset className="segmented" id="scenario-control">
-          <legend>
-            What happened next <span className="nowrap">(simulated)</span>
-          </legend>
-          <div className="segments">
-            <label>
-              <input type="radio" name="scenario" value="budget" autoComplete="off" checked={scenario === "budget"} onChange={() => chooseScenario("budget")} />
-              <span>Budget confirmed</span>
-            </label>
-            <label>
-              <input type="radio" name="scenario" value="tool" autoComplete="off" checked={scenario === "tool"} onChange={() => chooseScenario("tool")} />
-              <span>Another tool chosen</span>
-            </label>
-          </div>
-        </fieldset>
-        <p className="outcome-summary js-only" id="outcome-summary">
-          <span className="outcome-label">Simulated day 4:</span>{" "}
-          {scenario === "budget" ? (
-            <>
-              <span className="badge badge-warm"><span className="dot" aria-hidden="true" />Still active</span>{" "}
-              <span className="badge-fact">new reply on day 3 · brought back once</span>
-            </>
-          ) : (
-            <>
-              <span className="badge badge-closed"><span className="dot" aria-hidden="true" />Closed</span>{" "}
-              <span className="badge-fact">buyer chose a tool on day 2 · kept closed</span>
-            </>
-          )}
-        </p>
-      </div>
+    <article className="demo" aria-labelledby="demo-title">
+      <header className="request">
+        <div className="request-meta">
+          <p>Historical example · <time dateTime="2026-11-30">30 Nov 2026</time> · Paraphrase of a public post</p>
+          <a className="text-link" href={LINKS.originalPost} rel="noopener noreferrer">
+            Original Reddit post <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <h3 id="demo-title">Someone needs an affordable social media scheduler for five venues across three networks.</h3>
+      </header>
+      <p className="nojs-only nojs-banner">The interactive demo needs JavaScript. Both simulated outcomes are shown below.</p>
 
-      <div className="card demo-card">
-        <p className="nojs-only nojs-banner">The interactive demo needs JavaScript. Both simulated outcomes are shown below.</p>
+      <div className="comparison">
         <section className="evidence" aria-labelledby="evidence-title">
-          <h4 id="evidence-title" className="group-label">At the time of the post</h4>
+          <h4 id="evidence-title">How the requirements compare</h4>
+          <p className="example-plan">
+            Post Bridge · $39/month · 14 Dec 2026{" "}
+            <a className="source-ref" href={LINKS.evidence} aria-label="Sources P1 and P2 for the historical Post Bridge plan and account limit">[P1, P2]</a>
+          </p>
           <ul className="requirements">
-            <li>
-              <span className="req-name">Needs 15 accounts</span>
-              <span className="req-detail">5 venues × 3 networks</span>
-              <span className="req-result req-covered">
-                Covered: 15 accounts on Post Bridge’s $39 plan{" "}
-                <a className="source-ref" href={LINKS.evidence} aria-label="Sources P1 and P2: Post Bridge pricing and account pages, as recorded in our evidence table">
-                  [P1, P2]
-                </a>
-              </span>
-            </li>
-            <li>
-              <span className="req-name">Budget</span>
-              <span className="req-result req-unknown">Unknown</span>
-            </li>
-            <li>
-              <span className="req-name">Weekly posting volume</span>
-              <span className="req-result req-unknown">Unknown</span>
-            </li>
+            <li><span>15 accounts (5 × 3)</span><strong>Covered</strong></li>
+            <li><span>Budget</span><span>Unknown</span></li>
+            <li><span>Weekly posting volume</span><span>Unknown</span></li>
           </ul>
-          <p className="example-note">
-            Post Bridge is an example scheduling product from public historical posts, not a customer or partner. The $39/month
-            price comes from our 14 December 2026 research.
-          </p>
+          <details>
+            <summary>About this comparison</summary>
+            <p>Post Bridge is an example scheduling product from public historical posts, not a customer or partner.
+              Our 14 December 2026 research found that this plan covered 15 accounts.</p>
+            <img src="/brand/demo-check-fit.webp" alt="" width="180" height="135" loading="lazy" />
+          </details>
         </section>
 
-        <section className="post" aria-labelledby="post-label">
-          <p className="post-meta">
-            <span id="post-label" className="post-label">Paraphrase of a public post</span> · r/digital_marketing ·{" "}
-            <time dateTime="2026-11-30">30 Nov 2026</time>
-          </p>
-          <blockquote className="post-text">
-            <p>
-              Someone manages social media for five venue locations, each on three networks, and asks which reasonably priced
-              scheduling tool can handle all of them.
-            </p>
-          </blockquote>
-          <p className="post-links">
-            <a className="text-link" href={LINKS.originalPost} rel="noopener noreferrer">
-              Open the original post on Reddit
-            </a>
-          </p>
-        </section>
-
-        <section className="replay" aria-labelledby="replay-title">
-          <h4 id="replay-title" className="h3">See what changed since you last looked.</h4>
-          <p className="replay-note">
-            Days 2–4 are simulated. Nobody took these actions.{" "}
-            <a className="text-link" href={LINKS.replay}>See the two example scenarios</a>.
-          </p>
-
-          <ScenarioPanel id="budget" active={scenario === "budget"} title="If the budget is confirmed">
-            <ol className="timeline">
-              <li><span className="day">Day 2</span> The buyer is still choosing.</li>
-              <li><span className="day">Day 3</span> The buyer confirms a modest posting volume and says Post Bridge is within budget.</li>
-            </ol>
-            <div className="result">
-              <p className="result-day"><span className="day">Day 4</span> The same link appears again.</p>
+        <section className="replay" aria-label="Simulated outcomes">
+          <h4 className="nojs-only">What happened next (simulated)</h4>
+          <fieldset className="segmented" id="scenario-control">
+            <legend>
+              What happened next <span className="simulation">(simulated)</span>
+            </legend>
+            <div className="segments">
+              <label>
+                <input type="radio" name="scenario" value="budget" autoComplete="off" checked={scenario === "budget"} onChange={() => chooseScenario("budget")} />
+                <span>Budget confirmed</span>
+              </label>
+              <label>
+                <input type="radio" name="scenario" value="tool" autoComplete="off" checked={scenario === "tool"} onChange={() => chooseScenario("tool")} />
+                <span>Another tool chosen</span>
+              </label>
+            </div>
+          </fieldset>
+          <div id="outcome-summary">
+            <ScenarioPanel id="budget" active={scenario === "budget"} title="If the budget is confirmed">
               <p className="badges">
+                Day 4
                 <span className="badge badge-warm"><span className="dot" aria-hidden="true" />Still active</span>
-                <span className="badge-fact">new reply on day 3</span>
                 <span className="badge badge-info">Changed since you last looked</span>
               </p>
               <p className="decision">Bring back once for review</p>
-              <p className="reason">The buyer confirmed their budget and posting volume. They’re still choosing, so Discover brings this conversation back once.</p>
-            </div>
-          </ScenarioPanel>
-
-          <ScenarioPanel id="tool" active={scenario === "tool"} title="If another tool is chosen">
-            <ol className="timeline">
-              <li><span className="day">Day 2</span> The buyer chooses another scheduler.</li>
-              <li><span className="day">Day 3</span> The same request is reposted.</li>
-            </ol>
-            <div className="result">
-              <p className="result-day"><span className="day">Day 4</span> The same link appears again.</p>
+              <p className="reason">In a day 3 reply, the buyer confirmed their budget and posting volume. They’re still choosing.</p>
+              <details>
+                <summary>View simulated timeline</summary>
+                <ol className="timeline">
+                  <li>Day 2 · The buyer is still choosing.</li>
+                  <li>Day 3 · They confirm a modest posting volume and say Post Bridge is within budget.</li>
+                  <li>Day 4 · The link appears again. Discover shows the update once.</li>
+                </ol>
+                <a className="text-link timeline-source" href={LINKS.replay}>Source for both simulations</a>
+                <img src="/brand/demo-bring-back.webp" alt="" width="160" height="120" loading="lazy" />
+              </details>
+            </ScenarioPanel>
+            <ScenarioPanel id="tool" active={scenario === "tool"} title="If another tool is chosen">
               <p className="badges">
+                Day 4
                 <span className="badge badge-closed"><span className="dot" aria-hidden="true" />Closed</span>
-                <span className="badge-fact">buyer chose a tool on day 2</span>
               </p>
               <p className="decision">Close quietly</p>
-              <p className="reason">The buyer already chose another tool. The repost adds nothing new, so Discover keeps this conversation closed.</p>
-            </div>
-          </ScenarioPanel>
+              <p className="reason">The buyer chose another tool on day 2. The repost adds nothing new, so the conversation stays closed.</p>
+              <details>
+                <summary>View simulated timeline</summary>
+                <ol className="timeline">
+                  <li>Day 2 · The buyer chooses another scheduler.</li>
+                  <li>Day 3 · The same request is reposted.</li>
+                  <li>Day 4 · The link appears again. Discover keeps it closed.</li>
+                </ol>
+                <a className="text-link timeline-source" href={LINKS.replay}>Source for both simulations</a>
+              </details>
+            </ScenarioPanel>
+          </div>
           <p className="visually-hidden" aria-live="polite">{scenarioStatus}</p>
-        </section>
-
-        <section className="composer" aria-label="Reply composer">
-          <div className="nojs-only prepared-static">
-            <p className="group-label">Prepared example · at the time of the post</p>
-            <p className="post-text">{PREPARED_EXAMPLE}</p>
-          </div>
-
-          <div className="js-only">
-            <div className="composer-top">
-              <label htmlFor="reply">Posting as u/your-account (demo)</label>
-              <span className="badge badge-neutral" id="prepared-mark" hidden={!isPrepared}>Prepared example · at the time of the post</span>
-            </div>
-            <textarea
-              id="reply"
-              ref={field}
-              className="field textarea"
-              rows={4}
-              autoComplete="off"
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                setPosted(false);
-              }}
-              aria-describedby={empty ? "reply-hint reply-count draft-note" : "reply-count draft-note"}
-            />
-            <div className="composer-meta">
-              <span id="reply-hint" className={empty ? "hint" : "hint is-invisible"}>Write or generate a reply first.</span>
-              <span id="reply-count" className="count">{count}</span>
-            </div>
-            <p id="draft-note" className="hint">Your draft stays on this page. It is lost on reload or when you open a plan.</p>
-            {replaceOpen && (
-              <div className="confirm-row" id="replace-row" onKeyDown={onReplaceKey} role="group" aria-labelledby="replace-question">
-                <p id="replace-question">Replace your text with a draft?</p>
-                <div className="confirm-actions">
-                  <button type="button" className="button button-secondary button-small" onClick={replaceText}>Replace</button>
-                  <button type="button" className="button button-secondary button-small" ref={keepButton} onClick={keepText}>Keep my text</button>
-                </div>
-              </div>
-            )}
-            {posted && <p className="notice notice-info" id="post-notice">Demo: nothing was sent.</p>}
-            <p className="visually-hidden" aria-live="polite">{composerStatus}</p>
-          </div>
         </section>
       </div>
 
-      <div className="tray-foot">
-        <div className="foot-actions js-only">
-          <button type="button" className="button button-secondary" id="generate" ref={generateButton} onClick={onGenerate} disabled={replaceOpen}>
-            Generate reply
-          </button>
-          <button type="button" className="button button-primary" id="post" disabled={empty || replaceOpen} aria-describedby={empty ? "reply-hint" : undefined} onClick={onPost}>
-            Post reply
-          </button>
+      <div className="composer">
+        <div className="nojs-only prepared-static">
+          <p className="group-label">Prepared example · original request</p>
+          <p>This sample answers the original request before either simulated update. It uses the plan checked on 14 December.</p>
+          <p className="post-text">{PREPARED_EXAMPLE}</p>
         </div>
-        <p className="foot-note">No account connected. Nothing is sent.</p>
+
+        <details className="js-only" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+          <summary>Try a day 1 reply <span className="foot-note">No account connected. Nothing is sent.</span></summary>
+          <p id="reply-context">Practice replying to the original request, before either simulated update. The example uses the plan checked on 14 December.</p>
+          <div className="composer-top">
+            <label htmlFor="reply">Posting as u/your-account (demo)</label>
+            <span className="badge badge-neutral" id="prepared-mark" hidden={!isPrepared}>Prepared example · original request</span>
+          </div>
+          <textarea
+            id="reply"
+            ref={field}
+            className="field textarea"
+            rows={4}
+            autoComplete="off"
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setPosted(false);
+            }}
+            aria-describedby={empty ? "reply-context reply-hint reply-count draft-note" : "reply-context reply-count draft-note"}
+          />
+          <div className="composer-meta">
+            <span id="reply-hint" className={empty ? "hint" : "hint is-invisible"}>Write or generate a reply first.</span>
+            <span id="reply-count" className="count">{count}</span>
+          </div>
+          <p id="draft-note" className="hint">Your draft stays on this page. It is lost on reload or when you open a plan.</p>
+          {replaceOpen && (
+            <div className="confirm-row" id="replace-row" onKeyDown={onReplaceKey} role="group" aria-labelledby="replace-question">
+              <p id="replace-question">Replace your text with a draft?</p>
+              <div className="confirm-actions">
+                <button type="button" className="button button-secondary button-small" onClick={replaceText}>Replace</button>
+                <button type="button" className="button button-secondary button-small" ref={keepButton} onClick={keepText}>Keep my text</button>
+              </div>
+            </div>
+          )}
+          {posted && <p className="notice notice-info" id="post-notice">Demo: nothing was sent.</p>}
+          <p className="visually-hidden" aria-live="polite">{composerStatus}</p>
+          <div className="foot-actions">
+            <button type="button" className="button button-secondary" id="generate" ref={generateButton} onClick={onGenerate} disabled={replaceOpen}>
+              Generate reply
+            </button>
+            <button type="button" className="button button-primary" id="post" disabled={empty || replaceOpen} aria-describedby={empty ? "reply-hint" : undefined} onClick={onPost}>
+              Post reply
+            </button>
+          </div>
+          <p className="foot-note">Demo only. Nothing is sent.</p>
+        </details>
+        <p className="nojs-only foot-note">No account connected. Nothing is sent.</p>
       </div>
     </article>
   );
