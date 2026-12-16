@@ -127,10 +127,53 @@ class LogTests(unittest.TestCase):
         with server.LOG_PATH.open("ab") as fh:
             fh.write(b'{"seq":99,"event":"contin')
         size = server.LOG_PATH.stat().st_size
+        with redirect_stderr(io.StringIO()):
+            server.init_log()  # a halted start must not trim the tail on its own
+        self.assertTrue(server._compromised)
+        self.assertEqual(server.LOG_PATH.stat().st_size, size)
         with mock.patch("builtins.print"):
             self.assertFalse(server.repair_log())
         self.assertEqual(server.LOG_PATH.stat().st_size, size)
         self.assertTrue(server.halt_path().exists())
+
+    def test_torn_ops_write_before_halt_keeps_the_halt(self) -> None:
+        with server.OPS_PATH.open("ab") as fh:
+            fh.write(b'{"kind":"server_err')  # crash mid-write of an earlier ops line
+        real_open = Path.open
+
+        def broken_open(path, mode="r", *a, **k):
+            if mode == "r+b" or path.name.endswith(".halted"):
+                raise OSError("read-only")
+            return real_open(path, mode, *a, **k)
+
+        with mock.patch.object(server.os, "fsync", side_effect=[OSError("disk")] + [None] * 20), \
+                mock.patch.object(Path, "open", broken_open), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+            self.assertTrue(server._compromised)
+            self.assertFalse(server.record({"event": "reserve_activated", "tier": "pro", "p": P}))
+        self.assertEqual(server.unresolved_halt()["reason"], "rollback_failed")  # its own line survived
+        with redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+            self.assertTrue(server.repair_log())
+            server.init_log()
+        self.assertFalse(server._compromised)
+        self.assertEqual(self.lines(server.LOG_PATH), [])
+
+    def test_damaged_ops_line_halts_until_a_manual_check(self) -> None:
+        self.assertTrue(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        server.OPS_PATH.write_bytes(b'{"kind":"server_err{"kind":"measurement_halted","offset":0}\n')
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+            self.assertTrue(server._compromised)
+            self.assertFalse(server.record({"event": "reserve_activated", "tier": "pro", "p": P}))
+        with redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+            self.assertFalse(server.repair_log())
+            self.assertEqual(len(self.lines(server.LOG_PATH)), 1)  # nothing removed automatically
+            self.assertTrue(server.repair_log(checked=True))
+            server.init_log()
+        self.assertFalse(server._compromised)
+        self.assertEqual(server._seq, 1)
 
     def test_repair_refuses_unexpected_rows(self) -> None:
         server.record({"event": "landing_requested"})
