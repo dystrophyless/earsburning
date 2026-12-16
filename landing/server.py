@@ -91,7 +91,12 @@ def _now() -> str:
 _log_lock = threading.Lock()
 _ops_lock = threading.Lock()
 _seq = 0
-_compromised = False  # set when a failed write could not be rolled back
+_compromised = False  # measured actions are refused while this is set
+
+
+def halt_path() -> Path:
+    """Marker that keeps measurement halted across restarts until `--repair`."""
+    return LOG_PATH.with_name(LOG_PATH.name + ".halted")
 
 
 def ops(kind: str, **fields) -> None:
@@ -113,10 +118,62 @@ def ops(kind: str, **fields) -> None:
         pass
 
 
+def _halt(reason: str, seq: int, offset: int | None) -> None:
+    """Stop measurement durably: the log may hold a row whose visitor saw an error."""
+    global _compromised
+    _compromised = True
+    marker = json.dumps({"ts": _now(), "reason": reason, "seq": seq, "offset": offset})
+    try:
+        with halt_path().open("w", encoding="utf-8") as fh:
+            fh.write(marker + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except OSError as exc:
+        ops("halt_marker_failed", error=type(exc).__name__, seq=seq, offset=offset)
+    ops("measurement_halted", reason=reason, seq=seq, offset=offset)
+
+
+def repair_log() -> bool:
+    """Operator repair after a halt: remove the unconfirmed row and resume.
+
+    Truncates the event log to the recorded offset only if what follows it is
+    exactly the one unconfirmed row (its `seq`), then deletes the marker.
+    """
+    marker = halt_path()
+    if not marker.exists():
+        print("Nothing to repair: measurement is not halted.")
+        return True
+    info = json.loads(marker.read_text(encoding="utf-8"))
+    offset, seq = info.get("offset"), info.get("seq")
+    data = LOG_PATH.read_bytes() if LOG_PATH.exists() else b""
+    if offset is None or offset > len(data):
+        print("Cannot repair automatically: the recorded offset does not match the log.")
+        return False
+    tail = data[offset:].splitlines()
+    try:
+        ok = len(tail) == 0 or (len(tail) == 1 and json.loads(tail[0]).get("seq") == seq)
+    except ValueError:
+        ok = len(tail) == 1 and not data.endswith(b"\n")  # a torn copy of that row
+    if not ok:
+        print("Cannot repair automatically: unexpected rows after the recorded offset.")
+        return False
+    with LOG_PATH.open("r+b") as fh:
+        fh.truncate(offset)
+        fh.flush()
+        os.fsync(fh.fileno())
+    marker.unlink()
+    ops("log_repaired", seq=seq, offset=offset, removed_bytes=len(data) - offset)
+    print(f"Repaired: removed {len(data) - offset} bytes (seq {seq}). Measurement can resume.")
+    return True
+
+
 def init_log() -> None:
     """Repair a torn last line, validate the log and continue its sequence."""
     global _seq, _compromised
     _seq, _compromised = 0, False
+    if halt_path().exists():
+        _compromised = True
+        ops("measurement_halted", reason="halt_marker_present")
     if not LOG_PATH.exists():
         return
     data = LOG_PATH.read_bytes()
@@ -175,9 +232,11 @@ def record(event: dict) -> bool:
                             synced = False
                 except OSError:
                     recovered = False
-                    _compromised = True
             ops("event_not_recorded", reason=type(exc).__name__, rolled_back=recovered, rollback_synced=synced,
-                event=event.get("event"), tier=event.get("tier"), p=event.get("p"))
+                seq=seq, offset=offset, event=event.get("event"), tier=event.get("tier"), p=event.get("p"))
+            if not (recovered and synced):
+                # The row may still be on disk (now or after a crash): stop until repaired.
+                _halt("rollback_failed" if not recovered else "rollback_not_synced", seq, offset)
             return False
         _seq = seq
         return True
@@ -228,15 +287,20 @@ def dist_page(rel: str, p: str | None) -> str:
     return rewrite_internal_links((DIST / rel).read_text(encoding="utf-8"), p)
 
 
+# A serialized origin: scheme://host[:port], nothing else (no path, query,
+# fragment or credentials). Port 0 and leading zeros are malformed, not default.
+_ORIGIN = re.compile(r"(https?)://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::([1-9][0-9]{0,4}))?")
+
+
 def _origin_key(value: str) -> tuple[str, str, int] | None:
-    try:
-        parts = urlsplit(value)
-        port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
-    except ValueError:
+    m = _ORIGIN.fullmatch(value)
+    if not m:
         return None
-    if parts.scheme not in ("http", "https") or not parts.hostname or port is None:
+    scheme, host, port = m.group(1), m.group(2).lower(), m.group(3)
+    number = int(port) if port else {"http": 80, "https": 443}[scheme]
+    if number > 65535:
         return None
-    return parts.scheme, parts.hostname.lower(), port
+    return scheme, host, number
 
 
 # ---------------------------------------------------------------- handler
@@ -329,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = dist_page("error.html", p).encode("utf-8")
         except Exception:  # noqa: BLE001  (the error page must not fail)
-            body = FALLBACK_ERROR
+            body = rewrite_internal_links(FALLBACK_ERROR.decode("utf-8"), p).encode("utf-8")
         self._send(status, body, "text/html; charset=utf-8")
 
     def _redirect(self, location: str) -> None:
@@ -392,9 +456,13 @@ class Handler(BaseHTTPRequestHandler):
                 markup = dist_page(page, p)
             except OSError as exc:
                 ops("page_unavailable", path=path, error=type(exc).__name__, p=p)
-                self._send(HTTPStatus.SERVICE_UNAVAILABLE, FALLBACK_ERROR, "text/html; charset=utf-8")
+                self._error_page(HTTPStatus.SERVICE_UNAVAILABLE, p)
                 return
-            self._event(event, HTTPStatus.OK, tier)
+            # A visit that is not on disk is not served either, so the
+            # denominator never silently loses a visitor who then acts.
+            if not self._event(event, HTTPStatus.OK, tier):
+                self._error_page(HTTPStatus.SERVICE_UNAVAILABLE, p)
+                return
             self._html(HTTPStatus.OK, markup)
             return
 
@@ -434,7 +502,9 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/event/pricing-visible":
-            self._event("pricing_visible", HTTPStatus.NO_CONTENT, origin_status=origin_status)
+            if not self._event("pricing_visible", HTTPStatus.NO_CONTENT, origin_status=origin_status):
+                self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"", "text/plain; charset=utf-8")
+                return
             self._send(HTTPStatus.NO_CONTENT, b"", "text/plain; charset=utf-8")
             return
 
@@ -467,13 +537,16 @@ class Server(ThreadingHTTPServer):
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--repair"]:
+        sys.exit(0 if repair_log() else 1)
     if not (DIST / "index.html").is_file():
         sys.exit(f"Build missing: run `npm run build` in {ROOT} first.")
     init_log()
     httpd = Server((HOST, PORT), Handler)
     print(f"EarsBurning landing on http://{HOST}:{PORT}/  (event log: {LOG_PATH}, operations log: {OPS_PATH})")
     if _compromised:
-        print("WARNING: the event log failed validation; measured actions are refused. See the operations log.")
+        print("WARNING: measurement is halted; measured actions are refused. See the operations log, "
+              "then run `python landing/server.py --repair` after checking the log.")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
