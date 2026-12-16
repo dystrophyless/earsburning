@@ -45,7 +45,7 @@ The server is the only supported preview: the pages use root-relative paths, so 
 | `POST /event/pricing-visible?p=<id>` | 204 | `pricing_visible` (diagnostic) |
 | unknown tier or path | 404 "This page couldn’t open. No order was placed." | `not_found` or `rejected` |
 
-`<tier>` is `starter`, `pro` or `business`. A measured action is written and synced to disk before the redirect. If the write fails it is rolled back, the visitor sees the error page, and the failure goes to the operations log. Posts are accepted only with an `Origin` equal to `EB_PUBLIC_ORIGIN` (scheme, host and port) or without an `Origin`; `Origin: null` and other origins get 403. Other methods get 405 with an `Allow` header.
+`<tier>` is `starter`, `pro` or `business`. Every logged page and action is written and synced to disk before the response. If the write fails it is rolled back, the visitor sees the error page with 503 (so nobody acts from a page whose visit was not recorded), and the failure goes to the operations log. Posts are accepted only with an `Origin` that is exactly `EB_PUBLIC_ORIGIN` (`scheme://host[:port]`, nothing after it; port 0 is malformed) or without an `Origin`; `Origin: null`, other and malformed origins get 403. Other methods get 405 with an `Allow` header.
 
 ## Event log schema (`measurement_version` 1)
 
@@ -65,11 +65,13 @@ One JSON object per line, appended in order:
 | `origin_status` | every post: `same`, `absent`, `null` or `cross` |
 | `reason` | rejections only: `body_size`, `origin_null`, `origin_cross`, `unknown_action` |
 
-On start the server repairs a torn last line and checks that `seq` only increases. If the log is damaged, or a failed write cannot be rolled back, measured actions are refused until the log is fixed.
+On start the server repairs a torn last line and checks that `seq` only increases. If the log is damaged, every logged page and action returns 503 until it is fixed.
+
+If a failed write cannot be rolled back, or the rollback cannot be synced, the row may still be on disk although its visitor saw an error. The server then halts measurement: it writes `events.jsonl.halted` next to the log (with the row's `seq` and byte offset) and keeps refusing after a restart. To resume, check the operations log and run `python landing/server.py --repair`: it removes exactly that one row and the marker, or refuses if anything else follows the offset. A halt inside the window makes the result technically compromised.
 
 ### Operations log
 
-One JSON object per line: `experiment_id`, `ts`, `kind` and details. Kinds: `event_not_recorded` (with `reason`, `rolled_back`, `rollback_synced`, `event`, `tier`, `p`), `page_unavailable`, `server_error`, `server_error_unhandled`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`. The same lines go to stderr. Neither log contains an IP address; no cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
+One JSON object per line: `experiment_id`, `ts`, `kind` and details. Kinds: `event_not_recorded` (with `reason`, `rolled_back`, `rollback_synced`, `seq`, `offset`, `event`, `tier`, `p`), `measurement_halted`, `halt_marker_failed`, `log_repaired`, `page_unavailable`, `server_error`, `server_error_unhandled`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`. The same lines go to stderr. Neither log contains an IP address; no cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
 
 ## Checks
 
@@ -79,10 +81,10 @@ From the repository root, after `npm run build`, with Playwright 1.65 and its Ch
 PLAYWRIGHT_PATH=/absolute/path/to/node_modules/playwright node scripts/check-landing.cjs
 ```
 
-Server contracts and fault injection (failed and unrecoverable writes, torn log, origin policy, id syntax, missing pages, errors without addresses, unknown methods):
+Server contracts and fault injection (failed and unrecoverable writes, halts that survive a restart and their repair, unrecorded visits, torn log, strict origin policy, id syntax, missing pages and the emergency error page, errors without addresses, unknown methods):
 
 ```sh
 python -m unittest landing.test_server -v
 ```
 
-The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id after hydration, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, both themes, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
+The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id through Reserve, Continue and the reveal after a forced hydration recovery, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, both themes, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
