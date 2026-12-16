@@ -40,7 +40,7 @@ class LogTests(unittest.TestCase):
 
     def test_failed_fsync_is_rolled_back_and_reported(self) -> None:
         self.assertTrue(server.record({"event": "landing_requested", "p": P}))
-        with mock.patch.object(server.os, "fsync", side_effect=OSError("disk")), redirect_stderr(io.StringIO()):
+        with mock.patch.object(server.os, "fsync", side_effect=[OSError("disk")] + [None] * 20), redirect_stderr(io.StringIO()):
             self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
         self.assertTrue(server.record({"event": "landing_requested", "p": P}))
         rows = self.lines(server.LOG_PATH)
@@ -65,6 +65,43 @@ class LogTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertFalse(server.record({"event": "continue_activated", "tier": "pro", "p": P}))
         self.assertEqual(self.lines(server.OPS_PATH)[-1]["reason"], "log_compromised")
+        # The unconfirmed row is still on disk; a restart must not resume measurement.
+        self.assertEqual([r["event"] for r in self.lines(server.LOG_PATH)], ["continue_activated"])
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+            self.assertTrue(server._compromised)
+            self.assertFalse(server.record({"event": "reserve_activated", "tier": "pro", "p": P}))
+        marker = json.loads(server.halt_path().read_text(encoding="utf-8"))
+        self.assertEqual((marker["seq"], marker["offset"], marker["reason"]), (1, 0, "rollback_failed"))
+        # Confirmed repair removes exactly that row, then measurement resumes.
+        with redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+            self.assertTrue(server.repair_log())
+            server.init_log()
+        self.assertFalse(server._compromised)
+        self.assertEqual(self.lines(server.LOG_PATH), [])
+        self.assertTrue(server.record({"event": "landing_requested", "p": P}))
+        self.assertEqual(self.lines(server.LOG_PATH)[0]["seq"], 1)
+
+    def test_unsynced_rollback_halts_across_restart(self) -> None:
+        self.assertTrue(server.record({"event": "landing_requested", "p": P}))
+        fsync = [OSError("disk"), OSError("disk")] + [None] * 20  # write fails, then rollback sync fails
+        with mock.patch.object(server.os, "fsync", side_effect=fsync), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        self.assertTrue(server._compromised)
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+        self.assertTrue(server._compromised)
+        kinds = [r["kind"] for r in self.lines(server.OPS_PATH)]
+        self.assertIn("measurement_halted", kinds)
+        self.assertEqual(json.loads(server.halt_path().read_text(encoding="utf-8"))["reason"], "rollback_not_synced")
+
+    def test_repair_refuses_unexpected_rows(self) -> None:
+        server.record({"event": "landing_requested"})
+        server.halt_path().write_text('{"seq": 9, "offset": 0}', encoding="utf-8")
+        with mock.patch("builtins.print"):
+            self.assertFalse(server.repair_log())
+        self.assertTrue(server.halt_path().exists())
+        self.assertEqual(len(self.lines(server.LOG_PATH)), 1)
 
     def test_restart_repairs_torn_tail_and_continues_sequence(self) -> None:
         server.record({"event": "landing_requested"})
@@ -113,7 +150,7 @@ class HttpTests(unittest.TestCase):
         return [json.loads(x) for x in server.LOG_PATH.read_text(encoding="utf-8").splitlines()] if server.LOG_PATH.exists() else []
 
     def test_continue_not_counted_when_write_fails(self) -> None:
-        with mock.patch.object(server.os, "fsync", side_effect=OSError("disk")), redirect_stderr(io.StringIO()):
+        with mock.patch.object(server.os, "fsync", side_effect=[OSError("disk")] + [None] * 20), redirect_stderr(io.StringIO()):
             res, body = self.request("POST", f"/continue/starter?p={P}", {"Content-Length": "0"})
         self.assertEqual(res.status, 503)
         self.assertIn(b"No order was placed", body)
@@ -121,10 +158,25 @@ class HttpTests(unittest.TestCase):
         ops = [json.loads(x) for x in server.OPS_PATH.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(ops[-1]["event"], "continue_activated")
 
+    def test_unrecorded_visit_is_not_served(self) -> None:
+        for path, event in (("/", "landing_requested"), ("/reserve/pro", "summary_requested"),
+                            ("/reserved/pro", "reveal_requested")):
+            with mock.patch.object(server.os, "fsync", side_effect=[OSError("disk")] + [None] * 20), redirect_stderr(io.StringIO()):
+                res, body = self.request("GET", f"{path}?p={P}")
+            self.assertEqual(res.status, 503, path)
+            self.assertIn(b"No order was placed", body)
+            ops = [json.loads(x) for x in server.OPS_PATH.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual((ops[-1]["kind"], ops[-1]["event"]), ("event_not_recorded", event))
+        self.assertEqual(self.events(), [])
+        self.assertFalse(server._compromised)
+
     def test_origin_policy(self) -> None:
         host = f"http://127.0.0.1:{self.port}"
         cases = {host: 303, None: 303, "null": 403, f"https://127.0.0.1:{self.port}": 403,
-                 "http://127.0.0.1:1": 403, "https://evil.example": 403, "not a url": 403}
+                 "http://127.0.0.1:1": 403, "https://evil.example": 403, "not a url": 403,
+                 f"{host}/": 403, f"{host}/path": 403, f"{host}?q=1": 403, f"{host}#x": 403,
+                 f"http://user@127.0.0.1:{self.port}": 403, "http://127.0.0.1:0": 403,
+                 f"http://127.0.0.1:0{self.port}": 403, "http://127.0.0.1:99999": 403}
         for origin, expected in cases.items():
             headers = {"Content-Length": "0", **({"Origin": origin} if origin else {})}
             res, _ = self.request("POST", f"/continue/pro?p={P}", headers)
@@ -136,8 +188,12 @@ class HttpTests(unittest.TestCase):
     def test_public_origin_includes_scheme(self) -> None:
         server.PUBLIC_ORIGIN = "https://earsburning.app"
         ok, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": "https://earsburning.app"})
-        bad, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": "http://earsburning.app"})
-        self.assertEqual((ok.status, bad.status), (303, 403))
+        port, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": "https://EarsBurning.app:443"})
+        for bad in ("http://earsburning.app", "https://earsburning.app/x", "https://earsburning.app?x",
+                    "https://earsburning.app:0", "https://earsburning.app.evil.example"):
+            res, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": bad})
+            self.assertEqual(res.status, 403, bad)
+        self.assertEqual((ok.status, port.status), (303, 303))
 
     def test_personal_id_validation(self) -> None:
         for raw, status in ((P, "valid"), ("abcdefgh%0A", "invalid"), ("short", "invalid"), (f"{P}&p={P}", "duplicate")):
@@ -157,6 +213,17 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.events(), [])
         ops = [json.loads(x) for x in server.OPS_PATH.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(ops[-1]["kind"], "page_unavailable")
+
+    def test_emergency_error_page_keeps_the_personal_id(self) -> None:
+        empty = self.dir / "dist"
+        empty.mkdir()
+        server.DIST = empty.resolve()
+        for path in ("/reserve/starter", "/reserved/business"):
+            with redirect_stderr(io.StringIO()):
+                res, body = self.request("GET", f"{path}?p={P}")
+            self.assertEqual(res.status, 503, path)
+            self.assertIn(f'href="/?p={P}#pricing"'.encode(), body)
+        self.assertEqual(self.events(), [])
 
     def test_errors_never_print_client_address(self) -> None:
         err = io.StringIO()
