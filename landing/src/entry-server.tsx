@@ -20,7 +20,7 @@ export function renderAll(): PrerenderedPage[] {
       page: "landing",
       title: "EarsBurning — Find conversations where people ask for a tool like yours",
       description:
-        "Discover finds public conversations where people ask for a tool like yours and checks what they need against your product. Try the interactive example and see the proposed plans.",
+        "Try the EarsBurning Discover demo. Find a public request, check what your product covers, draft a reply and see which conversations are worth revisiting.",
       html: renderToString(<Landing />),
     },
   ];

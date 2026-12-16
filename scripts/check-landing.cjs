@@ -64,6 +64,20 @@ async function newPage(browser, opts = {}) {
   return page;
 }
 
+async function checkSeeking(page) {
+  for (const time of [22, 3]) {
+    await page.locator('video').evaluate((v, seconds) => {
+      v.pause();
+      v.currentTime = seconds;
+    }, time);
+    await page.waitForFunction((seconds) => {
+      const v = document.querySelector('video');
+      return !v.seeking && Math.abs(v.currentTime - seconds) < 0.25;
+    }, time);
+  }
+  await page.locator('video').evaluate((v) => v.play());
+}
+
 const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
   const r = el.getBoundingClientRect();
   return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
@@ -91,11 +105,49 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert(await inViewport(page, '.hero-art'));
       await page.click('.hero a[href="#discover"]');
       assert(await inViewport(page, '.demo'));
-      assert(await inViewport(page, '.requirements li'));
+      assert.deepEqual(await page.locator('.story h3').allInnerTexts(), ['Find', 'Check', 'Reply']);
+      assert(await inViewport(page, '.composer summary'));
+      assert(await inViewport(page, '.watch'));
       assert(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded')));
-      assert((await page.locator('.demo').boundingBox()).height <= 560, 'demo too tall');
+      assert((await page.locator('.demo').boundingBox()).height <= 720, 'demo too tall');
       await page.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode(); })));
       assert(await page.evaluate(() => [...document.images].every((i) => i.naturalWidth > 0)));
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await step('local demo video plays only on request and pauses on Escape', async () => {
+      const page = await newPage(browser);
+      await page.goto(ORIGIN + '/?p=' + P);
+      await page.ready();
+      const movie = page.locator('.film video');
+      assert(await movie.evaluate((v) => v.paused && !v.currentSrc));
+      await page.click('.watch');
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0);
+      assert(await movie.evaluate((v) => v.videoWidth > 0 && v.duration > 10 && v.duration < 60));
+      await checkSeeking(page);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.querySelector('video').paused);
+      assert(await page.locator('.watch').evaluate((el) => el === document.activeElement));
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await step('phone uses the portrait recording and returns to the draft', async () => {
+      const page = await newPage(browser, { viewport: { width: 390, height: 844 } });
+      await page.goto(ORIGIN + '/?p=' + P);
+      await page.ready();
+      await page.click('.hero a[href="#discover"]');
+      await page.click('.composer summary');
+      await page.waitForFunction(() => document.querySelector('#generate').getBoundingClientRect().bottom <= innerHeight);
+      assert(await inViewport(page, '#reply'));
+      await page.fill('#reply', 'Here is my question');
+      await page.click('.watch');
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0);
+      assert(await page.locator('video').evaluate((v) => v.videoHeight > v.videoWidth));
+      await checkSeeking(page);
+      await page.click('.film button');
+      assert.equal(await page.inputValue('#reply'), 'Here is my question');
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });
@@ -198,6 +250,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await page.click('.composer summary');
       assert.match(await page.locator('#reply-context').innerText(), /before either simulated update/);
       assert.match(evidence, /14 Dec 2026/);
+      assert.match(await page.locator('#outcome-summary').innerText(), /Skip this repost/);
       assert.equal(await page.inputValue('#reply'), 'kept');
       await page.context().close();
     });

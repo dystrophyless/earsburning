@@ -241,7 +241,7 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 ## Layout
 
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
-- **Landing:** a split hero up to 1160 px wide, a 960 px Discover example and a 1104 px plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
+- **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
 - **App:** a sidebar of 232 px, then an inset page with an 8 px gap, a 12 px radius and a 1 px border. Inside: a list (up to 380 px) and its detail.
 - **Breakpoint at 900 px:** the sidebar hides, list and detail stack, and multi-column card grids become one column.
 - **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
@@ -288,7 +288,7 @@ States:
 
 Icon-only buttons are square and carry a tooltip.
 
-**Tray + card:** used for the app Discover card, pricing tiers and checkout. The landing example uses one white surface with dividers.
+**Tray + card:** used for the app Discover card, pricing tiers and checkout. The landing shows Find, Check and Reply as three open illustrated scenes on a shared off-white background. Put the simulated follow-up in a separate section.
 - **Tray head:** title (`title` style), badge, meta and time.
 - **Card:** the content.
 - **Tray foot:** actions, plus a quiet note such as "Draft kept on this card if you leave".
@@ -350,10 +350,10 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 - Running text writes "EarsBurning". The logo is always lowercase.
 
 **Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
-- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero and explanatory illustrations inside the comparison and timeline disclosures.
+- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero, the follow-up example and the research section.
 - **Never use it:** in the header, reply editor, pricing, checkout, or working app screens and dialogs.
 - It never speaks sales copy. It has no speech bubbles with claims.
-- Show it at 64–240 px in supporting illustrations. The landing hero uses a 520 px composition on desktop and 280 px on mobile. Do not recolour it, except a one-colour silhouette for print.
+- Use up to 252 px for follow-up and 400 px for the research illustration. The landing hero uses a 520 px composition on desktop and 280 px on mobile. Do not recolour it, except a one-colour silhouette for print.
 
 ## Do's and Don'ts
 
