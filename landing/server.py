@@ -61,13 +61,14 @@ STATIC_TYPES = {
     ".woff2": "font/woff2",
     ".svg": "image/svg+xml",
     ".webp": "image/webp",
+    ".webm": "video/webm",
     ".ico": "image/x-icon",
     ".txt": "text/plain; charset=utf-8",
 }
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; "
         "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; "
         "frame-ancestors 'none'"
     ),
@@ -451,6 +452,27 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _video(self, body: bytes) -> None:
+        """Serve one byte range for a seek. Fall back to a full response for other requests."""
+        size = len(body)
+        headers = {"Accept-Ranges": "bytes"}
+        status = HTTPStatus.OK
+        requested = self.headers.get("Range", "")
+        match = re.fullmatch(r"bytes=([0-9]{0,18})-([0-9]{0,18})", requested, re.IGNORECASE)
+        if self.command == "GET" and "If-Range" not in self.headers and match and any(match.groups()):
+            first, last = match.groups()
+            start = int(first) if first else max(0, size - int(last))
+            end = min(int(last), size - 1) if first and last else size - 1
+            if start > end:
+                status = HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE
+                headers["Content-Range"] = f"bytes */{size}"
+                body = b""
+            else:
+                status = HTTPStatus.PARTIAL_CONTENT
+                headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+                body = body[start:end + 1]
+        self._send(status, body, STATIC_TYPES[".webm"], cache="no-cache", extra=headers)
+
     def _html(self, status: int, markup: str) -> None:
         self._send(status, markup.encode("utf-8"), "text/html; charset=utf-8")
 
@@ -538,7 +560,10 @@ class Handler(BaseHTTPRequestHandler):
         suffix = Path(path).suffix
         static = dist_file(path) if suffix in STATIC_TYPES else None
         if static is not None:
-            self._send(HTTPStatus.OK, static.read_bytes(), STATIC_TYPES[suffix], cache="no-cache")
+            if suffix == ".webm":
+                self._video(static.read_bytes())
+            else:
+                self._send(HTTPStatus.OK, static.read_bytes(), STATIC_TYPES[suffix], cache="no-cache")
             return
 
         self._event("not_found", HTTPStatus.NOT_FOUND)

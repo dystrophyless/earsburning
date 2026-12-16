@@ -4,12 +4,12 @@ The English landing page for EarsBurning Discover with a two-step fake checkout 
 
 ## How it is built
 
-- `src/` — React and TypeScript. `pages/Landing.tsx` (hero, demo, plans, planned modules, FAQ), `components/Demo.tsx` (historical example, simulated replay, reply composer), `pages/Checkout.tsx` (order summary, reveal, error).
+- `src/` — React and TypeScript. `pages/Landing.tsx` (hero, demo, plans, planned modules, FAQ), `components/Demo.tsx` (illustrated Find, Check and Reply example, video, simulated follow-up and reply composer), `pages/Checkout.tsx` (order summary, reveal, error).
 - `src/tiers.json` — the one tier table (name, proposed price, scope). The React build and the server both read it.
 - `npm run build` type-checks, builds the client bundle with Vite and prerenders every page to static HTML in `dist/`: `index.html`, `reserve/<tier>.html`, `reserved/<tier>.html` and `error.html`. Without JavaScript the page still shows both simulated histories, the prepared example and the full checkout.
 - `server.py` — zero-dependency Python 3 server. It serves `dist/`, adds the personal `?p=<id>` to every internal link and form (and passes it to React as `data-p`), and accepts the two measured actions as native form posts.
 - `make_ids.py` — prints personal link ids for the private recruitment register (`python make_ids.py 30 founder`).
-- `public/` — Inter (self-hosted variable WOFF2, Latin and Latin Extended, [OFL](public/fonts/inter-LICENSE.txt), from Fontsource 5.3.2) three local WebP illustrations of the flame detective, and the logo and favicon copied from [`brand/`](../brand).
+- `public/` — Inter (self-hosted variable WOFF2, Latin and Latin Extended, [OFL](public/fonts/inter-LICENSE.txt), from Fontsource 5.3.2) three local WebP illustrations of the flame detective, two silent 28-second WebM walkthroughs (landscape and portrait, played on request), and the logo and favicon copied from [`brand/`](../brand).
 
 ## Preview locally
 
@@ -89,4 +89,4 @@ Server contracts and fault injection (failed and unrecoverable writes, halts tha
 python -m unittest landing.test_server -v
 ```
 
-The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id through Reserve, Continue and the reveal after a forced hydration recovery, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, light rendering under both system preferences, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
+The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, video playback and dismissal on desktop and mobile, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id through Reserve, Continue and the reveal after a forced hydration recovery, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, light rendering under both system preferences, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.

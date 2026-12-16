@@ -101,7 +101,7 @@ export function Landing({ participant }: { participant?: string }) {
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <h1 id="hero-title" className="display">Find conversations where people ask for a tool like yours.</h1>
-            <p className="lede">See what they need, what your product covers and what’s still unknown, then reply in your own words.</p>
+            <p className="lede">By the time you find a post, they may have picked a competitor. We’re building Discover to help founders spot the right requests and reply while people are still choosing.</p>
             <div className="hero-actions">
               <SeePlans />
               <a className="text-link" href="#discover" data-focus-target="discover-title" onClick={focusAfterJump}>
@@ -114,21 +114,32 @@ export function Landing({ participant }: { participant?: string }) {
         </section>
 
         <section id="discover" className="section discover" aria-labelledby="discover-title">
-          <div className="section-intro">
-            <h2 id="discover-title" tabIndex={-1}>Check the fit before you reply.</h2>
-            <p className="module-line">
-              Discover · <span className="js-only-inline">Interactive demo</span>
-              <span className="nojs-only-inline">Static example</span>
-            </p>
-          </div>
           <Demo />
           <p className="coverage-note">
-            This demo uses one archived Reddit discussion. No source is promised: access to Reddit, X, Threads and Bluesky hasn’t
-            been cleared.
+            One archived Reddit post, two simulated endings. No source is promised. Access to Reddit, X, Threads and Bluesky hasn’t been cleared.
           </p>
         </section>
 
         <Pricing participant={participant} />
+
+        <section className="section research" aria-labelledby="research-title">
+          <div>
+            <h2 id="research-title">Why we started EarsBurning</h2>
+            <p>Search for “social media scheduler” and you’ll find people with very different needs. One wants to schedule posts from a dashboard. Another wants to keep posting on TikTok and have each video appear elsewhere automatically.</p>
+            <p>We compared 22 public requests with two publishing tools. Only <strong>one request</strong> made both shortlists. That’s why Discover starts with what your product actually does.</p>
+            <a className="text-link" href={LINKS.study}>See how we reviewed the 22 requests <span aria-hidden="true">↗</span></a>
+            <p className="research-note">Our own assessment. Neither team has rated the matches. Post Bridge is an example scheduling product from public historical posts, not a customer or partner.</p>
+          </div>
+          <img src="/brand/demo-check-fit.webp" width="400" height="300" alt="" loading="lazy" />
+        </section>
+
+        <section id="alternatives" className="section alternatives" aria-labelledby="alternatives-title">
+          <h2 id="alternatives-title">Could I do this with ChatGPT?</h2>
+          <p>Yes. Give it your product details and a few posts. It can help you pick a conversation and draft an answer.</p>
+          <p>The work starts again tomorrow. Did the buyer answer your question? Did they choose another tool? Discover would keep your review history and bring back the conversations where something important changed.</p>
+          <p>If a saved search, a sheet or a scheduled ChatGPT task already works for you, keep it.</p>
+          <a className="text-link" href={LINKS.promptC}>Try the free tracking prompt <span aria-hidden="true">↗</span></a>
+        </section>
 
         <div className="planned-pair">
           <section id="monitor" className="section planned" aria-labelledby="monitor-title">
@@ -182,9 +193,25 @@ export function Landing({ participant }: { participant?: string }) {
 
         <section id="safeguards" className="section safeguards" aria-labelledby="safeguards-title">
           <div className="section-intro">
-            <h2 id="safeguards-title">You decide when to post.</h2>
+            <h2 id="safeguards-title">Frequently asked questions</h2>
           </div>
           <div className="faq">
+            <details>
+              <summary>Is Discover available today?</summary>
+              <p>You can try the example now. Live monitoring and early access aren’t open yet.</p>
+            </details>
+            <details>
+              <summary>What happens if I reserve early access?</summary>
+              <p>You’ll see your chosen plan, its proposed monthly price and $0 due today. Continuing records interest in that plan. It creates no order or subscription. We won’t ask for a card or email.</p>
+            </details>
+            <details>
+              <summary>Where would Discover look?</summary>
+              <p>We’re exploring public conversations on Reddit, X, Threads and Bluesky. We haven’t secured access to any of them. The example uses an archived Reddit request.</p>
+            </details>
+            <details>
+              <summary>What if my product only fits part of the request?</summary>
+              <p>Discover would separate what your product covers from what you still need to ask. You decide whether to offer help, ask for details or skip the conversation.</p>
+            </details>
             <details>
               <summary>Who writes and posts the reply?</summary>
               <p>You write the reply, optionally starting from a draft you ask for. In the planned product you would publish it under your own account by pressing Post reply. This demo sends nothing, and live posting isn’t available.</p>
@@ -196,17 +223,8 @@ export function Landing({ participant }: { participant?: string }) {
           </div>
         </section>
 
-        <section id="alternatives" className="section alternatives" aria-labelledby="alternatives-title">
-          <div className="section-intro">
-            <h2 id="alternatives-title">Already have a routine that works? Keep it.</h2>
-            <p>
-              If a saved search, a sheet or a scheduled ChatGPT task already works for you, keep it.{" "}
-              <a className="text-link" href={LINKS.promptC}>See the reply-tracking prompt (Prompt C)</a>.
-            </p>
-          </div>
-        </section>
-
         <section className="section closing" aria-label="Plans">
+          <h2>Which conversations are worth your time?</h2>
           <SeePlans />
         </section>
       </main>
