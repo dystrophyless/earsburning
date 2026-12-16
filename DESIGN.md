@@ -299,7 +299,7 @@ Icon-only buttons are square and carry a tooltip.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
-**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot pulses.
+**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot is static.
 
 **Fields:** 36 px high with a 1 px border; errors show a red ring and the message below.
 
@@ -373,7 +373,7 @@ Don't:
 
 ## Motion
 
-- **Approach:** minimal and functional. Nothing moves on its own, except the Warm dot's slow pulse and loading states.
+- **Approach:** minimal and functional. Nothing moves on its own, except loading states.
 - **Easing:** `cubic-bezier(0.22, 1, 0.36, 1)` to enter and exit; `cubic-bezier(0.65, 0, 0.35, 1)` to move; `linear` for spinners and sheens. Never ease-in.
 - **Durations (affectUI scale):**
 
@@ -385,8 +385,8 @@ Don't:
   | 320 ms | toasts, dialogs |
   | 420 ms | landing sections |
 
-- **The one authored moment:** a thread warms up. When new replies arrive, the Warm badge appears and its dot pulses, at a 1.8 s period, for as long as the thread stays warm.
-- **Reduced motion:** turn off all animation, including the pulse; the states stay visible through colour and text.
+- **No pulse.** When new replies arrive, the Warm badge appears with a static red dot. Nothing pulses.
+- **Reduced motion:** turn off all animation; the states stay visible through colour and text.
 
 ## Decisions Log
 
@@ -402,3 +402,4 @@ Don't:
 | 2026-12-16 | Logo: a flame-ear mark plus `ears` + `burning` split by colour | Owner's logo and brand kit |
 | 2026-12-16 | Mascot: the flame detective, limited to empty states, 404, onboarding, social posts and small landing spots | Owner's mascot; kept away from decisions and working screens so the UI stays calm |
 | 2026-12-16 | Red is not used for primary buttons; error uses rose, not red | Red means warm; a red "Post reply" would push posting (D13) and collide with error |
+| 2026-12-16 | The Warm dot no longer pulses; it is static red | The owner does not like the pulse |
