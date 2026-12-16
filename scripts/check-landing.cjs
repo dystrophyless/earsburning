@@ -1,118 +1,307 @@
-// Run from the repository root. Playwright is a test-only dependency.
+// Browser checks for the smoke-test landing (#31). Run from the repository root
+// after `npm run build` in landing/. Playwright is a test-only dependency:
+//   PLAYWRIGHT_PATH=<abs path to node_modules/playwright> node scripts/check-landing.cjs
+// Profile: local. Starts landing/server.py on loopback with a temporary event
+// log and blocks every request that leaves that origin. A passing local run is
+// not evidence that hosted measurement works (eng-review 2.5).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
-const {pathToFileURL} = require('node:url');
-const {chromium} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const { spawn } = require('node:child_process');
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
-const root = path.resolve('landing');
-const disk = pathToFileURL(path.join(root, 'index.html')).href;
-const types = {html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2'};
-const assets = new Map();
-for (const file of fs.readdirSync(root, {recursive:true})) {
-  const type = types[path.extname(file).slice(1)];
-  if (type) assets.set('/' + file.replaceAll('\\','/'), {type, data:fs.readFileSync(path.join(root,file))});
+const PORT = 4300 + Math.floor(Math.random() * 500);
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const P = 'Qa7f3c9e2b1d4a6058';
+const LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'eb-check-')), 'events.jsonl');
+const TIERS = JSON.parse(fs.readFileSync('landing/src/tiers.json', 'utf8'));
+const BANNED = [/AI finds buyers/i, /never miss/i, /guaranteed/i, /\bleads?\b/i, /customers love/i,
+  /under consideration/i, /🔥/, /order (is )?confirmed/i, /reservation (is )?confirmed/i,
+  /thank you for your (order|purchase)/i, /you('re| are) (all )?set/i, /payment (successful|received)/i];
+
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(['ok', name]); }
+  catch (e) { results.push(['FAIL', name, e.message.split('\n')[0]]); }
 }
-const size = [...assets.values()].reduce((n,a) => n + a.data.length, 0);
-assert(size < 500 * 1024);
-const server = http.createServer((req,res) => {
-  const asset = assets.get(req.url);
-  if (!asset || req.method !== 'GET') return res.writeHead(404).end();
-  res.writeHead(200, {'Content-Type':asset.type}).end(asset.data);
-});
 
-const row = fs.readFileSync('docs/product/publishing-alerts/screen.csv','utf8')
-  .split(/\r?\n/).find(line => line.startsWith('8,'));
-assert.match(row,/2026-11-30,.*review,P1 P2,.*15 slots at \$39\/month/);
+function events() {
+  if (!fs.existsSync(LOG)) return [];
+  return fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+}
 
-async function check(browser,url,width,mode='normal') {
-  const page = await browser.newPage({viewport:{width,height:850}, reducedMotion:'reduce',
-    javaScriptEnabled:mode !== 'static', serviceWorkers:'block'});
-  const errors = [];
-  let requests = 0;
-  page.setDefaultTimeout(3000);
-  page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => {
-    const req = route.request();
-    const u = new URL(req.url());
-    requests++;
-    const local = url === disk ? req.url().startsWith(new URL('.',disk).href) : u.origin === new URL(url).origin;
-    if (!local || req.method() !== 'GET' || !assets.has(url === disk ? '/' + req.url().slice(new URL('.',disk).href.length) : u.pathname)) {
-      errors.push(req.url());
-      return route.abort();
-    }
-    if (mode === 'fallback' && ['image','font'].includes(req.resourceType())) return route.abort();
+async function startServer() {
+  const child = spawn(process.env.PYTHON || 'python', ['landing/server.py'], {
+    env: { ...process.env, EB_PORT: String(PORT), EB_LOG: LOG, EB_EXPERIMENT: 'qa-local' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr += d; });
+  for (let i = 0; i < 50; i++) {
+    try { const r = await fetch(ORIGIN + '/js-flag.js'); if (r.ok) return child; } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  child.kill();
+  throw new Error('server did not start: ' + stderr);
+}
+
+async function newPage(browser, opts = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...opts });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
+  page.ready = () => page.waitForFunction(() => document.documentElement.dataset.demoReady === 'true');
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (!url.startsWith(ORIGIN + '/')) { page.errors.push('external request: ' + url); return route.abort(); }
     return route.continue();
   });
-  try {
-    await page.goto(url);
-    await page.evaluate(() => document.fonts.ready);
-    const $ = selector => page.locator(selector);
-    if (mode !== 'fallback') {
-      assert(await page.evaluate(() => Array.from(document.images).every(i=>i.naturalWidth>0)));
-      assert.equal(await page.evaluate(() => [...document.fonts].filter(f=>f.status==='loaded').length),2);
-    }
-    assert.equal(await $('.source').getAttribute('href'),row.split(',')[3]);
-    assert.match(await $('.thread').innerText(),/30 Nov 2026[\s\S]*15 accounts[\s\S]*\$39\/month/);
-    assert(await page.evaluate(() => [...document.links].every(a=>a.getAttribute('href').startsWith('#')
-      ? document.getElementById(a.hash.slice(1))
-      : a.protocol==='https:' && a.relList.contains('noreferrer') && a.relList.contains('noopener'))));
-    assert.equal(await page.locator('form,input,iframe').count(),0);
-    assert(await $('nav').isVisible());
-    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'auto');
-    const initial = requests;
-    await page.keyboard.press('Tab');
-    assert(await $('.skip').evaluate(el=>el===document.activeElement && getComputedStyle(el).outlineStyle!=='none'));
-    await page.keyboard.press('Enter');
-    assert(page.url().endsWith('#main'));
-    await page.keyboard.press('Tab');
-    assert(await $('.pitch a').evaluate(el=>el===document.activeElement));
-    await page.keyboard.press('Enter');
-    assert(page.url().endsWith('#example'));
-    const original = await $('.thread dl').innerText();
-    if (mode === 'static') {
-      assert.equal(await $('.outcome:visible').count(),2);
-      assert(await $('.choices').isHidden());
-    } else {
-      for (const key of ['close','review','close','review']) {
-        const b = $('button[aria-controls="'+key+'"]');
-        await b.focus();
-        await page.keyboard.press('Space');
-        assert.equal(await b.getAttribute('aria-pressed'),'true');
-        assert.equal(await $('.outcome:visible').getAttribute('id'),key);
-        assert.equal(await $('.thread dl').innerText(),original);
-      }
-      await $('button[aria-controls="close"]').click();
-      assert(await $('#close').isVisible());
-    }
-    for (const s of await $('summary').all()) {
-      await s.focus();
-      await page.keyboard.press('Enter');
-      assert(await s.evaluate(el=>el.parentElement.open));
-    }
-    assert.match(await $('.closing details').innerText(),/Nothing was sent or stored/);
-    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow at '+width);
-    assert.equal(requests,initial);
-    if(url!==disk) assert(await page.evaluate(()=>!localStorage.length && !sessionStorage.length && !document.cookie));
-    if(mode==='normal') {
-      await page.reload();
-      assert(await $('#review').isVisible());
-    }
-    assert.deepEqual(errors,[]);
-    console.log('pass',url===disk?'disk':'loopback',width,mode);
-  } finally { await page.close(); }
+  return page;
 }
 
-(async()=>{
+const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+});
+
+(async () => {
+  const server = await startServer();
   const browser = await chromium.launch();
   try {
-    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-    const url = 'http://127.0.0.1:'+server.address().port+'/index.html';
-    for(const width of [320,390,760,761,768,960,1024,1360]) await check(browser,disk,width);
-    await check(browser,url,1280);
-    await check(browser,url,390,'static');
-    await check(browser,url,320,'fallback');
-    console.log('Runtime assets in bytes',size);
-  } finally { server.close(); await browser.close(); }
-})().catch(err=>{console.error(err);process.exitCode=1});
+    await step('security and robots headers', async () => {
+      const r = await fetch(`${ORIGIN}/?p=${P}`);
+      assert.match(r.headers.get('content-security-policy'), /default-src 'none'.*form-action 'self'/);
+      assert.equal(r.headers.get('referrer-policy'), 'same-origin');
+      assert.match(r.headers.get('x-robots-tag'), /noindex/);
+      assert.equal(r.headers.get('set-cookie'), null);
+    });
+
+    await step('desktop 1440x900: first viewport, fonts, no external requests (DR2)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.evaluate(() => document.fonts.ready);
+      assert.equal(await page.locator('h1').innerText(), 'Find conversations where people ask for a tool like yours.');
+      assert(await inViewport(page, '.hero .button-primary'));
+      assert(await inViewport(page, '#demo-title'));
+      assert(await inViewport(page, '.requirements li'));
+      assert(await page.evaluate(() => [...document.fonts].some((f) => f.family.includes('Inter') && f.status === 'loaded')));
+      assert(await page.evaluate(() => [...document.images].every((i) => i.naturalWidth > 0)));
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await step('copy: banned and confirmation wording absent; required disclosures present', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      const text = await page.locator('body').innerText();
+      for (const re of BANNED) assert(!re.test(text), `banned wording ${re}`);
+      for (const s of ['Discover is a proposal. There are no customers yet.', 'Early access is planned. Nothing is charged.',
+        'Pricing for Monitor and Showcase has not been decided.', 'Paraphrase of a public post', 'No account connected. Nothing is sent.',
+        'No source is promised']) assert(text.includes(s), `missing: ${s}`);
+      assert.equal(await page.locator('.mock-label', { hasText: 'Mockup of a planned function' }).count(), 2);
+      assert.equal(await page.locator('#monitor button:disabled, #showcase button:disabled').count(), 2);
+      const external = await page.locator('a[href^="http"]').evaluateAll((as) => as.map((a) => a.href));
+      assert(external.every((h) => !h.includes(P)), 'personal id leaks into an external link');
+      await page.context().close();
+    });
+
+    await step('pricing: three equal tiers with correct prices (RC1, DR21, DR39)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      const boxes = [];
+      for (const [slug, t] of Object.entries(TIERS)) {
+        const button = page.locator(`#reserve-${slug}`);
+        assert.equal(await button.getAttribute('aria-label'), `Reserve early access, ${t.name}, $${t.price} per month`);
+        assert.equal((await button.innerText()).trim(), 'Reserve early access');
+        assert.match(await page.locator(`#tier-${slug}`).innerText(), new RegExp(`\\$${t.price}\\s*/month`));
+        boxes.push(await button.boundingBox());
+      }
+      assert(boxes.every((b) => Math.abs(b.width - boxes[0].width) < 1 && Math.abs(b.y - boxes[0].y) < 1), 'unequal tier actions');
+      assert(await page.locator('.shared-disclosure').isVisible());
+      await page.context().close();
+    });
+
+    await step('composer: generate, consent before replace, Esc keeps text, single Post notice (DR7, DR10)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.ready();
+      assert(await page.locator('#post').isDisabled());
+      await page.click('#generate');
+      assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
+      assert(await page.locator('#prepared-mark').isVisible());
+      await page.fill('#reply', 'My own words');
+      await page.click('#generate');
+      assert(await page.locator('#replace-row').isVisible());
+      await page.keyboard.press('Escape');
+      assert.equal(await page.inputValue('#reply'), 'My own words');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'generate');
+      await page.click('#post'); await page.click('#post');
+      assert.equal(await page.locator('#post-notice').count(), 1);
+      assert.equal(await page.locator('#post-notice').innerText(), 'Demo: nothing was sent.');
+      await page.click('#generate');
+      await page.locator('#replace-row').getByRole('button', { name: 'Replace', exact: true }).click();
+      assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    await step('replay: keyboard radio group switches scenario and keeps the draft (DR9, DR37)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.ready();
+      await page.fill('#reply', 'kept');
+      assert(await page.locator('#scenario-budget').isVisible());
+      assert(!(await page.locator('#scenario-tool').isVisible()));
+      await page.focus('input[value="budget"]');
+      await page.keyboard.press('ArrowRight');
+      assert(await page.locator('#scenario-tool').isVisible());
+      assert(!(await page.locator('#scenario-budget').isVisible()));
+      assert.equal(await page.inputValue('#reply'), 'kept');
+      await page.context().close();
+    });
+
+    for (const [slug, t] of Object.entries(TIERS)) {
+      await step(`checkout journey ${t.name}: summary, continue, reveal, focus, return (D14.6, D14.7, DR16, DR17, DR38)`, async () => {
+        const page = await newPage(browser);
+        await page.goto(`${ORIGIN}/?p=${P}`);
+        await page.click(`#reserve-${slug}`);
+        await page.waitForURL(`${ORIGIN}/reserve/${slug}?p=${P}`);
+        await page.waitForFunction(() => document.activeElement?.id === 'checkout-title');
+        assert.equal(await page.locator('h1').innerText(), `Discover ${t.name}`);
+        const summary = await page.locator('main').innerText();
+        assert.match(summary, new RegExp(`Proposed monthly price\\s+\\$${t.price}/month`));
+        assert.match(summary, /Due today\s+\$0/);
+        assert.match(summary, /Early access is planned\. Nothing is charged\.\s+Continue with/);
+        assert.equal(await page.locator('form button').innerText(), `Continue with ${t.name} — $${t.price}/month`);
+        assert.equal(await page.locator('input').count(), 0, 'no payment or email fields');
+        await page.click('text=Back to plans');
+        await page.waitForURL(`${ORIGIN}/?p=${P}#reserve-${slug}`);
+        await page.waitForFunction((id) => document.activeElement?.id === id, `reserve-${slug}`);
+        await page.click(`#reserve-${slug}`);
+        await page.waitForURL(`${ORIGIN}/reserve/${slug}?p=${P}`);
+        await page.click('form button');
+        await page.waitForURL(`${ORIGIN}/reserved/${slug}?p=${P}`);
+        const reveal = await page.locator('main').innerText();
+        assert.match(reveal, /Not open yet\. You were not charged\./);
+        assert(reveal.includes(`You chose ${t.name} — $${t.price}/month. No order was placed.`));
+        assert.match(reveal, /Want early access\? Reply to the message that brought you here\./);
+        for (const re of BANNED) assert(!re.test(reveal));
+        await page.click('text=Back to the website');
+        await page.waitForURL(`${ORIGIN}/?p=${P}#pricing`);
+        await page.waitForFunction(() => document.activeElement?.id === 'pricing-title');
+        assert.deepEqual(page.errors, []);
+        await page.context().close();
+      });
+    }
+
+    await step('measurement: POST actions recorded, GETs never counted, no IP (D14.8, DR45)', async () => {
+      const before = events().filter((e) => e.event === 'continue_activated').length;
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/reserved/starter?p=${P}`); // direct reveal load, refresh, history restore
+      await page.reload();
+      await page.goto(`${ORIGIN}/reserve/pro?p=${P}`);
+      await page.goBack(); await page.goForward();
+      await page.context().close();
+      const all = events();
+      assert.equal(all.filter((e) => e.event === 'continue_activated').length, before, 'a GET was counted as Continue');
+      const cont = all.filter((e) => e.event === 'continue_activated');
+      assert.deepEqual(cont.map((e) => e.tier).sort(), ['business', 'pro', 'starter']);
+      assert(cont.every((e) => e.p === P && e.method === 'POST' && e.status === 303 && e.origin_status === 'same'));
+      assert.equal(all.filter((e) => e.event === 'reserve_activated').length, 6);
+      assert(all.some((e) => e.event === 'pricing_visible' && e.p === P));
+      assert(all.every((e) => !('ip' in e) && !JSON.stringify(e).includes('127.0.0.1')), 'IP address in log');
+      assert(all.every((e, i) => e.seq === i + 1 && e.experiment_id === 'qa-local' && e.measurement_version === '1'));
+    });
+
+    await step('rejections: unknown tier, cross-origin POST, malformed ids (DR44)', async () => {
+      const n = events().length;
+      let r = await fetch(`${ORIGIN}/reserve/gold?p=${P}`);
+      assert.equal(r.status, 404);
+      assert.match(await r.text(), /This page couldn’t open\. No order was placed\./);
+      r = await fetch(`${ORIGIN}/continue/gold?p=${P}`, { method: 'POST', redirect: 'manual' });
+      assert.equal(r.status, 404);
+      r = await fetch(`${ORIGIN}/continue/starter?p=${P}`, { method: 'POST', redirect: 'manual', headers: { Origin: 'https://evil.example' } });
+      assert.equal(r.status, 403);
+      r = await fetch(`${ORIGIN}/?p=${P}&p=other12345`);
+      assert.doesNotMatch(await r.text(), new RegExp(P));
+      const added = events().slice(n);
+      assert(!added.some((e) => e.event === 'continue_activated'));
+      assert(added.some((e) => e.p_status === 'duplicate' && e.p === null));
+    });
+
+    await step('without JavaScript: static demo and full checkout work (DR12, DR42)', async () => {
+      const page = await newPage(browser, { javaScriptEnabled: false });
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      assert(await page.locator('#scenario-budget').isVisible());
+      assert(await page.locator('#scenario-tool').isVisible());
+      assert(await page.locator('text=The interactive demo needs JavaScript.').isVisible());
+      assert(!(await page.locator('#reply').isVisible()));
+      assert(!(await page.locator('#generate').isVisible()));
+      await page.click('#reserve-business');
+      await page.waitForURL(`${ORIGIN}/reserve/business?p=${P}`);
+      await page.click('form button');
+      await page.waitForURL(`${ORIGIN}/reserved/business?p=${P}`);
+      assert.match(await page.locator('main').innerText(), /You chose Business — \$79\/month/);
+      await page.context().close();
+    });
+
+    await step('responsive: no horizontal scroll 320–1440; priced button in first mobile viewport (DR33, DR34)', async () => {
+      for (const [w, h] of [[320, 568], [360, 740], [375, 667], [390, 844], [430, 932], [768, 1024], [900, 900], [1024, 768], [1440, 900]]) {
+        const page = await newPage(browser, { viewport: { width: w, height: h } });
+        for (const url of [`/?p=${P}`, `/reserve/starter?p=${P}`, `/reserved/pro?p=${P}`]) {
+          await page.goto(ORIGIN + url);
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          assert(overflow <= 0, `${w}px ${url} scrolls sideways by ${overflow}px`);
+        }
+        await page.goto(`${ORIGIN}/?p=${P}`);
+        if (w <= 430) {
+          for (const sel of ['h1', '.lede', '.hero .button-primary']) assert(await inViewport(page, sel), `${w}x${h}: ${sel} below the fold`);
+          assert((await page.locator('.hero .button-primary').boundingBox()).height >= 44);
+          assert(await page.locator('#tier-starter .tier-disclosure').isVisible());
+          assert(await page.locator('.tier-overview').isVisible());
+        }
+        await page.context().close();
+      }
+    });
+
+    await step('dark theme follows the system and uses the dark logo (DR26)', async () => {
+      const page = await newPage(browser, { colorScheme: 'dark' });
+      await page.goto(`${ORIGIN}/reserve/pro?p=${P}`);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(18, 18, 19)');
+      assert.match(await page.evaluate(() => document.querySelector('.logo').currentSrc), /earsburning-dark\.svg$/);
+      await page.context().close();
+    });
+
+    await step('reduced motion: no transitions; no pulse anywhere (DR41)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      assert(await page.evaluate(() => [...document.querySelectorAll('*')].every((el) => {
+        const s = getComputedStyle(el);
+        return s.animationName === 'none' && s.transitionDuration.split(',').every((d) => parseFloat(d) === 0);
+      })));
+      await page.context().close();
+    });
+
+    await step('keyboard: skip link first, visible focus ring on actions', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.className), 'skip');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), 'See plans — from $19/month');
+      assert.notEqual(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'none');
+      await page.context().close();
+    });
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+
+  for (const r of results) console.log(r.join('  '));
+  const failed = results.filter((r) => r[0] === 'FAIL').length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed. Event log: ${LOG}`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

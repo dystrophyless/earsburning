@@ -1,0 +1,45 @@
+{
+  "_note": "Expected counts for events-sample.jsonl + register-sample.csv under the measurement freeze (landing-plan.md, measurement_version 1).",
+  "qualified_visits": 4,
+  "qualified_ids": [
+    "fA1xKq7Zr2LmT9wB3nC5dE",
+    "fB4yHs8Xp3NkR6vD1mF7gJ",
+    "fC9zJt2Wq5PlS8uG4hK1aL",
+    "fD6wLr3Vn7QjU2tH8kM5bN"
+  ],
+  "excluded": {
+    "automated_or_prefetch_only": [
+      "fE2vMp9Uk4RhW7sJ3lP6cQ"
+    ],
+    "qa": [
+      "qQ5uNo1Tj8SgX4rK9mR2dS"
+    ],
+    "unknown": [
+      "uU8tPn6Si3TfY1qL5nT9eV"
+    ],
+    "untagged_visits": 1
+  },
+  "pricing_exposure": {
+    "seen": 2,
+    "unknown": 2
+  },
+  "reserve_activated_ids": {
+    "starter": 2,
+    "pro": 2,
+    "business": 0
+  },
+  "starter_first": 1,
+  "any_tier": 2,
+  "unmatched_actions": 1,
+  "rejected_requests": 1,
+  "verdict": "fewer than 20 qualified visitors: counts only",
+  "cases": {
+    "A": "link preview then a real visit; Starter journey; double submit counts once -> Starter-first",
+    "B": "Pro then Starter -> any-tier 1, Starter-first 0",
+    "C": "visit without beacon; direct reveal load is not a Continue",
+    "D": "Continue on Starter after Reserve on Pro -> unmatched, reported separately",
+    "E": "prefetch only -> not a qualified visit",
+    "Q": "QA cohort -> excluded",
+    "U": "id not in register -> unknown"
+  }
+}

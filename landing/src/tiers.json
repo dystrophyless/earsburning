@@ -1,0 +1,17 @@
+{
+  "starter": {
+    "name": "Starter",
+    "price": 19,
+    "scope": ["One founder, one product", "Individual review"]
+  },
+  "pro": {
+    "name": "Pro",
+    "price": 39,
+    "scope": ["One team, one product", "Shared review queue, assignments and handoff history"]
+  },
+  "business": {
+    "name": "Business",
+    "price": 79,
+    "scope": ["Up to three products", "Separate product rules and queues, plus a cross-product report"]
+  }
+}
