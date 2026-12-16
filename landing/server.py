@@ -110,8 +110,12 @@ def ops(kind: str, **fields) -> bool:
     with _ops_lock:
         try:
             OPS_PATH.parent.mkdir(parents=True, exist_ok=True)
-            with OPS_PATH.open("a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+            with OPS_PATH.open("a+b") as fh:
+                # Start on a fresh line, so a torn earlier write never swallows this one.
+                size = fh.seek(0, os.SEEK_END)
+                fh.seek(max(size - 1, 0))
+                lead = b"\n" if size and fh.read(1) != b"\n" else b""
+                fh.write(lead + (line + "\n").encode("utf-8"))
                 fh.flush()
                 os.fsync(fh.fileno())
             stored = True
@@ -160,46 +164,64 @@ def unresolved_halt() -> dict | None:
     except OSError:
         return {"reason": "ops_log_unreadable"}
     pending = None
-    for raw in lines:
+    for number, raw in enumerate(lines, 1):
         try:
             row = json.loads(raw)
-        except ValueError:
+            kind = row.get("kind")
+        except (ValueError, AttributeError):
+            # A damaged line may have been a halt: stop until someone checks by hand.
+            pending = {"reason": "ops_log_malformed", "line": number}
             continue
-        if row.get("kind") == "measurement_halted" and "offset" in row:
-            pending = row
-        elif row.get("kind") == "log_repaired":
+        if kind == "measurement_halted":
+            pending = row if "offset" in row else {"reason": "ops_log_malformed", "line": number}
+        elif kind == "log_repaired":
             pending = None
     return pending
 
 
-def repair_log() -> bool:
+def _close_halt(**fields) -> bool:
+    if not ops("log_repaired", **fields):
+        print("The operations log could not record the repair; measurement stays halted.")
+        return False
+    halt_path().unlink(missing_ok=True)
+    return True
+
+
+def repair_log(checked: bool = False) -> bool:
     """Operator repair after a halt: remove the unconfirmed row and resume.
 
     Truncates the event log to the recorded offset only if every byte after it
     belongs to the attempted row (the whole row or a torn start of it). The
     marker is removed and `log_repaired` closes the halt in the operations log.
+    With `checked`, the operator states that the event log was inspected and
+    fixed by hand; the halt is closed without touching the event log.
     """
     info = unresolved_halt()
     if info is None:
         print("Nothing to repair: measurement is not halted.")
         return True
+    if checked:
+        if not _close_halt(manual=True, reason=info.get("reason"), seq=info.get("seq"), offset=info.get("offset")):
+            return False
+        print("Halt closed after a manual check. Measurement can resume.")
+        return True
     offset, record_line = info.get("offset"), info.get("record")
     data = LOG_PATH.read_bytes() if LOG_PATH.exists() else b""
     if not isinstance(offset, int) or not isinstance(record_line, str) or offset > len(data):
-        print("Cannot repair automatically: the halt record does not match the log. Check it by hand.")
+        print("Cannot repair automatically: the halt record does not match the log. Check the event log by hand, "
+              "then run `server.py --repair --checked`.")
         return False
     tail = data[offset:]
     if not (record_line + "\n").encode("utf-8").startswith(tail):
-        print("Cannot repair automatically: the bytes after the recorded offset are not the unconfirmed row.")
+        print("Cannot repair automatically: the bytes after the recorded offset are not the unconfirmed row. "
+              "Check the event log by hand, then run `server.py --repair --checked`.")
         return False
     with LOG_PATH.open("r+b") as fh:
         fh.truncate(offset)
         fh.flush()
         os.fsync(fh.fileno())
-    if not ops("log_repaired", seq=info.get("seq"), offset=offset, removed_bytes=len(tail)):
-        print("The log was repaired but the operations log could not record it; measurement stays halted.")
+    if not _close_halt(seq=info.get("seq"), offset=offset, removed_bytes=len(tail)):
         return False
-    halt_path().unlink(missing_ok=True)
     print(f"Repaired: removed {len(tail)} bytes (seq {info.get('seq')}). Measurement can resume.")
     return True
 
@@ -212,6 +234,7 @@ def init_log() -> None:
     if halt is not None:
         _compromised = True
         ops("measurement_still_halted", reason=halt.get("reason"), seq=halt.get("seq"), offset=halt.get("offset"))
+        return  # leave the event log untouched until an explicit repair checks it
     if not LOG_PATH.exists():
         return
     data = LOG_PATH.read_bytes()
@@ -580,8 +603,8 @@ class Server(ThreadingHTTPServer):
 
 
 def main() -> None:
-    if sys.argv[1:] == ["--repair"]:
-        sys.exit(0 if repair_log() else 1)
+    if sys.argv[1:2] == ["--repair"] and sys.argv[2:] in ([], ["--checked"]):
+        sys.exit(0 if repair_log(checked=sys.argv[2:] == ["--checked"]) else 1)
     if not (DIST / "index.html").is_file():
         sys.exit(f"Build missing: run `npm run build` in {ROOT} first.")
     init_log()
