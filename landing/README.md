@@ -67,11 +67,11 @@ One JSON object per line, appended in order:
 
 On start the server repairs a torn last line and checks that `seq` only increases. If the log is damaged, every logged page and action returns 503 until it is fixed.
 
-If a failed write cannot be rolled back, or the rollback cannot be synced, the row may still be on disk although its visitor saw an error. The server then halts measurement: it writes `events.jsonl.halted` next to the log (with the row's `seq` and byte offset) and keeps refusing after a restart. To resume, check the operations log and run `python landing/server.py --repair`: it removes exactly that one row and the marker, or refuses if anything else follows the offset. A halt inside the window makes the result technically compromised.
+If a failed write cannot be rolled back, or the rollback cannot be synced, the row may still be on disk although its visitor saw an error. The server then halts measurement. It keeps the halt in two places: a marker `events.jsonl.halted` next to the log and a `measurement_halted` line in the operations log, each with the row's `seq`, byte offset and exact content. If either survives, a restart stays halted. To resume, check the logs and run `python landing/server.py --repair`: it removes the unconfirmed row only if every byte after the offset belongs to that row (whole or torn), deletes the marker and writes `log_repaired`; otherwise it refuses and the log must be checked by hand. If neither record can be written, the server says so on stderr and must not be restarted before a manual check. A halt inside the window makes the result technically compromised.
 
 ### Operations log
 
-One JSON object per line: `experiment_id`, `ts`, `kind` and details. Kinds: `event_not_recorded` (with `reason`, `rolled_back`, `rollback_synced`, `seq`, `offset`, `event`, `tier`, `p`), `measurement_halted`, `halt_marker_failed`, `log_repaired`, `page_unavailable`, `server_error`, `server_error_unhandled`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`. The same lines go to stderr. Neither log contains an IP address; no cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
+One JSON object per line: `experiment_id`, `ts`, `kind` and details. Kinds: `event_not_recorded` (with `reason`, `rolled_back`, `rollback_synced`, `seq`, `offset`, `event`, `tier`, `p`), `measurement_halted`, `measurement_still_halted`, `halt_marker_failed`, `log_repaired`, `page_unavailable`, `server_error`, `server_error_unhandled`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`. The same lines go to stderr. Neither log contains an IP address; no cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
 
 ## Checks
 
@@ -81,7 +81,7 @@ From the repository root, after `npm run build`, with Playwright 1.65 and its Ch
 PLAYWRIGHT_PATH=/absolute/path/to/node_modules/playwright node scripts/check-landing.cjs
 ```
 
-Server contracts and fault injection (failed and unrecoverable writes, halts that survive a restart and their repair, unrecorded visits, torn log, strict origin policy, id syntax, missing pages and the emergency error page, errors without addresses, unknown methods):
+Server contracts and fault injection (failed and unrecoverable writes, halts that survive a restart with or without the marker, repair that refuses foreign bytes, unrecorded visits, torn log, strict origin policy, id syntax, missing pages and the emergency and 500 error pages keeping the id, errors without addresses, unknown methods):
 
 ```sh
 python -m unittest landing.test_server -v
