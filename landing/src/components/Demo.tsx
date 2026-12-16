@@ -41,6 +41,7 @@ export function Demo() {
   const field = useRef<HTMLTextAreaElement>(null);
   const generateButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<"generate" | "field" | null>(null);
 
   const empty = text.trim() === "";
   const isPrepared = text === PREPARED_EXAMPLE;
@@ -54,7 +55,24 @@ export function Demo() {
   }, [text]);
 
   useEffect(() => {
-    if (replaceOpen) keepButton.current?.focus();
+    const regrow = () => {
+      const el = field.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.max(el.scrollHeight + 2, 112)}px`;
+    };
+    window.addEventListener("resize", regrow);
+    return () => window.removeEventListener("resize", regrow);
+  }, []);
+
+  // Focus moves only after the buttons are re-enabled by the next render.
+  useEffect(() => {
+    if (replaceOpen) {
+      keepButton.current?.focus();
+    } else if (returnFocus.current) {
+      (returnFocus.current === "generate" ? generateButton.current : field.current)?.focus();
+      returnFocus.current = null;
+    }
   }, [replaceOpen]);
 
   // Marks the demo as interactive once hydration has attached handlers.
@@ -76,19 +94,22 @@ export function Demo() {
   function onGenerate() {
     if (empty) insertExample();
     else if (isPrepared) announceComposer("The prepared example is already in the field.");
-    else setReplaceOpen(true);
+    else {
+      setPosted(false);
+      setReplaceOpen(true);
+    }
   }
 
   function keepText() {
+    returnFocus.current = "generate";
     setReplaceOpen(false);
-    generateButton.current?.focus();
     announceComposer("Your text was kept.");
   }
 
   function replaceText() {
+    returnFocus.current = "field";
     setReplaceOpen(false);
     insertExample();
-    field.current?.focus();
   }
 
   function onReplaceKey(event: KeyboardEvent) {
@@ -127,9 +148,24 @@ export function Demo() {
             </label>
           </div>
         </fieldset>
+        <p className="outcome-summary js-only" id="outcome-summary">
+          <span className="outcome-label">Simulated day 4:</span>{" "}
+          {scenario === "budget" ? (
+            <>
+              <span className="badge badge-warm"><span className="dot" aria-hidden="true" />Still active</span>{" "}
+              <span className="badge-fact">new reply on day 3 · brought back once</span>
+            </>
+          ) : (
+            <>
+              <span className="badge badge-closed"><span className="dot" aria-hidden="true" />Closed</span>{" "}
+              <span className="badge-fact">buyer chose a tool on day 2 · kept closed</span>
+            </>
+          )}
+        </p>
       </div>
 
       <div className="card demo-card">
+        <p className="nojs-only nojs-banner">The interactive demo needs JavaScript. Both simulated outcomes are shown below.</p>
         <section className="evidence" aria-labelledby="evidence-title">
           <h4 id="evidence-title" className="group-label">At the time of the post</h4>
           <ul className="requirements">
@@ -152,6 +188,10 @@ export function Demo() {
               <span className="req-result req-unknown">Unknown</span>
             </li>
           </ul>
+          <p className="example-note">
+            Post Bridge is an example scheduling product from public historical posts, not a customer or partner. Its prices are
+            shown as published at the time.
+          </p>
         </section>
 
         <section className="post" aria-labelledby="post-label">
@@ -170,36 +210,29 @@ export function Demo() {
               Open the original post on Reddit
             </a>
           </p>
-          <p className="example-note">
-            Post Bridge is an example scheduling product from public historical posts, not a customer or partner. Its prices are
-            shown as published at the time.
-          </p>
         </section>
 
         <section className="replay" aria-labelledby="replay-title">
           <h4 id="replay-title" className="h3">See what changed since you last looked.</h4>
           <p className="replay-note">
-            Days 2–4 are simulated from{" "}
-            <a className="text-link" href={LINKS.replay} aria-label="Simulated from replay rows 1 and 2 in our research notes">
-              replay rows 1–2
-            </a>
-            . Nobody took these actions.
+            Days 2–4 are simulated. Nobody took these actions.{" "}
+            <a className="text-link" href={LINKS.replay}>See the two example scenarios</a>.
           </p>
 
           <ScenarioPanel id="budget" active={scenario === "budget"} title="If the budget is confirmed">
             <ol className="timeline">
               <li><span className="day">Day 2</span> The buyer is still choosing.</li>
-              <li><span className="day">Day 3</span> The buyer confirms modest volume and accepts $39 a month.</li>
+              <li><span className="day">Day 3</span> The buyer confirms a modest posting volume and says Post Bridge is within budget.</li>
             </ol>
             <div className="result">
-              <p className="result-day"><span className="day">Day 4</span> The same link comes back.</p>
+              <p className="result-day"><span className="day">Day 4</span> The same link appears again.</p>
               <p className="badges">
                 <span className="badge badge-warm"><span className="dot" aria-hidden="true" />Still active</span>
                 <span className="badge-fact">new reply on day 3</span>
                 <span className="badge badge-info">Changed since you last looked</span>
               </p>
               <p className="decision">Bring back once for review</p>
-              <p className="reason">Both unknowns are answered: the budget fits the $39 plan and the volume is modest. The buyer hasn’t chosen yet.</p>
+              <p className="reason">The buyer confirmed their budget and posting volume. They’re still choosing, so Discover brings this conversation back once.</p>
             </div>
           </ScenarioPanel>
 
@@ -209,13 +242,13 @@ export function Demo() {
               <li><span className="day">Day 3</span> The same request is reposted.</li>
             </ol>
             <div className="result">
-              <p className="result-day"><span className="day">Day 4</span> The same link comes back.</p>
+              <p className="result-day"><span className="day">Day 4</span> The same link appears again.</p>
               <p className="badges">
                 <span className="badge badge-closed"><span className="dot" aria-hidden="true" />Closed</span>
                 <span className="badge-fact">buyer chose a tool on day 2</span>
               </p>
               <p className="decision">Close quietly</p>
-              <p className="reason">The repost adds nothing new after the choice, so it doesn’t come back.</p>
+              <p className="reason">The buyer already chose another tool. The repost adds nothing new, so Discover keeps this conversation closed.</p>
             </div>
           </ScenarioPanel>
           <p className="visually-hidden" aria-live="polite">{scenarioStatus}</p>
@@ -223,15 +256,14 @@ export function Demo() {
 
         <section className="composer" aria-label="Reply composer">
           <div className="nojs-only prepared-static">
-            <p className="group-label">Prepared example</p>
+            <p className="group-label">Prepared example · at the time of the post</p>
             <p className="post-text">{PREPARED_EXAMPLE}</p>
-            <p className="nojs-note">The interactive demo needs JavaScript.</p>
           </div>
 
           <div className="js-only">
             <div className="composer-top">
               <label htmlFor="reply">Posting as u/your-account (demo)</label>
-              <span className="badge badge-neutral" id="prepared-mark" hidden={!isPrepared}>Prepared example</span>
+              <span className="badge badge-neutral" id="prepared-mark" hidden={!isPrepared}>Prepared example · at the time of the post</span>
             </div>
             <textarea
               id="reply"
@@ -243,7 +275,7 @@ export function Demo() {
                 setText(e.target.value);
                 setPosted(false);
               }}
-              aria-describedby="reply-hint reply-count draft-note"
+              aria-describedby={empty ? "reply-hint reply-count draft-note" : "reply-count draft-note"}
             />
             <div className="composer-meta">
               <span id="reply-hint" className={empty ? "hint" : "hint is-invisible"}>Write or generate a reply first.</span>
@@ -267,10 +299,10 @@ export function Demo() {
 
       <div className="tray-foot">
         <div className="foot-actions js-only">
-          <button type="button" className="button button-secondary" id="generate" ref={generateButton} onClick={onGenerate}>
+          <button type="button" className="button button-secondary" id="generate" ref={generateButton} onClick={onGenerate} disabled={replaceOpen}>
             Generate reply
           </button>
-          <button type="button" className="button button-primary" id="post" disabled={empty} aria-describedby="reply-hint" onClick={onPost}>
+          <button type="button" className="button button-primary" id="post" disabled={empty || replaceOpen} aria-describedby={empty ? "reply-hint" : undefined} onClick={onPost}>
             Post reply
           </button>
         </div>
