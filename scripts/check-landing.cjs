@@ -222,13 +222,32 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       });
     }
 
-    await step('personal id reaches React (data-p) so a client re-render keeps it', async () => {
+    await step('hydration recovery keeps the personal id through Reserve, Continue and reveal', async () => {
+      const PH = 'Qa_hydration_recovery1';
       const page = await newPage(browser);
-      await page.goto(`${ORIGIN}/?p=${P}`);
+      // Force a recoverable mismatch: extra text in the hero heading makes React
+      // discard the server markup and render the root on the client. The server's
+      // ?p= on the forms is stripped too, so only data-p can supply the id.
+      await page.route(`${ORIGIN}/?p=${PH}`, async (route) => {
+        const response = await route.fetch();
+        let body = await response.text();
+        assert.match(body, new RegExp(`data-p="${PH}"`));
+        body = body.replace(/(<h1[^>]*>)/, '$1SERVER-ONLY ').split(`?p=${PH}`).join('');
+        await route.fulfill({ response, body });
+      });
+      await page.goto(`${ORIGIN}/?p=${PH}`);
       await page.ready();
-      assert.equal(await page.evaluate(() => document.getElementById('root').dataset.p), P);
+      assert.doesNotMatch(await page.locator('h1').first().textContent(), /SERVER-ONLY/, 'client render did not happen');
       const actions = await page.locator('form').evaluateAll((fs) => fs.map((f) => f.getAttribute('action')));
-      assert.deepEqual(actions, ['starter', 'pro', 'business'].map((s) => `/reserve/${s}?p=${P}`));
+      assert.deepEqual(actions, ['starter', 'pro', 'business'].map((s) => `/reserve/${s}?p=${PH}`));
+      await page.click('#reserve-starter');
+      await page.waitForURL(`${ORIGIN}/reserve/starter?p=${PH}`);
+      await page.getByRole('button', { name: /Continue with Starter/ }).click();
+      await page.waitForURL(`${ORIGIN}/reserved/starter?p=${PH}`);
+      assert.equal(await page.getByRole('link', { name: 'Back to the website' }).getAttribute('href'), `/?p=${PH}#pricing`);
+      const mine = events().filter((e) => e.p === PH).map((e) => e.event);
+      assert.deepEqual(mine.filter((e) => e !== 'pricing_visible'),
+        ['landing_requested', 'reserve_activated', 'summary_requested', 'continue_activated', 'reveal_requested']);
       await page.context().close();
     });
 
@@ -296,7 +315,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await page.context().close();
       const all = events();
       assert.equal(all.filter((e) => e.event === 'continue_activated').length, before, 'a GET was counted as Continue');
-      const cont = all.filter((e) => e.event === 'continue_activated');
+      const cont = all.filter((e) => e.event === 'continue_activated' && e.p === P);
       assert.deepEqual(cont.map((e) => e.tier).sort(), ['business', 'pro', 'starter']);
       assert(cont.every((e) => e.p === P && e.method === 'POST' && e.status === 303 && e.origin_status === 'same'));
       assert(all.filter((e) => e.event === 'reserve_activated').length >= 6);
