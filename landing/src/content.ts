@@ -13,6 +13,11 @@ export const TIER_SLUGS = Object.keys(TIERS) as TierSlug[];
 
 export const priceLabel = (tier: Tier) => `$${tier.price}/month`;
 
+// Personal link id, syntax as checked by landing/server.py (P_PATTERN).
+export const PARTICIPANT_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+export const withParticipant = (path: string, participant?: string) =>
+  participant ? `${path}?p=${encodeURIComponent(participant)}` : path;
+
 export const DISCLOSURE = "Early access is planned. Nothing is charged.";
 
 export const LINKS = {

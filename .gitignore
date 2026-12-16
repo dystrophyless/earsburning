@@ -12,3 +12,4 @@
 landing/node_modules/
 landing/dist/
 landing/dist-ssr/
+__pycache__/

@@ -7,7 +7,8 @@ The English landing page for EarsBurning Discover with a two-step fake checkout 
 - `src/` — React and TypeScript. `pages/Landing.tsx` (hero, demo, plans, planned modules, FAQ), `components/Demo.tsx` (historical example, simulated replay, reply composer), `pages/Checkout.tsx` (order summary, reveal, error).
 - `src/tiers.json` — the one tier table (name, proposed price, scope). The React build and the server both read it.
 - `npm run build` type-checks, builds the client bundle with Vite and prerenders every page to static HTML in `dist/`: `index.html`, `reserve/<tier>.html`, `reserved/<tier>.html` and `error.html`. Without JavaScript the page still shows both simulated histories, the prepared example and the full checkout.
-- `server.py` — zero-dependency Python 3 server. It serves `dist/`, adds the personal `?p=<id>` to every internal link and form, and accepts the two measured actions as native form posts.
+- `server.py` — zero-dependency Python 3 server. It serves `dist/`, adds the personal `?p=<id>` to every internal link and form (and passes it to React as `data-p`), and accepts the two measured actions as native form posts.
+- `make_ids.py` — prints personal link ids for the private recruitment register (`python make_ids.py 30 founder`).
 - `public/` — Inter (self-hosted variable WOFF2, Latin and Latin Extended, [OFL](public/fonts/inter-LICENSE.txt), from Fontsource 5.3.2) and the logo and favicon copied from [`brand/`](../brand).
 
 ## Preview locally
@@ -20,9 +21,17 @@ npm run build
 python server.py
 ```
 
-Open [the local page](http://127.0.0.1:4173/?p=LocalPreview01). Events go to `../.landing-data/events.jsonl` unless `EB_LOG` names another file. Stop with Ctrl+C. Settings: `EB_HOST` (default `127.0.0.1`), `EB_PORT` (`4173`), `EB_LOG`, `EB_EXPERIMENT` (`d14-discover-smoke`), `EB_DIST` (`./dist`).
+Open [the local page](http://127.0.0.1:4173/?p=LocalPreview01). Events go to `../.landing-data/events.jsonl` and technical failures to `../.landing-data/events-ops.jsonl`. Stop with Ctrl+C.
 
-Opening `dist/index.html` from the file system shows the page and the demo, but the checkout needs the server.
+| Setting | Default | Meaning |
+|---|---|---|
+| `EB_HOST`, `EB_PORT` | `127.0.0.1`, `4173` | listen address; keep it on localhost behind the HTTPS proxy |
+| `EB_PUBLIC_ORIGIN` | empty | the public origin, for example `https://earsburning.app`; posts must come from it. Empty means `http://` plus the request's host (local preview only) |
+| `EB_LOG`, `EB_OPS_LOG` | see above | event log and operations log |
+| `EB_EXPERIMENT` | `d14-discover-smoke` | `experiment_id` written on every row |
+| `EB_DIST` | `./dist` | build to serve |
+
+The server is the only supported preview: the pages use root-relative paths, so opening the files directly does not work.
 
 ## Routes
 
@@ -36,7 +45,7 @@ Opening `dist/index.html` from the file system shows the page and the demo, but 
 | `POST /event/pricing-visible?p=<id>` | 204 | `pricing_visible` (diagnostic) |
 | unknown tier or path | 404 "This page couldn’t open. No order was placed." | `not_found` or `rejected` |
 
-`<tier>` is `starter`, `pro` or `business`. A measured action is written to disk before the redirect; if the write fails the visitor sees the error page and nothing is counted. Cross-origin posts are refused.
+`<tier>` is `starter`, `pro` or `business`. A measured action is written and synced to disk before the redirect. If the write fails it is rolled back, the visitor sees the error page, and the failure goes to the operations log. Posts are accepted only with an `Origin` equal to `EB_PUBLIC_ORIGIN` (scheme, host and port) or without an `Origin`; `Origin: null` and other origins get 403. Other methods get 405 with an `Allow` header.
 
 ## Event log schema (`measurement_version` 1)
 
@@ -53,10 +62,14 @@ One JSON object per line, appended in order:
 | `p`, `p_status` | personal id if valid, else null; `valid`, `missing`, `invalid` or `duplicate` |
 | `ua`, `automated_ua`, `prefetch` | user agent (first 300 characters), match against the frozen automated-agent pattern, browser prefetch header |
 | `internal_referrer` | the request came from another page of this site |
-| `origin_status` | posts only: `same`, `absent` or `null` |
-| `reason` | rejections only |
+| `origin_status` | every post: `same`, `absent`, `null` or `cross` |
+| `reason` | rejections only: `body_size`, `origin_null`, `origin_cross`, `unknown_action` |
 
-No IP address, cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
+On start the server repairs a torn last line and checks that `seq` only increases. If the log is damaged, or a failed write cannot be rolled back, measured actions are refused until the log is fixed.
+
+### Operations log
+
+One JSON object per line: `experiment_id`, `ts`, `kind` and details. Kinds: `event_not_recorded` (with `reason`, `rolled_back`, `rollback_synced`, `event`, `tier`, `p`), `page_unavailable`, `server_error`, `server_error_unhandled`, `log_tail_repaired`, `log_invalid_line`, `log_sequence_error`. The same lines go to stderr. Neither log contains an IP address; no cookie or browser storage is used. The counting rules are frozen in the landing plan under **Measurement freeze**. [`fixtures/`](fixtures) holds a synthetic log, a sample register and the counts a correct report must produce.
 
 ## Checks
 
@@ -66,4 +79,10 @@ From the repository root, after `npm run build`, with Playwright 1.65 and its Ch
 PLAYWRIGHT_PATH=/absolute/path/to/node_modules/playwright node scripts/check-landing.cjs
 ```
 
-The script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording, equal tiers, the composer states, the keyboard replay, all three checkout journeys with focus and return, that only posts count as actions, rejections, the no-JavaScript page and checkout, widths from 320 to 1440 px, dark theme, reduced motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
+Server contracts and fault injection (failed and unrecoverable writes, torn log, origin policy, id syntax, missing pages, errors without addresses, unknown methods):
+
+```sh
+python -m unittest landing.test_server -v
+```
+
+The browser script starts `server.py` on a random loopback port with a temporary log and blocks any request that leaves that origin. It checks headers, the first viewport at 1440×900, banned and confirmation wording (including closed FAQ answers and checkout pages), frozen prices, equal tiers, the composer states, a browser-restored draft, the keyboard replay, in-page focus, all three checkout journeys with focus and return, the personal id after hydration, that only posts count as actions, rejections, no cookies or storage, the no-JavaScript page and all three checkouts, a late or missing script, widths from 320 to 1440 px and 200% text, both themes, motion and the skip link. It cannot check physical devices, screen-reader speech, the hosted HTTPS setup or anyone's willingness to pay.
