@@ -95,6 +95,43 @@ class LogTests(unittest.TestCase):
         self.assertIn("measurement_halted", kinds)
         self.assertEqual(json.loads(server.halt_path().read_text(encoding="utf-8"))["reason"], "rollback_not_synced")
 
+    def test_halt_survives_restart_without_marker(self) -> None:
+        real_open = Path.open
+
+        def broken_open(path, mode="r", *a, **k):  # rollback and marker creation both fail
+            if mode == "r+b" or path.name.endswith(".halted"):
+                raise OSError("read-only")
+            return real_open(path, mode, *a, **k)
+
+        fsync = [OSError("disk")] + [None] * 20  # only the event write fails
+        with mock.patch.object(server.os, "fsync", side_effect=fsync), \
+                mock.patch.object(Path, "open", broken_open), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        self.assertFalse(server.halt_path().exists())
+        self.assertEqual([r["event"] for r in self.lines(server.LOG_PATH)], ["continue_activated"])
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+            self.assertTrue(server._compromised)
+            self.assertFalse(server.record({"event": "reserve_activated", "tier": "pro", "p": P}))
+        with redirect_stderr(io.StringIO()), mock.patch("builtins.print"):
+            self.assertTrue(server.repair_log())
+            server.init_log()
+        self.assertFalse(server._compromised)
+        self.assertEqual(self.lines(server.LOG_PATH), [])
+
+    def test_repair_refuses_unrelated_torn_data(self) -> None:
+        self.assertTrue(server.record({"event": "landing_requested", "p": P}))
+        fsync = [OSError("disk"), OSError("disk")] + [None] * 20
+        with mock.patch.object(server.os, "fsync", side_effect=fsync), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        with server.LOG_PATH.open("ab") as fh:
+            fh.write(b'{"seq":99,"event":"contin')
+        size = server.LOG_PATH.stat().st_size
+        with mock.patch("builtins.print"):
+            self.assertFalse(server.repair_log())
+        self.assertEqual(server.LOG_PATH.stat().st_size, size)
+        self.assertTrue(server.halt_path().exists())
+
     def test_repair_refuses_unexpected_rows(self) -> None:
         server.record({"event": "landing_requested"})
         server.halt_path().write_text('{"seq": 9, "offset": 0}', encoding="utf-8")
@@ -233,6 +270,10 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(res.getheader("Referrer-Policy"), "same-origin")
         self.assertNotIn("127.0.0.1", err.getvalue())
         self.assertIn("server_error", err.getvalue())
+        with mock.patch.object(server, "dist_page", side_effect=RuntimeError("boom")), redirect_stderr(io.StringIO()):
+            res, body = self.request("GET", f"/reserved/pro?p={P}")
+        self.assertEqual(res.status, 500)
+        self.assertIn(f'href="/?p={P}#pricing"'.encode(), body)
 
     def test_unknown_methods_get_405_with_headers(self) -> None:
         for method, path, allow in (("PUT", "/continue/starter", "POST"), ("DELETE", "/", "GET, HEAD"),

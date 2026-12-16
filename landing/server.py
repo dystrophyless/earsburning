@@ -99,10 +99,14 @@ def halt_path() -> Path:
     return LOG_PATH.with_name(LOG_PATH.name + ".halted")
 
 
-def ops(kind: str, **fields) -> None:
-    """Record a technical failure. Never raises and never includes addresses."""
+def ops(kind: str, **fields) -> bool:
+    """Record a technical failure. Never raises and never includes addresses.
+
+    Returns whether the line reached the operations log on disk.
+    """
     line = json.dumps({"experiment_id": EXPERIMENT_ID, "ts": _now(), "kind": kind, **fields},
                       ensure_ascii=False, separators=(",", ":"))
+    stored = False
     with _ops_lock:
         try:
             OPS_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -110,60 +114,93 @@ def ops(kind: str, **fields) -> None:
                 fh.write(line + "\n")
                 fh.flush()
                 os.fsync(fh.fileno())
+            stored = True
         except OSError:
             pass
     try:
         print(line, file=sys.stderr)
     except OSError:
         pass
+    return stored
 
 
-def _halt(reason: str, seq: int, offset: int | None) -> None:
-    """Stop measurement durably: the log may hold a row whose visitor saw an error."""
+def _halt(reason: str, seq: int, offset: int | None, record_line: str) -> None:
+    """Stop measurement durably: the log may hold a row whose visitor saw an error.
+
+    The halt is kept in two places, the marker file and the operations log, so
+    losing either one still keeps measurement stopped after a restart.
+    """
     global _compromised
     _compromised = True
-    marker = json.dumps({"ts": _now(), "reason": reason, "seq": seq, "offset": offset})
+    info = {"reason": reason, "seq": seq, "offset": offset, "record": record_line}
+    marker_ok = True
     try:
         with halt_path().open("w", encoding="utf-8") as fh:
-            fh.write(marker + "\n")
+            fh.write(json.dumps({"ts": _now(), **info}, ensure_ascii=False) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
     except OSError as exc:
+        marker_ok = False
         ops("halt_marker_failed", error=type(exc).__name__, seq=seq, offset=offset)
-    ops("measurement_halted", reason=reason, seq=seq, offset=offset)
+    if not ops("measurement_halted", **info) and not marker_ok:
+        print("CRITICAL: measurement halted but neither the halt marker nor the operations log could be "
+              "written. Do not restart the server before checking the event log by hand.", file=sys.stderr)
+
+
+def unresolved_halt() -> dict | None:
+    """The halt still waiting for repair: from the marker, else from the operations log."""
+    marker = halt_path()
+    if marker.exists():
+        try:
+            return json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"reason": "halt_marker_unreadable"}
+    try:
+        lines = OPS_PATH.read_text(encoding="utf-8").splitlines() if OPS_PATH.exists() else []
+    except OSError:
+        return {"reason": "ops_log_unreadable"}
+    pending = None
+    for raw in lines:
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            continue
+        if row.get("kind") == "measurement_halted" and "offset" in row:
+            pending = row
+        elif row.get("kind") == "log_repaired":
+            pending = None
+    return pending
 
 
 def repair_log() -> bool:
     """Operator repair after a halt: remove the unconfirmed row and resume.
 
-    Truncates the event log to the recorded offset only if what follows it is
-    exactly the one unconfirmed row (its `seq`), then deletes the marker.
+    Truncates the event log to the recorded offset only if every byte after it
+    belongs to the attempted row (the whole row or a torn start of it). The
+    marker is removed and `log_repaired` closes the halt in the operations log.
     """
-    marker = halt_path()
-    if not marker.exists():
+    info = unresolved_halt()
+    if info is None:
         print("Nothing to repair: measurement is not halted.")
         return True
-    info = json.loads(marker.read_text(encoding="utf-8"))
-    offset, seq = info.get("offset"), info.get("seq")
+    offset, record_line = info.get("offset"), info.get("record")
     data = LOG_PATH.read_bytes() if LOG_PATH.exists() else b""
-    if offset is None or offset > len(data):
-        print("Cannot repair automatically: the recorded offset does not match the log.")
+    if not isinstance(offset, int) or not isinstance(record_line, str) or offset > len(data):
+        print("Cannot repair automatically: the halt record does not match the log. Check it by hand.")
         return False
-    tail = data[offset:].splitlines()
-    try:
-        ok = len(tail) == 0 or (len(tail) == 1 and json.loads(tail[0]).get("seq") == seq)
-    except ValueError:
-        ok = len(tail) == 1 and not data.endswith(b"\n")  # a torn copy of that row
-    if not ok:
-        print("Cannot repair automatically: unexpected rows after the recorded offset.")
+    tail = data[offset:]
+    if not (record_line + "\n").encode("utf-8").startswith(tail):
+        print("Cannot repair automatically: the bytes after the recorded offset are not the unconfirmed row.")
         return False
     with LOG_PATH.open("r+b") as fh:
         fh.truncate(offset)
         fh.flush()
         os.fsync(fh.fileno())
-    marker.unlink()
-    ops("log_repaired", seq=seq, offset=offset, removed_bytes=len(data) - offset)
-    print(f"Repaired: removed {len(data) - offset} bytes (seq {seq}). Measurement can resume.")
+    if not ops("log_repaired", seq=info.get("seq"), offset=offset, removed_bytes=len(tail)):
+        print("The log was repaired but the operations log could not record it; measurement stays halted.")
+        return False
+    halt_path().unlink(missing_ok=True)
+    print(f"Repaired: removed {len(tail)} bytes (seq {info.get('seq')}). Measurement can resume.")
     return True
 
 
@@ -171,9 +208,10 @@ def init_log() -> None:
     """Repair a torn last line, validate the log and continue its sequence."""
     global _seq, _compromised
     _seq, _compromised = 0, False
-    if halt_path().exists():
+    halt = unresolved_halt()
+    if halt is not None:
         _compromised = True
-        ops("measurement_halted", reason="halt_marker_present")
+        ops("measurement_still_halted", reason=halt.get("reason"), seq=halt.get("seq"), offset=halt.get("offset"))
     if not LOG_PATH.exists():
         return
     data = LOG_PATH.read_bytes()
@@ -236,7 +274,8 @@ def record(event: dict) -> bool:
                 seq=seq, offset=offset, event=event.get("event"), tier=event.get("tier"), p=event.get("p"))
             if not (recovered and synced):
                 # The row may still be on disk (now or after a crash): stop until repaired.
-                _halt("rollback_failed" if not recovered else "rollback_not_synced", seq, offset)
+                _halt("rollback_failed" if not recovered else "rollback_not_synced", seq, offset,
+                      data.decode("utf-8").rstrip("\n"))
             return False
         _seq = seq
         return True
@@ -425,7 +464,11 @@ class Handler(BaseHTTPRequestHandler):
             ops("server_error", method=self.command, path=self._path()[:200], error=type(exc).__name__)
             self.close_connection = True
             try:
-                self._error_page(HTTPStatus.INTERNAL_SERVER_ERROR, None)
+                p = self._parse_p()[0]
+            except Exception:  # noqa: BLE001  (an unparsable request keeps no id)
+                p = None
+            try:
+                self._error_page(HTTPStatus.INTERNAL_SERVER_ERROR, p)
             except Exception:  # noqa: BLE001
                 pass
 
