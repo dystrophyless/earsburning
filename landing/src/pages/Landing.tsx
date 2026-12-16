@@ -1,12 +1,20 @@
 import type { MouseEvent } from "react";
 import { Demo } from "../components/Demo";
 import { SiteHeader } from "../components/Logo";
-import { DISCLOSURE, LINKS, TIERS, TIER_SLUGS, priceLabel } from "../content";
+import { DISCLOSURE, LINKS, TIERS, TIER_SLUGS, priceLabel, withParticipant } from "../content";
 
-// Move focus to the destination heading after an in-page jump (DR38).
+// In-page jumps move focus to the destination heading (DR38). The browser's
+// own fragment navigation would reset focus, so the jump is done here.
 function focusAfterJump(event: MouseEvent<HTMLAnchorElement>) {
-  const id = event.currentTarget.dataset.focusTarget;
-  if (id) document.getElementById(id)?.focus({ preventScroll: true });
+  const link = event.currentTarget;
+  const heading = link.dataset.focusTarget ? document.getElementById(link.dataset.focusTarget) : null;
+  const section = document.getElementById(link.hash.slice(1));
+  if (!heading || !section) return;
+  event.preventDefault();
+  window.history.pushState(null, "", link.hash);
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  section.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  heading.focus({ preventScroll: true });
 }
 
 function SeePlans() {
@@ -17,7 +25,7 @@ function SeePlans() {
   );
 }
 
-function Pricing() {
+function Pricing({ participant }: { participant?: string }) {
   return (
     <section id="pricing" className="section pricing" aria-labelledby="pricing-title">
       <div className="section-intro">
@@ -57,7 +65,7 @@ function Pricing() {
               </div>
               <div className="tray-foot tier-foot">
                 {/* Native POST: the intentional action that is measured (DR42, DR45). */}
-                <form method="post" action={`/reserve/${slug}`}>
+                <form method="post" action={withParticipant(`/reserve/${slug}`, participant)}>
                   <button
                     type="submit"
                     className="button button-primary button-block"
@@ -82,7 +90,9 @@ function Pricing() {
   );
 }
 
-export function Landing() {
+// `participant` comes from the server (data-p on #root), so a client re-render
+// builds the same form actions as the server and never drops the id.
+export function Landing({ participant }: { participant?: string }) {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
@@ -115,7 +125,7 @@ export function Landing() {
           </p>
         </section>
 
-        <Pricing />
+        <Pricing participant={participant} />
 
         <section id="monitor" className="section planned" aria-labelledby="monitor-title">
           <div className="section-intro">

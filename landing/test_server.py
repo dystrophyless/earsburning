@@ -1,0 +1,186 @@
+"""Fault-injection and contract tests for landing/server.py (#31).
+
+Run from the repository root after `npm run build` in landing/:
+    python -m unittest landing/test_server.py -v
+"""
+
+from __future__ import annotations
+
+import http.client
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import server  # noqa: E402
+
+P = "Qa7f3c9e2b1d4a6058Zz01"
+
+
+class LogTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        server.LOG_PATH = self.dir / "events.jsonl"
+        server.OPS_PATH = self.dir / "events-ops.jsonl"
+        server.init_log()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def lines(self, path: Path) -> list[dict]:
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def test_failed_fsync_is_rolled_back_and_reported(self) -> None:
+        self.assertTrue(server.record({"event": "landing_requested", "p": P}))
+        with mock.patch.object(server.os, "fsync", side_effect=OSError("disk")), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "starter", "p": P}))
+        self.assertTrue(server.record({"event": "landing_requested", "p": P}))
+        rows = self.lines(server.LOG_PATH)
+        self.assertEqual([r["event"] for r in rows], ["landing_requested", "landing_requested"])
+        self.assertEqual([r["seq"] for r in rows], [1, 2])
+        ops = self.lines(server.OPS_PATH)
+        self.assertEqual(ops[0]["kind"], "event_not_recorded")
+        self.assertTrue(ops[0]["rolled_back"])
+        self.assertEqual(ops[0]["event"], "continue_activated")
+
+    def test_unrecoverable_write_halts_measurement(self) -> None:
+        real_open = Path.open
+
+        def broken_open(self, mode="r", *a, **k):  # append works, rollback (truncate) fails
+            if mode == "r+b":
+                raise OSError("read-only")
+            return real_open(self, mode, *a, **k)
+
+        with mock.patch.object(server.os, "fsync", side_effect=OSError("disk")), \
+                mock.patch.object(Path, "open", broken_open), redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "pro", "p": P}))
+        with redirect_stderr(io.StringIO()):
+            self.assertFalse(server.record({"event": "continue_activated", "tier": "pro", "p": P}))
+        self.assertEqual(self.lines(server.OPS_PATH)[-1]["reason"], "log_compromised")
+
+    def test_restart_repairs_torn_tail_and_continues_sequence(self) -> None:
+        server.record({"event": "landing_requested"})
+        server.record({"event": "landing_requested"})
+        with server.LOG_PATH.open("ab") as fh:
+            fh.write(b'{"seq":3,"event":"contin')
+        with redirect_stderr(io.StringIO()):
+            server.init_log()
+        self.assertFalse(server._compromised)
+        server.record({"event": "landing_requested"})
+        self.assertEqual([r["seq"] for r in self.lines(server.LOG_PATH)], [1, 2, 3])
+        self.assertEqual(self.lines(server.OPS_PATH)[0]["kind"], "log_tail_repaired")
+
+
+class HttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not (server.DIST / "index.html").is_file():
+            raise unittest.SkipTest("run `npm run build` in landing/ first")
+
+    def setUp(self) -> None:
+        self.dir = Path(tempfile.mkdtemp())
+        server.LOG_PATH = self.dir / "events.jsonl"
+        server.OPS_PATH = self.dir / "events-ops.jsonl"
+        server.PUBLIC_ORIGIN = ""
+        server.init_log()
+        self.httpd = server.Server(("127.0.0.1", 0), server.Handler)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        server.DIST = server.ROOT / "dist"
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def request(self, method: str, path: str, headers: dict | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request(method, path, headers={"User-Agent": "Mozilla/5.0 test", **(headers or {})})
+        res = conn.getresponse()
+        body = res.read()
+        conn.close()
+        return res, body
+
+    def events(self) -> list[dict]:
+        return [json.loads(x) for x in server.LOG_PATH.read_text(encoding="utf-8").splitlines()] if server.LOG_PATH.exists() else []
+
+    def test_continue_not_counted_when_write_fails(self) -> None:
+        with mock.patch.object(server.os, "fsync", side_effect=OSError("disk")), redirect_stderr(io.StringIO()):
+            res, body = self.request("POST", f"/continue/starter?p={P}", {"Content-Length": "0"})
+        self.assertEqual(res.status, 503)
+        self.assertIn(b"No order was placed", body)
+        self.assertEqual([e for e in self.events() if e["event"] == "continue_activated"], [])
+        ops = [json.loads(x) for x in server.OPS_PATH.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(ops[-1]["event"], "continue_activated")
+
+    def test_origin_policy(self) -> None:
+        host = f"http://127.0.0.1:{self.port}"
+        cases = {host: 303, None: 303, "null": 403, f"https://127.0.0.1:{self.port}": 403,
+                 "http://127.0.0.1:1": 403, "https://evil.example": 403, "not a url": 403}
+        for origin, expected in cases.items():
+            headers = {"Content-Length": "0", **({"Origin": origin} if origin else {})}
+            res, _ = self.request("POST", f"/continue/pro?p={P}", headers)
+            self.assertEqual(res.status, expected, origin)
+        rows = [e for e in self.events() if e["method"] == "POST"]
+        self.assertTrue(all("origin_status" in e for e in rows))
+        self.assertEqual(sum(e["event"] == "continue_activated" for e in rows), 2)
+
+    def test_public_origin_includes_scheme(self) -> None:
+        server.PUBLIC_ORIGIN = "https://earsburning.app"
+        ok, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": "https://earsburning.app"})
+        bad, _ = self.request("POST", f"/reserve/pro?p={P}", {"Content-Length": "0", "Origin": "http://earsburning.app"})
+        self.assertEqual((ok.status, bad.status), (303, 403))
+
+    def test_personal_id_validation(self) -> None:
+        for raw, status in ((P, "valid"), ("abcdefgh%0A", "invalid"), ("short", "invalid"), (f"{P}&p={P}", "duplicate")):
+            self.request("GET", f"/?p={raw}")
+            self.assertEqual(self.events()[-1]["p_status"], status, raw)
+        res, body = self.request("GET", f"/?p={P}")
+        self.assertIn(f'data-p="{P}"'.encode(), body)
+        self.assertIn(f'action="/reserve/starter?p={P}"'.encode(), body)
+
+    def test_missing_page_is_not_logged_as_a_visit(self) -> None:
+        empty = self.dir / "dist"
+        empty.mkdir()
+        server.DIST = empty.resolve()
+        with redirect_stderr(io.StringIO()):
+            res, _ = self.request("GET", f"/?p={P}")
+        self.assertEqual(res.status, 503)
+        self.assertEqual(self.events(), [])
+        ops = [json.loads(x) for x in server.OPS_PATH.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(ops[-1]["kind"], "page_unavailable")
+
+    def test_errors_never_print_client_address(self) -> None:
+        err = io.StringIO()
+        with mock.patch.object(server, "dist_page", side_effect=RuntimeError("boom")), redirect_stderr(err):
+            res, _ = self.request("GET", f"/reserve/pro?p={P}")
+        self.assertEqual(res.status, 500)
+        self.assertEqual(res.getheader("Referrer-Policy"), "same-origin")
+        self.assertNotIn("127.0.0.1", err.getvalue())
+        self.assertIn("server_error", err.getvalue())
+
+    def test_unknown_methods_get_405_with_headers(self) -> None:
+        for method, path, allow in (("PUT", "/continue/starter", "POST"), ("DELETE", "/", "GET, HEAD"),
+                                    ("PROPFIND", "/reserve/pro", "GET, HEAD, POST")):
+            res, _ = self.request(method, path)
+            self.assertEqual(res.status, 405, method)
+            self.assertEqual(res.getheader("Allow"), allow)
+            self.assertEqual(res.getheader("X-Robots-Tag"), "noindex, nofollow")
+
+    def test_unknown_tier_never_defaults(self) -> None:
+        for path in ("/reserve/gold", "/reserve/STARTER", "/continue/starter/extra"):
+            res, _ = self.request("POST", f"{path}?p={P}", {"Content-Length": "0"})
+            self.assertEqual(res.status, 404, path)
+        self.assertFalse(any(e["event"].endswith("_activated") for e in self.events()))
+
+
+if __name__ == "__main__":
+    unittest.main()
