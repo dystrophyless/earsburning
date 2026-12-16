@@ -67,7 +67,7 @@ One JSON object per line, appended in order:
 
 On start the server repairs a torn last line and checks that `seq` only increases. If the log is damaged, every logged page and action returns 503 until it is fixed.
 
-If a failed write cannot be rolled back, or the rollback cannot be synced, the row may still be on disk although its visitor saw an error. The server then halts measurement. It keeps the halt in two places: a marker `events.jsonl.halted` next to the log and a `measurement_halted` line in the operations log, each with the row's `seq`, byte offset and exact content. If either survives, a restart stays halted. To resume, check the logs and run `python landing/server.py --repair`: it removes the unconfirmed row only if every byte after the offset belongs to that row (whole or torn), deletes the marker and writes `log_repaired`; otherwise it refuses and the log must be checked by hand. If neither record can be written, the server says so on stderr and must not be restarted before a manual check. A halt inside the window makes the result technically compromised.
+If a failed write cannot be rolled back, or the rollback cannot be synced, the row may still be on disk although its visitor saw an error. The server then halts measurement. It keeps the halt in two places: a marker `events.jsonl.halted` next to the log and a `measurement_halted` line in the operations log, each with the row's `seq`, byte offset and exact content. If either survives, a restart stays halted and leaves the event log untouched. A damaged line in the operations log also counts as a halt, because it may have been one. To resume, check the logs and run `python landing/server.py --repair`: it removes the unconfirmed row only if every byte after the offset belongs to that row (whole or torn), deletes the marker and writes `log_repaired`. Otherwise it refuses; fix the event log by hand and then run `python landing/server.py --repair --checked`, which records a manual repair without touching the event log. If neither record can be written, the server says so on stderr and must not be restarted before a manual check. A halt inside the window makes the result technically compromised.
 
 ### Operations log
 
@@ -81,7 +81,7 @@ From the repository root, after `npm run build`, with Playwright 1.65 and its Ch
 PLAYWRIGHT_PATH=/absolute/path/to/node_modules/playwright node scripts/check-landing.cjs
 ```
 
-Server contracts and fault injection (failed and unrecoverable writes, halts that survive a restart with or without the marker, repair that refuses foreign bytes, unrecorded visits, torn log, strict origin policy, id syntax, missing pages and the emergency and 500 error pages keeping the id, errors without addresses, unknown methods):
+Server contracts and fault injection (failed and unrecoverable writes, halts that survive a restart with or without the marker, repair that refuses foreign bytes, torn or damaged operations-log lines, unrecorded visits, torn log, strict origin policy, id syntax, missing pages and the emergency and 500 error pages keeping the id, errors without addresses, unknown methods):
 
 ```sh
 python -m unittest landing.test_server -v
