@@ -16,6 +16,8 @@ const ORIGIN = `http://127.0.0.1:${PORT}`;
 const P = 'Qa7f3c9e2b1d4a6058';
 const LOG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'eb-check-')), 'events.jsonl');
 const TIERS = JSON.parse(fs.readFileSync('landing/src/tiers.json', 'utf8'));
+// Frozen independently of the implementation (D14.2): a changed tier table must fail here.
+const FROZEN = { starter: ['Starter', 19], pro: ['Pro', 39], business: ['Business', 79] };
 const BANNED = [/AI finds buyers/i, /never miss/i, /guaranteed/i, /\bleads?\b/i, /customers love/i,
   /under consideration/i, /🔥/, /order (is )?confirmed/i, /reservation (is )?confirmed/i,
   /thank you for your (order|purchase)/i, /you('re| are) (all )?set/i, /payment (successful|received)/i];
@@ -93,11 +95,24 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await page.context().close();
     });
 
-    await step('copy: banned and confirmation wording absent; required disclosures present', async () => {
+    await step('tier table matches the frozen prices (D14.2)', async () => {
+      assert.deepEqual(Object.fromEntries(Object.entries(TIERS).map(([k, v]) => [k, [v.name, v.price]])), FROZEN);
+    });
+
+    await step('copy: banned and confirmation wording absent on every page, including closed FAQ answers', async () => {
+      const page = await newPage(browser);
+      for (const url of ['/', '/reserve/starter', '/reserve/pro', '/reserve/business', '/reserved/starter', '/reserved/pro', '/reserved/business', '/reserve/gold']) {
+        await page.goto(`${ORIGIN}${url}?p=${P}`);
+        const all = await page.evaluate(() => document.body.textContent + ' ' + document.title + ' ' + (document.querySelector('meta[name=description]')?.content || ''));
+        for (const re of BANNED) assert(!re.test(all), `banned wording ${re} on ${url}`);
+      }
+      await page.context().close();
+    });
+
+    await step('copy: required disclosures present', async () => {
       const page = await newPage(browser);
       await page.goto(`${ORIGIN}/?p=${P}`);
       const text = await page.locator('body').innerText();
-      for (const re of BANNED) assert(!re.test(text), `banned wording ${re}`);
       for (const s of ['Discover is a proposal. There are no customers yet.', 'Early access is planned. Nothing is charged.',
         'Pricing for Monitor and Showcase has not been decided.', 'Paraphrase of a public post', 'No account connected. Nothing is sent.',
         'No source is promised']) assert(text.includes(s), `missing: ${s}`);
@@ -112,11 +127,12 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const page = await newPage(browser);
       await page.goto(`${ORIGIN}/?p=${P}`);
       const boxes = [];
-      for (const [slug, t] of Object.entries(TIERS)) {
+      for (const [slug, [name, price]] of Object.entries(FROZEN)) {
         const button = page.locator(`#reserve-${slug}`);
-        assert.equal(await button.getAttribute('aria-label'), `Reserve early access, ${t.name}, $${t.price} per month`);
+        assert.equal(await button.getAttribute('aria-label'), `Reserve early access, ${name}, $${price} per month`);
         assert.equal((await button.innerText()).trim(), 'Reserve early access');
-        assert.match(await page.locator(`#tier-${slug}`).innerText(), new RegExp(`\\$${t.price}\\s*/month`));
+        assert.match(await page.locator(`#tier-${slug}`).innerText(), new RegExp(`\\$${price}\\s*/month`));
+        assert.equal(await button.evaluate((b) => b.form.getAttribute('action')), `/reserve/${slug}?p=${P}`);
         boxes.push(await button.boundingBox());
       }
       assert(boxes.every((b) => Math.abs(b.width - boxes[0].width) < 1 && Math.abs(b.y - boxes[0].y) < 1), 'unequal tier actions');
@@ -169,7 +185,8 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       await page.context().close();
     });
 
-    for (const [slug, t] of Object.entries(TIERS)) {
+    for (const [slug, [fname, fprice]] of Object.entries(FROZEN)) {
+      const t = { name: fname, price: fprice };
       await step(`checkout journey ${t.name}: summary, continue, reveal, focus, return (D14.6, D14.7, DR16, DR17, DR38)`, async () => {
         const page = await newPage(browser);
         await page.goto(`${ORIGIN}/?p=${P}`);
@@ -198,10 +215,76 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
         await page.click('text=Back to the website');
         await page.waitForURL(`${ORIGIN}/?p=${P}#pricing`);
         await page.waitForFunction(() => document.activeElement?.id === 'pricing-title');
+        assert.equal(await page.evaluate(() => document.cookie + localStorage.length + sessionStorage.length), '00');
+        assert.deepEqual(await page.context().cookies(), []);
         assert.deepEqual(page.errors, []);
         await page.context().close();
       });
     }
+
+    await step('personal id reaches React (data-p) so a client re-render keeps it', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.ready();
+      assert.equal(await page.evaluate(() => document.getElementById('root').dataset.p), P);
+      const actions = await page.locator('form').evaluateAll((fs) => fs.map((f) => f.getAttribute('action')));
+      assert.deepEqual(actions, ['starter', 'pro', 'business'].map((s) => `/reserve/${s}?p=${P}`));
+      await page.context().close();
+    });
+
+    await step('in-page links move focus to the destination heading (DR38)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.ready();
+      await page.locator('.hero .button-primary').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.id === 'pricing-title');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), 'See the example');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.id === 'discover-title');
+      assert.equal(new URL(page.url()).search, `?p=${P}`);
+      await page.context().close();
+    });
+
+    await step('a draft the browser restores after Back is never replaced without consent (DR10)', async () => {
+      const page = await newPage(browser);
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      await page.ready();
+      await page.fill('#reply', 'Typed before opening a plan');
+      await page.click('#reserve-pro');
+      await page.waitForURL((u) => u.pathname === '/reserve/pro');
+      await page.goBack();
+      await page.ready();
+      const value = await page.inputValue('#reply');
+      const count = await page.locator('#reply-count').innerText();
+      assert.equal(count, `${value.length} ${value.length === 1 ? 'character' : 'characters'}`);
+      if (value.trim()) {
+        await page.click('#generate');
+        assert(await page.locator('#replace-row').isVisible(), 'restored text replaced without asking');
+      }
+      await page.context().close();
+    });
+
+    await step('late or missing script: static fallback, then recovery when the script arrives (DR12)', async () => {
+      const isBundle = (u) => u.pathname.startsWith('/assets/') && u.pathname.endsWith('.js');
+      const late = await newPage(browser);
+      await late.route(isBundle, async (route) => { await new Promise((r) => setTimeout(r, 6500)); return route.continue(); });
+      await late.goto(`${ORIGIN}/?p=${P}`, { waitUntil: 'commit' });
+      await late.waitForTimeout(5600);
+      assert(await late.locator('#scenario-tool').isVisible(), 'fallback not shown while the script is late');
+      await late.waitForFunction(() => document.documentElement.dataset.demoReady === 'true', null, { timeout: 8000 });
+      assert(await late.locator('#reply').isVisible(), 'demo did not recover after the late script');
+      assert(!(await late.locator('#scenario-tool').isVisible()));
+      await late.context().close();
+      const missing = await newPage(browser);
+      await missing.route(isBundle, (route) => route.abort());
+      await missing.goto(`${ORIGIN}/?p=${P}`);
+      await missing.waitForTimeout(5600);
+      assert(await missing.locator('#scenario-tool').isVisible() && await missing.locator('#scenario-budget').isVisible());
+      assert(!(await missing.locator('#reply').isVisible()));
+      await missing.context().close();
+    });
 
     await step('measurement: POST actions recorded, GETs never counted, no IP (D14.8, DR45)', async () => {
       const before = events().filter((e) => e.event === 'continue_activated').length;
@@ -216,7 +299,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       const cont = all.filter((e) => e.event === 'continue_activated');
       assert.deepEqual(cont.map((e) => e.tier).sort(), ['business', 'pro', 'starter']);
       assert(cont.every((e) => e.p === P && e.method === 'POST' && e.status === 303 && e.origin_status === 'same'));
-      assert.equal(all.filter((e) => e.event === 'reserve_activated').length, 6);
+      assert(all.filter((e) => e.event === 'reserve_activated').length >= 6);
       assert(all.some((e) => e.event === 'pricing_visible' && e.p === P));
       assert(all.every((e) => !('ip' in e) && !JSON.stringify(e).includes('127.0.0.1')), 'IP address in log');
       assert(all.every((e, i) => e.seq === i + 1 && e.experiment_id === 'qa-local' && e.measurement_version === '1'));
@@ -275,11 +358,16 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert.match(await page.locator('#discover .module-line').innerText(), /Discover ·\s+Static example/);
       assert(!(await page.locator('#reply').isVisible()));
       assert(!(await page.locator('#generate').isVisible()));
-      await page.click('#reserve-business');
-      await page.waitForURL(`${ORIGIN}/reserve/business?p=${P}`);
-      await page.click('form button');
-      await page.waitForURL(`${ORIGIN}/reserved/business?p=${P}`);
-      assert.match(await page.locator('main').innerText(), /You chose Business — \$79\/month/);
+      for (const [slug, [name, price]] of Object.entries(FROZEN)) {
+        await page.goto(`${ORIGIN}/?p=${P}`);
+        await page.click(`#reserve-${slug}`);
+        await page.waitForURL(`${ORIGIN}/reserve/${slug}?p=${P}`);
+        await page.click('form button');
+        await page.waitForURL(`${ORIGIN}/reserved/${slug}?p=${P}`);
+        assert((await page.locator('main').innerText()).includes(`You chose ${name} — $${price}/month`));
+        await page.click('text=Back to the website');
+        await page.waitForURL(`${ORIGIN}/?p=${P}#pricing`);
+      }
       await page.context().close();
     });
 
@@ -305,9 +393,18 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
 
     await step('dark theme follows the system and uses the dark logo (DR26)', async () => {
       const page = await newPage(browser, { colorScheme: 'dark' });
-      await page.goto(`${ORIGIN}/reserve/pro?p=${P}`);
-      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(18, 18, 19)');
-      assert.match(await page.evaluate(() => document.querySelector('.logo').currentSrc), /earsburning-dark\.svg$/);
+      for (const url of ['/', '/reserve/pro', '/reserved/business']) {
+        await page.goto(`${ORIGIN}${url}?p=${P}`);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(18, 18, 19)');
+        assert.match(await page.evaluate(() => document.querySelector('.logo').currentSrc), /earsburning-dark\.svg$/);
+      }
+      await page.context().close();
+    });
+
+    await step('normal motion: nothing animates on its own (DR41)', async () => {
+      const page = await newPage(browser, { reducedMotion: 'no-preference' });
+      await page.goto(`${ORIGIN}/?p=${P}`);
+      assert(await page.evaluate(() => [...document.querySelectorAll('*')].every((el) => getComputedStyle(el).animationName === 'none')));
       await page.context().close();
     });
 
