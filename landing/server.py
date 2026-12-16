@@ -160,15 +160,17 @@ def unresolved_halt() -> dict | None:
         except (OSError, ValueError):
             return {"reason": "halt_marker_unreadable"}
     try:
-        lines = OPS_PATH.read_text(encoding="utf-8").splitlines() if OPS_PATH.exists() else []
+        lines = OPS_PATH.read_bytes().splitlines() if OPS_PATH.exists() else []
     except OSError:
         return {"reason": "ops_log_unreadable"}
     pending = None
     for number, raw in enumerate(lines, 1):
         try:
-            row = json.loads(raw)
+            row = json.loads(raw.decode("utf-8"))
             kind = row.get("kind")
-        except (ValueError, AttributeError):
+            if not isinstance(kind, str) or not kind:
+                raise ValueError("no kind")
+        except (ValueError, AttributeError):  # includes UnicodeDecodeError
             # A damaged line may have been a halt: stop until someone checks by hand.
             pending = {"reason": "ops_log_malformed", "line": number}
             continue
