@@ -133,17 +133,23 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
       assert(await page.locator('#prepared-mark').isVisible());
       await page.fill('#reply', 'My own words');
+      await page.click('#post');
       await page.click('#generate');
       assert(await page.locator('#replace-row').isVisible());
+      assert.equal(await page.locator('#post-notice').count(), 0, 'Post feedback must clear when the replace question opens');
+      assert(await page.locator('#post').isDisabled() && await page.locator('#generate').isDisabled());
       await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.activeElement?.id === 'generate');
       assert.equal(await page.inputValue('#reply'), 'My own words');
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'generate');
       await page.click('#post'); await page.click('#post');
       assert.equal(await page.locator('#post-notice').count(), 1);
       assert.equal(await page.locator('#post-notice').innerText(), 'Demo: nothing was sent.');
       await page.click('#generate');
       await page.locator('#replace-row').getByRole('button', { name: 'Replace', exact: true }).click();
       assert.match(await page.inputValue('#reply'), /^I make Post Bridge/);
+      assert.equal(await page.locator('#reply').getAttribute('aria-describedby'), 'reply-count draft-note');
+      const [g, p] = [await page.locator('#generate').boundingBox(), await page.locator('#post').boundingBox()];
+      assert(p.x - (g.x + g.width) >= 8, 'Generate and Post must not touch');
       assert.deepEqual(page.errors, []);
       await page.context().close();
     });
@@ -232,12 +238,38 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
       assert(added.some((e) => e.p_status === 'duplicate' && e.p === null));
     });
 
+    await step('mobile replay: switching shows a visible outcome next to the control (DR9)', async () => {
+      const page = await newPage(browser, { viewport: { width: 390, height: 844 } });
+      await page.goto(`${ORIGIN}/?p=${P}#discover`);
+      await page.ready();
+      await page.locator('#scenario-control').scrollIntoViewIfNeeded();
+      assert.match(await page.locator('#outcome-summary').innerText(), /Still active/);
+      await page.locator('label:has(input[value="tool"])').click();
+      assert.match(await page.locator('#outcome-summary').innerText(), /Closed/);
+      assert(await inViewport(page, '#outcome-summary'));
+      await page.context().close();
+    });
+
+    await step('200% text at 320px: no sideways scroll on landing and checkout (DR32, DR48)', async () => {
+      const page = await newPage(browser, { viewport: { width: 320, height: 568 } });
+      for (const url of [`/?p=${P}`, `/reserve/business?p=${P}`, `/reserved/business?p=${P}`]) {
+        await page.goto(ORIGIN + url);
+        if (url === `/?p=${P}`) { await page.ready(); await page.click('#generate'); }
+        await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        assert(overflow <= 0, `${url} scrolls sideways by ${overflow}px at 200% text`);
+      }
+      await page.context().close();
+    });
+
     await step('without JavaScript: static demo and full checkout work (DR12, DR42)', async () => {
       const page = await newPage(browser, { javaScriptEnabled: false });
       await page.goto(`${ORIGIN}/?p=${P}`);
       assert(await page.locator('#scenario-budget').isVisible());
       assert(await page.locator('#scenario-tool').isVisible());
       assert(await page.locator('text=The interactive demo needs JavaScript.').isVisible());
+      assert(await page.locator('.hero >> text=See the example').isVisible());
+      assert.match(await page.locator('#discover .module-line').innerText(), /Discover ·\s+Static example/);
       assert(!(await page.locator('#reply').isVisible()));
       assert(!(await page.locator('#generate').isVisible()));
       await page.click('#reserve-business');
@@ -262,6 +294,7 @@ const inViewport = (page, sel) => page.locator(sel).first().evaluate((el) => {
           assert((await page.locator('.hero .button-primary').boundingBox()).height >= 44);
           assert(await page.locator('#tier-starter .tier-disclosure').isVisible());
           assert(await page.locator('.tier-overview').isVisible());
+          for (const slug of Object.keys(TIERS)) assert((await page.locator(`#reserve-${slug}`).boundingBox()).height >= 44);
         }
         await page.context().close();
       }

@@ -6,9 +6,7 @@ import { DISCLOSURE, LINKS, TIERS, TIER_SLUGS, priceLabel } from "../content";
 // Move focus to the destination heading after an in-page jump (DR38).
 function focusAfterJump(event: MouseEvent<HTMLAnchorElement>) {
   const id = event.currentTarget.dataset.focusTarget;
-  if (!id) return;
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  window.setTimeout(() => document.getElementById(id)?.focus({ preventScroll: true }), reduce ? 0 : 400);
+  if (id) document.getElementById(id)?.focus({ preventScroll: true });
 }
 
 function SeePlans() {
@@ -34,9 +32,14 @@ function Pricing() {
         </p>
       </div>
 
-      <p className="tier-overview" aria-hidden="true">
-        {TIER_SLUGS.map((slug) => `${TIERS[slug].name} ${priceLabel(TIERS[slug])}`).join(" · ")}
-      </p>
+      <ul className="tier-overview" aria-label="Plans at a glance">
+        {TIER_SLUGS.map((slug) => (
+          <li key={slug}>
+            <span className="overview-name">{TIERS[slug].name}</span>
+            <span className="overview-price">{priceLabel(TIERS[slug])}</span>
+          </li>
+        ))}
+      </ul>
 
       <ul className="tiers">
         {TIER_SLUGS.map((slug) => {
@@ -90,14 +93,20 @@ export function Landing() {
           <p className="lede">See what they need, what your product covers and what’s still unknown, then reply in your own words.</p>
           <div className="hero-actions">
             <SeePlans />
-            <a className="text-link" href="#discover" data-focus-target="discover-title" onClick={focusAfterJump}>Try the demo</a>
+            <a className="text-link" href="#discover" data-focus-target="discover-title" onClick={focusAfterJump}>
+              <span className="js-only-inline">Try the demo</span>
+              <span className="nojs-only-inline">See the example</span>
+            </a>
           </div>
         </section>
 
         <section id="discover" className="section discover" aria-labelledby="discover-title">
           <div className="section-intro">
             <h2 id="discover-title" tabIndex={-1}>Check the fit before you reply.</h2>
-            <p className="module-line">Discover · Interactive demo</p>
+            <p className="module-line">
+              Discover · <span className="js-only-inline">Interactive demo</span>
+              <span className="nojs-only-inline">Static example</span>
+            </p>
           </div>
           <Demo />
           <p className="coverage-note">
@@ -163,11 +172,11 @@ export function Landing() {
           <div className="faq">
             <details>
               <summary>Who writes and posts the reply?</summary>
-              <p>You do. You write the reply, optionally starting from a draft you ask for, and publish it by pressing Post reply under your own account.</p>
+              <p>You write the reply, optionally starting from a draft you ask for. In the planned product you would publish it under your own account by pressing Post reply. This demo sends nothing, and live posting isn’t available.</p>
             </details>
             <details>
               <summary>Does EarsBurning vote, send messages or post on its own?</summary>
-              <p>No. EarsBurning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing, and live posting is not available.</p>
+              <p>No. EarsBurning never votes, sends private messages, or posts without your press.</p>
             </details>
           </div>
         </section>
@@ -177,7 +186,7 @@ export function Landing() {
             <h2 id="alternatives-title">Already have a routine that works? Keep it.</h2>
             <p>
               If a saved search, a sheet or a scheduled ChatGPT task already works for you, keep it.{" "}
-              <a className="text-link" href={LINKS.promptC}>Prompt C</a> shows how to track reply decisions yourself.
+              <a className="text-link" href={LINKS.promptC}>See the reply-tracking prompt (Prompt C)</a>.
             </p>
           </div>
         </section>
