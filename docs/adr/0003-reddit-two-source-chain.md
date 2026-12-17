@@ -14,30 +14,33 @@ Reddit's Data API terms require a written agreement for commercial use. The owne
 
 ## Decision
 
-- **Single path.** The #155 collector is the only path from Reddit into the feed. A per-account feed source reads stored posts only. The search.json feed source, the HTML feed source and the monitor code are removed. The monitor's tables are left untouched and unused.
-- **One transport interface.** Community listing plus optional search, paged newest first, raising reasoned failures. One factory builds the chain in a fixed order: our page retrieval and parser, then the Arctic Shift API. Failover happens per request. Older-page tokens go to Arctic Shift.
-- **No challenge bypass.** The page source sends ordinary unauthenticated GETs only. It reports a challenge page as reason `challenge`. It never runs scripts, submits forms or follows redirects.
-- **No silent gaps.** Fetched posts are kept when a later page fails. Unfinished ranges are stored per channel and filled on later cycles. Ranges served by the archive are re-read for 12 hours to absorb its lag.
-- **Removal wins.** Deletion markers from either source are applied before watermark filtering. Tombstones keep a lagging source from restoring a removed post.
-- **Scheduling.** One scheduler thread collects all confirmed products. It serves due products oldest-first, caps each product cycle at 40 requests, shares source pacing within a tick, and counts the 15-minute cadence from cycle start. Source health and the one-hour back-off after the first HTTP 429 live in a shared table.
-- **Matching and visibility.** Phrases and competitors are matched locally. Reddit-wide search is best effort. A status command and a live-check command make the collector observable.
+- **Single path.** The #155 collector is the only path from Reddit into the feed. A per-account feed source reads stored posts only. The old feed sources and the monitor code are removed. The monitor's tables are left untouched and unused.
+- **One transport interface** with reasoned failures. One factory builds the chain in a fixed order: our page retrieval and parser, then the Arctic Shift API. Failover happens per request. Older-page tokens go to Arctic Shift.
+- **No challenge bypass.** The page source sends ordinary unauthenticated GETs only. It reports challenge pages as reason `challenge` and never runs scripts, submits forms or follows redirects.
+- **No silent gaps.** Fetched posts are kept when a later page fails. Unfinished ranges are stored per channel. Every interval requested from the archive within the last 12 hours stays open for a re-check, whatever the archive returned.
+- **Removal wins.** Deletion markers from either source apply before watermark filtering. Tombstones block re-insertion from a lagging source.
+- **Bounded, interleaved scheduling.** One scheduler thread serves due products oldest-first in slices of at most 45 seconds and 40 requests. A capped product saves a channel cursor and is re-queued behind other due products. The 15-minute cadence counts from the start of a full pass. Pacing and per-tick stops are shared within a tick. Source health and the one-hour back-off after the first HTTP 429 live in a shared table. Source attribution is recorded per product cycle.
+- **Ordered snapshots.** Feed refreshes are serialized per account and product with an in-process lock.
+- **Matching and visibility.** Local matching of phrases and competitors. Best-effort Reddit-wide search. A status command and a live-check command.
 
 ## Alternatives
 
-- **Official Reddit API.** This needs a commercial agreement. The owner excluded it from this Issue.
-- **Arctic Shift alone.** Simpler, but posts would always be about 8 hours behind.
-- **Passing Reddit's challenge** with a script runner or a headless browser. Rejected because it circumvents an access-control measure.
+- **Official Reddit API.** This needs a commercial agreement and was excluded by the owner.
+- **Arctic Shift alone.** Posts would always be about 8 hours behind.
+- **Passing Reddit's challenge.** This circumvents an access-control measure.
 - **Keeping the monitor as a separate worker.** Two stores and two rule sets.
-- **Collecting inside the feed refresh.** Sequential accounts and a poll that waits after finishing let one long backfill delay everyone.
-- **A worker pool per account.** It breaks shared pacing toward each source. It can be added after V1.
+- **Collecting inside the feed refresh,** or full product cycles without bounds. One long backfill delays every other product beyond the cadence.
+- **A worker pool.** It breaks shared pacing toward each source. It can be added after V1.
+- **Snapshot version numbers** instead of a lock. More schema and code for the same single-process guarantee.
 - **Dropping the monitor tables.** That would destroy configured community selections without an owner decision.
 
 ## Consequences
 
 - One store, one rule set and one place to debug Reddit. Replacing a source is a new transport plus a one-line change in the factory.
-- Freshness: about 15 minutes when Reddit pages answer, about 8 hours through Arctic Shift. Archive stretches are re-read for 12 hours.
+- Freshness: about 15 minutes when Reddit pages answer, about 8 hours through Arctic Shift. Archive intervals are re-read for 12 hours.
 - New dependency on a free third-party service with no SLA. Profile phrases reach Arctic Shift through search.
-- Single-thread capacity is about 22 products per 15 minutes per source. Beyond that, cycles run late in due order and a worker pool becomes necessary.
+- Capacity is about 20 products per 15 minutes per source in one thread. Beyond that, starts are late in due order, and a worker pool becomes necessary.
+- The refresh lock assumes a single server process per database.
 - Terms-of-service risk is accepted by owner decision and recorded in the source-access note.
 - A Reddit outage no longer stales the whole feed. Alerting waits for the AI On-Call Responder.
-- Unused monitor tables remain in existing databases until an owner-approved purge.
+- Unused monitor tables remain until an owner-approved purge.
