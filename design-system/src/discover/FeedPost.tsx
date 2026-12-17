@@ -15,8 +15,6 @@ export interface PostActions {
   copyAndOpen: () => void;
   markReplied: () => void;
   skip: () => void;
-  save: () => void;
-  unsave: () => void;
   restore: () => void;
 }
 
@@ -155,11 +153,6 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
           ) : (
             <>
               <Button variant="ghost" size="sm" onClick={actions.skip}>Skip</Button>
-              {c.view === "saved" ? (
-                <Button variant="ghost" size="sm" aria-pressed="true" onClick={actions.unsave}>Saved</Button>
-              ) : (
-                <Button variant="ghost" size="sm" onClick={actions.save}>Save</Button>
-              )}
               {closed ? (
                 <span className="post-closed t-meta">Replies closed</span>
               ) : !editorOpen && (

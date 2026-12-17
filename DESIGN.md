@@ -328,7 +328,7 @@ Icon-only buttons are square and carry a tooltip.
 **Text area:** `reading` 16/24 text that grows with the content.
 
 **Other controls:**
-- **Tabs:** plain text views with a 2 px ink underline on the current one and a count, for example New 5 · Saved 1 · Done 2.
+- **Tabs:** plain text views with a 2 px ink underline on the current one and a count, for example Inbox 5 and Done 2.
 - **Segmented control:** a raised white segment on the tray, for small toggles only.
 - **Switch:** 32×20; the on state is ink.
 - **Checkbox:** 16 px, 5 px radius.
@@ -342,17 +342,17 @@ Icon-only buttons are square and carry a tooltip.
 - a read-only variant when the thread no longer accepts replies.
 
 **Discover feed (proposed, #56).** Live in `design-system/`; its catalog shows every state, and `design-system/research/discover-feed.md` records why.
-- **Feed post.** In the 1160 px feed, place the platform logo, community, author and age opposite a neutral relevance percentage and a short ink meter. Put the external link beside the semibold title. Follow with an expandable excerpt at 16/24 and a footer with plain text metadata and Skip, Save and Reply.
-- **Post details.** Lead with intent, then show authorship and freshness when applicable, followed by votes and comments. Explain each detail and platform logo on hover and focus. Relevance percentages and all metrics are illustrative in the prototype.
+- **Feed post.** In the 1160 px feed, place the platform logo, community, author and age opposite a compact Match badge. Put the external link beside the semibold title. Follow with an expandable excerpt at 16/24 and a footer with matte tags and Skip and Reply actions.
+- **Post details.** Use softly rounded tags without icons. Lead with intent, then show authorship and freshness when applicable, followed by votes and comments. Explain each detail and platform logo on hover and focus. A strong match above 80% uses green, a moderate match from 50% through 80% uses amber and a weak match below 50% uses red. Show the percentage and explain the band on hover and focus. Relevance percentages and all metrics are illustrative in the prototype.
 - **Reply** opens a threaded editor under that post, with "Your reply → u/author on Platform", and moves focus into the field; the next post moves down. On a phone it is a full-screen sheet with the post title and match label pinned on top and the actions pinned above the keyboard. Only one editor is open at a time. One × or Escape closes it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue reply, and the card says Draft saved.
 - **Draft** acts only on press and is the main action while the field is empty; once there is text it becomes Redraft and Copy & open becomes the main action. A draft never replaces typed text without "Replace my text" / "Keep my text", and a late draft only reaches the post that asked for it.
 - **No publishing promise.** EarsBurning does not post. The note by the actions says "You post it yourself on X", and the editor offers Copy & open, then Mark as replied. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
-- **Views.** All, Last 24h and By you filter the selected folder. Keep the three labels and counts in one row with an ink background on the selected tab. Inbox, Saved and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences saves a minimum inbox relevance score per project on the device. Skip, Save and Mark as replied support Undo.
+- **Views.** All, Last 24h and By you filter the selected folder. Keep the three labels and counts in one row with an ink background on the selected tab. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences saves a minimum inbox relevance score per project on the device. Skip and Mark as replied support Undo.
 - **Closed threads** show "Replies closed" instead of Reply.
 - **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
 - **Toasts** confirm reversible moves and project settings changes.
 
-Amber belongs to Going quiet only; system notices use neutral, blue, green or rose.
+Amber marks Going quiet and moderate matches. System notices use neutral, blue, green or rose.
 
 **Planned functions** (Monitor, Showcase):
 - They appear with a gray "Planned · stage N" badge and a "Mockup of a planned function" note.
@@ -398,7 +398,7 @@ Do:
 - Do use the `post` style for other people's words, and show their source.
 
 Don't:
-- Don't use red for primary buttons or calls to action. Red means warm.
+- Don't use red for primary buttons or calls to action. Red marks active conversations and weak matches.
 - Don't use pill-shaped buttons, gloss, gradients or glow.
 - Don't add a second typeface to the UI, and don't use bold for UI headings.
 - Don't borrow the category's language or look: "AI finds buyers", "never miss", "leads", relevance scores as big numbers, or flame emoji in the UI.
@@ -448,3 +448,4 @@ Don't:
 | 2026-12-17 | Discover posts carry a match label (Fits, Partial, No fit) and a signal row; feed post titles are semibold | Owner approved the Bazzly-like structure in our style after the visual premortem; the reader must see which post to answer without reading every card |
 | 2026-12-17 | Discover v5 replaces verdicts and requirement ticks with Match and contextual badges | Owner requested segmented filters, project settings and post-level discovery metrics for the prototype |
 | 2026-12-17 | Discover v6 uses text for context and a neutral relevance meter. The top bar offers light and dark themes on every screen size. | Keep posts easy to scan without color-coded scores. Save the preference on this device and keep catalog previews isolated. |
+| 2026-12-17 | Discover v7 uses compact Match and context badges. Inbox and Done are the two folders. | The owner requested three score bands and removed bookmarking. Drafts still save automatically. |

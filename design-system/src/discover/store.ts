@@ -49,7 +49,14 @@ export interface Placement {
 
 export function usePlacements(ns: string) {
   const key = `eb-ds:${ns}:placement`;
-  const [placements, setPlacements] = useState<Record<string, Placement>>(() => load(key, {}));
+  const [placements, setPlacements] = useState<Record<string, Placement>>(() => {
+    const stored = load<Record<string, Placement | { view: "saved" }>>(key, {});
+    const current: Record<string, Placement> = {};
+    for (const [id, placement] of Object.entries(stored)) {
+      current[id] = placement.view === "saved" ? { view: "new" } : placement;
+    }
+    return current;
+  });
   useEffect(() => {
     localStorage.setItem(key, JSON.stringify(placements));
   }, [key, placements]);

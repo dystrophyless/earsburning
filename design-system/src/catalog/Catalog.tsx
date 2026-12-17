@@ -154,7 +154,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
             ["t-reading", "Reading · 16/24 (posts, composer)", "We're a two-person studio managing social for 15 small clients."],
             ["t-body", "Body · 14/20", "Results from the other sources are complete."],
             ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 min ago"],
-            ["t-label", "Label · 12.5/17.5", "98% relevant"],
+            ["t-label", "Label · 12.5/17.5", "98% match"],
           ].map(([cls, label, sample]) => (
             <div className="type-row" key={cls}>
               <span className="t-meta">{label}</span>
@@ -207,7 +207,7 @@ function resolveColor(v: string) {
 
 function Components() {
   const { toast } = useFeedback();
-  const [tab, setTab] = useState<"review" | "saved" | "history">("review");
+  const [tab, setTab] = useState<"review" | "history">("review");
   const [text, setText] = useState("Happy to help — I built this scheduler for this.");
   return (
     <Page title="Components" intro="Only the variants the Discover scenario uses. Each specimen is the live component.">
@@ -235,7 +235,7 @@ function Components() {
         </Row>
       </Specimen>
 
-      <Specimen title="Badge" use="For the landing and settings. Discover uses plain text for post details.">
+      <Specimen title="Badge" use="For the landing and settings. Discover uses matte tags for post details.">
         <Row label="Feed activity">
           <ActivityLine activity="active" fact="New reply today" />
           <ActivityLine activity="quiet" fact="Last reply 4 days ago" />
@@ -258,7 +258,7 @@ function Components() {
         <Tray as="div" className="specimen-tray">
           <TrayHead><span className="t-title">Need a scheduler for 15 accounts</span><ActivityBadge activity="active" fact="New reply today" /></TrayHead>
           <Card><p className="t-reading">The original post, at reading size, never truncated on the detail view.</p></Card>
-          <TrayFoot><Button>Save</Button><Button variant="primary">Post reply</Button></TrayFoot>
+          <TrayFoot><Button>Skip</Button><Button variant="primary">Post reply</Button></TrayFoot>
         </Tray>
       </Specimen>
 
@@ -271,7 +271,7 @@ function Components() {
       </Specimen>
 
       <Specimen title="Tabs" use="Plain text views with an ink underline. Arrow keys move between tabs.">
-        <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "saved", label: "Saved", count: 1 }, { id: "history", label: "Done", count: 2 }]} />
+        <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "history", label: "Done", count: 2 }]} />
         <p className="t-meta" id="demo-panel" role="tabpanel" aria-labelledby={`demo-tab-${tab}`}>Showing {tab}.</p>
       </Specimen>
 
@@ -286,8 +286,8 @@ function Components() {
         </div>
       </Specimen>
 
-      <Specimen title="Toast" use="Only for reversible moves (Skip, Save, Mark as replied) with Undo.">
-        <Button onClick={() => toast({ text: "Saved for later.", action: { label: "Undo", run: () => {} } })}>Show toast</Button>
+      <Specimen title="Toast" use="Only for reversible moves (Skip, Mark as replied) with Undo.">
+        <Button onClick={() => toast({ text: "Skipped.", action: { label: "Undo", run: () => {} } })}>Show toast</Button>
       </Specimen>
 
       <Specimen title="Skeleton" use="Stable layout while loading, with a status line. The sheen stops under reduced motion.">
@@ -312,11 +312,11 @@ function Components() {
 function DiscoverParts() {
   const c = conversations;
   const noop = () => {};
-  const actions = { edit: noop, suggest: noop, stop: noop, accept: noop, keep: noop, copyAndOpen: noop, markReplied: noop, skip: noop, save: noop, unsave: noop, restore: noop };
+  const actions = { edit: noop, suggest: noop, stop: noop, accept: noop, keep: noop, copyAndOpen: noop, markReplied: noop, skip: noop, restore: noop };
   const key = draftKey("product-a", "c1", "you");
   return (
     <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
-      <Specimen title="Feed post" use="Illustrative relevance and engagement metrics. Hover or focus each detail and source logo for context.">
+      <Specimen title="Feed post" use="Illustrative Match and engagement badges. Hover or focus each detail and source logo for context.">
         <div className="specimen-stack">
           <FeedPost c={c[0]} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
         </div>
@@ -356,7 +356,7 @@ function Screens({ theme }: { theme: ThemeChoice }) {
   };
   const full = `${location.pathname}${src("full").replace(/ns=full-\d+&?/, "")}`;
   return (
-    <Page title="Discover screens" intro="One feed of found posts on desktop and on a phone. Both previews are the working prototype: press Reply, write, close, skip or save. Illustrative data — no source is connected and nothing is posted.">
+    <Page title="Discover screens" intro="One feed of found posts on desktop and on a phone. Both previews are the working prototype: press Reply, write, close or skip. Illustrative data — no source is connected and nothing is posted.">
       <section className="scenario" aria-labelledby="scenario-title">
         <h2 className="t-h3" id="scenario-title">Scenario</h2>
         <div className="scenario-grid">

@@ -14,7 +14,7 @@ export interface Route extends Scenario {
   ns: string;
 }
 
-const views: View[] = ["new", "saved", "done"];
+const views: View[] = ["new", "done"];
 
 export function parseRoute(hash = location.hash): Route {
   const q = new URLSearchParams(hash.split("?")[1] ?? "");

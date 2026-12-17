@@ -138,13 +138,11 @@ function Discover() {
       },
       markReplied: () => { setCopied(undefined); move({ view: "done", outcome: { kind: "replied", at: now() } }, "Marked as replied. It's in Done."); },
       skip: () => move({ view: "done", outcome: { kind: "skipped" } }, "Skipped. It's in Done."),
-      save: () => move({ view: "saved" }, "Saved for later."),
-      unsave: () => move({ view: "new" }, "Moved back to Inbox."),
       restore: () => move({ view: "new" }, "Moved back to Inbox."),
     };
   };
 
-  const counts = { new: inView("new").length, saved: inView("saved").length, done: inView("done").length };
+  const counts = { new: inView("new").length, done: inView("done").length };
   const showViews = state !== "setup" && state !== "no-source";
 
   return (
@@ -160,7 +158,6 @@ function Discover() {
               go(route, { view, open: undefined }, { replace: true });
             }} options={[
               { id: "new", label: "Inbox" },
-              { id: "saved", label: `Saved (${counts.saved})` },
               { id: "done", label: `Done (${counts.done})` },
             ]} />}
           </div>
@@ -204,7 +201,7 @@ function Discover() {
                   <label>Minimum relevance · {pending}%
                     <input type="range" min="0" max="100" value={pending} onChange={e => setPending(e.target.valueAsNumber)} />
                   </label>
-                  <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Saved and Done stay visible at any threshold.</p>
+                  <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Done stays visible at any threshold.</p>
                   <p className="t-meta">This prototype uses illustrative scores, accounts and engagement.</p>
                   <div className="settings-actions">
                     <Button variant="ghost" onClick={() => settings.current?.close()}>Cancel</Button>
@@ -300,6 +297,5 @@ function FeedEmpty({ state, view, productName, lastChecked, onAction }: { state:
     return <EmptyState title="No suitable posts found in the sources checked." icon="search" actions={<Button onClick={outside("Product facts")}>Review product facts</Button>}>Checked Reddit, Hacker News, Indie Hackers and Stack Exchange at {lastChecked}.</EmptyState>;
   if (view === "new")
     return <EmptyState title="You're caught up." mascot>No new posts for {productName}. Last checked {lastChecked}.</EmptyState>;
-  if (view === "saved") return <EmptyState title="Nothing saved." icon="save">Save a post to come back to it later.</EmptyState>;
   return <EmptyState title="Nothing done yet." icon="clock">Posts you reply to or skip appear here.</EmptyState>;
 }
