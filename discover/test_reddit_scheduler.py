@@ -132,20 +132,20 @@ class SchedulerTests(unittest.TestCase):
         return factory
 
     def test_an_archive_429_back_off_spares_the_next_product_for_the_hour(self):
-        requests = []
+        sent = []
 
         def opener(request, timeout):
-            requests.append(request.full_url)
+            sent.append(request.full_url)
             raise HTTPError(request.full_url, 429, "slow down", {}, None)
         scheduler = self.scheduler(self.chain(opener))
         scheduler.step()
-        self.assertEqual(len(requests), 1)
+        self.assertEqual(len(sent), 1)
         self.assertEqual(self.status()["ann"]["state"], "unavailable")
         scheduler.step()
-        self.assertEqual(len(requests), 1)  # bob's cycle sent nothing to the archive
+        self.assertEqual(len(sent), 1)  # bob's cycle sent nothing to the archive
         self.clock.now = NOW + 3601
         scheduler.step()
-        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(sent), 2)
 
     def test_a_product_answered_only_by_the_archive_reports_that_source(self):
         body = json.dumps({"data": [dict(id="a1", title="A post", selftext="", subreddit="smallbusiness",
