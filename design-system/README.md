@@ -2,7 +2,8 @@
 
 The living version of [DESIGN.md](../DESIGN.md): tokens, React components, an
 interactive catalog and the reference screens for the Discover scenario:
-one feed of found posts in which Comment opens an editor under the post.
+one feed of found posts in which Reply opens an editor under the post (a
+full-screen sheet on a phone).
 The feed is a proposal the owner has not approved yet. The future
 application builds its screens from these parts.
 
@@ -25,13 +26,13 @@ Open <http://127.0.0.1:5180/>. The catalog has four pages:
 | --- | --- |
 | Foundations | Colour, type, shape, space and motion tokens in the current theme |
 | Components | Base components with the variants and states Discover uses |
-| Discover parts | The feed post closed and with the editor open, the requirements under Details, coverage notices |
+| Discover parts | The feed post closed and with the reply open, the match label and signal row, the requirements under Why it fits, coverage notices |
 | Discover screens | The working feed on desktop and phone side by side, with a scenario panel |
 
 Use the theme switch in the header for light, dark or the system setting.
 In **Discover screens**, choose a feed state, a starting draft and the
-outcome of Suggest a draft, then use the previews: press Comment, write,
-Hide, Skip, Save, Copy and open thread, Mark as replied. **Open full screen**
+outcome of Draft, then use the previews: press Reply, write or press Draft,
+close the reply with ×, Skip, Save, Copy & open, Mark as replied. **Open full screen**
 opens the same prototype at the browser's size. **Reset the prototype**
 clears saved drafts and moves.
 
@@ -62,7 +63,7 @@ AA violations, 44 px effective targets and no posting promise or score. On a
 phone and on desktop it runs the comment flow: the editor opens under the
 post with focus in the field, Escape keeps the draft, the feed position and
 returns focus, a suggestion asks before replacing text and never reaches
-another post, Copy and open copies and opens the thread, Skip, Save and Mark
+another post, Copy & open copies and opens the thread, Skip, Save and Mark
 as replied undo, and drafts survive reload. It also checks the keyboard path,
 a shrunken viewport with the editor focused and reduced motion.
 

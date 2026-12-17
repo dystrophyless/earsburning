@@ -2,7 +2,8 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, use
 import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation, Product } from "./fixtures";
-import { ActivityLine, fitSentence, PlatformMark, RequirementList, Signals, verdictOf, VerdictLabel } from "./parts";
+import { ActivityLine, fitSentence, RequirementList, Signals, verdictOf, VerdictLabel } from "./parts";
+import { PlatformLogo } from "./platforms";
 
 export interface PostActions {
   edit: (text: string) => void;
@@ -124,8 +125,8 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   return (
     <article ref={articleRef} className={`post post-${verdict}${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
       <div className="post-head">
-        <PlatformMark platform={c.platform} />
         <p className="post-source t-meta">
+          <PlatformLogo platform={c.platform} />
           <span className="post-community">{c.community}</span>
           <span> · {c.platform} · {c.posted}</span>
           {changed && <span> · updated</span>}
@@ -178,7 +179,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
               {closed ? (
                 <span className="post-closed t-meta">Replies closed</span>
               ) : !editorOpen && (
-                <Button ref={replyRef} variant="brand" size="sm" aria-expanded={false} aria-controls={`${uid}-editor`} onClick={() => onEditor(true)}>
+                <Button ref={replyRef} variant="primary" size="sm" aria-expanded={false} aria-controls={`${uid}-editor`} onClick={() => onEditor(true)}>
                   {hasDraft ? "Continue reply" : "Reply"}
                 </Button>
               )}
@@ -260,12 +261,12 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
                   <Button size="sm" variant="ghost" onClick={actions.stop}>Stop</Button>
                 </>
               ) : (
-                <Button size="sm" variant={hasDraft ? "ghost" : "brand"} icon="draft" unavailable={!gen.ok} onClick={actions.suggest}>
+                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} icon="draft" unavailable={!gen.ok} onClick={actions.suggest}>
                   {hasDraft ? "Redraft" : "Draft"}
                 </Button>
               )}
               {hasDraft && (
-                <Button size="sm" variant="brand" icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
+                <Button size="sm" variant="primary" icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
                   Copy &amp; open
                 </Button>
               )}

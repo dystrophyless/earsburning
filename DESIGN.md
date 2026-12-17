@@ -206,7 +206,7 @@ components:
 
 **Key characteristics:**
 - Gray tray around a white card; actions live on the tray.
-- One family (Inter), weight 500 for every heading. Nothing bold in the UI.
+- One family (Inter), weight 500 for headings; feed post titles are semibold (600). Nothing else is bold in the UI.
 - Colour carries meaning, never decoration. Burn red means warm.
 - Matte buttons with no gloss, gradient or pill shape.
 - Planned functions are visibly marked as planned.
@@ -252,7 +252,7 @@ Never set small red text in `brand`; use `brand-text`. Never put white text on `
 ## Typography
 
 - **Font:** Inter, the variable OFL font affectUI also uses. Self-host it as WOFF2 with Latin and Latin Extended subsets (OFL allows subsetting). Turn on `cv11` and `ss01` for the single-storey a and open digits, and `tnum` for counts and times.
-- **Weights:** 400 for text, 500 for headings and labels, 700 only inside the logo wordmark, which is outlines.
+- **Weights:** 400 for text, 500 for headings and labels, 600 for Discover feed post titles (18/24), 700 only inside the logo wordmark, which is outlines.
 - **Display** is used once per page, for the landing hero. Use up to 64 px on desktop, 40 px below 900 px and 34 px below 360 px.
 - **Posts** (other people's words) use the `post` style, 15/24, on the landing. In the application, original posts and the reply composer use `reading`, 16/24, so careful reading and mobile editing (no zoom on focus) work.
 - **Mono:** none in the UI. If code ever has to be shown, use JetBrains Mono (OFL); never the system mono, which differs per OS.
@@ -343,7 +343,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **Discover feed (proposed, #56).** Live in `design-system/`; its catalog shows every state, and `design-system/research/discover-feed.md` records why.
 - **Feed post:** a white card. In order: community · platform · author · age, with an open-in-new-tab icon; the title; the first three lines of the post at reading size with Show more; one plain fit sentence ("Product A covers 15 client accounts and budget under $50 a month. Not known yet: about 60 posts a week.") with Details; then a foot with activity on the left and Skip, Save and Comment on the right. An update the founder hasn't seen starts the fit sentence in `info` blue ("Update: the buyer confirmed a budget…").
-- **No scores, no badge rows.** Activity is a line of text; only Still active carries the static burn-red dot and `brand-text`. No match percentage, classification chip or vote count.
+- **Match label and signal row.** Each post carries one match label at the top right: Fits, Partial or No fit, always icon plus word on a soft tint (green, blue, gray), never a percentage. Under the post, one row of short needs marks each as covered (✓), not covered (✕) or not known (?). These are the only labels on a post: no match percentage, vote count or other badge row.
 - **Details** opens under the fit sentence: each need with Covered, Not covered or Not known, the product fact, its source and date, and whether the thread still accepts replies.
 - **Comment** opens the editor directly under that post and moves focus into the field; the next post moves down. Only one editor is open at a time. Hide, Escape or the toggled button close it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue draft, and the foot says Draft saved.
 - **Suggest a draft** is separate from Comment and acts only on press. A suggestion never replaces typed text without "Replace my text" / "Keep my text", and a late suggestion only reaches the post that asked for it.
@@ -446,3 +446,4 @@ Don't:
 | 2026-12-17 | Proposed, not yet approved: Discover is one feed; Comment opens the editor under the post; no sidebar, detail panel, active-row stripe or badge rows | The owner rejected the three-column list and detail prototype; see `design-system/research/discover-feed.md` |
 | 2026-12-17 | Proposed: no publishing from EarsBurning; Copy and open thread, then Mark as replied | No source or posting connection is cleared; the UI must not promise one |
 | 2026-12-17 | Amber is reserved for Going quiet | Keeps colour meaning stable for system notices |
+| 2026-12-17 | Discover posts carry a match label (Fits, Partial, No fit) and a signal row; feed post titles are semibold | Owner approved the Bazzly-like structure in our style after the visual premortem; the reader must see which post to answer without reading every card |
