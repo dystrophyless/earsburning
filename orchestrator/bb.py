@@ -317,8 +317,31 @@ class BbAgent:
                 and thread["parentThreadId"] == os.environ["BB_THREAD_ID"], "Unrelated thread")
         return view
 
-    def environment_id(self, project):
-        """bb accepts paths for unmanaged folders. Reuse registered environments by ID."""
+    def register_checkout(self, project, host, deadline):
+        """Register the existing Git worktree once, then poll only its returned ID."""
+        def remaining():
+            left = deadline - time.monotonic()
+            require(left > 0, "Checkout registration timed out")
+            return min(left, 30)
+
+        row = self.call("environment", "create", "--project", project, "--machine", host,
+                        "--provider", "project-checkout", "--inputs", json.dumps({"path": str(self.tree)}),
+                        timeout=remaining())
+        environment = row["id"]
+        require(re.fullmatch(r"env_[a-zA-Z0-9_-]+", environment), "Invalid bb environment")
+        while True:
+            require(row["id"] == environment and row["projectId"] == project and row["hostId"] == host
+                    and row["environmentProviderId"] == "project-checkout", "Unexpected bb checkout")
+            if row["status"] == "ready":
+                require(row.get("path") and Path(row["path"]).resolve() == self.tree,
+                        "Unexpected registered checkout path")
+                return environment
+            require(row["status"] in ("creating", "provisioning"), "Checkout registration failed")
+            time.sleep(min(0.5, remaining()))
+            row = self.call("environment", "show", environment, timeout=remaining())
+
+    def environment_id(self, project, deadline=None):
+        """Resolve an exact environment. Only a dispatch with a deadline may register one."""
         rows = []
         while True:
             page = self.call("environment", "list", "--project", project,
@@ -334,7 +357,9 @@ class BbAgent:
         matches = [r for r in local if r["hostId"] == current[0]["hostId"]
                    and r.get("path") and Path(r["path"]).resolve() == self.tree]
         if not matches:
-            return None
+            if deadline is None:
+                return None
+            return self.register_checkout(project, current[0]["hostId"], deadline)
         require(len(matches) == 1 and matches[0]["status"] == "ready",
                 "Ambiguous or unavailable bb checkout")
         environment = matches[0]["id"]
@@ -371,10 +396,10 @@ class BbAgent:
             "Encode Markdown as a JSON string. No fences. QA may use a JSON array for its summary.",
         ])
         project = os.environ["BB_PROJECT_ID"]
-        environment = self.environment_id(project)
+        environment = self.environment_id(project, deadline)
         left = int(deadline - time.monotonic())
         require(left > 0, "Role timeout")
-        launch = self.call("thread", "spawn", "--project", project, "--environment", environment or str(self.tree),
+        launch = self.call("thread", "spawn", "--project", project, "--environment", environment,
                            "--parent-self", "--parent-notifications", "off",
                            "--provider", spec["provider"], "--model", spec["model"],
                            "--reasoning-level", spec["reasoning"], "--service-tier", "default",
