@@ -30,6 +30,48 @@ class EnvironmentTests(unittest.TestCase):
                     self.assertFalse(name in env, name)
 
 
+@patch.dict(os.environ, EB_GIT_TRANSPORT="product-https", EB_REPOSITORY=delivery.REPO,
+            EB_AGENT_LOGIN="Ramung55", EB_AGENT_IDENT=f"Ramung55 <{delivery.PRODUCT_EMAIL}>",
+            GH_TOKEN="fixture", EB_TELEGRAM_TOKEN="private")
+class ProductTests(unittest.TestCase):
+    def test_wrong_publisher_fails_before_phone_issue(self):
+        from . import phone
+        for setting in ({"EB_AGENT_LOGIN": "other"}, {"EB_AGENT_IDENT": IDENT},
+                        {"GH_TOKEN": ""}, {"EB_REPOSITORY": "other/fork"},
+                        {"EB_GIT_TRANSPORT": "invalid"}):
+            with self.subTest(setting=setting), patch.dict(os.environ, setting), patch.object(phone, "_gh") as gh:
+                with self.assertRaises(RuntimeError):
+                    phone._create_issue("task", "approved", 1)
+                gh.assert_not_called()
+
+    def test_wrong_api_or_permission_stops_before_git_transfer(self):
+        for replies in (["other"], ["Ramung55", "false"]):
+            with patch.object(delivery, "check_origin"), patch.object(delivery, "command", side_effect=replies):
+                with self.assertRaises(RuntimeError):
+                    delivery.verify_product(Path.cwd())
+
+    def test_scoped_network_and_commit_identity(self):
+        with patch.object(delivery.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b""
+            with patch.object(delivery, "check_origin"):
+                for op in ("ls-remote", "fetch", "push"):
+                    delivery.command(Path.cwd(), "git", op, "origin", "main")
+                    args = run.call_args.args[0]
+                    env = run.call_args.kwargs["env"]
+                    self.assertIn(delivery.PRODUCT_URL, args)
+                    self.assertNotIn("origin", args)
+                    self.assertNotIn(env["GIT_PRODUCT_AUTH"], str(args))
+                    self.assertNotIn("GH_TOKEN", env)
+                    self.assertNotIn("EB_TELEGRAM_TOKEN", env)
+            delivery.command(Path.cwd(), "git", "commit", "-m", "fixture")
+            env = run.call_args.kwargs["env"]
+            self.assertNotIn("GIT_PRODUCT_AUTH", env)
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertEqual(env["GIT_AUTHOR_EMAIL"], delivery.PRODUCT_EMAIL)
+            self.assertEqual(env["GIT_COMMITTER_NAME"], "Ramung55")
+
+
 class RepositoryTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()

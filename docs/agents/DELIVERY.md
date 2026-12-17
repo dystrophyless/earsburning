@@ -6,12 +6,24 @@ This adapter handles **new agent engineering Issues only**. The parent runner mu
 
 No credentials or remote selection are needed for the offline proof. For live use on a fork, set `EB_REPOSITORY` to its exact GitHub `owner/repository` slug in the runner environment. Configure the fork's own authorized identity, enable Issues and create the relevant labels. Ensure the fork has the required workflows, a `main` branch and its own DEV configuration. Use a fresh checkout per repository so that Issue ledgers and Telegram receipts never cross projects.
 
-Without that setting the runner expects the original repository. Both fetch and push URLs for `origin` must equal `git@github.com:OWNER/REPOSITORY.git` for the selected slug. An HTTPS clone can run offline checks but live delivery requires SSH. Unrecognized origins, multiple URLs and an empty setting stop publication. This selection controls the Issue API, PR links, deployment lookup and Telegram messages. Review the target before starting.
+Without that setting the runner expects the original repository. Both fetch and push URLs for `origin` must equal `git@github.com:OWNER/REPOSITORY.git` for the selected slug. An HTTPS clone can run offline checks but live delivery requires an SSH origin. Unrecognized origins, multiple URLs and an empty setting stop publication. This selection controls the Issue API, PR links, deployment lookup and Telegram messages. Review the target before starting.
+
+## Product delivery
+
+For application requests on `dystrophyless/earsburning` only, start the trusted
+listener with `EB_GIT_TRANSPORT=product-https`, `EB_AGENT_LOGIN=Ramung55` and
+`EB_AGENT_IDENT=Ramung55 <147878476+Ramung55@users.noreply.github.com>`.
+Supply that account's `GH_TOKEN` privately to the process. Keep the SSH origin.
+The runner verifies the API login, push permission, main ref and commit identity
+before polling and before opening an Issue. Git network operations use the same
+token in a repository-specific HTTPS header. Local commits use process-scoped
+author and committer settings. URL rewrites are unsupported. No account is
+selected from message text. Stop the listener before changing task ownership.
 
 ## Before enabling publication
 
 1. Supply `EB_AGENT_LOGIN` and `EB_AGENT_IDENT` from trusted operator configuration for the assigned role. The latter uses Git's `name <email>` format and a verified or GitHub noreply address. Omit the timestamp. Missing settings block live delivery.
-2. Check `git remote get-url --all origin` and `git remote get-url --push --all origin` against the selected repository SSH URL. Keep the GitHub host key in the trusted SSH configuration. Verify the SSH greeting and `gh api user --jq .login` independently against the configured login. Use process-scoped credentials and preserve shared defaults.
+2. Check `git remote get-url --all origin` and `git remote get-url --push --all origin` against the selected repository SSH URL. Keep the GitHub host key in the trusted SSH configuration. For default SSH delivery, verify the SSH greeting and `gh api user --jq .login` independently against the configured login. Use process-scoped credentials and preserve shared defaults.
 3. Check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` against the configured value. Install Gitleaks with the `stdin` command. Missing tools stop publication.
 4. Use a labeled open Issue created by the assigned owner with `ai-agent` or `skills` and complete Description and Acceptance criteria headings. Keep private information out of Issues and agent summaries.
 5. Use a disposable, trusted worker with bounded permissions. A worktree isolates changes but shares Git metadata. Run untrusted code and tests in an additional sandbox without credentials. Restrict automation to the reviewed repository and protect the DEV workflow and its credentials independently.
