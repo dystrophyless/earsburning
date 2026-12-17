@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { Icon, Notice } from "../ui";
 import type { Activity } from "../ui";
-import type { Fit, Requirement } from "./fixtures";
+import type { Conversation, Fit, Requirement, Verdict } from "./fixtures";
 
 const join = (items: string[]) =>
   items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
@@ -25,15 +25,60 @@ export function fitSentence(reqs: Requirement[], productName: string, changed?: 
   return unknown.length ? `${lead}. Not known yet: ${join(unknown)}.` : `${lead}.`;
 }
 
-/** Activity as a fact with a time; the burn-red dot only while people are still talking. */
+/** Activity as a neutral counter: a time fact, never an alarm colour (premortem, #56). */
 export function ActivityLine({ activity, fact }: { activity: Activity; fact: string }) {
   return (
     <span className={`activity-line activity-${activity}`}>
-      {activity === "active" && <span className="activity-dot" aria-hidden="true" />}
+      <Icon name="comment" size={16} />
       <span>{fact}</span>
       {activity === "active" && <span className="visually-hidden"> (still active)</span>}
     </span>
   );
+}
+
+export function verdictOf(c: Conversation): Verdict {
+  if (c.verdict) return c.verdict;
+  const yes = c.requirements.filter((r) => r.fit === "supported").length;
+  const no = c.requirements.filter((r) => r.fit === "unsupported").length;
+  return no === 0 ? "fits" : yes === 0 ? "no-fit" : "partial";
+}
+
+export const verdictText: Record<Verdict, string> = { fits: "Fits", partial: "Partial", "no-fit": "No fit" };
+const verdictIcon = { fits: "check", partial: "help", "no-fit": "close" } as const;
+
+/** The verdict a reader scans first: icon plus word, never colour alone. */
+export function VerdictLabel({ verdict }: { verdict: Verdict }) {
+  return (
+    <span className={`verdict verdict-${verdict}`}>
+      <Icon name={verdictIcon[verdict]} size={16} />
+      {verdictText[verdict]}
+    </span>
+  );
+}
+
+/** One short signal per need: ✓ covered, ✕ not covered, ? not known. */
+export function Signals({ requirements, max = 4 }: { requirements: Requirement[]; max?: number }) {
+  const order = { unsupported: 0, supported: 1, unknown: 2 } as const;
+  const sorted = [...requirements].sort((a, b) => order[a.fit] - order[b.fit]);
+  const shown = sorted.slice(0, max);
+  return (
+    <ul className="signals" aria-label="Needs">
+      {shown.map((r) => (
+        <li key={r.need} className={`signal fit-${r.fit}`}>
+          <Icon name={fitIcon[r.fit]} size={16} />
+          <span>{r.short ?? r.need}</span>
+          <span className="visually-hidden"> — {fitLabel[r.fit]}</span>
+        </li>
+      ))}
+      {sorted.length > max && <li className="signal signal-more">+{sorted.length - max}</li>}
+    </ul>
+  );
+}
+
+/** A neutral monogram for the source platform; no third-party logos. */
+export function PlatformMark({ platform }: { platform: string }) {
+  const mark = platform === "Hacker News" ? "HN" : platform === "Stack Exchange" ? "SE" : platform === "Indie Hackers" ? "IH" : platform.charAt(0);
+  return <span className="platform-mark" aria-hidden="true">{mark}</span>;
 }
 
 const fitLabel: Record<Fit, string> = { supported: "Covered", unsupported: "Not covered", unknown: "Not known" };

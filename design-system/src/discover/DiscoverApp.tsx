@@ -3,7 +3,7 @@ import { Button, EmptyState, FeedbackProvider, Icon, Skeleton, Tabs, useFeedback
 import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
-import { CoverageNotice } from "./parts";
+import { CoverageNotice, verdictOf } from "./parts";
 import { go, useRoute, type Route } from "./route";
 import { useDrafts, usePlacements, type Placement } from "./store";
 
@@ -45,7 +45,12 @@ function Discover() {
     if (view === "new" && (state === "caught-up" || state === "no-matches")) return [];
     return items.filter((c) => c.view === view);
   };
-  const visible = inView(route.view);
+  const [sort, setSort] = useState<"fit" | "newest">("fit");
+  const rank = { fits: 0, partial: 1, "no-fit": 2 } as const;
+  const visible = sort === "fit"
+    ? [...inView(route.view)].sort((a, b) => rank[verdictOf(a)] - rank[verdictOf(b)])
+    : inView(route.view);
+  const sortId = useId();
   const keyOf = (c: Conversation) => draftKey(c.productId, c.id, AUTHOR);
 
   // Catalog previews can start with a typed draft or a waiting suggestion on the first post.
@@ -54,7 +59,7 @@ function Discover() {
     if (seeded.current || route.seed === "none") return;
     seeded.current = true;
     const k = draftKey("product-a", "c1", AUTHOR);
-    const base: Draft = { ...emptyDraft(k), text: "We built Product A for agencies like yours — ", revision: 1, savedAt: now() };
+    const base: Draft = { ...emptyDraft(k), text: "I built this scheduler for agencies like yours — ", revision: 1, savedAt: now() };
     replace(k, route.seed === "consent" ? { ...base, status: "consent", pending: sampleDraft } : base);
   }, [route.seed, replace]);
 
@@ -89,7 +94,7 @@ function Discover() {
         window.setTimeout(() => {
           if (route.generate === "success") {
             const typed = get(key).text.trim();
-            dispatch(key, { type: "generated", requestId, text: c.productId === "product-a" ? sampleDraft : "Happy to help — Product B has a shared inbox on every plan." });
+            dispatch(key, { type: "generated", requestId, text: c.productId === "product-a" ? sampleDraft : "Happy to help — our support inbox is shared on every plan." });
             announce(typed ? "A suggested draft is ready. Choose whether to replace your text." : "Draft added. Edit it before you post.");
           } else {
             const reason = route.generate === "withheld" ? "We couldn't suggest a reply supported by your product facts." : "We couldn't suggest a draft.";
@@ -131,14 +136,17 @@ function Discover() {
       <TopBar product={product} onProduct={(id) => { setOpen(undefined); go(route, { product: id, view: "new", open: undefined }); }} />
       <main className="feed" id="feed" tabIndex={-1}>
         <header className="feed-head">
-          <h1 className="t-h3">Discover</h1>
-          <p className="t-meta tnum">
-            {state === "setup" ? `${product.name} isn't set up yet` : state === "outage" ? `Posts found for ${product.name} · last successful check ${product.lastChecked}` : `Posts found for ${product.name} · checked ${product.lastChecked}`}
-          </p>
+          <div className="feed-title">
+            <h1 className="t-h3">Discover</h1>
+            <p className="t-meta tnum">
+              {state === "setup" ? `${product.name} isn't set up yet` : state === "outage" ? `Last successful check ${product.lastChecked}` : `${counts.new} new · checked ${product.lastChecked}`}
+            </p>
+          </div>
           {(state === "partial" || state === "outage") && (
             <CoverageNotice kind={state} lastSuccess={product.lastChecked} sources={state === "outage" ? coverage.map((s) => ({ ...s, state: "Couldn't check", when: `Last success ${product.lastChecked}` })) : coverage} />
           )}
           {showViews && (
+            <div className="feed-controls">
             <Tabs
               idPrefix="feed"
               label="Views"
@@ -150,6 +158,15 @@ function Discover() {
                 { id: "done", label: "Done", count: counts.done },
               ]}
             />
+            <span className="sort-pick">
+              <Icon name="sort" size={16} />
+              <label htmlFor={sortId} className="visually-hidden">Sort posts</label>
+              <select id={sortId} className="product-select sort-select" value={sort} onChange={(e) => setSort(e.target.value as "fit" | "newest")}>
+                <option value="fit">Best fit first</option>
+                <option value="newest">Newest first</option>
+              </select>
+            </span>
+            </div>
           )}
         </header>
         <div id="feed-panel" role={showViews ? "tabpanel" : undefined} aria-labelledby={showViews ? `feed-tab-${route.view}` : undefined}>
@@ -192,10 +209,8 @@ function TopBar({ product, onProduct }: { product: Product; onProduct: (id: stri
   return (
     <header className="topbar">
       <span className="logo" role="img" aria-label="earsburning" />
-      <nav className="topnav" aria-label="Modules">
+      <nav className="topnav" aria-label="Sections">
         <a href="#/app/discover" aria-current="page" className="topnav-item hit" onClick={(e) => e.preventDefault()}>Discover</a>
-        <span className="topnav-item topnav-planned" aria-disabled="true">Monitor <span className="t-meta">· planned</span></span>
-        <span className="topnav-item topnav-planned" aria-disabled="true">Showcase <span className="t-meta">· planned</span></span>
       </nav>
       <span className="product-pick">
         <label htmlFor={id} className="visually-hidden">Product</label>

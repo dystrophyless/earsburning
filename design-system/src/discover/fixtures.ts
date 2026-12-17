@@ -9,12 +9,17 @@ export type Fit = "supported" | "unsupported" | "unknown";
 export interface Requirement {
   /** What the buyer needs, in their terms. */
   need: string;
+  /** Two or three words for the signal row on the card. */
+  short?: string;
   fit: Fit;
   /** The product fact that decides it, with where the fact comes from. */
   evidence?: { fact: string; source: string; checked: string };
 }
 
 export type View = "new" | "saved" | "done";
+
+/** The card's verdict. Derived from the requirements unless a deal-breaker decides it. */
+export type Verdict = "fits" | "partial" | "no-fit";
 
 /** Whether the thread still accepts replies. EarsBurning never posts; the founder replies in the thread. */
 export type Replies = { kind: "open" } | { kind: "closed"; reason: string } | { kind: "unknown"; reason: string };
@@ -36,6 +41,8 @@ export interface Conversation {
   /** What changed since the last look; `need` names the requirement it is about. */
   reason: { kind: "new" | "changed" | "returned"; text: string; need?: string };
   requirements: Requirement[];
+  /** Set when the buyer called an uncovered need a deal-breaker. */
+  verdict?: Verdict;
   replies: Replies;
   post: string[];
   lang?: string;
@@ -52,9 +59,9 @@ export interface Product {
 }
 
 export const products: Product[] = [
-  { id: "product-a", name: "Product A", lastChecked: "10:42", setupComplete: true },
-  { id: "product-b", name: "Product B", lastChecked: "09:15", setupComplete: true },
-  { id: "product-c", name: "Product C", lastChecked: "—", setupComplete: false },
+  { id: "product-a", name: "Your scheduling app", lastChecked: "10:42", setupComplete: true },
+  { id: "product-b", name: "Your support inbox", lastChecked: "09:15", setupComplete: true },
+  { id: "product-c", name: "Your invoicing app", lastChecked: "—", setupComplete: false },
 ];
 
 const pricing = (fact: string) => ({ fact, source: "Pricing page", checked: "2 Dec" });
@@ -74,12 +81,12 @@ export const conversations: Conversation[] = [
     activityFact: "New reply today",
     reason: { kind: "changed", text: "The buyer confirmed a budget under $50 a month.", need: "budget under $50 a month" },
     requirements: [
-      { need: "15 client accounts", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
-      { need: "one calendar across all clients", fit: "supported", evidence: facts("One calendar shows every connected account") },
-      { need: "client approval before posting", fit: "supported", evidence: facts("Client approval links") },
-      { need: "no per-seat pricing", fit: "supported", evidence: pricing("Plans are priced per workspace, not per seat") },
-      { need: "budget under $50 a month", fit: "supported", evidence: pricing("Pro plan is $39 a month") },
-      { need: "a first comment on Instagram (nice to have)", fit: "unknown" },
+      { need: "15 client accounts", short: "15 clients", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
+      { need: "one calendar across all clients", short: "One calendar", fit: "supported", evidence: facts("One calendar shows every connected account") },
+      { need: "client approval before posting", short: "Client approval", fit: "supported", evidence: facts("Client approval links") },
+      { need: "no per-seat pricing", short: "No per-seat fees", fit: "supported", evidence: pricing("Plans are priced per workspace, not per seat") },
+      { need: "budget under $50 a month", short: "Under $50/mo", fit: "supported", evidence: pricing("Pro plan is $39 a month") },
+      { need: "a first comment on Instagram (nice to have)", short: "First comment", fit: "unknown" },
     ],
     replies: { kind: "open" },
     post: [
@@ -102,9 +109,10 @@ export const conversations: Conversation[] = [
     activityFact: "3 new replies today",
     reason: { kind: "returned", text: "Back for another look: Instagram DMs are now required.", need: "an Instagram DM inbox" },
     requirements: [
-      { need: "scheduling Instagram posts", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
-      { need: "an Instagram DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
+      { need: "scheduling Instagram posts", short: "Instagram posts", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
+      { need: "an Instagram DM inbox", short: "DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
     ],
+    verdict: "no-fit",
     replies: { kind: "open" },
     post: [
       "Running socials for our bakery. I schedule posts fine, but answering DMs across two phones is chaos.",
@@ -123,10 +131,10 @@ export const conversations: Conversation[] = [
     url: "https://www.reddit.com/r/marketing/comments/example2",
     activity: "quiet",
     activityFact: "Last reply 4 days ago",
-    reason: { kind: "new", text: "New request that matches what Product A supports." },
+    reason: { kind: "new", text: "New request that matches what your scheduling app supports." },
     requirements: [
-      { need: "a flat price for all channels", fit: "supported", evidence: pricing("Plans are priced per workspace") },
-      { need: "Bluesky", fit: "unknown" },
+      { need: "a flat price for all channels", short: "Flat price", fit: "supported", evidence: pricing("Plans are priced per workspace") },
+      { need: "Bluesky", short: "Bluesky", fit: "unknown" },
     ],
     replies: { kind: "open" },
     post: [
@@ -147,8 +155,8 @@ export const conversations: Conversation[] = [
     activityFact: "Last reply yesterday",
     reason: { kind: "new", text: "New request that mentions multilingual scheduling." },
     requirements: [
-      { need: "posts in several languages", fit: "supported", evidence: facts("One post can hold several language versions") },
-      { need: "approval by each client", fit: "supported", evidence: facts("Client approval links") },
+      { need: "posts in several languages", short: "Multilingual posts", fit: "supported", evidence: facts("One post can hold several language versions") },
+      { need: "approval by each client", short: "Client approval", fit: "supported", evidence: facts("Client approval links") },
     ],
     replies: { kind: "open" },
     lang: "en",
@@ -173,8 +181,8 @@ export const conversations: Conversation[] = [
     activityFact: "New answer today",
     reason: { kind: "new", text: "New request about a scheduling API." },
     requirements: [
-      { need: "a public API", fit: "supported", evidence: facts("REST API on all plans") },
-      { need: "webhooks on publish", fit: "unknown" },
+      { need: "a public API", short: "Public API", fit: "supported", evidence: facts("REST API on all plans") },
+      { need: "webhooks on publish", short: "Webhooks", fit: "unknown" },
     ],
     replies: { kind: "unknown", reason: "We couldn't confirm that this question still accepts answers." },
     post: ["We need to schedule posts from our own app. A REST API is a must; webhooks when a post goes out would save us polling."],
@@ -192,7 +200,7 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Replies closed 2 days ago",
     reason: { kind: "changed", text: "Replies were closed after you saved this." },
-    requirements: [{ need: "client approval", fit: "supported", evidence: facts("Client approval links") }],
+    requirements: [{ need: "client approval", short: "Client approval", fit: "supported", evidence: facts("Client approval links") }],
     replies: { kind: "closed", reason: "Replies are closed on this discussion." },
     post: ["How do you get clients to approve posts without a 40-message email thread?"],
     view: "saved",
@@ -209,7 +217,7 @@ export const conversations: Conversation[] = [
     activity: "quiet",
     activityFact: "Last reply 3 days ago",
     reason: { kind: "new", text: "New request." },
-    requirements: [{ need: "one account", fit: "supported", evidence: pricing("Starter connects 3 accounts") }],
+    requirements: [{ need: "one account", short: "One account", fit: "supported", evidence: pricing("Starter connects 3 accounts") }],
     replies: { kind: "open" },
     post: ["Solo consultant here with one account. I want something simple that doesn't nag me with analytics."],
     view: "done",
@@ -227,7 +235,7 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Buyer chose a tool on day 2",
     reason: { kind: "new", text: "Closed quietly." },
-    requirements: [{ need: "a free plan", fit: "unsupported", evidence: pricing("No free plan") }],
+    requirements: [{ need: "a free plan", short: "Free plan", fit: "unsupported", evidence: pricing("No free plan") }],
     replies: { kind: "closed", reason: "The buyer chose another tool." },
     post: ["Need something free for one account, just scheduling."],
     view: "done",
@@ -244,10 +252,10 @@ export const conversations: Conversation[] = [
     url: "https://www.reddit.com/r/CustomerSuccess/comments/example9",
     activity: "active",
     activityFact: "New reply today",
-    reason: { kind: "new", text: "New request that matches what Product B supports." },
+    reason: { kind: "new", text: "New request that matches what your support inbox supports." },
     requirements: [
-      { need: "a shared inbox", fit: "supported", evidence: facts("Shared inbox on all plans") },
-      { need: "three agents", fit: "supported", evidence: pricing("Team plan includes 5 agents") },
+      { need: "a shared inbox", short: "Shared inbox", fit: "supported", evidence: facts("Shared inbox on all plans") },
+      { need: "three agents", short: "3 agents", fit: "supported", evidence: pricing("Team plan includes 5 agents") },
     ],
     replies: { kind: "open" },
     post: ["Three of us answer support email from one Gmail account. What's a sane next step?"],
@@ -285,4 +293,4 @@ export const queueStates: { id: QueueState; label: string }[] = [
 ];
 
 export const sampleDraft =
-  "We built Product A for exactly this: one calendar across clients, approval links, and a flat price — Pro is $39 for up to 20 accounts. I'm the founder, happy to answer questions here.";
+  "I built this scheduler for exactly this: one calendar across clients, approval links, and a flat price — Pro is $39 for up to 20 accounts. I'm the founder, happy to answer questions here.";

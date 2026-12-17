@@ -21,6 +21,9 @@ import {
   Tick02Icon,
   UnfoldMoreIcon,
   Archive01Icon,
+  Comment01Icon,
+  PencilEdit02Icon,
+  Sorting01Icon,
 } from "@hugeicons/core-free-icons";
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
@@ -30,6 +33,9 @@ export const icons = {
   chevronDown: ArrowDown01Icon,
   close: Cancel01Icon,
   closeConversation: Archive01Icon,
+  comment: Comment01Icon,
+  draft: PencilEdit02Icon,
+  sort: Sorting01Icon,
   clock: Clock01Icon,
   check: Tick02Icon,
   external: LinkSquare02Icon,
