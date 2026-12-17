@@ -126,23 +126,30 @@ Content-Security-Policy; any other `/web/` path returns 404.
 
 ## Decisions
 
-Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
-(UTC time of the latest decision or null). Save one with:
+Each item carries `decision` (`pass`, `watch`, `ready` or null), `decided`
+(UTC time of the latest decision or null) and `reason` (null unless the
+latest decision is a pass with a reason). Save one with:
 
     POST /api/discover/decisions
     Content-Type: application/json
 
     {"item": "hn:123", "decision": "watch"}
 
+A pass accepts one optional `reason`: `not_request`, `no_fit`, `too_late`,
+`advertising` or `other`. Sending the same pass again with a reason saves a
+new history entry; a reason on `watch` or `ready` is rejected. Decisions saved
+before reasons existed return `reason: null`. The reason belongs to the
+account and product like the decision itself.
+
 The response is 200 with the updated item. Status codes: 400 for a missing
 or non-JSON content type, a missing or invalid Content-Length, a body over
 4096 bytes, malformed JSON, a non-object body, missing or non-string fields or
-an unknown decision value; 403 for a wrong Host header; 404 for another path
+an unknown decision value, a non-string reason or an unknown reason; 403 for a wrong Host header; 404 for another path
 or an item not in the current feed. Rejected requests store nothing.
 
 Every saved decision is kept as ordered history in SQLite. Decisions and
 history survive refreshes, items that leave and return to the feed, and
-restarts. History is not returned over HTTP.
+restarts. History (including reasons) is not returned over HTTP.
 
 ## Accounts
 
@@ -267,3 +274,62 @@ fact in order, with a UTC `saved` timestamp for each. When evidence is absent,
 `dated`.
 
 Run the offline regression tests with `python -B -m unittest discover.test_facts`.
+
+## Product profile onboarding
+
+During setup the founder enters a product name, an optional product URL and a
+short description. The server fetches the public text of that one page (no
+crawling, public hosts only, 8 second and 300 KB limits). If the fetch fails it
+falls back to the description. A language model can then draft capabilities,
+limits, plans and prices, audience, competitors, request phrases and 5 to 15
+Reddit communities. The founder edits, removes and adds items and must confirm
+before anything is saved. Drafts are never stored. Without a configured model
+the founder fills the profile by hand.
+
+| Variable | Meaning |
+| --- | --- |
+| `EB_MODEL_ID` | Model ID; the draft button is hidden unless both this and the key are set |
+| `EB_MODEL_KEY` | API key, sent only as the `x-api-key` header |
+| `EB_MODEL_URL` | Optional Messages API endpoint, default `https://api.anthropic.com/v1/messages` |
+
+Confirmed items are stored as dated product facts (`discover.facts`) with
+source `product page` or `founder`, one snapshot per confirmation, scoped to
+the signed-in account. The key and page text are never logged or returned.
+Endpoints: `GET` and `PUT /api/discover/profile`, `POST /api/discover/profile/draft`.
+
+## Wide post collection (#155)
+
+`discover/reddit_collect.py` collects candidate Reddit posts for the confirmed
+profile (`discover.profile`) every 15 minutes. It never judges meaning; scoring
+is #145. Three channels feed one pool:
+
+| Channel | Reads |
+| --- | --- |
+| `community:<name>` | all new posts of each profile community, no phrase filter |
+| `phrase:<text>` | a Reddit-wide search for each request phrase |
+| `competitor:<name>` | a Reddit-wide search for `alternative to <name>` |
+
+The first run for a product backfills the last 30 days. Later runs read only
+posts newer than each channel's saved watermark, so a channel added by a new
+profile version backfills while the others stay incremental. Only removed or
+deleted posts are dropped. A post found through several channels is kept once
+with every channel recorded. Author names are never read; `u/` mentions in the
+excerpt are masked. Posts older than 30 days expire.
+
+A run is all or nothing. On a failure (HTTP 429 or 5xx after backoff, timeout,
+malformed listing) the status becomes `unavailable`, the last good posts and
+watermarks stay, and the next try is due in 15 minutes. User-Agent, timeout,
+pacing and backoff come from `reddit.Client`.
+
+Per-community counts, zeros included, show which communities never yield:
+
+    python -m discover.reddit_collect once --db discover.sqlite3 --account ACCOUNT
+    python -m discover.reddit_collect show --db discover.sqlite3 --account ACCOUNT
+    python -m discover.reddit_collect counts --db discover.sqlite3 --account ACCOUNT
+
+The transport is replaceable: an object with `community(name, after)` and
+`search(query, after)` returning `(posts, after)`. The default
+`ListingTransport` reads public JSON listings and is for fixtures and permitted
+manual checks only. Commercial use needs the written Reddit agreement described
+in `docs/product/source-access/reddit-api.md`; swap in the approved API client
+then. Offline tests: `python -B -m unittest discover.test_reddit_collect`.

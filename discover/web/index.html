@@ -40,15 +40,28 @@
 
     <section id="setup" hidden>
       <form id="setup-form" class="panel" novalidate>
-        <h2>Set up your search</h2>
-        <p class="muted">Name your product and list the phrases people use when they need it. Discover searches public discussions for them.</p>
+        <h2>Set up your product</h2>
+        <p class="muted">Tell Discover about your product. A language model can draft the profile once; you review and confirm it. Nothing is used until you confirm.</p>
         <label>Product name <input id="setup-product" name="product" maxlength="80" required></label>
+        <label>Product URL (optional) <input id="setup-url" name="url" type="url" maxlength="300"></label>
+        <label>Short description <textarea id="setup-description" name="description" rows="3" maxlength="1000"></textarea></label>
+        <button id="setup-draft" type="button" hidden>Draft profile with the model</button>
+        <p id="setup-draft-note" class="muted" role="status"></p>
+        <label>Capabilities, one per line <textarea id="setup-capabilities" rows="4"></textarea></label>
+        <label>Limits (what it is not), one per line <textarea id="setup-limits" rows="3"></textarea></label>
+        <label>Plans and prices, one per line as name | price <textarea id="setup-plans" rows="3"></textarea></label>
+        <label>Audience, one per line <textarea id="setup-audience" rows="2"></textarea></label>
+        <label>Competitors, one per line <textarea id="setup-competitors" rows="2"></textarea></label>
         <label>Search phrases, one per line (1 to 10)
-          <textarea id="setup-phrases" name="phrases" rows="6" required></textarea>
+          <textarea id="setup-phrases" name="phrases" rows="5" required></textarea>
         </label>
+        <label>Reddit communities, one per line (1 to 15, 5 or more recommended)
+          <textarea id="setup-communities" rows="5"></textarea>
+        </label>
+        <label class="check"><input id="setup-confirm" type="checkbox"> I have reviewed this profile and confirm it</label>
         <p id="setup-sources" class="muted"></p>
         <p id="setup-error" class="error" role="alert"></p>
-        <button id="setup-submit" type="submit">Save and search</button>
+        <button id="setup-submit" type="submit">Confirm and save</button>
         <button id="setup-cancel" type="button" class="link" hidden>Cancel</button>
       </form>
     </section>

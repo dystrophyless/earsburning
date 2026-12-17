@@ -3,9 +3,13 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const DECISIONS = [["pass", "Pass"], ["watch", "Watch"], ["ready", "Ready"]];
+  const REASONS = [["not_request", "Not a request"], ["no_fit", "Does not fit"], ["too_late", "Too late"],
+    ["advertising", "Advertising"], ["other", "Other"]];
   let mode = "login";
   let last = null;
   let product = null;
+  let profileSources = {};
+  let modelReady = false;
   let pendingTimer = null;
 
   function setStatus(text, kind) {
@@ -169,8 +173,23 @@
       b.addEventListener("click", () => decide(item, value, actions));
       actions.append(b);
     }
-    actions.append(el("span", "muted", item.decision ? "Marked " + item.decision : "Not marked"));
+    const reasonLabel = (REASONS.find(([v]) => v === item.reason) || [])[1];
+    actions.append(el("span", "muted", item.decision
+      ? "Marked " + item.decision + (reasonLabel ? ": " + reasonLabel : "") : "Not marked"));
     li.append(actions);
+    if (item.decision === "pass") {
+      const reasons = el("div", "actions reasons");
+      reasons.append(el("span", "muted", "Why pass? (optional)"));
+      for (const [value, label] of REASONS) {
+        const b = el("button", null, label);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(item.reason === value));
+        b.disabled = readOnly;
+        b.addEventListener("click", () => decide(item, "pass", reasons, value));
+        reasons.append(b);
+      }
+      li.append(reasons);
+    }
     return li;
   }
 
@@ -182,10 +201,98 @@
     show("feed");
   }
 
-  function showSetup(current, message) {
+  const LISTS = ["capabilities", "limits", "plans", "audience", "competitors", "phrases", "communities"];
+  const lineOf = (name, item) => (name === "plans" ? item.text + " | " + (item.price || "") : item.text);
+
+  function fillLists(source) {
+    profileSources = {};
+    for (const name of LISTS) {
+      const items = source && Array.isArray(source[name]) ? source[name] : [];
+      $("setup-" + name).value = items.map((item) => lineOf(name, item)).join("\n");
+      for (const item of items) profileSources[name + ":" + lineOf(name, item).toLowerCase()] = item.source;
+    }
+  }
+
+  function readLists() {
+    // Lines the model drafted keep their source; anything the founder typed or edited is the founder's.
+    const out = {};
+    for (const name of LISTS) {
+      out[name] = $("setup-" + name).value.split("\n").map((s) => s.trim()).filter(Boolean).map((line) => {
+        const source = profileSources[name + ":" + line.toLowerCase()] || "founder";
+        if (name !== "plans") return { text: line, source };
+        const cut = line.indexOf("|");
+        return { text: (cut < 0 ? line : line.slice(0, cut)).trim(), price: cut < 0 ? "" : line.slice(cut + 1).trim(), source };
+      });
+    }
+    return out;
+  }
+
+  async function sendJson(method, path, payload) {
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      return { status: 0, body: null };
+    }
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  }
+
+  async function draftProfile() {
+    const note = $("setup-draft-note");
+    const name = $("setup-product").value.trim();
+    if (!name) return (note.textContent = "Enter a product name first.");
+    $("setup-draft").disabled = true;
+    note.textContent = "Drafting…";
+    const { status, body } = await sendJson("POST", "/api/discover/profile/draft", {
+      product: name,
+      url: $("setup-url").value.trim(),
+      description: $("setup-description").value.trim(),
+    });
+    $("setup-draft").disabled = false;
+    if (status === 401) return showAuth("Your session ended. Sign in again.");
+    if (!body || status !== 200) return (note.textContent = (body && body.error) || "Could not draft. Fill the profile by hand.");
+    if (!body.draft) {
+      note.textContent = "The model could not draft a profile. Fill it in by hand.";
+      return;
+    }
+    fillLists(body.draft);
+    $("setup-confirm").checked = false;
+    note.textContent =
+      (body.page_failed ? "The page could not be read, so the draft uses your description. " : "") +
+      "Review every line, edit freely, then confirm.";
+  }
+
+  async function showSetup(current, message) {
     clearTimeout(pendingTimer);
-    $("setup-product").value = current ? current.product : "";
-    $("setup-phrases").value = current ? current.phrases.join("\n") : "";
+    let saved = null;
+    try {
+      const res = await fetch("/api/discover/profile", { credentials: "same-origin", headers: { Accept: "application/json" } });
+      const data = res.ok ? await res.json() : null;
+      if (data) {
+        modelReady = data.model === true;
+        saved = data.profile;
+      }
+    } catch {
+      saved = null;
+    }
+    $("setup-product").value = saved ? saved.product : current ? current.product : "";
+    $("setup-url").value = saved ? saved.url : "";
+    $("setup-description").value = saved ? saved.description : "";
+    fillLists(saved || (current ? { phrases: current.phrases.map((text) => ({ text, source: "founder" })) } : null));
+    $("setup-confirm").checked = false;
+    $("setup-draft").hidden = !modelReady;
+    $("setup-draft-note").textContent = modelReady ? "" : "No language model is configured on this server. Fill the profile by hand.";
     $("setup-cancel").hidden = !current;
     $("setup-error").textContent = "";
     const sources = current && Array.isArray(current.sources) ? current.sources.join(", ") : "";
@@ -221,37 +328,31 @@
   async function submitSetup(event) {
     event.preventDefault();
     const name = $("setup-product").value.trim();
-    const phrases = $("setup-phrases").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    const lists = readLists();
+    const phrases = lists.phrases;
     const error = $("setup-error");
     if (!name) return (error.textContent = "Enter a product name.");
     if (phrases.length < 1 || phrases.length > 10) return (error.textContent = "Enter 1 to 10 search phrases, one per line.");
     $("setup-submit").disabled = true;
     error.textContent = "";
-    let res;
-    try {
-      res = await fetch("/api/discover/product", {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ product: name, phrases }),
-      });
-    } catch {
-      res = null;
-    } finally {
+    if (!$("setup-confirm").checked) {
       $("setup-submit").disabled = false;
+      return (error.textContent = "Review the profile and tick the confirmation box.");
     }
-    if (res && res.status === 401) return showAuth("Your session ended. Sign in again.");
-    let body = null;
-    try {
-      body = res ? await res.json() : null;
-    } catch {
-      body = null;
-    }
-    if (!res || !res.ok) {
+    const { status, body } = await sendJson("PUT", "/api/discover/profile", {
+      product: name,
+      url: $("setup-url").value.trim(),
+      description: $("setup-description").value.trim(),
+      confirmed: true,
+      ...lists,
+    });
+    $("setup-submit").disabled = false;
+    if (status === 401) return showAuth("Your session ended. Sign in again.");
+    if (status !== 200 || !body) {
       error.textContent = (body && typeof body.error === "string" && body.error) || "Could not save. Try again later.";
       return;
     }
-    product = body;
+    product = { product: body.profile.product, phrases: body.profile.phrases.map((i) => i.text), sources: body.sources };
     last = null;
     $("edit-search").hidden = false;
     return loadFeed();
@@ -310,7 +411,7 @@
     }
   }
 
-  async function decide(item, decision, actions) {
+  async function decide(item, decision, actions, reason) {
     for (const b of actions.querySelectorAll("button")) b.disabled = true;
     let res;
     try {
@@ -318,7 +419,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item: item.id, decision }),
+        body: JSON.stringify(reason ? { item: item.id, decision, reason } : { item: item.id, decision }),
       });
     } catch {
       res = null;
@@ -421,6 +522,7 @@
     $("verify-form").addEventListener("submit", submitVerify);
     $("verify-resend").addEventListener("click", resendCode);
     $("setup-cancel").addEventListener("click", loadFeed);
+    $("setup-draft").addEventListener("click", draftProfile);
     $("edit-search").addEventListener("click", editSearch);
     start();
   });
