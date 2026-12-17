@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pipx run --spec ruff==0.14.14 ruff check orchestrator .agents/skills/eb-*/scripts
+      - run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts
       - run: python3.12 -B -m unittest discover -s orchestrator -t .
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: python3.12 -B -m orchestrator proof

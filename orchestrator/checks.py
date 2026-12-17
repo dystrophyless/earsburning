@@ -4,7 +4,8 @@ import subprocess
 from pathlib import Path
 
 SUITE = (
-    ("ruff", "check", "orchestrator"),
+    ("ruff", "check", "--isolated", "orchestrator",
+     ".agents/skills/eb-groom-issue", ".agents/skills/eb-qa-evidence"),
     ("python", "-B", "-m", "unittest", "discover", "-s", "orchestrator", "-t", "."),
     ("node", "--test", ".github/scripts/issue-workflow.test.mjs"),
 )

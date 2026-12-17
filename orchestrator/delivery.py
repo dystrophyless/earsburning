@@ -133,6 +133,16 @@ class Delivery:
         self._check_tree()
         changed = command(self.tree, "git", "diff", "--name-only", "--no-renames", "-z")
         new = command(self.tree, "git", "ls-files", "--others", "--exclude-standard", "-z")
+        # A candidate cannot revise the gate that evaluates it. Add new regression
+        # tests in separate files. Changes to the gate need independent human review.
+        for name in (changed + new).split("\0"):
+            if re.search(r"(?i)^(?:\.github/|\.agents/skills/eb-|AGENTS\.md$|\.gitattributes$|"
+                         r"\.gitignore$|orchestrator/(?:checks\.py|Verifier\.Dockerfile|__init__\.py)$)"
+                         r"|(?:^|/)(?:ruff\.toml|\.ruff\.toml|pyproject\.toml|sitecustomize\.py)$", name):
+                raise RuntimeError("Protected verification path")
+        for name in changed.split("\0"):
+            if re.search(r"(?i)(?:^|/)(?:tests?/|test[^/]*\.py$)|\.(?:test|spec)\.", name):
+                raise RuntimeError("Existing verification test changed")
         files = {}
         size = 0
         for name in sorted(set((changed + new).split("\0")) - {""}):

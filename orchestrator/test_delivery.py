@@ -189,6 +189,22 @@ class LocalGitTests(unittest.TestCase):
         self.assertEqual(self.git("-C", str(self.tree), "diff", "--cached", "--name-only"), "")
         self.assertFalse(self.pushes)
 
+    def test_block_changes_to_existing_checks_and_project_policy(self):
+        self.git("-C", str(self.tree), "mv", "example.txt", "test_original.py")
+        self.git("-C", str(self.tree), "commit", "-m", "trusted test fixture")
+        marker = json.loads(self.item.marker.read_text(encoding="utf8"))
+        marker["base"] = self.git("-C", str(self.tree), "rev-parse", "HEAD")
+        self.item.marker.write_text(json.dumps(marker), encoding="utf8")
+        test = self.tree / "test_original.py"
+        test.write_text("weakened", encoding="utf8")
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.item.snapshot()
+        test.write_bytes(b"before\n")
+        (self.tree / ".github").mkdir()
+        (self.tree / ".github" / "policy.md").write_text("changed", encoding="utf8")
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.item.snapshot()
+
     def test_refuse_sensitive_filename(self):
         (self.tree / ".env.production").write_bytes(b"fixture\n")
         with self.assertRaisesRegex(RuntimeError, "private"):
