@@ -63,14 +63,16 @@ The choice is deterministic and recorded in the trace as `primary` or
 `fallback`:
 
 1. Before each stage, the runner reads `bb pool account list`. A provider is
-   available when at least one enabled account has no rejected limit window,
-   or its rejected windows have already reset.
+   available when at least one enabled account has no error, no active hold
+   and no rejected limit window, or its rejected windows have already reset.
 2. If the pool reports the primary provider unavailable, the stage runs on the
    declared fallback. If the fallback is unavailable as well, the run stops.
-   If bb has no pool information, the primary runs.
+   If bb has no pool information or returns malformed data, the primary runs.
 3. If the primary hits a usage limit during the turn, the runner stops that
    thread, counts its tokens and starts the stage once on the fallback. A limit
-   on the fallback stops the run. There is no further switching.
+   on the fallback stops the run. There is no further switching. When the
+   fallback fails, the trace keeps the measured tokens of both turns and marks
+   the rest of the attempt as unknown usage.
 
 The runner never uses a model outside the policy. The graph accepts a result
 only when its model, level and route match the primary or the declared
