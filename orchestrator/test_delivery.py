@@ -160,7 +160,7 @@ class LocalGitTests(unittest.TestCase):
         self.pushes = []
         self.posts = []
         self.scan_ok = True
-        self.enterContext(patch.dict(os.environ, EB_DEV_URL=""))
+        self.enterContext(patch.dict(os.environ, EB_DEV_URL="", EB_CI_SECONDS="0"))
         self.enterContext(patch.object(self.item, "_identity"))
         self.enterContext(patch.object(self.item, "read_issue", return_value={"number": 401}))
         self.enterContext(patch.object(self.item, "_api", side_effect=self.api))
@@ -187,6 +187,8 @@ class LocalGitTests(unittest.TestCase):
     def api(self, path, *args, data=None):
         if path.startswith("pulls?"):
             return [[]]
+        if path.startswith("commits/"):
+            return {"check_runs": []}
         self.assertEqual(path, "pulls")
         self.posts.append(json.loads(data))
         return {"html_url": "https://example.invalid/pr/1", "base": {"ref": "main"},
@@ -231,6 +233,7 @@ class LocalGitTests(unittest.TestCase):
         snapshot = self.item.snapshot()
         result = self.item.publish("Verified tests", snapshot)
         self.assertEqual(result["dev_url"], "")
+        self.assertEqual(result["ci"], [])
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(self.posts[0]["body"].splitlines()[0], "Refs #401")
         self.assertIn("## Spec diff", self.posts[0]["body"])

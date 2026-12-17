@@ -30,6 +30,12 @@ A trusted external deployment workflow must react to PRs, deploy the **exact hea
 
 An absent URL or missing matching success leaves the result pending with an empty `dev_url`. After CI finishes, use `Delivery(root, issue).recheck(pr_url, sha)` with the stored PR URL and reviewed SHA. It verifies the latest DEV deployment, open PR, repository, branch and current GitHub ref. A later deployment for another SHA cannot attest to this run. Production promotion is outside this adapter.
 
+## CI evidence
+
+After the PR opens, `Delivery.ci(sha)` reads the check runs of the exact published head SHA through read-only GitHub API calls. It never pushes, re-runs or edits anything. It polls every 15 seconds for at most `EB_CI_SECONDS` (default 120, maximum 1800) until the required checks, `verify` and `Issue workflow`, have finished. The run state and the trace event record each check's name, status and conclusion in `ci`.
+
+A failed required check moves the run to `escalate` with the failing check names. Missing or unfinished required checks stay `pending`: the run waits at `await_dev` and every `resume` reads them again. It reaches `await_human` only when the required checks pass and the DEV deployment matches. The phone report adds fixed `CI pass|fail|pending` and `CI name: status/conclusion` lines only, with no logs.
+
 ## Offline verification
 
 Run `python -B -m unittest orchestrator.test_delivery -v`. These tests use temporary Git repositories and mock GitHub, SSH authentication, the scanner, deployment records and push. They provide no evidence of a live deployment.
