@@ -359,8 +359,9 @@ page shows the top 10 and a "Show N more" button.
 - `fit.verdict` is `fits`, `partial`, `no_fit` or `unknown` (`fit.label` is
   Fits, Partial, No fit or Unknown), with `reason`, `rank`, `request`, `fit`
   and `hard_rule`. `fit.fact` carries the deciding profile fact with its
-  `kind`, `name`, `source` and `dated`, or `null`. No percentage is shown.
-  The response also has `provider`, the name of the scoring provider.
+  `kind`, `name`, `source` and `dated`, or `null`. The match percentage is in
+  `items[].match`. The response also has `provider`, the name of the scoring
+  provider.
 - A provider returns `request` and `fit` probabilities for one post and the
   confirmed profile. Choose it with `EB_SCORER`: `rules` (default; dictionary
   rules, offline, free) or `openrouter` (needs `OPENROUTER_API_KEY`; model
@@ -373,11 +374,114 @@ page shows the top 10 and a "Show N more" button.
   states a budget below the cheapest plan, is No fit with that fact.
 - A refresh scores only posts without a stored result for the same text and
   profile snapshot (`post_scores` table). A failed call stores nothing: the
-  card is Unknown and the next refresh retries. At most 100 posts are tried
-  per refresh. The log line per post has provider, post ID, seconds and
-  cost when the provider reports one, never post text.
+  legacy verdict is `unknown` and the next refresh retries. At most 100 posts
+  are tried per refresh. The log line per post has provider, post ID, seconds
+  and cost when the provider reports it. It omits post text.
 - Posts collected by `reddit_collect` are not wired into the feed yet; that
   needs an approved Reddit API client first.
 
 Offline tests with fake providers: `discover/test_scoring.py` and
 `discover/test_scoring_http.py`.
+
+## Verified match percentage (#144)
+
+`GET /api/discover` returns `items[].match` for every item. It also keeps the
+legacy `items[].fit` object and the #145 server order. The GET uses the
+current inputs to look up cached summaries and makes no model calls or
+cache writes.
+
+| `state` | `percentage` | `band` | `confirmed` and `total` | `reason` |
+| --- | --- | --- | --- | --- |
+| `checked` | Integer from 0 to 100, after any cap | `strong` (81–100), `good` (70–80), `moderate` (50–69) or `weak` (0–49) | Integers with `0 ≤ confirmed ≤ total` and `total > 0` | One nonempty reason string |
+| `no_requirements` | `null` | `null` | Both `0` | The post names no requirement to check against your product facts. |
+| `not_checked` | `null` | `null` | Both `null` | Not checked against your product facts yet. |
+| `off` | `null` | `null` | Both `null` | The fit check is off. |
+
+Example `match` objects:
+
+```json
+[
+  {"state":"checked","percentage":100,"band":"strong","confirmed":1,"total":1,"reason":"All requirements are confirmed by your product facts."},
+  {"state":"no_requirements","percentage":null,"band":null,"confirmed":0,"total":0,"reason":"The post names no requirement to check against your product facts."},
+  {"state":"not_checked","percentage":null,"band":null,"confirmed":null,"total":null,"reason":"Not checked against your product facts yet."},
+  {"state":"off","percentage":null,"band":null,"confirmed":null,"total":null,"reason":"The fit check is off."}
+]
+```
+
+**Eligibility and evidence.** Refresh checks posts after #145 scoring,
+with a request score of at least 0.4 and a confirmed profile for the
+account's current product. The model receives separate public title and
+excerpt fields and facts from that confirmed profile, with URL query
+parameters removed. The payload omits author, source metadata, fact
+provenance, drafts and account identifiers. The model identifies each
+requirement, marks whether it is mandatory and judges it `supported`,
+`unsupported` or `unknown`. Code keeps an entry only when its nonblank quote
+appears verbatim in either prepared post field. A decisive verdict without
+a nonblank verbatim quote from one current confirmed fact becomes `unknown`.
+The deterministic #145 budget or limit finding contributes one mandatory
+`unsupported` requirement, replacing model entries for that same constraint
+when present. A valid check with no requirements left yields
+`no_requirements`.
+
+Every retained requirement counts once toward `total`. Only `supported`
+requirements count toward `confirmed`. The checker rounds
+`100 × confirmed ÷ total` to the nearest integer, with halves rounded up.
+A mandatory contradiction caps that integer at 49. An optional
+contradiction lowers the confirmed share. The band uses the final integer.
+The main reason comes from the first mandatory contradiction, then the
+first other contradiction, then the first unknown requirement, or, if
+all requirements are confirmed, the confirmation shown above. If the
+selected contradiction comes from a #145 hard rule, its existing reason
+is used.
+
+**Configuration and retries.** Set `OPENROUTER_API_KEY` in the server
+environment and pass `--fit-check`. If the flag or key is missing, the
+server returns `off` even with a warm cache. With both present, a
+missing or invalid `discover/fit-route.json` produces `not_checked`
+with a sanitized startup diagnostic. The client requests strict JSON
+Schema output with reasoning disabled. The bundled configuration uses
+`deepseek/deepseek-v4.1-flash-1214` and an ordered allowlist of
+`stepfun/fp8`, `deepinfra/fp8` and `morph/fp8`. The gateway requires
+parameter support and fp8, and skips endpoints priced above $0.10 input
+or $0.50 output per million tokens. Fallback stays within these limits.
+
+Each attempt has a 30-second timeout. The client makes at most three
+attempts, with exponential backoff and jitter for timeouts, transient
+network and server errors, and rate limits. Invalid responses, permanent
+request errors and exhaustion of the allowed route end the check. Each
+attempt logs the outcome, reported provider, input and output token
+counts and reported USD cost. Unavailable telemetry is `null`. The logs
+omit credentials, post text, facts, prompts and raw provider responses.
+
+**Refresh budget and cache.** One refresh invocation shares a budget of
+20 logical checks across its account loop, with at most one check per
+post within each account and product. The server coordinates overlapping
+refreshes and gives unattempted work priority over repeat failures.
+Ineligible, deferred and failed checks return `not_checked` when enabled.
+They add no cache row, and later refreshes can check eligible misses.
+
+SQLite stores each successful `checked` or `no_requirements` summary
+atomically. Its key includes the account, product, post ID, a digest of
+the original title and excerpt as separate fields, a version digest of
+the confirmed fact snapshot, the configured model ID and the evaluator
+version. An unchanged input with a cached success needs no model call.
+A change to the original title or excerpt, including a URL query that
+the model never receives, or to the confirmed facts invalidates the old
+summary for the current inputs.
+
+In the app, the badge shows the capped percentage and band color. Its
+tooltip gives the band, the main reason and the confirmed count, including
+for an all-confirmed result. The unnumbered badges read No requirements
+or Not checked yet and use the API reason in the tooltip. The Inbox
+minimum starts at 70%, and unnumbered cards pass every minimum. Within
+the selected date range, Most relevant orders
+numbered cards by descending percentage, then shows unnumbered cards.
+Ties and unnumbered cards retain #145 order. An older server that omits
+`match` is treated as `not_checked` by the app.
+
+Offline checks:
+
+```sh
+python -B -m unittest discover.test_fit_http discover.test_fit_refresh discover.test_fit_openrouter discover.test_fit
+python -B -m discover.fit_eval
+```
