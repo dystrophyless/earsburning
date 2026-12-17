@@ -4,7 +4,7 @@ import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
 import { ChoiceMenu } from "../ui/ChoiceMenu";
-import { recent } from "./PostMetrics";
+import { day } from "./PostMetrics";
 import { CoverageNotice } from "./parts";
 import { applyTheme, readTheme } from "../theme";
 import { go, useMedia, useRoute, type Route } from "./route";
@@ -36,20 +36,28 @@ function Discover() {
   const product = products.find((p) => p.id === route.product) ?? products[0];
   const state = product.setupComplete ? route.queue : "setup";
 
+  // The mock feed starts at the fixture ages and advances with the clock.
+  const [started] = useState(Date.now);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 60000)), 60000);
+    return () => window.clearInterval(timer);
+  }, [started]);
+
   const items = useMemo(
     () =>
       conversations
         .filter((c) => c.productId === product.id)
-        .map((c) => ({ ...c, view: placements[c.id]?.view ?? c.view, outcome: placements[c.id] ? placements[c.id].outcome : c.outcome })),
-    [product.id, placements],
+        .map((c) => ({ ...c, metrics: { ...c.metrics, minutes: c.metrics.minutes + elapsed }, view: placements[c.id]?.view ?? c.view, outcome: placements[c.id] ? placements[c.id].outcome : c.outcome })),
+    [product.id, placements, elapsed],
   );
   const inView = (view: View) => {
     if (state === "setup" || state === "no-source" || state === "loading") return [];
     if (view === "new" && (state === "caught-up" || state === "no-matches")) return [];
     return items.filter((c) => c.view === view);
   };
-  const [sort, setSort] = useState<"match" | "newest" | "comments">("match");
-  const [filter, setFilter] = useState<"all" | "recent" | "own">("all");
+  const [sort, setSort] = useState<"match" | "newest" | "responses">("match");
+  const [filter, setFilter] = useState<"all" | "day" | "week" | "month">("all");
   const settings = useRef<HTMLDialogElement>(null);
   const [minimums, setMinimums] = useState<Record<string, number>>(() => {
     try { return JSON.parse(localStorage.getItem("discover-minimum:" + route.ns) ?? "{}") ?? {}; }
@@ -60,8 +68,9 @@ function Discover() {
   const pool = inView(route.view).filter(c => route.view !== "new" || c.metrics.match >= minimum);
   const groups = {
     all: pool,
-    recent: pool.filter(recent),
-    own: pool.filter(c => c.metrics.own),
+    day: pool.filter(c => c.metrics.minutes < day),
+    week: pool.filter(c => c.metrics.minutes < 7 * day),
+    month: pool.filter(c => c.metrics.minutes < 30 * day),
   };
   const visible = [...groups[filter]].sort((a, b) => {
     if (sort === "newest") return a.metrics.minutes - b.metrics.minutes;
@@ -173,15 +182,16 @@ function Discover() {
                 onChange={id => { setOpen(undefined); setFilter(id); }}
                 items={[
                   { id: "all", label: "All", count: pool.length },
-                  { id: "recent", label: "Last 24h", count: groups.recent.length },
-                  { id: "own", label: "By you", count: groups.own.length },
+                  { id: "day", label: "24 hours", count: groups.day.length },
+                  { id: "week", label: "7 days", count: groups.week.length },
+                  { id: "month", label: "30 days", count: groups.month.length },
                 ]}
               />
               <div className="feed-tools">
                 <ChoiceMenu label="Sort posts" value={sort} onChange={setSort} options={[
                   { id: "match", label: "Most relevant" },
                   { id: "newest", label: "Latest first" },
-                  { id: "comments", label: "Most discussed" },
+                  { id: "responses", label: "Most discussed" },
                 ]} />
                 <Button variant="ghost" onClick={() => { setPending(minimum); settings.current?.showModal(); }}>
                   Feed preferences{minimum > 0 && ` · ${minimum}%+`}
@@ -202,7 +212,7 @@ function Discover() {
                     <input type="range" min="0" max="100" value={pending} onChange={e => setPending(e.target.valueAsNumber)} />
                   </label>
                   <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Done stays visible at any threshold.</p>
-                  <p className="t-meta">This prototype uses illustrative scores, accounts and engagement.</p>
+                  <p className="t-meta">This prototype uses illustrative posts and scores. Threads, Bluesky and X are planned sources.</p>
                   <div className="settings-actions">
                     <Button variant="ghost" onClick={() => settings.current?.close()}>Cancel</Button>
                     <Button type="submit" variant="primary">Save changes</Button>
@@ -294,7 +304,7 @@ function FeedEmpty({ state, view, productName, lastChecked, onAction }: { state:
   if (state === "no-source")
     return <EmptyState title="Your product is saved. No source is available yet." icon="lock" actions={<Button onClick={outside("Source availability")}>View source availability</Button>}>Nothing is being checked for {productName}.</EmptyState>;
   if (view === "new" && state === "no-matches")
-    return <EmptyState title="No suitable posts found in the sources checked." icon="search" actions={<Button onClick={outside("Product facts")}>Review product facts</Button>}>Checked Reddit, Hacker News, Indie Hackers and Stack Exchange at {lastChecked}.</EmptyState>;
+    return <EmptyState title="No suitable posts found in the sources checked." icon="search" actions={<Button onClick={outside("Product facts")}>Review product facts</Button>}>Example check of Reddit and Hacker News (Ask HN) at {lastChecked}.</EmptyState>;
   if (view === "new")
     return <EmptyState title="You're caught up." mascot>No new posts for {productName}. Last checked {lastChecked}.</EmptyState>;
   return <EmptyState title="Nothing done yet." icon="clock">Posts you reply to or skip appear here.</EmptyState>;

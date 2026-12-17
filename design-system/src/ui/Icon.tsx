@@ -1,10 +1,8 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Alert02Icon,
-  Radar01Icon,
-  UserCircleIcon,
-  ThumbsUpIcon,
-  Idea01Icon,
+  HeartIcon,
+  ChartIncreaseIcon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
   Cancel01Icon,
@@ -32,10 +30,8 @@ import {
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
 export const icons = {
   alert: Alert02Icon,
-  relevance: Radar01Icon,
-  author: UserCircleIcon,
-  votes: ThumbsUpIcon,
-  intent: Idea01Icon,
+  like: HeartIcon,
+  popular: ChartIncreaseIcon,
   back: ArrowLeft01Icon,
   chevronDown: ArrowDown01Icon,
   close: Cancel01Icon,

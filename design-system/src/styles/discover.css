@@ -48,7 +48,7 @@
 .feed-tools { margin-left: auto; }
 .feed-tools .button { color: var(--text); font-size: var(--type-meta-size); }
 .feed-controls .tab, .feed-tools .button, .feed-tools .choice-trigger, .feed-tools .choice-list button {
-  min-height: var(--target-min); align-items: center;
+  min-height: var(--control-input); align-items: center;
 }
 .feed-controls .tabs {
   overflow: visible; gap: var(--space-sm); border: none;
@@ -77,14 +77,17 @@
 
 @media (max-width: 680px) {
   .feed-controls { gap: var(--space-sm); }
-  .feed-controls .tabs { width: 100%; display: grid; grid-template-columns: auto auto auto; }
-  .feed-controls .tab { white-space: normal; justify-content: center; padding: 0 var(--space-xs); font-size: var(--type-meta-size); }
+  .feed-controls .tabs { width: 100%; justify-content: space-between; gap: var(--space-xs); }
+  .feed-controls .tab { flex: auto; justify-content: center; padding: 0 var(--space-xs); gap: var(--space-xs); font-size: var(--type-label-size); }
   .topbar { gap: var(--space-sm); }
   .feed-tools { width: 100%; justify-content: space-between; gap: var(--space-xs); }
   .feed-tools .button, .feed-tools .choice-trigger { font-size: var(--type-label-size); padding-inline: var(--space-xs); gap: var(--space-xs); }
   .feed-title { justify-content: space-between; }
   .post-foot .post-actions { margin-top: var(--space-sm); }
   .topbar .product-select { max-width: 44vw; }
+}
+@media (max-width: 359px) {
+  .feed-controls .tab { padding-inline: 0; }
 }
 .coverage-list { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); }
 .coverage-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
@@ -104,7 +107,7 @@
 .post-head { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .post-source { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
 .platform-logo { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
-:root[data-theme="dark"] .platform-se, :root[data-theme="dark"] .platform-ih { color: var(--ink) !important; }
+.social-mark { color: var(--ink); }
 .post-source, .post-source > span, .post-metrics, .metric { display: flex; align-items: center; }
 .post-source, .post-metrics { flex-wrap: wrap; gap: var(--space-sm) var(--space-md); }
 .post-source > span { gap: var(--space-xs); }
@@ -120,8 +123,10 @@
   background: var(--subtle); color: var(--text);
   font-size: var(--type-label-size); line-height: var(--type-label-line);
 }
-.metric.intent { font-weight: 500; color: var(--ink); background: var(--tray); }
-.metric.own { color: var(--info); background: var(--info-tint); }
+.metric.recent { color: var(--info); background: var(--info-tint); }
+.metric.popular { color: var(--ink); background: var(--tray); }
+.metric.engagement { gap: var(--space-md); font-variant-numeric: tabular-nums; }
+.engagement > span[aria-hidden] { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .metric.match { font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .match-strong { color: var(--success); background: var(--success-tint); }
 .match-moderate { color: var(--cooling); background: var(--cooling-tint); }

@@ -30,18 +30,15 @@ export interface Conversation {
   id: string;
   productId: string;
   title: string;
-  platform: string;
+  platform: "Reddit" | "Hacker News" | "Threads" | "Bluesky" | "X";
   community: string;
   author: string;
-  posted: string;
   /** Illustrative prototype data only. No live account integration. */
   metrics: {
     match: number;
     minutes: number;
-    votes: number;
-    comments: number;
-    intent: string;
-    own?: boolean;
+    reactions: number;
+    responses: number;
   };
   url: string;
   activity: Activity;
@@ -79,13 +76,12 @@ const facts = (fact: string) => ({ fact, source: "Your product facts", checked: 
 export const conversations: Conversation[] = [
   {
     id: "c1",
-    metrics: { match: 98, minutes: 12, votes: 18, comments: 69, intent: "Looking for a scheduler" },
+    metrics: { match: 98, minutes: 12, reactions: 18, responses: 69 },
     productId: "product-a",
     title: "Need a scheduler that handles 15 client accounts without per-seat pricing",
     platform: "Reddit",
     community: "r/socialmedia",
     author: "u/studio_north",
-    posted: "12 min ago",
     url: "https://www.reddit.com/r/socialmedia/comments/example1",
     activity: "active",
     activityFact: "New reply today",
@@ -108,14 +104,13 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c3",
-    metrics: { match: 72, minutes: 120, votes: 4, comments: 8, intent: "Comparing tools" },
+    metrics: { match: 72, minutes: 60, reactions: 4, responses: 8 },
     productId: "product-a",
     title: "Scheduling tool that also has an Instagram DM inbox?",
-    platform: "Indie Hackers",
-    community: "Tools and services",
-    author: "u/bakery_ops",
-    posted: "2 hours ago",
-    url: "https://www.indiehackers.com/post/example3",
+    platform: "Threads",
+    community: "Threads",
+    author: "@bakery_ops",
+    url: "https://www.threads.com/@bakery_ops/post/example3",
     activity: "active",
     activityFact: "3 new replies today",
     reason: { kind: "returned", text: "Back for another look: Instagram DMs are now required.", need: "an Instagram DM inbox" },
@@ -133,13 +128,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c2",
-    metrics: { match: 95, minutes: 5760, votes: 10, comments: 22, intent: "Seeking an alternative" },
+    metrics: { match: 95, minutes: 5760, reactions: 10, responses: 22 },
     productId: "product-a",
     title: "Alternative to our scheduler that doesn't charge per channel?",
     platform: "Reddit",
     community: "r/marketing",
     author: "u/quietcoffee",
-    posted: "4 days ago",
     url: "https://www.reddit.com/r/marketing/comments/example2",
     activity: "quiet",
     activityFact: "Last reply 4 days ago",
@@ -156,13 +150,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c4",
-    metrics: { match: 87, minutes: 1440, votes: 41, comments: 16, intent: "Asking for recommendations" },
+    metrics: { match: 87, minutes: 1440, reactions: 41, responses: 16 },
     productId: "product-a",
     title: "Ask HN: What do small agencies use to schedule posts in several languages?",
     platform: "Hacker News",
     community: "Ask HN",
     author: "mehrsprachig",
-    posted: "yesterday",
     url: "https://news.ycombinator.com/item?id=00000000",
     activity: "quiet",
     activityFact: "Last reply yesterday",
@@ -183,39 +176,37 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c6",
-    metrics: { match: 32, minutes: 180, votes: 2, comments: 3, intent: "Seeking an API" },
+    metrics: { match: 32, minutes: 46080, reactions: 2, responses: 3 },
     productId: "product-a",
     title: "Recommend a scheduling API with webhooks for our app",
-    platform: "Stack Exchange",
-    community: "Software Recommendations",
-    author: "devon_k",
-    posted: "3 hours ago",
-    url: "https://softwarerecs.stackexchange.com/questions/00000",
+    platform: "Bluesky",
+    community: "Bluesky",
+    author: "@devon-k.bsky.social",
+    url: "https://bsky.app/profile/devon-k.bsky.social/post/example6",
     activity: "active",
-    activityFact: "New answer today",
+    activityFact: "New reply today",
     reason: { kind: "new", text: "New request about a scheduling API." },
     requirements: [
       { need: "a public API", short: "Public API", fit: "supported", evidence: facts("REST API on all plans") },
       { need: "webhooks on publish", short: "Webhooks", fit: "unknown" },
     ],
-    replies: { kind: "unknown", reason: "We couldn't confirm that this question still accepts answers." },
+    replies: { kind: "unknown", reason: "We couldn't confirm that this post still accepts replies." },
     post: ["We need to schedule posts from our own app. A REST API is a must; webhooks when a post goes out would save us polling."],
     view: "new",
   },
   {
-    id: "own1",
-    metrics: { match: 89, minutes: 65, votes: 8, comments: 6, intent: "Requesting feedback", own: true },
+    id: "c7",
+    metrics: { match: 89, minutes: 17280, reactions: 8, responses: 6 },
     productId: "product-a",
     title: "How do you handle last-minute edits after a client approves a post?",
-    platform: "Reddit",
-    community: "r/agency",
-    author: "u/scheduler_team",
-    posted: "1 hour ago",
-    url: "https://www.reddit.com/r/agency/",
-    post: ["We’re building a shared calendar for agencies. Should an edit reopen the approval request or simply notify the client?"],
+    platform: "X",
+    community: "X",
+    author: "@agency_ops",
+    url: "https://x.com/agency_ops/status/0000000000",
+    post: ["Our agency needs a shared calendar. Should an edit reopen the approval request or simply notify the client?"],
     lang: "en",
     requirements: [],
-    reason: { kind: "new", text: "A post from your account." },
+    reason: { kind: "new", text: "Agency looking for approval workflows." },
     activity: "active",
     activityFact: "6 replies",
     replies: { kind: "open" },
@@ -223,13 +214,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c5",
-    metrics: { match: 93, minutes: 8640, votes: 9, comments: 12, intent: "Looking for an approval tool" },
+    metrics: { match: 93, minutes: 8640, reactions: 9, responses: 12 },
     productId: "product-a",
     title: "Tool for getting client approval on posts?",
     platform: "Reddit",
     community: "r/agency",
     author: "u/two_desks",
-    posted: "6 days ago",
     url: "https://www.reddit.com/r/agency/comments/example5",
     activity: "closed",
     activityFact: "Replies closed 2 days ago",
@@ -241,13 +231,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h1",
-    metrics: { match: 91, minutes: 7200, votes: 13, comments: 5, intent: "Looking for a scheduler" },
+    metrics: { match: 91, minutes: 7200, reactions: 13, responses: 5 },
     productId: "product-a",
     title: "Looking for a calm social scheduler for a solo consultant",
     platform: "Reddit",
     community: "r/consulting",
     author: "u/solo_mira",
-    posted: "5 days ago",
     url: "https://www.reddit.com/r/consulting/comments/example7",
     activity: "quiet",
     activityFact: "Last reply 3 days ago",
@@ -260,13 +249,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h2",
-    metrics: { match: 42, minutes: 10080, votes: 1, comments: 4, intent: "Seeking a free plan" },
+    metrics: { match: 42, minutes: 10080, reactions: 1, responses: 4 },
     productId: "product-a",
     title: "Free scheduler for one Instagram account",
     platform: "Reddit",
     community: "r/Instagram",
     author: "u/plantshop",
-    posted: "1 week ago",
     url: "https://www.reddit.com/r/Instagram/comments/example8",
     activity: "closed",
     activityFact: "Buyer chose a tool on day 2",
@@ -279,13 +267,12 @@ export const conversations: Conversation[] = [
   },
   {
     id: "b1",
-    metrics: { match: 96, minutes: 40, votes: 7, comments: 11, intent: "Comparing help desks" },
+    metrics: { match: 96, minutes: 40, reactions: 7, responses: 11 },
     productId: "product-b",
     title: "Help desk with a shared inbox for three agents",
     platform: "Reddit",
     community: "r/CustomerSuccess",
     author: "u/supportlead",
-    posted: "40 min ago",
     url: "https://www.reddit.com/r/CustomerSuccess/comments/example9",
     activity: "active",
     activityFact: "New reply today",
@@ -301,9 +288,8 @@ export const conversations: Conversation[] = [
 ];
 
 export const coverage = [
-  { source: "Reddit", state: "Checked", when: "Today 10:42" },
-  { source: "Hacker News", state: "Checked", when: "Today 10:40" },
-  { source: "Stack Exchange", state: "Couldn't check", when: "Last success yesterday 16:20" },
+  { source: "Reddit (illustrative)", state: "Checked", when: "Today 10:42" },
+  { source: "Hacker News (Ask HN)", state: "Couldn't check", when: "Last success yesterday 16:20" },
 ];
 
 export type QueueState = "ready" | "loading" | "caught-up" | "setup" | "no-source" | "no-matches" | "outage" | "partial";

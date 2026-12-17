@@ -40,7 +40,7 @@ export function ChoiceMenu<T extends string>({ label, prefix, value, options, on
         };
         if (Object.hasOwn(keys, e.key)) { e.preventDefault(); setIndex(keys[e.key]); }
       }}>
-      <button className="choice-trigger" type="button" ref={trigger} aria-label={label + ", " + options[selected].label}
+      <button className="choice-trigger hit" type="button" ref={trigger} aria-label={label + ", " + options[selected].label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setIndex(open ? null : selected)}>
         {prefix}{options[selected].label}<Icon name="chevronDown" />

@@ -153,7 +153,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
             ["t-title", "Title · 15/22", "Conversation row title"],
             ["t-reading", "Reading · 16/24 (posts, composer)", "We're a two-person studio managing social for 15 small clients."],
             ["t-body", "Body · 14/20", "Results from the other sources are complete."],
-            ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 min ago"],
+            ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 minutes ago"],
             ["t-label", "Label · 12.5/17.5", "98% match"],
           ].map(([cls, label, sample]) => (
             <div className="type-row" key={cls}>
@@ -331,7 +331,7 @@ function DiscoverParts() {
       </Specimen>
       <Specimen title="Source coverage" use="Zero posts during an outage must not look like a quiet day.">
         <div className="specimen-stack">
-          <CoverageNotice kind="partial" lastSuccess="10:42" sources={[{ source: "Reddit", state: "Checked", when: "Today 10:42" }, { source: "Stack Exchange", state: "Couldn't check", when: "Last success yesterday 16:20" }]} />
+          <CoverageNotice kind="partial" lastSuccess="10:42" sources={[{ source: "Reddit", state: "Checked", when: "Today 10:42" }, { source: "Hacker News (Ask HN)", state: "Couldn't check", when: "Last success yesterday 16:20" }]} />
           <CoverageNotice kind="outage" lastSuccess="10:42" sources={[{ source: "Reddit", state: "Couldn't check", when: "Last success 10:42" }]} />
         </div>
       </Specimen>
