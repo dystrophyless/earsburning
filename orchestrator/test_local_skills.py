@@ -49,6 +49,13 @@ class LocalSkillsTests(unittest.TestCase):
             self.assertIn(f".agents/skills/{name}/SKILL.md", text)
             self.assertTrue((self.skills / name / "SKILL.md").is_file())
 
+    def test_new_skill_needs_claude_entry(self):
+        extra = self.skills / "new-skill" / "SKILL.md"
+        extra.parent.mkdir()
+        extra.write_text("---\nname: new-skill\ndescription: test\n---\n", encoding="utf8")
+        result = self.invoke()
+        self.assertIn("Stale Claude Code entry: new-skill", result.stderr)
+
     def test_stale_claude_entry_rejected(self):
         path = self.checkout / ".claude" / "skills" / "eb-qa-evidence" / "SKILL.md"
         path.write_text("---\nname: eb-qa-evidence\ndescription: old\n---\n", encoding="utf8")

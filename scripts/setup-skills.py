@@ -12,10 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
 SOURCE = ROOT / ".claude/skills/gstack"
 CLAUDE = ROOT / ".claude/skills"
-# Tracked skills that Claude Code should discover. gstack installs its own entry.
-CLAUDE_SKILLS = ("eb-groom-issue", "eb-qa-evidence", "dispatching-parallel-agents",
-                 "receiving-code-review", "requesting-code-review", "systematic-debugging",
-                 "test-driven-development", "verification-before-completion")
+
+
+def claude_skills():
+    """Every project skill in .agents/skills. gstack is installed separately with its own entry."""
+    return sorted(path.parent.name for path in local(SKILLS).glob("*/SKILL.md")
+                  if not path.parent.name.startswith("gstack"))
 
 
 def local(path):
@@ -52,7 +54,12 @@ def claude_entry(name):
 
 
 def check_claude(write=False):
-    for name in CLAUDE_SKILLS:
+    names = claude_skills()
+    extra = sorted(path.parent.name for path in CLAUDE.glob("*/SKILL.md")
+                   if path.parent.name not in names and path.parent.name != "gstack")
+    if extra and not write:
+        raise ValueError(f"Claude Code entry without a project skill: {', '.join(extra)}")
+    for name in names:
         path = local(CLAUDE / name / "SKILL.md")
         expected = claude_entry(name)
         if write:
