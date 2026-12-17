@@ -389,11 +389,19 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(set(payload["labels"]), {"ai-agent", "phone-triggered"})
         sent = self.wire.call_args_list[1].kwargs
         self.assertEqual(sent["chat_id"], 42)
-        for item in ("issues/90", "pull/91", "dev.example.org", "555", "$0.020000", "QA PASS"):
+        for item in ("issues/90", "pull/91", "dev.example.org", "555", "$0.02", "QA PASS"):
             self.assertIn(item, sent["text"])
         data = (self.root / "phone.sqlite3").read_bytes()
         self.assertNotIn(b"Show QA status", data)
         self.assertNotIn(b"x" * 21, data)
+
+    def test_report_formats_numbers_only_for_display(self):
+        for tokens, expected in [(0, "0"), (999, "999"), (1000, "1 000"), (1234567, "1 234 567")]:
+            with self.subTest(tokens=tokens):
+                result = dict(tokens=tokens, cost_usd=0.06891, estimated=True)
+                self.assertEqual(phone._report(90, result).splitlines()[-2:],
+                                 [f"Tokens: {expected}", "Budget estimate: $0.07"])
+                self.assertEqual(result, dict(tokens=tokens, cost_usd=0.06891, estimated=True))
 
     def test_owner_gets_acceptance_and_intake_messages_before_the_run(self):
         self.silence.stop()
