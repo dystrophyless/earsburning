@@ -13,7 +13,7 @@ Both sources sit behind the existing swappable transport interface. When this wo
 
 - [ ] Reddit posts reach the Discover feed only through the wide collector from #155. The old Reddit-wide search source no longer adds items to the feed.
 - [ ] The server Reddit monitor from #125 is retired as a separate path. It no longer writes Reddit matches to a separate store that the feed or the collector does not read.
-- [ ] Collection runs on the existing 15-minute cadence for every confirmed product of every user. It does not need a per-product opt-in.
+- [ ] Collection runs continuously for every confirmed product of every user, without a per-product opt-in. Each product is collected again no sooner than 15 minutes after its previous cycle started. A cycle that takes longer simply delays the next one, and the status command shows each product's last cycle start and duration.
 - [ ] The collector reads through exactly two sources behind the existing transport interface, in this fixed order: first the Reddit page source (page retrieval plus the existing HTML parser), then the Arctic Shift API. No other source and no official API slot exist.
 - [ ] If the page source fails a request, the same request goes to Arctic Shift in the same cycle. A failure is HTTP 403, HTTP 429, a timeout, a connection error, an unreadable response or a challenge page.
 - [ ] The page source detects Reddit's challenge page and never parses it as an empty listing. A challenge page counts as a failed request with reason "challenge".
@@ -59,7 +59,7 @@ Both sources sit behind the existing swappable transport interface. When this wo
 - Source order is fixed: first the Reddit page source, then the Arctic Shift API. Failover happens per request within a cycle.
 - The page source fetches only what Reddit serves to an ordinary unauthenticated request. It does not bypass, solve or evade bot protection. It does not spoof its User-Agent and does not use user cookies, sessions or credentials. In the 2026-12-18 laptop probe, Reddit answered page requests with a challenge page, so this source is expected to fail often. That is acceptable.
 - Arctic Shift is free and needs no key. It is used at a polite rate, with pacing and back-off. In the laptop probe its listings lagged Reddit by about 8 hours, and its keyword search timed out.
-- Freshness target: no more than 12 hours behind Reddit while at least one source answers. When the page source answers, posts should normally appear within one collection cycle (about 15 minutes). When only Arctic Shift answers, about 8 hours is expected.
+- Freshness target: no more than 12 hours behind Reddit while at least one source answers. When the page source answers, posts should normally appear within one collection cycle (a 15-minute target, not a guarantee). When only Arctic Shift answers, about 8 hours is expected.
 - Keep the existing collector transport interface (community listing and optional search, both paged newest first) so each source can be replaced by a code change. Recorded fixtures replace live network in tests.
 - Third-party code and ideas: MIT-licensed code may be adapted with attribution. AGPL and unlicensed projects (reddit-leads, rred) are used for ideas only, with no copied code.
 - Store only what the feed and fit check need. Keep a deletion path per post, so that all Reddit-derived rows can be purged.
