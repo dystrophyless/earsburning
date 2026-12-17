@@ -101,6 +101,8 @@ class Store:
             state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
             PRIMARY KEY(account, product))"""
         db.execute(feeds.format("feeds"))
+        db.execute("""CREATE TABLE IF NOT EXISTS setups (
+            account TEXT PRIMARY KEY, product TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS decisions (
             seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
             product TEXT NOT NULL, item TEXT NOT NULL,
@@ -132,6 +134,39 @@ class Store:
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
                        (self.account, product, json.dumps(terms)))
+
+    @staticmethod
+    def setup_accounts(path):
+        """Accounts that saved a product through setup."""
+        with closing(sqlite3.connect(path)) as db:
+            return [r[0] for r in db.execute("SELECT account FROM setups ORDER BY account")]
+
+    def current(self):
+        """The product this account saved through setup, or None."""
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT product FROM setups WHERE account=?", (self.account,)).fetchone()
+        return row and row[0]
+
+    def setup(self, product, phrases):
+        """Validate and save this account's product and 1-10 phrases in one transaction."""
+        if not isinstance(product, str) or not 1 <= len(product.strip()) <= 80:
+            raise ValueError("Product name must have 1 to 80 characters")
+        if not isinstance(phrases, list) or not all(isinstance(q, str) for q in phrases):
+            raise ValueError("Phrases must be a list of text")
+        terms = [" ".join(q.split()) for q in phrases]
+        if not 1 <= len(terms) <= 10:
+            raise ValueError("Enter 1 to 10 search phrases")
+        if any(not 1 <= len(q) <= 100 for q in terms):
+            raise ValueError("Each search phrase must have 1 to 100 characters")
+        product, terms = product.strip(), list(dict.fromkeys(terms))
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
+                ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
+                items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
+                       (self.account, product, json.dumps(terms)))
+            db.execute("""INSERT INTO setups(account, product) VALUES (?, ?)
+                ON CONFLICT(account) DO UPDATE SET product=excluded.product""", (self.account, product))
+        return product, terms
 
     def feed(self, product):
         with closing(sqlite3.connect(self.path)) as db:
