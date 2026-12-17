@@ -105,6 +105,16 @@ class PilotTest(unittest.TestCase):
                 self.assertEqual(results["qualified_visitors"], 1)
                 self.assertEqual(results["excluded_untagged_or_test_opens"], 0)
 
+    def test_icons_are_embedded_and_allowed(self):
+        with TemporaryDirectory() as tmp:
+            with serving(Path(tmp) / "test.db") as base:
+                with urlopen(base + "/") as r:
+                    page = r.read()
+                    csp = r.headers["Content-Security-Policy"]
+        self.assertIn(b'rel="icon" type="image/svg+xml" href="data:image/svg+xml,', page)
+        self.assertIn(b'rel="apple-touch-icon" href="data:image/png;base64,', page)
+        self.assertIn("img-src 'self' data:", csp)
+
     def test_limit(self):
         cap = public_app.Throttle()
         for _ in range(120):
