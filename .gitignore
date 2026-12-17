@@ -10,6 +10,8 @@
 *.zip
 crash*.log
 .env*
+/.runs/
+/.worktrees/
 
 # Local gstack checkout and generated Codex skills
 /.claude/skills/gstack/

@@ -1,0 +1,27 @@
+# Issue delivery
+
+This adapter handles **new agent engineering Issues only**. The parent runner must use a trusted checkout, supply one positive Issue number and allow only one writer per Issue. Never point it at another team's backlog. It refuses an existing Issue branch or previous PR. Continue those manually on their original branch and PR, including bootstrap #37.
+
+## Before enabling publication
+
+1. Supply `EB_AGENT_LOGIN` and `EB_AGENT_IDENT` from trusted operator configuration for the assigned role. The latter uses Git's `name <email>` format and a verified or GitHub noreply address. Omit the timestamp. Missing settings block live delivery.
+2. Check `git remote get-url origin` and `git remote get-url --push origin` against the fixed repository SSH URL. Keep the GitHub host key in the trusted SSH configuration. Verify the SSH greeting and `gh api user --jq .login` independently against the configured login. Use process-scoped credentials and preserve shared defaults.
+3. Check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` against the configured value. Install Gitleaks with the `stdin` command. Missing tools stop publication.
+4. Use a labeled open Issue created by the assigned owner with `ai-agent` or `skills` and complete Description and Acceptance criteria headings. Keep private information out of Issues and agent summaries.
+5. Use a disposable, trusted worker with bounded permissions. A worktree isolates changes but shares Git metadata. Run untrusted code and tests in an additional sandbox without credentials. Restrict automation to the reviewed repository and protect the DEV workflow and its credentials independently.
+
+## Review and delivery
+
+`prepare()` creates `.worktrees/issue-N` on `issue-N/agent-delivery` at freshly fetched main. The companion marker in `.runs/delivery-N.json` binds the base commit and Issue fingerprint. Leave changes unstaged and uncommitted. The adapter verifies its branch and base on resume. An unexpected commit, changed Issue or dirty index needs human inspection.
+
+The runner takes `snapshot()` before QA and passes that digest to `publish(summary, expected_digest)`. Only small UTF-8 text edits are supported. The adapter checks paths, scans the proposed contents and summary with Gitleaks, and stages the reviewed bytes. It pushes an explicit Issue ref and opens a partial PR with `Refs #N`. The operator must still check the PR diff, secret scan of history, linked evidence, and mandatory GitHub checks. If delivery stops after a commit, push or PR creation, reconcile local and remote state before continuing. Never start a second branch or PR to recover.
+
+## DEV evidence
+
+A trusted external deployment workflow must react to PRs, deploy the **exact head SHA** to GitHub environment `dev` and publish the deployment status and environment URL. Set `EB_DEV_URL` to the exact HTTPS preview origin, such as `https://dev.example.kz`. The adapter does not provision or dispatch a cloud workflow. It checks GitHub's deployment record, not endpoint reachability.
+
+An absent URL or missing matching success leaves the result pending with an empty `dev_url`. After CI finishes, use `Delivery(root, issue).recheck(pr_url, sha)` with the stored PR URL and reviewed SHA. It verifies the latest DEV deployment, open PR, repository, branch and current GitHub ref. A later deployment for another SHA cannot attest to this run. Production promotion is outside this adapter.
+
+## Offline verification
+
+Run `python -B -m unittest orchestrator.test_delivery -v`. These tests use temporary Git repositories and mock GitHub, SSH authentication, the scanner, deployment records and push. They provide no evidence of a live deployment.

@@ -1,0 +1,196 @@
+"""Offline delivery tests. Only the temporary worktree/index/commit use real Git."""
+
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from orchestrator import delivery
+
+LOGIN = "fixture-owner"
+IDENT = "Offline Tester <offline@example.invalid>"
+
+
+class EnvironmentTests(unittest.TestCase):
+    @patch.dict(os.environ, GH_TOKEN="github", BB_THREAD_TOKEN="bb",
+                EB_TELEGRAM_TOKEN="telegram", OPENAI_API_KEY="provider",
+                CLAUDE_CODE_OAUTH_TOKEN="claude", EB_AGENT_IDENT=IDENT, EB_AGENT_LOGIN=LOGIN)
+    def test_pass_only_required_credentials(self):
+        with patch.object(delivery.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b""
+            for tool in ("git", "gh", "gitleaks"):
+                delivery.command(Path.cwd(), tool)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual("GH_TOKEN" in env, tool == "gh")
+                for name in ("BB_THREAD_TOKEN", "EB_TELEGRAM_TOKEN", "OPENAI_API_KEY",
+                             "CLAUDE_CODE_OAUTH_TOKEN", "EB_AGENT_LOGIN", "EB_AGENT_IDENT"):
+                    self.assertFalse(name in env, name)
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.enterContext(patch.dict(os.environ, EB_AGENT_LOGIN=LOGIN, EB_AGENT_IDENT=IDENT))
+        self.item = delivery.Delivery(self.root, 401)
+        self.issue = dict(number=401, state="open", labels=[dict(name="ai-agent")],
+                          user=dict(login=LOGIN), title="Agent task",
+                          body="## Description\nOne change\n## Acceptance criteria\n- [ ] Check")
+        self.mock = self.enterContext(patch.object(delivery, "command"))
+        self.mock.return_value = LOGIN
+        self.api = self.enterContext(patch.object(self.item, "_api", return_value=self.issue))
+
+    def test_missing_or_malformed_identity_blocks_all_lookups(self):
+        for key, value in (("EB_AGENT_LOGIN", ""), ("EB_AGENT_IDENT", ""),
+                           ("EB_AGENT_LOGIN", "bad login"), ("EB_AGENT_IDENT", "partial")):
+            with self.subTest(key=key, value=value), patch.dict(os.environ, {key: value}):
+                with self.assertRaisesRegex(RuntimeError, key):
+                    self.item.read_issue()
+                self.mock.assert_not_called()
+
+    def test_issue_gate(self):
+        self.assertEqual(self.item.read_issue()["labels"], ["ai-agent"])
+        for change in (dict(labels=[]), dict(state="closed"), dict(pull_request={}),
+                       dict(user=dict(login="other")), dict(number=402), dict(body="text")):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                self.api.return_value = self.issue | change
+                self.item.read_issue()
+        self.mock.return_value = "another-account"
+        with self.assertRaisesRegex(RuntimeError, "login"):
+            self.item.read_issue()
+
+    def test_wrong_identity_fails_before_fetch(self):
+        for index in range(5):
+            replies = [delivery.REMOTE] * 2 + [
+                f"Hi {LOGIN}! You've successfully authenticated,", IDENT + " 0 +0000",
+                IDENT + " 0 +0000"]
+            replies[index] = "other"
+            self.mock.side_effect = [LOGIN, *replies]
+            with self.subTest(index=index), self.assertRaises(RuntimeError):
+                self.item.prepare()
+
+    def test_existing_branch(self):
+        with patch.object(self.item, "_identity"), self.assertRaisesRegex(RuntimeError, "existing"):
+            self.mock.side_effect = [LOGIN, "issue-401/different"]
+            self.item.prepare()
+
+    def test_recheck_denies_drift(self):
+        sha = "a" * 40
+        pr = dict(head=dict(sha=sha, repo=dict(full_name=delivery.REPO), ref=self.item.branch),
+                  base=dict(ref="main"), state="open")
+        url = f"https://github.com/{delivery.REPO}/pull/123"
+        with patch.object(self.item, "_preview", return_value="verified"):
+            self.api.side_effect = [self.issue, pr, {"object": {"sha": sha}}]
+            self.assertEqual(self.item.recheck(url, sha), "verified")
+            self.api.side_effect = [self.issue, pr, {"object": {"sha": "b" * 40}}]
+            with self.assertRaisesRegex(RuntimeError, "no longer matches"):
+                self.item.recheck(url, sha)
+            with self.assertRaisesRegex(RuntimeError, "Invalid"):
+                self.item.recheck("https://example.invalid/pull/123", sha)
+
+    @patch.dict(os.environ, EB_DEV_URL="https://dev.earsburning.app")
+    def test_preview_requires_deployment_evidence(self):
+        url = os.environ["EB_DEV_URL"]
+        deployment = dict(sha="abcd", environment="dev", id=4)
+        status = dict(state="success", environment_url=url)
+        for row, outcome, expected in [
+            (deployment, status, url), (deployment | dict(sha="old"), status, ""),
+            (deployment, status | dict(state="pending"), ""),
+            (deployment, status | dict(environment_url="https://elsewhere.invalid"), "")
+        ]:
+            self.api.side_effect = [[row], [outcome]]
+            self.assertEqual(self.item._preview("abcd"), expected)
+
+
+class LocalGitTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        self.item = delivery.Delivery(root, 401)
+        self.file = root / "example.txt"
+        self.git = lambda *args: delivery.command(root, "git", *args)
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Offline Tester")
+        self.git("config", "user.email", "offline@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.hooksPath", str(root / "disabled-hooks"))
+        self.file.write_bytes(b"before\n")
+        self.git("add", "example.txt")
+        self.git("commit", "-m", "fixture")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.pushes = []
+        self.posts = []
+        self.scan_ok = True
+        self.enterContext(patch.dict(os.environ, EB_DEV_URL=""))
+        self.enterContext(patch.object(self.item, "_identity"))
+        self.enterContext(patch.object(self.item, "read_issue", return_value={"number": 401}))
+        self.enterContext(patch.object(self.item, "_api", side_effect=self.api))
+        raw = delivery.command
+
+        def local(cwd, *args, data=None):
+            if args[0] == "gitleaks":
+                if not self.scan_ok:
+                    raise RuntimeError("scan refused")
+                self.assertIn(b"after", data)
+                return ""
+            self.assertEqual(args[0], "git")
+            if args[1] in ("ls-remote", "fetch"):
+                return ""
+            if args[1] == "push":
+                self.pushes.append(args[2:])
+                return ""
+            return raw(cwd, *args, data=data)
+
+        self.enterContext(patch.object(delivery, "command", side_effect=local))
+        self.tree = self.item.prepare()
+        (self.tree / "example.txt").write_bytes(b"after\r\n")
+
+    def api(self, path, *args, data=None):
+        if path.startswith("pulls?"):
+            return [[]]
+        self.assertEqual(path, "pulls")
+        self.posts.append(json.loads(data))
+        return {"html_url": "https://example.invalid/pr/1", "base": {"ref": "main"},
+                "head": {"sha": self.git("-C", str(self.tree), "rev-parse", "HEAD")}}
+
+    def test_isolation_resume_and_partial_pr(self):
+        self.assertEqual(self.item.prepare(), self.tree)
+        (self.tree / "new.txt").write_bytes(b"created\n")
+        snapshot = self.item.snapshot()
+        result = self.item.publish("Verified tests", snapshot)
+        self.assertEqual(result["dev_url"], "")
+        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(self.posts[0]["body"].splitlines()[0], "Refs #401")
+        self.assertEqual(self.posts[0]["base"], "main")
+        self.assertEqual(self.posts[0]["head"], "issue-401/agent-delivery")
+        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(self.pushes[0][0], "origin")
+        self.assertTrue(self.pushes[0][1].endswith(":refs/heads/issue-401/agent-delivery"))
+        self.assertEqual(self.git("branch", "--show-current"), "main")
+        self.assertEqual(self.file.read_bytes(), b"before\n")
+        self.assertEqual(self.git("show", self.item.branch + ":new.txt"), "created")
+        with self.assertRaises(RuntimeError):
+            self.item.publish("second attempt", snapshot)
+        self.assertEqual(len(self.posts), 1)
+
+    def test_changes_during_review_and_scan_fail_closed(self):
+        snapshot = self.item.snapshot()
+        (self.tree / "unexpected").write_bytes(b"other change\n")
+        with self.assertRaisesRegex(RuntimeError, "Review"):
+            self.item.publish("test summary", snapshot)
+        self.scan_ok = False
+        with self.assertRaisesRegex(RuntimeError, "scan refused"):
+            self.item.publish("summary", self.item.snapshot())
+        self.assertEqual(self.git("-C", str(self.tree), "diff", "--cached", "--name-only"), "")
+        self.assertFalse(self.pushes)
+
+    def test_refuse_sensitive_filename(self):
+        (self.tree / ".env.production").write_bytes(b"fixture\n")
+        with self.assertRaisesRegex(RuntimeError, "private"):
+            self.item.snapshot()
+        self.assertFalse(self.pushes)
