@@ -6,6 +6,7 @@ import { conversations, coverage, products, sampleDraft, type Conversation, type
 import { ChoiceMenu } from "../ui/ChoiceMenu";
 import { defaults, DEFAULT_MINIMUM, FeedPreferences, matches, readPreferences, type Preferences } from "./FeedPreferences";
 import { day } from "./PostMetrics";
+import { fitOf, relevance } from "./fit";
 import { CoverageNotice } from "./parts";
 import { applyTheme, readTheme } from "../theme";
 import { go, useMedia, useRoute, type Route } from "./route";
@@ -83,7 +84,8 @@ function Discover() {
   };
   const visible = [...groups[filter]].sort((a, b) => {
     if (sort === "newest") return a.metrics.minutes - b.metrics.minutes;
-    return b.metrics[sort] - a.metrics[sort];
+    if (sort === "responses") return (b.metrics.responses ?? -1) - (a.metrics.responses ?? -1);
+    return relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements));
   });
   useEffect(() => {
     clearCopy();

@@ -316,7 +316,7 @@ function DiscoverParts() {
         </div>
       </Specimen>
       <Specimen title="Product facts reference" use="Each need with the product fact behind it. Not known never becomes covered.">
-        <div className="specimen-stack"><RequirementList requirements={c[1].requirements} /></div>
+        <div className="specimen-stack"><RequirementList requirements={c[1].requirements ?? []} /></div>
       </Specimen>
       <Specimen title="Source coverage" use="Zero posts during an outage must not look like a quiet day.">
         <div className="specimen-stack">

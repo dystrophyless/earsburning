@@ -4,24 +4,15 @@
  */
 import type { Activity } from "../ui";
 
-export type Fit = "supported" | "unsupported" | "unknown";
-
-export interface Requirement {
-  /** What the buyer needs, in their terms. */
-  need: string;
-  /** Two or three words for the signal row on the card. */
-  short?: string;
-  fit: Fit;
-  /** The product fact that decides it, with where the fact comes from. */
-  evidence?: { fact: string; source: string; checked: string };
-}
+import type { Requirement } from "./fit";
+export type { Fit, Requirement } from "./fit";
 
 export type View = "new" | "done";
 
 /** The card's verdict. Derived from the requirements unless a deal-breaker decides it. */
 export type Verdict = "fits" | "partial" | "no-fit";
 
-/** Whether the thread still accepts replies. EarsBurning never posts; the founder replies in the thread. */
+/** Whether the thread still accepts replies. earsburning never posts; the founder replies in the thread. */
 export type Replies = { kind: "open" } | { kind: "closed"; reason: string } | { kind: "unknown"; reason: string };
 
 export type Outcome = { kind: "replied"; at: string } | { kind: "skipped" } | { kind: "closed"; reason: string };
@@ -30,23 +21,28 @@ export interface Conversation {
   id: string;
   productId: string;
   title: string;
-  platform: "Reddit" | "Hacker News" | "Threads" | "Bluesky" | "X";
+  /** Display name or API spelling ("reddit", "x", "stackexchange"); see platformName. */
+  platform: "Reddit" | "Hacker News" | "Threads" | "Bluesky" | "X" | (string & {});
   community: string;
   author: string;
-  /** Illustrative prototype data only. No live account integration. */
   metrics: {
-    match: number;
+    /** Age of the post in minutes. */
     minutes: number;
-    reactions: number;
-    responses: number;
+    /** Votes, points or likes, when the source reports them. */
+    reactions?: number;
+    /** Comments or replies, when the source reports them. */
+    responses?: number;
   };
+  /** Sample data: hints say so. Real posts leave it unset. */
+  illustrative?: boolean;
   url: string;
   activity: Activity;
   activityFact: string;
   /** Why this conversation is in the queue now (UX7, UX10). */
   /** What changed since the last look; `need` names the requirement it is about. */
   reason: { kind: "new" | "changed" | "returned"; text: string; need?: string };
-  requirements: Requirement[];
+  /** What the buyer requires, checked against product facts. Unset until the fit check runs. */
+  requirements?: Requirement[];
   /** Set when the buyer called an uncovered need a deal-breaker. */
   verdict?: Verdict;
   replies: Replies;
@@ -76,7 +72,8 @@ const facts = (fact: string) => ({ fact, source: "Your product facts", checked: 
 export const conversations: Conversation[] = [
   {
     id: "c1",
-    metrics: { match: 98, minutes: 12, reactions: 18, responses: 69 },
+    illustrative: true,
+    metrics: { minutes: 12, reactions: 18, responses: 69 },
     productId: "product-a",
     title: "Need a scheduler that handles 15 client accounts without per-seat pricing",
     platform: "Reddit",
@@ -104,7 +101,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c3",
-    metrics: { match: 72, minutes: 60, reactions: 4, responses: 8 },
+    illustrative: true,
+    metrics: { minutes: 60, reactions: 4, responses: 8 },
     productId: "product-a",
     title: "Scheduling tool that also has an Instagram DM inbox?",
     platform: "Threads",
@@ -116,7 +114,7 @@ export const conversations: Conversation[] = [
     reason: { kind: "returned", text: "Back for another look: Instagram DMs are now required.", need: "an Instagram DM inbox" },
     requirements: [
       { need: "scheduling Instagram posts", short: "Instagram posts", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
-      { need: "an Instagram DM inbox", short: "DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
+      { need: "an Instagram DM inbox", short: "DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox"), reason: "Asks for an Instagram DM inbox; you schedule posts but have no DM inbox." },
     ],
     verdict: "no-fit",
     replies: { kind: "open" },
@@ -128,7 +126,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c2",
-    metrics: { match: 95, minutes: 5760, reactions: 10, responses: 22 },
+    illustrative: true,
+    metrics: { minutes: 5760, reactions: 10, responses: 22 },
     productId: "product-a",
     title: "Alternative to our scheduler that doesn't charge per channel?",
     platform: "Reddit",
@@ -140,7 +139,9 @@ export const conversations: Conversation[] = [
     reason: { kind: "new", text: "New request that matches what your scheduling app supports." },
     requirements: [
       { need: "a flat price for all channels", short: "Flat price", fit: "supported", evidence: pricing("Plans are priced per workspace") },
-      { need: "Bluesky", short: "Bluesky", fit: "unknown" },
+      { need: "five channels", short: "Five channels", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
+      { need: "a monthly plan", short: "Monthly plan", fit: "supported", evidence: pricing("Every plan is billed monthly") },
+      { need: "Bluesky (a bonus)", short: "Bluesky", fit: "unknown" },
     ],
     replies: { kind: "open" },
     post: [
@@ -150,7 +151,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c4",
-    metrics: { match: 87, minutes: 1440, reactions: 41, responses: 16 },
+    illustrative: true,
+    metrics: { minutes: 1440, reactions: 41, responses: 16 },
     productId: "product-a",
     title: "Ask HN: What do small agencies use to schedule posts in several languages?",
     platform: "Hacker News",
@@ -176,7 +178,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c6",
-    metrics: { match: 32, minutes: 46080, reactions: 2, responses: 3 },
+    illustrative: true,
+    metrics: { minutes: 46080, reactions: 2, responses: 3 },
     productId: "product-a",
     title: "Recommend a scheduling API with webhooks for our app",
     platform: "Bluesky",
@@ -196,7 +199,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c7",
-    metrics: { match: 89, minutes: 17280, reactions: 8, responses: 6 },
+    illustrative: true,
+    metrics: { minutes: 17280, reactions: 8, responses: 6 },
     productId: "product-a",
     title: "How do you handle last-minute edits after a client approves a post?",
     platform: "X",
@@ -205,7 +209,6 @@ export const conversations: Conversation[] = [
     url: "https://x.com/agency_ops/status/0000000000",
     post: ["Our agency needs a shared calendar. Should an edit reopen the approval request or simply notify the client?"],
     lang: "en",
-    requirements: [],
     reason: { kind: "new", text: "Agency looking for approval workflows." },
     activity: "active",
     activityFact: "6 replies",
@@ -214,7 +217,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c5",
-    metrics: { match: 93, minutes: 8640, reactions: 9, responses: 12 },
+    illustrative: true,
+    metrics: { minutes: 8640, reactions: 9, responses: 12 },
     productId: "product-a",
     title: "Tool for getting client approval on posts?",
     platform: "Reddit",
@@ -231,7 +235,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h1",
-    metrics: { match: 91, minutes: 7200, reactions: 13, responses: 5 },
+    illustrative: true,
+    metrics: { minutes: 7200, reactions: 13, responses: 5 },
     productId: "product-a",
     title: "Looking for a calm social scheduler for a solo consultant",
     platform: "Reddit",
@@ -249,7 +254,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h2",
-    metrics: { match: 42, minutes: 10080, reactions: 1, responses: 4 },
+    illustrative: true,
+    metrics: { minutes: 10080, reactions: 1, responses: 4 },
     productId: "product-a",
     title: "Free scheduler for one Instagram account",
     platform: "Reddit",
@@ -259,7 +265,7 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Buyer chose a tool on day 2",
     reason: { kind: "new", text: "Closed quietly." },
-    requirements: [{ need: "a free plan", short: "Free plan", fit: "unsupported", evidence: pricing("No free plan") }],
+    requirements: [{ need: "a free plan", short: "Free plan", fit: "unsupported", evidence: pricing("No free plan"), reason: "Asks for a free plan; you have paid plans only." }],
     replies: { kind: "closed", reason: "The buyer chose another tool." },
     post: ["Need something free for one account, just scheduling."],
     view: "done",
@@ -267,7 +273,8 @@ export const conversations: Conversation[] = [
   },
   {
     id: "b1",
-    metrics: { match: 96, minutes: 40, reactions: 7, responses: 11 },
+    illustrative: true,
+    metrics: { minutes: 40, reactions: 7, responses: 11 },
     productId: "product-b",
     title: "Help desk with a shared inbox for three agents",
     platform: "Reddit",

@@ -24,7 +24,7 @@ export function AppAccountParts({ theme, onTheme, Specimen }: { theme: ThemeChoi
       </Specimen>
       <Specimen title="Password field" use="PasswordField. Show and Hide keep focus in place; the hint names the rule before the error does.">
         <div className="specimen-stack narrow">
-          <PasswordField label="Password" autoComplete="off" defaultValue="correct horse" labelAction={<a className="link t-meta" href="#/app-parts">Forgot password?</a>} />
+          <PasswordField label="Password" autoComplete="off" defaultValue="correct horse" labelAction={<a className="link hit t-meta" href="#/app-parts">Forgot password?</a>} />
           <PasswordField label="New password" autoComplete="off" hint="At least 8 characters." defaultValue="short" error="Use at least 8 characters." />
         </div>
       </Specimen>

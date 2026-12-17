@@ -203,6 +203,7 @@
 .match-good, .match-strong { color: var(--success); background: var(--success-tint); }
 .match-moderate { color: var(--cooling); background: var(--cooling-tint); }
 .match-weak { color: var(--brand-text); background: var(--brand-tint); }
+.match-unchecked { color: var(--text); background: var(--tray); font-weight: 400; }
 .post-title {
   font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -0.01em;
   overflow-wrap: anywhere;
@@ -274,7 +275,7 @@
 .reply-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .reply-to { color: var(--text); font-size: var(--type-meta-size); }
 .reply-author { color: var(--ink); font-weight: 500; }
-.reply-field { min-height: 104px; }
+.reply-field { min-height: 72px; }
 .reply-field:focus-visible { outline: none; border-color: var(--focus); }
 .pending-draft {
   margin-top: var(--space-xs);
@@ -318,7 +319,7 @@
     border-bottom: 1px solid var(--border);
   }
   .sheet-title { color: var(--ink); font-weight: 600; font-size: 16px; line-height: 22px; }
-  .reply-head, .post-editor > .notice { margin: 0 var(--space-lg); }
+  .reply-to, .post-editor > .notice { margin: 0 var(--space-lg); }
   .reply-field { flex: 1 1 auto; margin: 0 var(--space-lg); width: auto; max-height: none; }
   .reply-bar {
     position: sticky; bottom: 0;
@@ -327,7 +328,8 @@
     border-top: 1px solid var(--border);
   }
   .reply-note { flex-basis: 100%; }
-  .reply-actions { margin-left: 0; flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .reply-actions { margin-left: 0; flex: 1 1 100%; display: flex; flex-wrap: wrap; }
+  .reply-actions .button { flex: 1 1 auto; }
   .reply-actions .button { justify-content: center; }
 }
 :root.sheet-open, :root.sheet-open body { overflow: hidden; }

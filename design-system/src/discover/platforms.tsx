@@ -1,5 +1,5 @@
 import { HugeiconsIcon } from "@hugeicons/react";
-import { BlueskyIcon, NewTwitterIcon } from "@hugeicons/core-free-icons";
+import { BlueskyIcon, GlobeIcon, NewTwitterIcon } from "@hugeicons/core-free-icons";
 
 const socialMarks = { Bluesky: BlueskyIcon, X: NewTwitterIcon };
 
@@ -15,14 +15,31 @@ const marks: Record<string, { key: string; color: string; d: string }> = {
   "Hacker News": { key: "hn", color: "#F0652F", d: "M0 24V0h24v24H0zM6.951 5.896l4.112 7.708v5.064h1.583v-4.972l4.148-7.799h-1.749l-2.457 4.875c-.372.745-.688 1.434-.688 1.434s-.297-.708-.651-1.434L8.831 5.896h-1.88z" },
 };
 
-/** A 16 px platform logo before the source name; decorative, the name follows as text. */
-export function PlatformLogo({ platform }: { platform: string }) {
+const aliases: Record<string, string> = {
+  reddit: "Reddit", "hacker news": "Hacker News", hackernews: "Hacker News", hn: "Hacker News",
+  threads: "Threads", bluesky: "Bluesky", x: "X", twitter: "X",
+  stackexchange: "Stack Exchange", "stack exchange": "Stack Exchange", stackoverflow: "Stack Exchange", lemmy: "Lemmy",
+};
+
+/** The display name for a platform as the API or the fixtures spell it, e.g. "reddit" → "Reddit". */
+export function platformName(platform: string): string {
+  return aliases[platform.trim().toLowerCase()] ?? platform;
+}
+
+/**
+ * A 16 px platform logo before the source name; decorative, the name follows
+ * as text. Accepts API spellings ("reddit", "x", "stackexchange"). Platforms
+ * without an approved mark (Stack Exchange, Lemmy, anything new) get a
+ * neutral globe.
+ */
+export function PlatformLogo({ platform: raw }: { platform: string }) {
+  const platform = platformName(raw);
   if (Object.hasOwn(socialMarks, platform)) {
     return <HugeiconsIcon className="platform-logo social-mark" icon={socialMarks[platform as keyof typeof socialMarks]}
       size={16} strokeWidth={1.5} aria-hidden="true" focusable="false" />;
   }
   const m = marks[platform];
-  if (!m) return <span className="platform-logo platform-unknown" aria-hidden="true" />;
+  if (!m) return <HugeiconsIcon className="platform-logo platform-unknown" icon={GlobeIcon} size={16} strokeWidth={1.5} aria-hidden="true" focusable="false" />;
   return (
     <svg className={`platform-logo platform-${m.key}`} viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" style={{ color: m.color }}>
       <path fill="currentColor" d={m.d} />

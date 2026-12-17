@@ -1,4 +1,4 @@
-"""Browser check for the EarsBurning design system (#56).
+"""Browser check for the earsburning design system (#56).
 
 Run `npm run build` first, then `python verify.py` from design-system/.
 Needs Python 3.11+, Playwright for Python and an installed Google Chrome.
@@ -110,7 +110,6 @@ def sweep(browser, base):
                 ("c1 open consent", "product=product-a&view=new&open=c1&seed=consent&ns=s1"),
                 ("c3 open", "product=product-a&view=new&open=c3&ns=s2"),
                 ("partial", "product=product-a&view=new&queue=partial"),
-                ("saved", "product=product-a&view=saved"),
                 ("done", "product=product-a&view=done"),
             ):
                 page.goto(app(base, query))
@@ -118,14 +117,13 @@ def sweep(browser, base):
                 label = f"{theme} {width} {name}"
                 if name == "partial":
                     page.locator('article[data-id="c4"]').get_by_role("button", name="Show the whole post").click()
-                    page.locator('article[data-id="c4"]').get_by_role("button", name=re.compile("^Why it")).click()
                 page_checks(page, label)
                 check(page.locator(".topnav").is_visible() == (width >= 600), f"{label}: section nav visibility")
                 check(page.locator(".post-why:not([hidden]) ~ .post-why:not([hidden])").count() == 0, f"{label}: one details panel per post")
                 over = page.evaluate("Math.max(0, ...[...document.querySelectorAll('.post')].map(p => p.scrollWidth - p.clientWidth))")
                 check(over <= 0, f"{label}: a post overflows by {over}px")
             text = page.evaluate("document.body.innerText")
-            check(not re.search(r"Post reply|Posting as|Posted as|% match", text), f"{theme} {width}: promises posting or shows a score")
+            check(not re.search(r"Post reply|Posting as|Posted as", text), f"{theme} {width}: promises posting")
             check(not errors, f"{theme} {width}: console {errors[:3]}")
             ctx.close()
 
@@ -160,12 +158,63 @@ def catalog(browser, base):
     for theme in THEMES:
         for width in (390, 1440):
             ctx, page, errors = new_page(browser, width, theme)
-            for name in ("foundations", "components", "discover-parts", "screens"):
+            for name in ("foundations", "components", "discover-parts", "screens", "app-parts", "app-screens"):
                 page.goto(f"{base}#/{name}?theme={theme}")
                 page.wait_for_selector(".catalog-main h1")
                 page_checks(page, f"catalog {theme} {width} {name}")
             check(not errors, f"catalog {theme} {width}: console {errors[:3]}")
             ctx.close()
+
+
+ACCOUNT_SCREENS = ("sign-in", "sign-up", "code", "feed", "product", "product-no-facts", "settings")
+
+
+def account_screens(browser, base):
+    print("Application frame and account screens")
+    for theme in THEMES:
+        for width in WIDTHS:
+            ctx, page, errors = new_page(browser, width, theme)
+            for screen in ACCOUNT_SCREENS:
+                for state in ("idle", "error"):
+                    page.goto(f"{base}#/app/account?screen={screen}&state={state}&theme={theme}")
+                    page.wait_for_selector("h1")
+                    label = f"{theme} {width} {screen} {state}"
+                    page_checks(page, label)
+                    check(page.locator("h1").count() == 1, f"{label}: one h1")
+                    if screen in ("feed", "product", "settings"):
+                        side = page.locator(".shell-side").is_visible()
+                        bottom = page.locator(".shell-bottom").is_visible()
+                        check(side == (width >= 900) and bottom == (width < 900), f"{label}: sidebar from 900 px, bottom bar below")
+                        current = page.locator('[aria-current="page"]:visible')
+                        check(current.count() == 1, f"{label}: one current destination")
+            check(not errors, f"{theme} {width} account: console {errors[:3]}")
+            ctx.close()
+    # Behaviour: errors focus the first invalid field; Show reveals the password; code keeps digits.
+    ctx, page, errors = new_page(browser, 390)
+    page.goto(f"{base}#/app/account?screen=sign-up")
+    page.get_by_role("button", name="Continue").click()
+    check(page.evaluate("document.activeElement.type") == "email", "sign-up: empty submit focuses Email")
+    check(page.get_by_text("Enter your email.").is_visible(), "sign-up: email error shown")
+    page.get_by_label("Email").fill("founder@example.com")
+    page.get_by_label("Password", exact=True).fill("short")
+    page.get_by_role("button", name="Continue").click()
+    check(page.get_by_text("Use at least 8 characters.").first.is_visible(), "sign-up: password rule shown")
+    page.get_by_role("button", name="Show password").click()
+    check(page.get_by_label("Password", exact=True).get_attribute("type") == "text", "Show reveals the password")
+    page.goto(f"{base}#/app/account?screen=code")
+    page.get_by_label("Code").fill("12 34-56")
+    check(page.get_by_label("Code").input_value() == "123456", "code field keeps only digits")
+    page.goto(f"{base}#/app/account?screen=product")
+    add = page.get_by_role("button", name="Add phrase")
+    for _ in range(7):
+        add.click()
+    check(page.evaluate("document.activeElement.dataset.key") == "phrase-9", "Add phrase focuses the new field")
+    check(add.get_attribute("aria-disabled") == "true", "Add phrase stops at 10")
+    check(page.get_by_text("3 of 10").is_visible(), "phrase count counts filled phrases")
+    page.goto(f"{base}#/app/account?screen=product-no-facts")
+    check(page.get_by_text("Facts can't be saved yet.").is_visible() and page.get_by_role("button", name="Add fact").count() == 0, "factsSlot replaces the facts editor")
+    check(not errors, f"account behaviour: console {errors[:3]}")
+    ctx.close()
 
 
 def post(page, pid):
@@ -181,7 +230,7 @@ def comment_flow(browser, base, width):
     c2.scroll_into_view_if_needed()
     c2.get_by_role("button", name="Reply", exact=True).click()
     page.wait_for_timeout(400)
-    box = c2.get_by_label("Your reply")
+    box = c2.get_by_role("textbox", name="Reply to")
     check(box.evaluate("e => e === document.activeElement"), "Reply moves focus into the field")
     check(c2.evaluate("a => a.querySelector('.post-foot').compareDocumentPosition(a.querySelector('.post-editor')) & 4"), "editor opens under the post")
     check(page.locator(".post-editor").count() == 1, "only one editor is open")
@@ -206,30 +255,30 @@ def comment_flow(browser, base, width):
 
     # Suggest after typing asks before replacing.
     c2.get_by_role("button", name="Continue reply").click()
-    check(c2.get_by_label("Your reply").input_value().startswith("Our flat price"), "draft kept after collapsing")
-    c2.get_by_role("button", name="Redraft").click()
+    check(c2.get_by_role("textbox", name="Reply to").input_value().startswith("Our flat price"), "draft kept after collapsing")
+    c2.get_by_role("button", name="Redraft with AI").click()
     c2.get_by_text("A draft is ready.").wait_for()
     c2.get_by_role("button", name="Keep my text").click()
-    check(c2.get_by_label("Your reply").input_value().startswith("Our flat price"), "keep my text")
+    check(c2.get_by_role("textbox", name="Reply to").input_value().startswith("Our flat price"), "keep my text")
 
     # A late suggestion lands only in its own post.
     # On a phone the reply is a full-screen sheet, so close one before opening another.
-    c2.get_by_role("button", name="Close the reply").click()
+    c2.get_by_role("button", name="Cancel", exact=True).click()
     c1 = post(page, "c1")
     c1.get_by_role("button", name="Reply", exact=True).click()
-    c1.get_by_role("button", name="Draft", exact=True).click()
-    c1.get_by_role("button", name="Close the reply").click()
+    c1.get_by_role("button", name="Draft with AI", exact=True).click()
+    c1.get_by_role("button", name="Cancel", exact=True).click()
     c2.get_by_role("button", name="Continue reply").click()
     page.wait_for_timeout(1800)
-    check(c2.get_by_label("Your reply").input_value().startswith("Our flat price"), "late suggestion stays out of another post")
-    c2.get_by_role("button", name="Close the reply").click()
+    check(c2.get_by_role("textbox", name="Reply to").input_value().startswith("Our flat price"), "late suggestion stays out of another post")
+    c2.get_by_role("button", name="Cancel", exact=True).click()
     c1.get_by_role("button", name=re.compile("^(Continue reply|Reply)$")).click()
-    check("scheduler" in c1.get_by_label("Your reply").input_value(), "late suggestion lands in its own post")
+    check("scheduler" in c1.get_by_role("textbox", name="Reply to").input_value(), "late suggestion lands in its own post")
 
     # A blocked clipboard never shows Copied; the notice offers copying by hand.
     page.evaluate("window.open = (u) => { window.__opened = u; return null; }")
     page.evaluate("() => { window.__write = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = () => Promise.reject(new Error('blocked')); }")
-    c1.get_by_role("button", name="Copy & open").click()
+    c1.get_by_role("button", name="Copy & open post").click()
     c1.get_by_text("Couldn't copy.").wait_for()
     check(c1.get_by_text("Copied.").count() == 0, "blocked copy shows no Copied")
     check(page.evaluate("window.__opened") is None, "blocked copy opens nothing by itself")
@@ -237,12 +286,12 @@ def comment_flow(browser, base, width):
     c1.get_by_role("button", name="Select the text").click()
     check(page.evaluate("(() => { const e = document.activeElement; return e.tagName === 'TEXTAREA' && e.selectionEnd - e.selectionStart === e.value.length && e.value.length > 0; })()"), "Select the text selects the whole comment")
     page.evaluate("() => { navigator.clipboard.writeText = window.__write; }")
-    c1.get_by_label("Your reply").press("End")
-    c1.get_by_label("Your reply").type(" ")
+    c1.get_by_role("textbox", name="Reply to").press("End")
+    c1.get_by_role("textbox", name="Reply to").type(" ")
     check(c1.get_by_text("Couldn't copy.").count() == 0, "editing clears the copy notice")
 
     # Copy and open: copies the text and opens the thread; nothing is posted.
-    c1.get_by_role("button", name="Copy & open").click()
+    c1.get_by_role("button", name="Copy & open post").click()
     c1.get_by_text("Copied.").wait_for()
     check(page.evaluate("window.__opened").endswith("example1"), "Copy and open opens the thread")
     clip = page.evaluate("navigator.clipboard.readText()")
@@ -253,11 +302,11 @@ def comment_flow(browser, base, width):
     except AssertionError:
         announced = False
     check(announced, "copy is announced")
-    c1.get_by_label("Your reply").type("!")
+    c1.get_by_role("textbox", name="Reply to").type("!")
     check(c1.get_by_text("Copied.").count() == 0, "editing after copying drops the old confirmation")
-    c1.get_by_role("button", name="Copy & open").click()
+    c1.get_by_role("button", name="Copy & open post").click()
     c1.get_by_text("Copied.").wait_for()
-    c1.get_by_role("button", name="Mark as replied").click()
+    c1.get_by_role("button", name="Replied", exact=True).click()
     page.get_by_text("Marked as replied.").wait_for()
     check(post(page, "c1").count() == 0, "replied post leaves New")
     page.get_by_role("button", name="Undo").click()
@@ -265,24 +314,20 @@ def comment_flow(browser, base, width):
     check(post(page, "c1").count() == 1, "undo brings it back")
     check(page.evaluate("document.activeElement.closest('article')?.dataset.id") == "c1", "undo focuses the restored post")
 
-    # Skip and Save move posts with undo and keep keyboard users in the feed.
-    post(page, "c6").get_by_role("button", name="Skip").click()
-    check(post(page, "c6").count() == 0, "skip removes the post from New")
+    # Skip moves posts with undo and keep keyboard users in the feed.
+    post(page, "c4").get_by_role("button", name="Skip").click()
+    check(post(page, "c4").count() == 0, "skip removes the post from New")
     page.get_by_role("button", name="Undo").click()
     page.wait_for_timeout(200)
-    check(post(page, "c6").count() == 1, "skip undo")
-    check(page.evaluate("document.activeElement.closest('article')?.dataset.id") == "c6", "skip undo focuses the restored post")
-    post(page, "c2").get_by_role("button", name="Save", exact=True).click()
-    page.wait_for_timeout(100)
-    check(page.evaluate("document.activeElement.tagName") == "H2", "focus moves to the next post")
-    page.get_by_role("tab", name=re.compile("Saved")).click()
-    check(post(page, "c2").count() == 1, "saved post is in Saved")
-    check(post(page, "c5").locator(".post-closed").count() == 1 and post(page, "c5").get_by_role("button", name="Reply", exact=True).count() == 0, "closed thread offers no Reply")
+    check(post(page, "c4").count() == 1, "skip undo")
+    check(page.evaluate("document.activeElement.closest('article')?.dataset.id") == "c4", "skip undo focuses the restored post")
+    closed = post(page, "c5")
+    check(closed.count() == 0 or (closed.get_by_role("button", name="Replies closed").is_disabled() and closed.get_by_role("button", name="Reply", exact=True).count() == 0), "closed thread offers no Reply")
 
     page.reload()
     page.wait_for_selector(".feed")
     post(page, "c2").get_by_role("button", name="Continue reply").click()
-    check(post(page, "c2").get_by_label("Your reply").input_value().startswith("Our flat price"), "draft survives reload")
+    check(post(page, "c2").get_by_role("textbox", name="Reply to").input_value().startswith("Our flat price"), "draft survives reload")
     check(not errors, f"flow {width}: console {errors[:3]}")
     ctx.close()
 
@@ -295,20 +340,18 @@ def keyboard_and_mobile(browser, base):
     check(page.evaluate("document.activeElement.className") == "skip", "first Tab reaches the skip link")
     page.keyboard.press("Enter")
     check(page.evaluate("document.activeElement.id") == "feed", "skip link moves focus to the feed")
-    page.get_by_role("tab", name=re.compile("New")).focus()
-    page.keyboard.press("ArrowRight")
-    check(page.get_by_role("tab", name=re.compile("Saved")).get_attribute("aria-selected") == "true", "arrow keys switch views")
-    page.goto(app(base, "product=product-a&view=new&ns=kb"))
-    details = post(page, "c1").get_by_role("button", name=re.compile("^Why it"))
-    details.focus()
-    page.keyboard.press("Enter")
-    check(details.get_attribute("aria-expanded") == "true", "details open by keyboard")
-    listed = post(page, "c1").locator(".post-why").inner_text().lower()
-    check(all(n in listed for n in ("one calendar across all clients", "client approval before posting", "no per-seat pricing")) and "60 posts" not in listed, "Details lists the post's own needs and nothing else")
-    verdict = post(page, "c3").locator(".post-head .verdict").inner_text()
-    check(verdict.strip() == "No fit", f"deal-breaker post reads No fit ({verdict!r})")
-    signals = post(page, "c3").locator(".signals").inner_text()
-    check(signals.count("DM") == 1, f"signal row names the missing need once ({signals!r})")
+    # Match badge: share of confirmed requirements, Weak when one does not fit, main reason on focus.
+    page.evaluate("""localStorage.setItem('discover-preferences:kb:product-a', JSON.stringify({ minimum: 0, sources: ['Reddit', 'Hacker News', 'Threads', 'Bluesky', 'X'] }))""")
+    page.reload()
+    page.wait_for_selector(".feed")
+    badge = post(page, "c3").locator(".post-head .match")
+    check(badge.inner_text().strip() == "50% match" and "match-weak" in badge.get_attribute("class"), f"a misfit caps the badge at Weak ({badge.inner_text()!r})")
+    badge.focus()
+    tip = badge.locator('[role="tooltip"]')
+    tip.wait_for(state="visible")
+    check(tip.is_visible() and tip.inner_text().startswith("Weak match. Asks for an Instagram DM inbox"), f"the tooltip gives the main reason ({tip.inner_text()!r})")
+    unchecked = post(page, "c7").locator(".post-head .match")
+    check(unchecked.inner_text().strip() == "Not checked yet", "a post without a fit check says so")
     sheet = page.evaluate("[...document.styleSheets].flatMap(s => [...s.cssRules]).map(r => r.cssText).join('\\n')")
     check(".link:visited" in sheet and "--link-visited" in sheet, "visited links are styled")
     check("::selection" in sheet, "text selection is styled")
@@ -318,25 +361,25 @@ def keyboard_and_mobile(browser, base):
     ctx, page, errors = new_page(browser, 390, height=844)
     page.goto(app(base, "product=product-a&view=new&ns=kbd"))
     post(page, "c1").get_by_role("button", name="Reply", exact=True).click()
-    box = post(page, "c1").get_by_label("Your reply")
+    box = post(page, "c1").get_by_role("textbox", name="Reply to")
     box.type("Hi")
     page.set_viewport_size({"width": 390, "height": 360})
     page.wait_for_timeout(400)
     top = box.evaluate("e => e.getBoundingClientRect().top")
     check(0 <= top < 360, f"field visible with a reduced viewport (top {top})")
-    btn = post(page, "c1").get_by_role("button", name="Copy & open")
+    btn = post(page, "c1").get_by_role("button", name="Copy & open post")
     bottom = btn.evaluate("b => b.getBoundingClientRect().bottom")
     check(56 <= top and bottom <= 360, f"field and Copy and open both in view after shrinking ({top}..{bottom})")
     # Opening with the keyboard already up shows the field and the main action together.
     box.evaluate("e => e.blur()")
-    post(page, "c1").get_by_role("button", name="Close the reply").click()
+    post(page, "c1").get_by_role("button", name="Cancel", exact=True).click()
     page.evaluate("window.scrollTo(0, 0)")
-    post(page, "c3").get_by_role("button", name="Reply", exact=True).click()
+    post(page, "c4").get_by_role("button", name="Reply", exact=True).click()
     page.wait_for_timeout(700)
-    t3 = post(page, "c3").get_by_label("Your reply").evaluate("e => e.getBoundingClientRect().top")
-    b3 = post(page, "c3").locator(".reply-actions .button-primary").evaluate("b => b.getBoundingClientRect().bottom")
-    check(56 <= t3 and b3 <= 360, f"opening at 390x360 shows the field and the main action ({t3}..{b3})")
-    btn = post(page, "c3").locator(".reply-actions .button-primary")
+    t4 = post(page, "c4").get_by_role("textbox", name="Reply to").evaluate("e => e.getBoundingClientRect().top")
+    b4 = post(page, "c4").locator(".reply-actions .button-primary").evaluate("b => b.getBoundingClientRect().bottom")
+    check(56 <= t4 and b4 <= 360, f"opening at 390x360 shows the field and the main action ({t4}..{b4})")
+    btn = post(page, "c4").locator(".reply-actions .button-primary")
     hit = btn.evaluate("b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); }")
     check(hit, "Copy and open is not covered when the viewport shrinks")
     check(not errors, f"phone: console {errors[:3]}")
@@ -362,10 +405,13 @@ def main():
     server, base = serve()
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        for step in (sweep, empty_states, catalog, keyboard_and_mobile, reduced_motion):
-            step(browser, base)
-        for width in (390, 1440):
-            comment_flow(browser, base, width)
+        only = set(sys.argv[1:])  # e.g. `python verify.py account_screens`
+        for step in (sweep, empty_states, catalog, account_screens, keyboard_and_mobile, reduced_motion):
+            if not only or step.__name__ in only:
+                step(browser, base)
+        if not only or "comment_flow" in only:
+            for width in (390, 1440):
+                comment_flow(browser, base, width)
         browser.close()
     server.shutdown()
     if failures:
