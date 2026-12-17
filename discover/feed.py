@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 
 DECISIONS = ("pass", "watch", "ready")
+ACCOUNT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
 def now():
@@ -77,35 +78,69 @@ def collect(product, terms, fetch):
 
 
 class Store:
-    def __init__(self, path):
-        self.path = path
-        with closing(sqlite3.connect(path)) as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS feeds (
-                product TEXT PRIMARY KEY, terms TEXT NOT NULL, state TEXT DEFAULT 'pending',
-                checked TEXT, success TEXT, items TEXT DEFAULT '[]')""")
-            db.execute("""CREATE TABLE IF NOT EXISTS decisions (
-                seq INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT NOT NULL, item TEXT NOT NULL,
-                decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
-                saved TEXT NOT NULL)""")
-            db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(product, item, seq)")
+    def __init__(self, path, account="owner"):
+        if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
+            raise ValueError("Invalid account")
+        self.path, self.account = path, account
+        db = sqlite3.connect(path, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                self._migrate(db)
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def _migrate(db):
+        feeds = """CREATE TABLE IF NOT EXISTS {} (
+            account TEXT NOT NULL, product TEXT NOT NULL, terms TEXT NOT NULL,
+            state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
+            PRIMARY KEY(account, product))"""
+        db.execute(feeds.format("feeds"))
+        db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
+            product TEXT NOT NULL, item TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
+            saved TEXT NOT NULL)""")
+        if "account" not in {r[1] for r in db.execute("PRAGMA table_info(feeds)")}:
+            db.execute("DROP TABLE IF EXISTS feeds_new")
+            db.execute(feeds.format("feeds_new"))
+            db.execute("""INSERT INTO feeds_new(account, product, terms, state, checked, success, items)
+                SELECT 'owner', product, terms, state, checked, success, items FROM feeds""")
+            db.execute("DROP TABLE feeds")
+            db.execute("ALTER TABLE feeds_new RENAME TO feeds")
+        if "account" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
+            db.execute("ALTER TABLE decisions ADD COLUMN account TEXT NOT NULL DEFAULT 'owner'")
+        db.execute("DROP INDEX IF EXISTS decisions_item")
+        db.execute("CREATE INDEX decisions_item ON decisions(account, product, item, seq)")
+
+    def products(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return [r[0] for r in db.execute(
+                "SELECT product FROM feeds WHERE account=? ORDER BY product", (self.account,))]
 
     def configure(self, product, terms):
         terms = list(dict.fromkeys(" ".join(q.split()) for q in terms if q.strip()))
         if not product.strip() or not 1 <= len(terms) <= 8 or any(len(q) > 80 for q in terms):
             raise ValueError("Supply a product and 1 to 8 short search phrases")
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("""INSERT INTO feeds(product, terms) VALUES (?, ?)
-                ON CONFLICT(product) DO UPDATE SET terms=excluded.terms, state='pending',
+            db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
+                ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
-                       (product, json.dumps(terms)))
+                       (self.account, product, json.dumps(terms)))
 
     def feed(self, product):
         with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE product=?",
-                             (product,)).fetchone()
+            row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE account=? AND product=?",
+                             (self.account, product)).fetchone()
             latest = {item: (decision, saved) for item, decision, saved in db.execute(
                 """SELECT item, decision, saved FROM decisions WHERE seq IN
-                   (SELECT MAX(seq) FROM decisions WHERE product=? GROUP BY item)""", (product,))}
+                   (SELECT MAX(seq) FROM decisions WHERE account=? AND product=? GROUP BY item)""",
+                (self.account, product))}
         if row is None:
             raise KeyError(product)
         terms, state, checked, success, items = row
@@ -122,18 +157,20 @@ class Store:
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute("SELECT items FROM feeds WHERE product=?", (product,)).fetchone()
+                row = db.execute("SELECT items FROM feeds WHERE account=? AND product=?",
+                                 (self.account, product)).fetchone()
                 if row is None:
                     raise KeyError(product)
                 found = next((i for i in json.loads(row[0]) if i.get("id") == item), None)
                 if found is None:
                     raise KeyError(item)
                 last = db.execute("""SELECT decision, saved FROM decisions
-                    WHERE product=? AND item=? ORDER BY seq DESC LIMIT 1""", (product, item)).fetchone()
+                    WHERE account=? AND product=? AND item=? ORDER BY seq DESC LIMIT 1""",
+                    (self.account, product, item)).fetchone()
                 if last is None or last[0] != decision:
                     last = (decision, now())
-                    db.execute("INSERT INTO decisions(product, item, decision, saved) VALUES (?, ?, ?, ?)",
-                               (product, item, *last))
+                    db.execute("""INSERT INTO decisions(account, product, item, decision, saved)
+                        VALUES (?, ?, ?, ?, ?)""", (self.account, product, item, *last))
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
@@ -146,22 +183,22 @@ class Store:
     def history(self, product, item):
         with closing(sqlite3.connect(self.path)) as db:
             return [dict(decision=d, saved=s) for d, s in db.execute(
-                "SELECT decision, saved FROM decisions WHERE product=? AND item=? ORDER BY seq",
-                (product, item))]
+                """SELECT decision, saved FROM decisions WHERE account=? AND product=? AND item=?
+                   ORDER BY seq""", (self.account, product, item))]
 
     def refresh(self, product, fetch=search):
         terms = self.feed(product)["terms"]
-        params = (product, json.dumps(terms))
+        params = (self.account, product, json.dumps(terms))
         try:
             items = collect(product, terms, fetch)
         except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
-                    THEN 'unavailable' ELSE 'stale' END WHERE product=? AND terms=?""",
+                    THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
         else:
             stamp = now()
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET state=?, checked=?, success=?, items=?
-                    WHERE product=? AND terms=?""",
+                    WHERE account=? AND product=? AND terms=?""",
                            ("ready" if items else "empty", stamp, stamp, json.dumps(items), *params))
