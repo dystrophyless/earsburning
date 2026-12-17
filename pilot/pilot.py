@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "suite-v2.sqlite3"
 VERSION = "suite-v2"
+# Participants counted per report, in order of first open within the 14-day window.
+COHORT = 100
 PRICES = {"Starter": 19, "Pro": 39}
 BASIC = {"opened", "pricing_seen", "pricing_click"}
 CHOICES = {"plan_chosen", "options_changed", "review_closed", "intent_confirmed"}
@@ -110,7 +112,7 @@ def summarize(rows):
             starts.setdefault(r["participant"],r["received"])
         visits[r["participant"],r["visit"]].append(r)
     end = next(iter(starts.values()),0) + 14*86400
-    cohort = [pid for pid,ts in starts.items() if ts < end][:20]
+    cohort = [pid for pid,ts in starts.items() if ts < end][:COHORT]
     seen = defaultdict(set)
     first = {}
     for (pid,visit), events in visits.items():
