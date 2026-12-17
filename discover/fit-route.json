@@ -1,0 +1,9 @@
+{
+  "model": "deepseek/deepseek-v4.1-flash-1214",
+  "providers": ["stepfun/fp8", "deepinfra/fp8", "morph/fp8"],
+  "quantizations": ["fp8"],
+  "max_price": {
+    "prompt": 0.10,
+    "completion": 0.50
+  }
+}
