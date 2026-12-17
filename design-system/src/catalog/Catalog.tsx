@@ -5,7 +5,7 @@ import {
 } from "../ui";
 import { draftKey, emptyDraft } from "../discover/composer";
 import { FeedPost } from "../discover/FeedPost";
-import { conversations, products, queueStates, type Scenario } from "../discover/fixtures";
+import { conversations, queueStates, type Scenario } from "../discover/fixtures";
 import { ActivityLine, CoverageNotice, RequirementList } from "../discover/parts";
 import { resetDemo } from "../discover/store";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme";
@@ -154,7 +154,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
             ["t-reading", "Reading · 16/24 (posts, composer)", "We're a two-person studio managing social for 15 small clients."],
             ["t-body", "Body · 14/20", "Results from the other sources are complete."],
             ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 min ago"],
-            ["t-label", "Label · 12.5/17.5", "Fits: 15 clients"],
+            ["t-label", "Label · 12.5/17.5", "98% Match"],
           ].map(([cls, label, sample]) => (
             <div className="type-row" key={cls}>
               <span className="t-meta">{label}</span>
@@ -311,23 +311,22 @@ function Components() {
 
 function DiscoverParts() {
   const c = conversations;
-  const p = products[0];
   const noop = () => {};
   const actions = { edit: noop, suggest: noop, stop: noop, accept: noop, keep: noop, copyAndOpen: noop, markReplied: noop, skip: noop, save: noop, unsave: noop, restore: noop };
   const key = draftKey("product-a", "c1", "you");
   return (
     <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
-      <Specimen title="Feed post" use="Platform logo and source with the match label, a semibold title, a two-line quote, then the signal row with Why it fits and Skip, Save, Reply. No percentage, no other badges.">
+      <Specimen title="Feed post" use="Illustrative Match and engagement metrics. Hover or focus each badge and source logo for context.">
         <div className="specimen-stack">
-          <FeedPost c={c[0]} product={p} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
+          <FeedPost c={c[0]} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
       <Specimen title="Feed post, reply open" use="Reply opens a threaded editor under the post with focus in the field; on a phone it is a full-screen sheet. × or Escape keeps the draft; the button then reads Continue reply. Draft is the main action while the field is empty, Copy & open once it has text.">
         <div className="specimen-stack">
-          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "I built this scheduler — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
+          <FeedPost c={c[1]} draft={{ ...emptyDraft(key), text: "I built this scheduler — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
-      <Specimen title="Requirements under Why it fits" use="Each need with the product fact behind it. Not known never becomes covered.">
+      <Specimen title="Product facts reference" use="Each need with the product fact behind it. Not known never becomes covered.">
         <div className="specimen-stack"><RequirementList requirements={c[1].requirements} /></div>
       </Specimen>
       <Specimen title="Source coverage" use="Zero posts during an outage must not look like a quiet day.">

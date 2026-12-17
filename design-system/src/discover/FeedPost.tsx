@@ -1,8 +1,9 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
-import type { Conversation, Product } from "./fixtures";
-import { ActivityLine, fitSentence, RequirementList, Signals, verdictOf, VerdictLabel } from "./parts";
+import type { Conversation } from "./fixtures";
+import { Hint } from "../ui/ChoiceMenu";
+import { Match, PostMetrics } from "./PostMetrics";
 import { PlatformLogo } from "./platforms";
 
 export interface PostActions {
@@ -29,7 +30,6 @@ export type CopyResult = "copied" | "failed" | undefined;
 
 interface Props {
   c: Conversation;
-  product: Product;
   draft: Draft;
   editorOpen: boolean;
   copy: CopyResult;
@@ -39,15 +39,7 @@ interface Props {
 
 const EXCERPT_LINES = 2;
 const PHONE = "(max-width: 599.98px)";
-const whyLabel = { fits: "Why it fits", partial: "Why it partly fits", "no-fit": "Why it doesn't fit" } as const;
-
-/**
- * One found post. The verdict and the buyer's needs come first, the buyer's
- * words sit in a quote, and our analysis opens on request in a tinted panel.
- * Reply opens a threaded editor under the post; on a phone it becomes a
- * full-screen sheet. EarsBurning never posts: the founder replies in the thread.
- */
-export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, product, draft, editorOpen, copy, onEditor, actions }, ref) {
+export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, draft, editorOpen, copy, onEditor, actions }, ref) {
   const uid = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -56,14 +48,10 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   const articleRef = useRef<HTMLElement>(null);
   const anchor = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const [why, setWhy] = useState(false);
   const long = c.post.join(" ").length > 160 || c.post.length > 1;
   const hasDraft = draft.text.trim().length > 0;
   const closed = c.replies.kind === "closed";
   const done = c.view === "done";
-  const verdict = verdictOf(c);
-  const changed = c.reason.kind !== "new";
-
   useImperativeHandle(ref, () => ({
     focusTitle: (reveal = false) => {
       titleRef.current?.focus({ preventScroll: true });
@@ -123,22 +111,21 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   const gen = canGenerate(draft, { kind: "available" });
 
   return (
-    <article ref={articleRef} className={`post post-${verdict}${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
+    <article ref={articleRef} className={`post${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
       <div className="post-head">
         <p className="post-source t-meta">
-          <PlatformLogo platform={c.platform} />
-          <span className="post-community">{c.community}</span>
-          <span> · {c.platform} · {c.posted}</span>
-          {changed && <span> · updated</span>}
-          {!done && <span className="post-activity"> · <ActivityLine activity={c.activity} fact={c.activityFact} /></span>}
+          <span><Hint text={`Originally posted on ${c.platform} in ${c.community}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community}</span>
+          <span>{c.author}</span>
+          <span><Icon name="clock" size={12} /> {c.posted}</span>
         </p>
-        <a className="post-open link-inline-icon" href={c.url} target="_blank" rel="noreferrer" aria-label={`Open the thread on ${c.platform} (new tab)`}>
-          <Icon name="external" size={16} />
-        </a>
-        <VerdictLabel verdict={verdict} />
+        <Match c={c} />
       </div>
 
-      <h2 className="post-title" id={`${uid}-title`} ref={titleRef} tabIndex={-1}>{c.title}</h2>
+      <h2 className="post-title" id={`${uid}-title`} ref={titleRef} tabIndex={-1}>
+        {c.title} <a className="post-open link-inline-icon" href={c.url} target="_blank" rel="noreferrer" aria-label={`Open the thread on ${c.platform} (new tab)`}>
+          <Icon name="external" size={16} />
+        </a>
+      </h2>
 
       <blockquote className="post-quote" cite={c.url}>
         <div className={expanded || !long ? "post-body" : "post-body is-clamped"} style={{ ["--lines" as string]: EXCERPT_LINES }} lang={c.lang} id={`${uid}-body`}>
@@ -152,11 +139,8 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
       </blockquote>
 
       <div className="post-foot" ref={footRef}>
-        <div className="post-signals">
-          <Signals requirements={c.requirements} />
-          <button type="button" className={`why-toggle hit${why ? " is-open" : ""}`} aria-expanded={why} aria-controls={`${uid}-why`} onClick={() => setWhy(!why)}>
-            {whyLabel[verdict]} <Icon name="chevronDown" size={12} />
-          </button>
+        <div className="post-metrics">
+          <PostMetrics c={c} />
           {(done && c.outcome) || (hasDraft && !editorOpen) ? (
             <span className="post-status t-meta">
               {done && c.outcome
@@ -167,7 +151,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
         </div>
         <span className="post-actions">
           {done ? (
-            <Button variant="ghost" size="sm" onClick={actions.restore}>Move back to New</Button>
+            <Button variant="ghost" size="sm" onClick={actions.restore}>Move to Inbox</Button>
           ) : (
             <>
               <Button variant="ghost" size="sm" onClick={actions.skip}>Skip</Button>
@@ -188,21 +172,12 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
         </span>
       </div>
 
-      <div className="post-why" id={`${uid}-why`} hidden={!why}>
-        {changed && <p className="why-changed"><span className="t-label">What changed</span> {c.reason.text.replace(/^Back for another look: /, "")}</p>}
-        <p>{fitSentence(c.requirements, product.name, changed ? c.reason.need : undefined)}</p>
-        <RequirementList requirements={c.requirements} />
-        <p className="t-meta">
-          Replies: {c.replies.kind === "open" ? `open on ${c.platform}. You reply there from your own account.` : c.replies.reason}
-        </p>
-      </div>
-
       {editorOpen && (
         <section className="post-editor" id={`${uid}-editor`} aria-label={`Reply to ${c.author}: ${c.title}`}
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
           <div className="sheet-head">
             <p className="sheet-title">{c.title}</p>
-            <VerdictLabel verdict={verdict} />
+            <Match c={c} />
           </div>
           <div className="reply-head">
             <label className="reply-to" htmlFor={`${uid}-text`}>

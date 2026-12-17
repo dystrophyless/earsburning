@@ -34,6 +34,17 @@ export interface Conversation {
   community: string;
   author: string;
   posted: string;
+  /** Illustrative prototype data only. No live ranking, traffic or account integration. */
+  metrics: {
+    match: number;
+    minutes: number;
+    votes: number;
+    comments: number;
+    intent: string;
+    own?: boolean;
+    rank?: number;
+    traffic?: string;
+  };
   url: string;
   activity: Activity;
   activityFact: string;
@@ -70,6 +81,7 @@ const facts = (fact: string) => ({ fact, source: "Your product facts", checked: 
 export const conversations: Conversation[] = [
   {
     id: "c1",
+    metrics: { match: 98, minutes: 12, votes: 18, comments: 69, intent: "Looking for a scheduler" },
     productId: "product-a",
     title: "Need a scheduler that handles 15 client accounts without per-seat pricing",
     platform: "Reddit",
@@ -98,6 +110,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c3",
+    metrics: { match: 72, minutes: 120, votes: 4, comments: 8, intent: "Comparing tools" },
     productId: "product-a",
     title: "Scheduling tool that also has an Instagram DM inbox?",
     platform: "Indie Hackers",
@@ -122,6 +135,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c2",
+    metrics: { match: 95, minutes: 5760, votes: 10, comments: 22, intent: "Seeking an alternative", rank: 3, traffic: "700" },
     productId: "product-a",
     title: "Alternative to our scheduler that doesn't charge per channel?",
     platform: "Reddit",
@@ -144,6 +158,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c4",
+    metrics: { match: 87, minutes: 1440, votes: 41, comments: 16, intent: "Asking for recommendations", rank: 1, traffic: "2.5k" },
     productId: "product-a",
     title: "Ask HN: What do small agencies use to schedule posts in several languages?",
     platform: "Hacker News",
@@ -170,6 +185,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c6",
+    metrics: { match: 32, minutes: 180, votes: 2, comments: 3, intent: "Seeking an API" },
     productId: "product-a",
     title: "Recommend a scheduling API with webhooks for our app",
     platform: "Stack Exchange",
@@ -189,7 +205,27 @@ export const conversations: Conversation[] = [
     view: "new",
   },
   {
+    id: "own1",
+    metrics: { match: 89, minutes: 65, votes: 8, comments: 6, intent: "Requesting feedback", own: true },
+    productId: "product-a",
+    title: "How do you handle last-minute edits after a client approves a post?",
+    platform: "Reddit",
+    community: "r/agency",
+    author: "u/scheduler_team",
+    posted: "1 hour ago",
+    url: "https://www.reddit.com/r/agency/",
+    post: ["We’re building a shared calendar for agencies. Should an edit reopen the approval request or simply notify the client?"],
+    lang: "en",
+    requirements: [],
+    reason: { kind: "new", text: "A post from your account." },
+    activity: "active",
+    activityFact: "6 replies",
+    replies: { kind: "open" },
+    view: "new",
+  },
+  {
     id: "c5",
+    metrics: { match: 93, minutes: 8640, votes: 9, comments: 12, intent: "Looking for an approval tool", rank: 6 },
     productId: "product-a",
     title: "Tool for getting client approval on posts?",
     platform: "Reddit",
@@ -207,6 +243,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h1",
+    metrics: { match: 91, minutes: 7200, votes: 13, comments: 5, intent: "Looking for a scheduler" },
     productId: "product-a",
     title: "Looking for a calm social scheduler for a solo consultant",
     platform: "Reddit",
@@ -225,6 +262,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "h2",
+    metrics: { match: 42, minutes: 10080, votes: 1, comments: 4, intent: "Seeking a free plan" },
     productId: "product-a",
     title: "Free scheduler for one Instagram account",
     platform: "Reddit",
@@ -243,6 +281,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "b1",
+    metrics: { match: 96, minutes: 40, votes: 7, comments: 11, intent: "Comparing help desks" },
     productId: "product-b",
     title: "Help desk with a shared inbox for three agents",
     platform: "Reddit",

@@ -3,7 +3,9 @@ import { Button, EmptyState, FeedbackProvider, Icon, Skeleton, Tabs, useFeedback
 import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
-import { CoverageNotice, verdictOf } from "./parts";
+import { ChoiceMenu } from "../ui/ChoiceMenu";
+import { ranked, recent } from "./PostMetrics";
+import { CoverageNotice } from "./parts";
 import { go, useRoute, type Route } from "./route";
 import { useDrafts, usePlacements, type Placement } from "./store";
 
@@ -45,12 +47,27 @@ function Discover() {
     if (view === "new" && (state === "caught-up" || state === "no-matches")) return [];
     return items.filter((c) => c.view === view);
   };
-  const [sort, setSort] = useState<"fit" | "newest">("fit");
-  const rank = { fits: 0, partial: 1, "no-fit": 2 } as const;
-  const visible = sort === "fit"
-    ? [...inView(route.view)].sort((a, b) => rank[verdictOf(a)] - rank[verdictOf(b)])
-    : inView(route.view);
-  const sortId = useId();
+  const [sort, setSort] = useState<"match" | "newest" | "comments">("match");
+  const [filter, setFilter] = useState<"all" | "recent" | "ranked" | "own">("all");
+  const settings = useRef<HTMLDialogElement>(null);
+  const [minimums, setMinimums] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem("discover-minimum:" + route.ns) ?? "{}") ?? {}; }
+    catch { return {}; }
+  });
+  const minimum = minimums[product.id] ?? 0;
+  const [pending, setPending] = useState(minimum);
+  const pool = inView(route.view).filter(c => route.view !== "new" || c.metrics.match >= minimum);
+  const groups = {
+    all: pool,
+    recent: pool.filter(recent),
+    ranked: pool.filter(ranked),
+    own: pool.filter(c => c.metrics.own),
+  };
+  const visible = [...groups[filter]].sort((a, b) => {
+    if (sort === "newest") return a.metrics.minutes - b.metrics.minutes;
+    return b.metrics[sort] - a.metrics[sort];
+  });
+  const resetView = () => { setOpen(undefined); setFilter("all"); };
   const keyOf = (c: Conversation) => draftKey(c.productId, c.id, AUTHOR);
 
   // Catalog previews can start with a typed draft or a waiting suggestion on the first post.
@@ -122,8 +139,8 @@ function Discover() {
       markReplied: () => { setCopied(undefined); move({ view: "done", outcome: { kind: "replied", at: now() } }, "Marked as replied. It's in Done."); },
       skip: () => move({ view: "done", outcome: { kind: "skipped" } }, "Skipped. It's in Done."),
       save: () => move({ view: "saved" }, "Saved for later."),
-      unsave: () => move({ view: "new" }, "Moved back to New."),
-      restore: () => move({ view: "new" }, "Moved back to New."),
+      unsave: () => move({ view: "new" }, "Moved back to Inbox."),
+      restore: () => move({ view: "new" }, "Moved back to Inbox."),
     };
   };
 
@@ -133,43 +150,73 @@ function Discover() {
   return (
     <div className="feed-app">
       <a className="skip" href="#feed" onClick={(e) => { e.preventDefault(); document.getElementById("feed")?.focus(); }}>Skip to posts</a>
-      <TopBar product={product} onProduct={(id) => { setOpen(undefined); go(route, { product: id, view: "new", open: undefined }); }} />
+      <TopBar product={product} onProduct={(id) => { resetView(); go(route, { product: id, view: "new", open: undefined }); }} />
       <main className="feed" id="feed" tabIndex={-1}>
         <header className="feed-head">
           <div className="feed-title">
             <h1 className="t-h3">Discover</h1>
-            <p className="t-meta tnum">
-              {state === "setup" ? `${product.name} isn't set up yet` : state === "outage" ? `Last successful check ${product.lastChecked}` : `${counts.new} new · checked ${product.lastChecked}`}
-            </p>
+            {showViews && <ChoiceMenu label="Folder" value={route.view} onChange={view => {
+              resetView();
+              go(route, { view, open: undefined }, { replace: true });
+            }} options={[
+              { id: "new", label: "Inbox" },
+              { id: "saved", label: `Saved (${counts.saved})` },
+              { id: "done", label: `Done (${counts.done})` },
+            ]} />}
           </div>
           {(state === "partial" || state === "outage") && (
             <CoverageNotice kind={state} lastSuccess={product.lastChecked} sources={state === "outage" ? coverage.map((s) => ({ ...s, state: "Couldn't check", when: `Last success ${product.lastChecked}` })) : coverage} />
           )}
           {showViews && (
             <div className="feed-controls">
-            <Tabs
-              idPrefix="feed"
-              label="Views"
-              value={route.view}
-              onChange={(view) => { setOpen(undefined); go(route, { view, open: undefined }, { replace: true }); window.scrollTo(0, 0); }}
-              items={[
-                { id: "new", label: "New", count: counts.new },
-                { id: "saved", label: "Saved", count: counts.saved },
-                { id: "done", label: "Done", count: counts.done },
-              ]}
-            />
-            <span className="sort-pick">
-              <Icon name="sort" size={16} />
-              <label htmlFor={sortId} className="visually-hidden">Sort posts</label>
-              <select id={sortId} className="product-select sort-select" value={sort} onChange={(e) => setSort(e.target.value as "fit" | "newest")}>
-                <option value="fit">Best fit first</option>
-                <option value="newest">Newest first</option>
-              </select>
-            </span>
+              <Tabs
+                idPrefix="feed"
+                label="Post filters"
+                value={filter}
+                onChange={id => { setOpen(undefined); setFilter(id); }}
+                items={[
+                  { id: "all", label: "All", icon: "layers", count: pool.length },
+                  { id: "recent", label: "Recent", icon: "flame", count: groups.recent.length },
+                  { id: "ranked", label: "Top-Ranked", suffix: " (SEO/LLM)", icon: "globe", count: groups.ranked.length },
+                  { id: "own", label: "Own account", icon: "account", count: groups.own.length },
+                ]}
+              />
+              <div className="feed-tools">
+                <ChoiceMenu label="Sort posts" prefix="Sort: " value={sort} onChange={setSort} options={[
+                  { id: "match", label: "Best Match" },
+                  { id: "newest", label: "Newest" },
+                  { id: "comments", label: "Most Comments" },
+                ]} />
+                <Button variant="ghost" icon="sliders" onClick={() => { setPending(minimum); settings.current?.showModal(); }}>
+                  Project Settings{minimum > 0 && ` · ${minimum}%+`}
+                </Button>
+              </div>
+              <dialog ref={settings} aria-labelledby="settings-title" className="project-settings">
+                <form method="dialog" onSubmit={() => {
+                  const next = { ...minimums, [product.id]: pending };
+                  setMinimums(next);
+                  resetView();
+                  try {
+                    localStorage.setItem("discover-minimum:" + route.ns, JSON.stringify(next));
+                    toast({ text: "Project settings saved on this device." });
+                  } catch { toast({ text: "Settings apply only until you reload." }); }
+                }}>
+                  <div><h2 id="settings-title" className="t-h3">Project Settings</h2><p className="t-meta">{product.name}</p></div>
+                  <label>Minimum match · {pending}%
+                    <input type="range" min="0" max="100" value={pending} onChange={e => setPending(e.target.valueAsNumber)} />
+                  </label>
+                  <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Saved and Done stay visible at any threshold.</p>
+                  <p className="t-meta">This prototype uses illustrative scores, rankings, accounts and traffic.</p>
+                  <div className="settings-actions">
+                    <Button variant="ghost" onClick={() => settings.current?.close()}>Cancel</Button>
+                    <Button type="submit" variant="primary">Save changes</Button>
+                  </div>
+                </form>
+              </dialog>
             </div>
           )}
         </header>
-        <div id="feed-panel" role={showViews ? "tabpanel" : undefined} aria-labelledby={showViews ? `feed-tab-${route.view}` : undefined}>
+        <div id="feed-panel" role={showViews ? "tabpanel" : undefined} aria-labelledby={showViews ? `feed-tab-${filter}` : undefined}>
           {state === "loading" ? (
             <div className="feed-loading">
               <p className="t-meta" role="status">Checking your sources…</p>
@@ -186,7 +233,6 @@ function Discover() {
                   key={c.id}
                   ref={(h) => { posts.current[c.id] = h; }}
                   c={c}
-                  product={product}
                   draft={drafts[keyOf(c)] ?? emptyDraft(keyOf(c))}
                   editorOpen={open === c.id}
                   copy={copied?.id === c.id ? copied.result : undefined}
@@ -195,6 +241,11 @@ function Discover() {
                 />
               ))}
             </div>
+          ) : filter !== "all" || (route.view === "new" && minimum > 0 && counts.new > 0) ? (
+            <EmptyState title="No posts match these filters." icon="search"
+              actions={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all</Button> : undefined}>
+              {filter !== "all" ? "Try another post filter." : "Lower the minimum match in Project Settings."}
+            </EmptyState>
           ) : (
             <FeedEmpty state={state} view={route.view} productName={product.name} lastChecked={product.lastChecked} onAction={(t) => toast({ text: t })} />
           )}
