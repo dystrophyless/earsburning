@@ -1,0 +1,69 @@
+{
+ "type_": "Posts",
+ "comments": [],
+ "communities": [],
+ "users": [],
+ "posts": [
+  {
+   "post": {
+    "id": 67725227,
+    "name": "Any scheduling tool for a volunteer group?",
+    "body": "We tried spreadsheets. @alice@lemmy.ml suggested a scheduling tool.",
+    "creator_id": 1,
+    "removed": false,
+    "deleted": false,
+    "published": "2026-10-03T12:03:23.414696Z",
+    "ap_id": "https://sh.itjust.works/post/67725227",
+    "url": null
+   },
+   "community": {
+    "name": "selfhosted",
+    "removed": false,
+    "deleted": false
+   },
+   "creator": {
+    "name": "bob"
+   }
+  },
+  {
+   "post": {
+    "id": 54809002,
+    "name": "Removed scheduling tool post",
+    "body": "",
+    "creator_id": 2,
+    "removed": true,
+    "deleted": false,
+    "published": "2026-10-04T00:00:00Z",
+    "ap_id": "https://lemmy.world/post/54809002"
+   },
+   "community": {
+    "name": "selfhosted",
+    "removed": false,
+    "deleted": false
+   },
+   "creator": {
+    "name": "carol"
+   }
+  },
+  {
+   "post": {
+    "id": 54809003,
+    "name": "Unrelated news",
+    "body": "Nothing here",
+    "creator_id": 3,
+    "removed": false,
+    "deleted": false,
+    "published": "2026-10-05T00:00:00Z",
+    "ap_id": "https://lemmy.world/post/54809003"
+   },
+   "community": {
+    "name": "news",
+    "removed": false,
+    "deleted": false
+   },
+   "creator": {
+    "name": "dave"
+   }
+  }
+ ]
+}
