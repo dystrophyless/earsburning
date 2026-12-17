@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { AppShell, Button, EmptyState, FeedbackProvider, LinkProvider, useFeedback } from "@ds";
+import { AppShell, Button, EmptyState, Skeleton, FeedbackProvider, LinkProvider, useFeedback } from "@ds";
 import { followLink, navigate, usePath, type Path } from "./router";
 import { ProductProvider, useProduct } from "./product";
 import { SessionProvider, useSession, type Session } from "./session";
@@ -8,6 +8,7 @@ import { FeedScreen } from "./screens/Feed";
 import { SignalsScreen } from "./screens/Signals";
 import { ProductScreen } from "./screens/Product";
 import { SettingsScreen } from "./screens/Settings";
+import { BillingScreen, PlansScreen } from "./screens/Billing";
 import { OnboardingScreen } from "./screens/Onboarding";
 
 const titles: Record<Path, string> = {
@@ -19,6 +20,8 @@ const titles: Record<Path, string> = {
   "/feed": "Feed",
   "/signals": "Brand Signals",
   "/product": "Product",
+  "/billing": "Billing",
+  "/billing/plans": "Plans",
   "/settings": "Settings",
 };
 
@@ -97,8 +100,26 @@ function Screens() {
   );
 }
 
+/** Sidebar and page placeholders in the shape of the signed-in app, so nothing jumps when it loads. */
 function Loading() {
-  return <main className="app-loading"><p className="t-meta" role="status">Loading…</p></main>;
+  return (
+    <div className="shell app-skeleton" aria-busy="true">
+      <span className="visually-hidden" role="status">Loading</span>
+      <aside className="shell-side" aria-hidden="true">
+        <Skeleton width="120px" height={20} />
+        <Skeleton height={44} />
+        <div className="app-skeleton-nav">{[0, 1, 2, 3].map((i) => <Skeleton key={i} width="70%" height={16} />)}</div>
+      </aside>
+      <div className="shell-main" aria-hidden="true">
+        <div className="page page-narrow">
+          <div className="app-skeleton-head"><Skeleton width="160px" height={28} /><Skeleton width="240px" /></div>
+          {[0, 1].map((i) => (
+            <div className="tray" key={i}><div className="card app-skeleton-card"><Skeleton width="40%" /><Skeleton width="85%" height={18} /><Skeleton width="70%" /></div></div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /** Sends a signed-in account to onboarding until it has a product, then to the feed. */
@@ -123,6 +144,7 @@ function Home({ path, session, email }: { path: Path; session: Session; email: s
   }
   if (onboarding === "loading" || target) return <Loading />;
   if (path === "/onboarding") return <OnboardingScreen email={email} />;
+  if (path === "/billing/plans") return <PlansScreen />;
   return <Workspace path={path} email={email} />;
 }
 
@@ -130,16 +152,17 @@ function Workspace({ path, email }: { path: Path; email: string }) {
   const { product } = useProduct();
   const { signOut } = useSession();
   const { toast } = useFeedback();
-  const current = path === "/product" ? "product" : path === "/settings" ? "settings" : path === "/signals" ? "signals" : "feed";
+  const current = path === "/product" ? "product" : path === "/billing" ? "billing" : path === "/settings" ? "settings" : path === "/signals" ? "signals" : "feed";
   let screen: ReactNode;
   if (current === "product") screen = <ProductScreen />;
   else if (current === "signals") screen = <SignalsScreen />;
+  else if (current === "billing") screen = <BillingScreen />;
   else if (current === "settings") screen = <SettingsScreen email={email} />;
   else screen = <FeedScreen />;
   return (
     <AppShell current={current} account={{ email }} productName={product?.product}
       onSignOut={() => void signOut().catch(() => toast({ text: "Couldn't sign out. Try again." }))}
-      hrefs={{ feed: "/feed", signals: "/signals", product: "/product", settings: "/settings" }}>
+      hrefs={{ feed: "/feed", signals: "/signals", product: "/product", billing: "/billing", settings: "/settings" }}>
       {screen}
     </AppShell>
   );
