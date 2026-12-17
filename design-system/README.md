@@ -1,4 +1,4 @@
-# EarsBurning design system
+# earsburning design system
 
 The living version of [DESIGN.md](../DESIGN.md): tokens, React components, an
 interactive catalog and the reference screens for the Discover scenario:
@@ -20,7 +20,7 @@ npm ci
 npm run dev
 ```
 
-Open <http://127.0.0.1:5180/>. The catalog has four pages:
+Open <http://127.0.0.1:5180/>. The catalog has six pages:
 
 | Page | What it shows |
 | --- | --- |
@@ -28,6 +28,8 @@ Open <http://127.0.0.1:5180/>. The catalog has four pages:
 | Components | Base components with the variants and states Discover uses |
 | Discover parts | The feed post closed and with the reply open, illustrative Match and context badges, product facts, coverage notices |
 | Discover screens | The working feed on desktop and phone side by side, with a scenario panel |
+| App parts | Text, password and email code fields, form states, theme switch, settings section |
+| App screens | Sign-in, account creation, email code, the shell with Feed, Product and Settings, on desktop and phone, with simulated server states |
 
 Use the theme switch in the header for light, dark or the system setting.
 In **Discover screens**, choose a feed state, a starting draft and the
@@ -49,6 +51,45 @@ The full-screen address is `#/app/discover?…`. Its parameters:
 | `generate` | `success`, `fail`, `withheld` |
 | `seed` | draft on `c1`: `none`, `typed`, `consent` |
 | `theme` | `light`, `dark` |
+
+## Use it in the application
+
+The application imports the sources through an alias; there is no build step
+or published package.
+
+```ts
+// app/vite.config.ts
+resolve: {
+  alias: { "@ds": fileURLToPath(new URL("../design-system/src", import.meta.url)) },
+  dedupe: ["react", "react-dom"],
+},
+```
+
+```ts
+import "@ds/styles/index.css";
+import { AppShell, SignInForm, LinkProvider } from "@ds";
+```
+
+Run `npm ci` in `design-system/` as well: the icon packages resolve from its
+`node_modules`. Copy `public/brand/` to the application's `public/` for the
+logo and the empty-state mascot.
+
+The entry (`src/index.ts`) exports the base components (`src/ui`), the
+application frame and account screens (`src/app`: `AppShell`, `PageHeader`,
+`SignInForm`, `SignUpForm`, `EmailCodeForm`, `SettingsPage`,
+`ChangePasswordForm`, `ProductForm`, `FactsUnavailable`, `LinkProvider`,
+the form checks in `validate.ts`), the theme helpers and the Discover post
+(`FeedPost`, `Match`, `PostMetrics`, `PlatformLogo`, the composer). Fixtures and
+the catalog are not exported.
+
+- Forms keep their own values and client-side checks. Pass the server state
+  through `pending` and `error` (`{ title, text }`); `SettingsPage` and
+  `ProductForm` take async callbacks and show the failure they throw.
+- Wrap the app in `<LinkProvider render={...}>` to route in-app links through
+  the application's router; without it they are plain links.
+- `ProductForm` takes `factsSlot` to replace the facts section, e.g.
+  `<FactsUnavailable />` while facts cannot be saved.
+- Every screen sits in one `<FeedbackProvider>` for announcements and toasts.
 
 ## Checks
 
