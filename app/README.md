@@ -72,6 +72,6 @@ npm run e2e        # needs the build and Playwright for Python
 
 `npm run e2e` starts the Discover server on a temporary database with a fake
 mailer and a fixed source, then drives Chrome through sign up, the emailed
-code, product setup, the feed, Skip and Replied surviving a reload, copying a
-reply and opening the post, the theme,
-a password change, sign out and sign in with the new password.
+code, product setup and the feed. It copies a reply and opens the post, checks
+that Skip and Replied survive a reload, then switches the theme, changes the
+password, signs out and signs in with the new password.
