@@ -500,7 +500,7 @@ def live_check(community, query, transports=None, clock=time.time):
     lines = []
     for maker in makers:
         for page, argument in (("community", community), ("search", query)):
-            transport = maker if hasattr(maker, "community") else maker()  # fresh per line: a real request each
+            transport = maker() if isinstance(maker, type) or not hasattr(maker, "community") else maker  # fresh per line
             call = getattr(transport, page)
             line = dict(source=transport.name, page=page, real_posts=0, posts=0, reason=None, newest_lag_hours=None)
             try:
@@ -510,7 +510,8 @@ def live_check(community, query, transports=None, clock=time.time):
                 if live:
                     line["newest_lag_hours"] = round((clock() - max(float(r["created_utc"]) for r in live)) / 3600, 2)
             except Exception as error:  # noqa: BLE001 - the check reports every failure and exits 0
-                line["reason"] = _reason(error)
+                line["reason"] = _reason(error) if isinstance(error, (Unavailable, OSError)) \
+                    else "error:" + type(error).__name__
             lines.append(line)
     return lines
 
