@@ -7,7 +7,7 @@ The collector reads from exactly two sources, always tried in the same order:
 1. Our own retrieval and parser of Reddit pages. Reddit often answers with a challenge page instead of posts. This source recognizes that page honestly and reports it as a failure. It does not try to get past it.
 2. The Arctic Shift API, which supplies posts whenever the page source fails.
 
-Both sources sit behind the existing swappable transport interface. When this works, every confirmed product gets Reddit posts from its communities that are no more than 12 hours behind Reddit. When both sources are down, the product keeps its last posts and shows a clear notice. This applies to all users now and does not depend on an official Reddit API agreement.
+Both sources sit behind the existing swappable transport interface. When this works, every confirmed product gets Reddit posts from its communities that are no more than 12 hours behind Reddit. When both sources are down, the product keeps its last posts, and the outage is visible in the logs and through a status command. This applies to all users now and does not depend on an official Reddit API agreement.
 
 ## Acceptance criteria
 
@@ -28,8 +28,7 @@ Both sources sit behind the existing swappable transport interface. When this wo
 - [ ] Removed and deleted posts are not stored. A stored post that is later seen as removed or deleted leaves the feed.
 - [ ] No author name is stored.
 - [ ] In tests with recorded source data, a post whose source timestamp is up to 12 hours old shows up in the product's feed in the next collection cycle, provided at least one source answers.
-- [ ] The feed shows the time of the last successful Reddit update for the product.
-- [ ] When both sources fail for a whole cycle, the feed keeps the last collected Reddit posts and shows "Reddit temporarily unavailable, last update: <time>". The notice disappears after the next successful cycle.
+- [ ] When both sources fail for a whole cycle, the feed keeps the last collected Reddit posts.
 - [ ] Each failed request and each failed cycle is logged with the source name, the reason (403, 429, timeout, connection error, unreadable response, challenge) and the time. Post text and credentials are never logged.
 - [ ] A status command shows, for each source: state, last success time, last failure time and reason, and consecutive failure count. For each product it also shows the watermark, the source that supplied the last successful update, and the community ranking.
 - [ ] A live-check command fetches one community listing and one search page through each source. For each source and page type it prints whether real posts were obtained (post count above zero), the failure reason if any (including "challenge"), the number of posts, and the lag of the newest post behind the current time. It makes no writes to the feed.
@@ -44,6 +43,7 @@ Both sources sit behind the existing swappable transport interface. When this wo
 
 - Passing, solving or evading Reddit's challenge page or any other bot protection: running challenge scripts, CAPTCHA solving, browser fingerprint spoofing, headless browsers used to pass challenges, or proxy rotation to avoid blocks.
 - Using logged-in user cookies or sessions in any form.
+- Any feed UI change, including a Reddit last-update line or an outage notice.
 - Alerting anyone (email, Telegram, paging) about collection failures. This is deferred to the future AI On-Call Responder.
 - Sources beyond the two named, and an official Reddit API source or configuration slot.
 - Applying for or signing an official Reddit API agreement.
@@ -52,7 +52,6 @@ Both sources sit behind the existing swappable transport interface. When this wo
 - Changes to fit scoring thresholds (#181) and to scoring logic (#145).
 - Reading Reddit comments or full threads beyond what a source returns with the post.
 - Sources other than Reddit (Hacker News, Lemmy, Stack Exchange and others).
-- UI changes beyond the last-update time and the outage notice.
 
 ## Constraints
 
