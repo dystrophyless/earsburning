@@ -55,7 +55,7 @@ no sign-in yet. Keep it on loopback.
   original URL, platform, community, posted time and matched_terms.
   Prioritize request candidates. Keep uncertain, closed and promotion separate.
   These English heuristics cannot verify buyer intent or the current status
-  of a conversation. No generation, automatic posting or fit score is enabled.
+  of a conversation. No generation or automatic posting is enabled.
 
 The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
@@ -333,3 +333,36 @@ The transport is replaceable: an object with `community(name, after)` and
 manual checks only. Commercial use needs the written Reddit agreement described
 in `docs/product/source-access/reddit-api.md`; swap in the approved API client
 then. Offline tests: `python -B -m unittest discover.test_reddit_collect`.
+
+## Scoring and ranking (#145)
+
+`GET /api/discover` adds a `fit` object to each card and sorts the items by
+`request × fit × (1 + 0.5 × 0.5^(age in hours / 48))`. Scored items come
+first, best first. Items with no score (Unknown) follow, newest first. The
+page shows the top 10 and a "Show N more" button.
+
+- `fit.verdict` is `fits`, `partial`, `no_fit` or `unknown` (`fit.label` is
+  Fits, Partial, No fit or Unknown), with `reason`, `rank`, `request`, `fit`
+  and `hard_rule`. `fit.fact` carries the deciding profile fact with its
+  `kind`, `name`, `source` and `dated`, or `null`. No percentage is shown.
+  The response also has `provider`, the name of the scoring provider.
+- A provider returns `request` and `fit` probabilities for one post and the
+  confirmed profile. Choose it with `EB_SCORER`: `rules` (default; dictionary
+  rules, offline, free) or `openrouter` (needs `OPENROUTER_API_KEY`; model
+  `perplexity/pplx-decider-flash-v1.3`, override with `EB_SCORER_MODEL`).
+  `openrouter` without a key falls back to `rules`. Only the public post
+  title and excerpt and the confirmed profile are sent, and the key is a
+  request header only. The model choice is not final; see #149.
+- Hard rules run on every read from the current facts and override the
+  provider: a post that asks for something named in a profile limit, or
+  states a budget below the cheapest plan, is No fit with that fact.
+- A refresh scores only posts without a stored result for the same text and
+  profile snapshot (`post_scores` table). A failed call stores nothing: the
+  card is Unknown and the next refresh retries. At most 100 posts are tried
+  per refresh. The log line per post has provider, post ID, seconds and
+  cost when the provider reports one, never post text.
+- Posts collected by `reddit_collect` are not wired into the feed yet; that
+  needs an approved Reddit API client first.
+
+Offline tests with fake providers: `discover/test_scoring.py` and
+`discover/test_scoring_http.py`.
