@@ -32,15 +32,14 @@ Use:
 - `reading` (16/24) for other people's words and for anything the user writes;
 - the tray–card structure: content in white cards, actions on the tray head or foot;
 - plain labels: Still active, Going quiet, Closed, each with a time fact;
-- the feed post order: platform logo and source with the match label, title, a two-line quote, then the signal row with Why it fits and Skip, Save, Reply;
-- one match label per post (Fits, Partial, No fit, icon plus word) and one signal row (✓ covered, ✕ not covered, ? not known).
+- a platform logo, community, author and age opposite the Match percentage, then a linked title, excerpt, contextual badges and Skip, Save, Reply;
+- custom hover and focus explanations for each logo and badge. Keep sample data explicitly illustrative.
 
 Never:
 - use red (`brand`) for buttons, links or errors — red means a conversation is still active;
-- use amber except for Going quiet;
+- use amber except for Going quiet or Recent Post;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
-- show scores, percentages, "hot lead", "AI-powered" or celebratory counts;
-- add a match percentage, vote counts or any badge row besides the match label and the signal row;
+- use invented metrics outside illustrative prototypes;
 - promise or imply publishing from EarsBurning while no posting connection is approved;
 - add a second panel that repeats the post: read, judge and answer in place;
 - put the mascot near a decision (posting, consent, settings) or on working screens other than empty states;

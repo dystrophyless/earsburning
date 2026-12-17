@@ -1,5 +1,15 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  Layers01Icon,
+  FireIcon,
+  Globe02Icon,
+  UserIcon,
+  Target02Icon,
+  ArrowUp02Icon,
+  Tag01Icon,
+  ChartBarLineIcon,
+  Award01Icon,
+  FilterHorizontalIcon,
   Alert02Icon,
   ArrowDown01Icon,
   ArrowLeft01Icon,
@@ -28,6 +38,16 @@ import {
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
 export const icons = {
+  layers: Layers01Icon,
+  flame: FireIcon,
+  globe: Globe02Icon,
+  account: UserIcon,
+  target: Target02Icon,
+  vote: ArrowUp02Icon,
+  tag: Tag01Icon,
+  traffic: ChartBarLineIcon,
+  award: Award01Icon,
+  sliders: FilterHorizontalIcon,
   alert: Alert02Icon,
   back: ArrowLeft01Icon,
   chevronDown: ArrowDown01Icon,
