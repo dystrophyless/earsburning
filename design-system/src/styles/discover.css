@@ -186,6 +186,20 @@
   padding-top: var(--space-xs);
 }
 .sheet-head { display: none; }
+.copy-popup {
+  top: max(var(--space-md), env(safe-area-inset-top)); bottom: auto; z-index: 90;
+  width: min(560px, calc(100% - 2 * var(--space-md)));
+}
+.copy-popup .toast {
+  display: grid; grid-template-columns: 1fr auto auto;
+  font-size: var(--type-meta-size); line-height: var(--type-meta-line);
+}
+.copy-popup .tooltip-bottom { left: auto; right: 0; transform: none; }
+@media (max-width: 599.98px) {
+  .copy-popup .toast { grid-template-columns: 1fr auto; gap: var(--space-sm); align-items: start; }
+  .copy-popup .tooltip-anchor { grid-area: 1 / 2; }
+  .copy-popup .button-primary { justify-self: start; }
+}
 .reply-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .reply-to { color: var(--text); font-size: var(--type-meta-size); }
 .reply-author { color: var(--ink); font-weight: 500; }

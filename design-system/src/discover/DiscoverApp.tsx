@@ -30,6 +30,11 @@ function Discover() {
   const { placements, place } = usePlacements(route.ns);
   const [open, setOpen] = useState<string | undefined>(route.open);
   const [copied, setCopied] = useState<{ id: string; result: CopyResult } | undefined>();
+  const copyVersion = useRef(0);
+  const clearCopy = () => {
+    copyVersion.current++;
+    setCopied(undefined);
+  };
   const posts = useRef<Record<string, FeedPostHandle | null>>({});
   const saveTimers = useRef<Record<string, number>>({});
 
@@ -76,6 +81,10 @@ function Discover() {
     if (sort === "newest") return a.metrics.minutes - b.metrics.minutes;
     return b.metrics[sort] - a.metrics[sort];
   });
+  useEffect(() => {
+    clearCopy();
+  }, [open, route.product, route.view, filter]);
+
   const resetView = () => { setOpen(undefined); setFilter("all"); };
   const keyOf = (c: Conversation) => draftKey(c.productId, c.id, AUTHOR);
 
@@ -109,7 +118,7 @@ function Discover() {
       edit: (text) => {
         dispatch(key, { type: "edit", text });
         // A copy confirmation describes the old text; drop it once the text changes.
-        setCopied((prev) => (prev?.id === c.id ? undefined : prev));
+        clearCopy();
         window.clearTimeout(saveTimers.current[key]);
         saveTimers.current[key] = window.setTimeout(() => dispatch(key, { type: "saved", at: now() }), 600);
       },
@@ -130,21 +139,25 @@ function Discover() {
         }, 1400);
       },
       stop: () => { dispatch(key, { type: "stop-generating" }); announce("Stopped."); },
-      accept: () => { dispatch(key, { type: "accept-draft" }); announce("Your text was replaced with the draft."); },
+      accept: () => { clearCopy(); dispatch(key, { type: "accept-draft" }); announce("Your text was replaced with the draft."); },
       keep: () => { dispatch(key, { type: "keep-mine" }); announce("Suggestion discarded. Your text is unchanged."); },
       copyAndOpen: async () => {
+        const version = ++copyVersion.current;
         const text = get(key).text;
         try {
           await navigator.clipboard.writeText(text);
         } catch {
+          if (version !== copyVersion.current) return;
           // Confirm only a real copy. The notice offers copying by hand and its own link.
           setCopied({ id: c.id, result: "failed" });
           return;
         }
+        if (version !== copyVersion.current) return;
         window.open(c.url, "_blank", "noopener,noreferrer");
         setCopied({ id: c.id, result: "copied" });
         announce(`Copied. Paste it in the thread on ${c.platform}, then mark the post as replied.`);
       },
+      dismissCopy: clearCopy,
       markReplied: () => { setCopied(undefined); move({ view: "done", outcome: { kind: "replied", at: now() } }, "Marked as replied. It's in Done."); },
       skip: () => move({ view: "done", outcome: { kind: "skipped" } }, "Skipped. It's in Done."),
       restore: () => move({ view: "new" }, "Moved back to Inbox."),
