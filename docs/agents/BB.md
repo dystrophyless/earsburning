@@ -25,17 +25,21 @@ each runs on its primary or its fallback.
 
 | Role | Primary | Fallback | Reasoning |
 | --- | --- | --- | --- |
-| Intake | Claude Haiku 5.5 | GPT-6 Luna | low |
+| Intake | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
 | PM | Claude Opus 5.5 | GPT-6.3 Astra | medium |
-| Architect (`eng_review`) | Claude Opus 5.5 | GPT-6.3 Astra | medium |
-| Dev | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
-| QA | Claude Opus 5.5 | GPT-6.3 Astra | medium |
+| Architect (`eng_review`) | GPT-6.3 Astra | Claude Opus 5.5 | high |
+| Dev | GPT-6.2 Sol | Claude Sonnet 5.5 | medium |
+| QA | GPT-6.3 Astra | Claude Opus 5.5 | medium |
 | Incident | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
+
+Intake judges whether a request is worth building, so it uses a mid-tier
+model. A provider other than the PM's reviews the plan. GPT writes the code,
+and a different GPT model reviews it.
 
 QA does not run the tests. The runner runs the tests, Ruff and the secret scan
 with no model involved, and a failed command fails the candidate whatever the
 QA role says. The QA model reviews the diff against every acceptance criterion
-and checks security, so it gets the same tier as the PM and the Architect.
+and checks security.
 
 ```sh
 python -m orchestrator roles     # validate the policy offline
@@ -81,9 +85,9 @@ fallback.
 Set `EB_BB_USD_PER_MTOK` to a positive planning rate before `start`. bb
 reports tokens but no invoice, so the budget uses this rate as an estimate.
 
-Outside bb, the runner uses the [headless backend](BACKEND.md) with the same
-primary models and levels. It has no fallback there, and it refuses to start
-if any primary is pinned to a provider other than `claude-code`.
+Outside bb, the runner uses the [headless backend](BACKEND.md), which runs only
+Claude. Each role uses its Claude setting, primary or fallback, and there is no
+further fallback.
 
 ## Skill discovery
 

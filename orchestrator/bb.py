@@ -17,7 +17,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "5c5e5b264515d23eb426731670a56209f5f92596e6ea230c25d743db251f2a43"
+POLICY_SHA256 = "79c0490b06cb42c349ff12633012abba2fc38c65d417ee83d64f7d05b1895903"
 
 
 def require(condition, message):
@@ -109,11 +109,14 @@ class ProviderLimit(RuntimeError):
 
 
 def live_routes():
-    """Outside bb the headless Claude CLI runs every role, so every pin must be a Claude model."""
-    policy = routes()
-    require(all(spec["provider"] == "claude-code" for spec in policy.values()),
-            "Live mode runs only claude-code roles")
-    return policy
+    """Outside bb the headless Claude CLI runs every role on its pinned Claude setting."""
+    chosen = {}
+    for role, entry in routes().items():
+        claude = [spec for spec in candidates(entry) if spec["provider"] == "claude-code"]
+        require(claude, "Live mode needs a claude-code setting for every role")
+        chosen[role] = claude[0]
+    require(chosen["dev"]["model"] != chosen["qa"]["model"], "Dev and QA share a model")
+    return chosen
 
 
 def command(*args, prompt=None, timeout=30):

@@ -231,9 +231,9 @@ class BBTests(unittest.TestCase):
         dev, qa = (cli.build_argv(s, 1.0) for s in ("dev", "qa"))
         self.assertNotEqual(dev[dev.index("--model") + 1], qa[qa.index("--model") + 1])
 
-    def test_live_mode_refuses_non_claude_roles(self):
+    def test_live_mode_refuses_roles_without_claude(self):
         policy = bb.routes()
-        policy["qa"] = dict(policy["qa"], provider="codex")
+        policy["qa"] = dict(policy["qa"], provider="codex", fallback=dict(policy["qa"]["fallback"], provider="codex"))
         with patch.object(bb, "routes", return_value=policy), self.assertRaises(RuntimeError):
             bb.live_routes()
 
@@ -256,10 +256,16 @@ class FallbackTests(unittest.TestCase):
                 self.host.catalog.setdefault(spec["provider"], []).append(
                     dict(id=spec["model"], supportedReasoningEfforts=[dict(reasoningEffort=spec["reasoning"])]))
         self.qa = bb.candidates(roles["qa"])
+        self.primary_pool = bb.POOL[self.qa[0]["provider"]]
         # A QA pass needs criterion evidence; routing is the subject here.
         for kind, data in self.host.events:
             if kind == "item/completed":
                 data["item"]["text"] = json.dumps({"verdict": "fail", "summary": "returned to dev"})
+
+    def block(self, reset=FUTURE):
+        self.host.pool["accounts"] = [exhausted(row["provider"], reset)
+                                      if row["provider"] == self.primary_pool else row
+                                      for row in self.host.pool["accounts"]]
 
     def spawned(self):
         return [{name: c[c.index(name) + 1] for name in ("--provider", "--model", "--reasoning-level")}
@@ -269,7 +275,7 @@ class FallbackTests(unittest.TestCase):
         return self.agent("qa", {}, 1, 100, 30)
 
     def test_exhausted_primary_uses_declared_fallback(self):
-        self.host.pool["accounts"][0] = exhausted("claude")
+        self.block()
         result = self.run_qa()
         (spawn,) = self.spawned()
         self.assertEqual((spawn["--provider"], spawn["--model"], spawn["--reasoning-level"]),
@@ -287,11 +293,13 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(self.run_qa()["execution"]["route"], "primary")
 
     def test_window_after_reset_counts_as_available(self):
-        self.host.pool["accounts"][0] = exhausted("claude", reset=PAST)
+        self.block(reset=PAST)
         self.assertEqual(self.run_qa()["execution"]["model"], self.qa[0]["model"])
 
     def test_disabled_accounts_do_not_count(self):
-        self.host.pool["accounts"][0] = dict(provider="claude", enabled=False, status="disabled")
+        self.host.pool["accounts"] = [dict(row, enabled=False, status="disabled")
+                                      if row["provider"] == self.primary_pool else row
+                                      for row in self.host.pool["accounts"]]
         self.assertEqual(self.run_qa()["execution"]["route"], "fallback")
 
     def test_limit_during_turn_switches_once_and_counts_tokens(self):
@@ -304,7 +312,7 @@ class FallbackTests(unittest.TestCase):
         self.assertIn(("thread", "stop", "thr_test"), self.host.calls)
 
     def test_fallback_limit_stops_without_looping(self):
-        self.host.pool["accounts"][0] = exhausted("claude")
+        self.block()
         self.host.limited.add("thr_test")
         with self.assertRaises(RuntimeError):
             self.run_qa()
@@ -329,7 +337,7 @@ class FallbackTests(unittest.TestCase):
                 self.setUp()
                 self.host.limited.add("thr_test")
                 if case == "fallback_route":
-                    self.host.pool["accounts"][0] = exhausted("claude")
+                    self.block()
                     call = self.run_qa
                 else:
                     call = lambda: self.agent("qa", {}, 1, 5, 30)  # noqa: E731
