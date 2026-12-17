@@ -37,7 +37,7 @@ NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "dev",
 ACTIVE = set(NEXT) | {"deploy_dev"}
 SECRET = re.compile(
     r"(?i)(?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[a-z0-9_-]{8,}"
-    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:\"(?:\\.|[^\"\\])*\"?|'(?:\\.|[^'\\])*'?|\S+)"
+    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:\"(?:\\[\s\S]|[^\"\\])*\"?|'(?:\\[\s\S]|[^'\\])*'?|\S+)"
     r"|bearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*)"
 )
 

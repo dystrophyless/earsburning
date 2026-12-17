@@ -177,10 +177,14 @@ def fit(items, limit):
             break
         keep = keep * 3 // 4 if keep > 8 else 0
     # Rows without a verdict are findings, so all of them failed.
-    keys = [item["criterion"] for item in items if item.get("verdict", "FAIL") == "FAIL"]
-    text = json.dumps({"failed": keys, "note": "Too many rows to quote. Fix every listed criterion."},
-                      ensure_ascii=False)
-    return text if len(text) <= limit else json.dumps({"note": "Too many rows to quote. Fix every failed criterion."})
+    failed = [item["criterion"] for item in items if item.get("verdict", "FAIL") == "FAIL"]
+    passed = [item["criterion"] for item in items if item.get("verdict") == "PASS"]
+    note = "Too many rows to quote evidence. Fix every failed criterion."
+    for record in ({"failed": failed, "passed": passed, "note": note}, {"failed": failed, "note": note}):
+        text = json.dumps(record, ensure_ascii=False)
+        if len(text) <= limit:
+            return text
+    return json.dumps({"note": note})
 
 
 def findings(report, criteria, task, limit=QA_CHARS):
