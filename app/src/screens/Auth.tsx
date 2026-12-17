@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EmailCodeForm, SignInForm, SignUpForm, useFeedback, type FormFailure } from "@ds";
+import { EmailCodeForm, SignInForm, SignUpForm, type FormFailure } from "@ds";
 import { api, ApiError } from "../api";
 import { navigate } from "../router";
 import { useSession } from "../session";
@@ -56,7 +56,6 @@ export function SignUp() {
 
 export function Verify({ email }: { email: string }) {
   const { signedIn } = useSession();
-  const { announce } = useFeedback();
   const [pending, setPending] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<FormFailure>();
@@ -76,14 +75,13 @@ export function Verify({ email }: { email: string }) {
         }
       }}
       onResend={async () => {
+        // The form shows a failure itself and announces a new code once.
         setResending(true);
         setError(undefined);
         try {
           await api.resend();
-          announce(`A new code is on its way to ${email}.`);
         } catch (e) {
-          setError(failure(e, "Couldn't send a new code."));
-          throw e;
+          throw failure(e, "Couldn't send a new code.");
         } finally {
           setResending(false);
         }

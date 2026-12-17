@@ -213,6 +213,21 @@ def main():
                     expect(page.get_by_label("Name", exact=True)).to_have_value("Planner")
                 step("the classic page still opens for the product profile", classic)
 
+                def unsaved():
+                    page.get_by_label("Name", exact=True).fill("Planner Pro")
+                    nav = page.get_by_role("navigation").first
+                    nav.get_by_role("link", name="Feed").click()
+                    expect(page.get_by_text("You have unsaved changes to your product.")).to_be_visible()
+                    expect(page).to_have_url(base + "/product")
+                    page.get_by_role("button", name="Keep editing").click()
+                    expect(page.get_by_label("Name", exact=True)).to_have_value("Planner Pro")
+                    nav.get_by_role("link", name="Feed").click()
+                    page.get_by_role("button", name="Discard changes").click()
+                    expect(page).to_have_url(base + "/feed")
+                    page.get_by_role("navigation").first.get_by_role("link", name="Product").click()
+                    expect(page.get_by_label("Name", exact=True)).to_have_value("Planner")
+                step("leaving unsaved product edits asks first and Discard keeps the saved product", unsaved)
+
                 def settings():
                     page.get_by_role("navigation").get_by_role("link", name="Settings").first.click()
                     expect(page).to_have_url(base + "/settings")

@@ -1,23 +1,47 @@
-import { FactsUnavailable, Notice, PageHeader, ProductForm, Skeleton, useFeedback } from "@ds";
-import { navigate } from "../router";
+import { useEffect, useState } from "react";
+import { Button, FactsUnavailable, Notice, PageHeader, ProductForm, Skeleton, useFeedback } from "@ds";
+import { navigate, setLeaveGuard, type Path } from "../router";
 import { useProduct } from "../product";
-
 
 export function ProductScreen() {
   const { product, error: loadError, save } = useProduct();
   const { toast } = useFeedback();
+  const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState<Path>();
   const first = product === null;
+
+  // Unsaved edits: ask before an in-app link leaves the page, and let the browser ask on reload or close.
+  useEffect(() => {
+    if (!dirty) return;
+    setLeaveGuard((to) => { setLeaving(to); return true; });
+    const unload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", unload);
+    return () => {
+      setLeaveGuard(null);
+      window.removeEventListener("beforeunload", unload);
+    };
+  }, [dirty]);
+  useEffect(() => { if (!dirty) setLeaving(undefined); }, [dirty]);
 
   return (
     <div className="page page-narrow">
       <PageHeader title="Product" lead="What you sell and the phrases buyers use when they ask for it." />
       {loadError && <Notice tone="error" role="alert">{loadError}</Notice>}
+      {leaving && (
+        <Notice tone="info" role="alert" title="You have unsaved changes to your product." actions={
+          <>
+            <Button size="sm" variant="primary" onClick={() => setLeaving(undefined)}>Keep editing</Button>
+            <Button size="sm" onClick={() => { setLeaveGuard(null); navigate(leaving, { force: true }); }}>Discard changes</Button>
+          </>
+        }>Save them first, or discard them to leave this page.</Notice>
+      )}
       {product === undefined ? (
         <div aria-busy="true"><p className="t-meta" role="status">Loading your product…</p><Skeleton width="60%" /><Skeleton /></div>
       ) : (
         <ProductForm
           key={product ? "saved" : "new"}
           initial={product ? { name: product.product, phrases: product.phrases, facts: [] } : undefined}
+          onDirtyChange={setDirty}
           factsSlot={
             <FactsUnavailable>
               Facts about your product let the fit check confirm what buyers ask for. They come from the
@@ -25,15 +49,15 @@ export function ProductScreen() {
               the <a className="link" href="/classic">classic setup page</a>.
             </FactsUnavailable>
           }
-          onSave={async (draft) => {
+          onSave={async ({ name, phrases }) => {
             try {
-              await save(draft.name, draft.phrases);
+              await save(name, phrases);
             } catch (e) {
               throw { title: "Couldn't save the product.", text: e instanceof Error ? e.message : undefined };
             }
             if (first) {
               toast({ text: "Product saved. Searching your sources…" });
-              navigate("/feed");
+              navigate("/feed", { force: true });
             }
           }}
         />

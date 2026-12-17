@@ -6,13 +6,23 @@ export const paths: readonly Path[] = ["/", "/login", "/signup", "/verify", "/fe
 
 const EVENT = "eb:navigate";
 
+/** Returns true to stop an in-app navigation, e.g. to ask about unsaved edits first. */
+type LeaveGuard = (to: Path) => boolean;
+let guard: LeaveGuard | null = null;
+
+/** Install a guard for in-app links while a screen has unsaved edits; pass null to remove it. */
+export function setLeaveGuard(next: LeaveGuard | null) {
+  guard = next;
+}
+
 export function currentPath(): Path {
   const p = location.pathname as Path;
   return paths.includes(p) ? p : "/";
 }
 
-export function navigate(to: Path, { replace = false } = {}) {
+export function navigate(to: Path, { replace = false, force = false } = {}) {
   if (to === location.pathname) return;
+  if (!force && guard?.(to)) return;
   if (replace) history.replaceState(null, "", to);
   else history.pushState(null, "", to);
   window.dispatchEvent(new Event(EVENT));
