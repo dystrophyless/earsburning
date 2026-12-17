@@ -2,13 +2,15 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 from pathlib import Path
 from threading import Event, Thread
 
-from . import feed, reddit
+from . import feed, lemmy, reddit, stackexchange
 from .feed import Store
 
-SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect}
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
+           "stackexchange": stackexchange.source(), "lemmy": lemmy.source()}
 
 
 def poll(store, product, stop, interval, **options):
@@ -80,7 +82,16 @@ def main():
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
     parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
+    parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
+                        help="comma-separated Stack Exchange sites")
+    parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
     args = parser.parse_args()
+    sites = tuple(s.strip() for s in args.se_sites.split(",") if s.strip())
+    if not sites or any(not re.fullmatch(r"[a-z0-9.-]{1,64}", s) for s in sites):
+        parser.error("--se-sites takes comma-separated site names such as softwarerecs")
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", args.lemmy_instance):
+        parser.error("--lemmy-instance takes a host name such as lemmy.world")
+    SOURCES.update(stackexchange=stackexchange.source(sites), lemmy=lemmy.source(args.lemmy_instance))
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))

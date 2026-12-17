@@ -59,6 +59,28 @@ edited comment wins and deleted comments keep their place with no text.
 `reddit.html_source(provider)` turns `provider(phrases) -> [html, ...]` into a
 source; defaults are unchanged. Offline tests: `discover/test_reddit_html.py`.
 
+## Stack Exchange and Lemmy sources
+
+    python -m discover scheduler "scheduling tool" --sources hn,stackexchange,lemmy
+
+`--sources` also accepts `stackexchange` and `lemmy`. `discover/stackexchange.py`
+searches the newest 25 questions per phrase through the keyless
+`/2.3/search/advanced` API on each site in `--se-sites` (comma-separated, default
+`softwarerecs`); items use platform `stackexchange`, the site as community, the
+question link, the HTML-unescaped title and a plain-text body excerpt.
+`discover/lemmy.py` searches the newest 25 posts per phrase through
+`/api/v3/search` on `--lemmy-instance` (default `lemmy.world`) without login;
+items use platform `lemmy`, the community name and the post's canonical link.
+Neither stores author names; `@user` mentions in excerpts are masked. Removed or
+deleted Lemmy posts are skipped, phrases are matched literally and an item
+matched by several phrases appears once. `discover/live.py` sends a 10 s
+timeout, waits at least 1 s between requests and retries 429, 5xx and network
+errors up to 3 times with exponential backoff and jitter; gzip responses are
+decompressed. The Stack Exchange client waits out the API `backoff` field and
+stops once `quota_remaining` reaches 0. Any failure fails the refresh, so the
+feed turns unavailable or stale and keeps the last snapshot. Offline tests:
+`discover/test_stackexchange.py` and `discover/test_lemmy.py`.
+
 ## Decisions
 
 Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
