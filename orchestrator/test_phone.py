@@ -87,6 +87,12 @@ class PhoneTests(unittest.TestCase):
             self.assertEqual(json.loads(raw)["cost_usd"], 0.01)
             self.assertIsNone(db.execute("SELECT * FROM conversation").fetchone())
 
+    def test_clarification_with_russian_quotes(self):
+        question = "Показывать «0» или скрыть строку?"
+        self.agent.return_value.update(verdict="clarify", summary=question)
+        self.assertEqual(self.turn(1, "Improve reporting"), question)
+        self.gh.assert_not_called()
+
     def test_clarify_across_restart_then_start_pm(self):
         self.agent.return_value.update(verdict="clarify", summary="Which report?")
         self.assertEqual(self.turn(1, "Improve reporting"), "Which report?")

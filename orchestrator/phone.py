@@ -200,7 +200,7 @@ def _request(message, owner, token):
 
 def _public(text):
     return (not PRIVATE.search(text) and not graph.SECRET.search(text)
-            and bool(re.fullmatch(r"[\w ,.!?()'’+:;—–/|%-]{1,1500}", text))
+            and bool(re.fullmatch(r"[\w ,.!?()'«»’+:;—–/|%-]{1,1500}", text))
             and bool(re.search(r"\w", text)))
 
 

@@ -172,7 +172,36 @@ def limited(events):
                and (e["data"].get("errorInfo") or {}).get("category") == "rate-limit" for e in events)
 
 
-def outcome(events, child, spec, stage, dispatch, route="primary"):
+def claude_models(session, tree, prompt, answer):
+    """Recover missing model evidence from the exact local Claude Code session."""
+    require(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session),
+            "Invalid Claude session")
+    projects = Path.home() / ".claude" / "projects"
+    files = list(projects.glob(f"*/{session}.jsonl"))
+    require(len(files) == 1 and not files[0].is_symlink(), "Missing or ambiguous Claude evidence")
+    models = set()
+    started = False
+    last = None
+    with files[0].open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            if row["type"] not in ("user", "assistant"):
+                continue
+            require(row["sessionId"] == session and Path(row["cwd"]).resolve() == tree,
+                    "Unrelated Claude session")
+            message = row["message"]
+            if row["type"] == "user":
+                require(not started and message["content"] == prompt, "Unrelated Claude request")
+                started = True
+            else:
+                require(started, "Missing Claude request")
+                models.add(message["model"])
+                last = "".join(part["text"] for part in message["content"] if part["type"] == "text")
+    require(last == answer, "Unrelated Claude answer")
+    return models
+
+
+def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None):
     require(all(row["threadId"] == child for row in events), "Mixed thread evidence")
 
     def collect(kind):
@@ -188,7 +217,8 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
     accepted = collect("turn/input/accepted")
     require(len(accepted) == 1 and request["requestId"]
             and accepted[0]["clientRequestId"] == request["requestId"]
-            and len(request["input"]) == 1 and request["input"][0]["text"].startswith(dispatch + "\n"),
+            and len(request["input"]) == 1
+            and request["input"][0]["text"].startswith((dispatch + "\n", dispatch + "\r\n")),
             "Unrelated bb request")
     session = accepted[0]["providerThreadId"]
     require(session and all(d["providerThreadId"] == session for kind in
@@ -196,8 +226,6 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
             for d in collect(kind)), "Mixed provider sessions")
     observed = {snap["model"] for row in collect("thread/contextWindowUsage/updated")
                 if (snap := (row.get("contextWindowUsage") or {}).get("snapshot")) and snap.get("model")}
-    # The provider reports the model it ran but not the reasoning level; bb options back the latter.
-    require(observed == {spec["model"]}, "Missing or mismatched provider model")
     usage = collect("thread/tokenUsage/updated")
     require(usage, "No bb usage")
     tokens = usage[-1]["tokenUsage"]["total"]["totalTokens"]
@@ -205,6 +233,9 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
     messages = [d["item"]["text"] for d in collect("item/completed")
                 if d["item"]["type"] == "agentMessage"]
     require(messages, "Missing bb verdict")
+    if not observed and spec["provider"] == "claude-code" and tree is not None:
+        observed = claude_models(session, tree, request["input"][0]["text"], messages[-1])
+    require(observed == {spec["model"]}, "Missing or mismatched provider model")
     result = json.loads(messages[-1])
     require(isinstance(result, dict) and set(result) == {"verdict", "summary"}
             and result["verdict"] in ALLOWED_VERDICTS[stage], "Invalid role verdict")
@@ -269,8 +300,34 @@ class BbAgent:
                 and thread["parentThreadId"] == os.environ["BB_THREAD_ID"], "Unrelated thread")
         return view
 
-    def verify(self, view, spec, final):
+    def environment_id(self, project):
+        """bb accepts paths for unmanaged folders. Reuse registered environments by ID."""
+        rows = []
+        while True:
+            page = self.call("environment", "list", "--project", project,
+                             "--limit", "200", "--offset", str(len(rows)))
+            require(isinstance(page, list), "Invalid bb environment list")
+            rows.extend(page)
+            if len(page) < 200:
+                break
+            require(len({r["id"] for r in rows}) == len(rows), "Repeated bb environments")
+        local = [r for r in rows if r["projectId"] == project]
+        current = [r for r in local if r["id"] == os.environ["BB_ENVIRONMENT_ID"]]
+        require(len(current) == 1 and current[0]["hostId"], "Unknown bb host")
+        matches = [r for r in local if r["hostId"] == current[0]["hostId"]
+                   and r.get("path") and Path(r["path"]).resolve() == self.tree]
+        if not matches:
+            return None
+        require(len(matches) == 1 and matches[0]["status"] == "ready",
+                "Ambiguous or unavailable bb checkout")
+        environment = matches[0]["id"]
+        require(re.fullmatch(r"env_[a-zA-Z0-9_-]+", environment), "Invalid bb environment")
+        return environment
+
+    def verify(self, view, spec, final, environment=None):
         thread = view["thread"]
+        require(environment is None or thread["environmentId"] == environment,
+                "Incorrect bb environment")
         require(thread["providerId"] == spec["provider"]
                 and Path(view["environment"]["path"]).resolve() == self.tree,
                 "Incorrect bb provider or checkout")
@@ -297,9 +354,10 @@ class BbAgent:
             "Encode Markdown as a JSON string. No fences. QA may use a JSON array for its summary.",
         ])
         project = os.environ["BB_PROJECT_ID"]
+        environment = self.environment_id(project)
         left = int(deadline - time.monotonic())
         require(left > 0, "Role timeout")
-        launch = self.call("thread", "spawn", "--project", project, "--environment", str(self.tree),
+        launch = self.call("thread", "spawn", "--project", project, "--environment", environment or str(self.tree),
                            "--parent-self", "--parent-notifications", "off",
                            "--provider", spec["provider"], "--model", spec["model"],
                            "--reasoning-level", spec["reasoning"], "--service-tier", "default",
@@ -313,7 +371,7 @@ class BbAgent:
         try:
             view = self.view(child, project)
             owned = True
-            self.verify(view, spec, final=False)
+            self.verify(view, spec, final=False, environment=environment)
             def check_limit():
                 events = self.call("thread", "log", child, "--all")
                 if limited(events):
@@ -328,9 +386,9 @@ class BbAgent:
             view = self.view(child, project)
             if view["thread"].get("failedTurn") or view["thread"]["status"] != "idle":
                 check_limit()  # an idle thread can still carry a failed turn
-            self.verify(view, spec, final=True)
+            self.verify(view, spec, final=True, environment=environment)
             events = self.call("thread", "log", child, "--all")
-            return outcome(events, child, spec, stage, dispatch, route)
+            return outcome(events, child, spec, stage, dispatch, route, tree=self.tree)
         except BaseException:
             if owned:
                 try:
