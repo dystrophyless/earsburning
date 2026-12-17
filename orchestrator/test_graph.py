@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from . import sdd
-from .checks import verify
+from .checks import SUITE, verify
 from .graph import Budget, Journal, run
 from .proof import Fixture, proof
 
@@ -284,7 +284,7 @@ class GraphTests(unittest.TestCase):
                 results = verify(Path("."), "sha256:" + "a" * 64, 60)
             except ValueError:
                 results = []
-        self.assertEqual([c["exit_code"] for c in results], [0, 0, 0])
+        self.assertEqual([c["exit_code"] for c in results], [0] * len(SUITE))
 
     def test_verifier_rejects_unpinned_image(self):
         with self.assertRaises(ValueError):
