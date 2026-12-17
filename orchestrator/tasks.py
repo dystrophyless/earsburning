@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import re
 
+from .delivery import EXISTING_TEST, PRIVATE, PROTECTED
+
 MAX_TASKS = 12
 MAX_FILES = 8
 MAX_PARALLEL = 3
@@ -24,7 +26,30 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def parse(summary: str, criteria: list[str], tree: Path | None = None) -> list[dict]:
+MISSING = object()
+# The QA report a Dev may receive on a retry is capped at this many characters.
+QA_CHARS = 12000
+
+
+def safe_path(name, tree=None):
+    require(isinstance(name, str) and PATH.fullmatch(name) and ".." not in name.split("/"),
+            f"Invalid path {name!r}")
+    require(not PROTECTED.search(name) and not PRIVATE.search(name), f"Protected or private path {name}")
+    if tree is not None:
+        path = tree
+        for part in name.split("/"):
+            path = path / part
+            require(not path.is_symlink(), f"Linked path {name}")
+        require(not (path.exists() and EXISTING_TEST.search(name)), f"Existing test {name} is read-only")
+
+
+def size(task, tree, fixed_chars):
+    """Estimated tokens a Dev reads: its files, the spec and Issue, its card and a capped QA report."""
+    owned = sum((tree / name).stat().st_size for name in task["files"] if (tree / name).is_file())
+    return (owned + fixed_chars + len(json.dumps(task)) + QA_CHARS) // 4
+
+
+def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_chars: int = 0) -> list[dict]:
     """Return the validated task list from the Architect summary or raise ValueError."""
     blocks = BLOCK.findall(summary)
     require(len(blocks) == 1, "Expected exactly one ```json tasks block")
@@ -46,8 +71,7 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None) -> list[d
         require(isinstance(files, list) and 1 <= len(files) <= MAX_FILES,
                 f"{tid}: expected 1 to {MAX_FILES} files")
         for name in files:
-            require(isinstance(name, str) and PATH.fullmatch(name) and ".." not in name.split("/"),
-                    f"{tid}: invalid path {name!r}")
+            safe_path(name, tree)
             key = name.casefold()
             require(key not in owners, f"{name} is owned by {owners.get(key)} and {tid}")
             owners[key] = tid
@@ -57,7 +81,8 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None) -> list[d
             type(c) is int and 1 <= c <= len(criteria) for c in task["criteria"]),
             f"{tid}: criteria must be 1-based criterion numbers")
     for task in tasks:
-        require(isinstance(task["depends"], list) and all(d in ids and d != task["id"] for d in task["depends"]),
+        require(isinstance(task["depends"], list) and all(
+            isinstance(d, str) and d in ids and d != task["id"] for d in task["depends"]),
                 f"{task['id']}: unknown dependency")
     covered = {c for task in tasks for c in task["criteria"]}
     missing = [i for i in range(1, len(criteria) + 1) if i not in covered]
@@ -65,8 +90,7 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None) -> list[d
     order(tasks)
     if tree is not None:
         for task in tasks:
-            size = sum((tree / name).stat().st_size for name in task["files"] if (tree / name).is_file())
-            require((size + len(summary)) // 4 <= CONTEXT_TOKENS, f"{task['id']}: too large for one context")
+            require(size(task, tree, fixed_chars) <= CONTEXT_TOKENS, f"{task['id']}: too large for one context")
     return tasks
 
 
@@ -88,39 +112,55 @@ def order(tasks):
 def ready(tasks, status):
     """The next wave: pending tasks whose dependencies are done, in plan order, at most MAX_PARALLEL."""
     done = {tid for tid, value in status.items() if value == "done"}
-    wave = [t for t in tasks if status[t["id"]] == "pending" and set(t["depends"]) <= done]
+    wave, taken = [], set()
+    for task in tasks:
+        files = {name.casefold() for name in task["files"]}
+        if status[task["id"]] == "pending" and set(task["depends"]) <= done and not files & taken:
+            wave.append(task)
+            taken |= files
     return wave[:MAX_PARALLEL]
 
 
-def outside(wave, before, after):
-    """Files changed during a wave that no task in the wave owns."""
-    owned = {name.casefold() for task in wave for name in task["files"]}
-    changed = {name for name in set(before) | set(after) if before.get(name) != after.get(name)}
-    return sorted(name for name in changed if name.casefold() not in owned)
+def delta(before, after):
+    """The changes a task made in its own copy, including deletions."""
+    return {name: after.get(name) for name in set(before) | set(after)
+            if before.get(name, MISSING) != after.get(name, MISSING)}
 
 
-def reopen(tasks, status, criteria, qa_summary, attempt):
+def outside(task, changes):
+    """Changed files the task does not own."""
+    owned = {name.casefold() for name in task["files"]}
+    return sorted(name for name in changes if name.casefold() not in owned)
+
+
+def reopen(tasks, status, criteria, qa_summary, attempt, fits=lambda task: True):
     """After a QA failure, reopen only the tasks that cover failed criteria.
 
-    When the failure cannot be mapped to criteria, for example a failed command, add one fix task
-    that owns every file of the plan. Returns the ids that will run again.
+    qa_summary is None when an automated check failed. A failure that does not map cleanly to
+    criteria adds one fix task over the plan's files when that fits one context, or else reopens
+    every planned task. Returns the ids that will run again.
     """
-    failed = None
+    planned = [t for t in tasks if not t["id"].startswith("fix-")]
+    failed = set()
     try:
-        rows = json.loads(qa_summary)
+        rows = json.loads(qa_summary) if qa_summary is not None else None
         if isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows):
-            failed = {criteria.index(r["criterion"]) + 1 for r in rows
-                      if r.get("verdict") != "PASS" and r.get("criterion") in criteria}
-    except (ValueError, TypeError, KeyError):
-        failed = None
+            bad = [r for r in rows if r.get("verdict") != "PASS"]
+            if bad and all(r.get("criterion") in criteria for r in bad):
+                failed = {criteria.index(r["criterion"]) + 1 for r in bad}
+    except (ValueError, TypeError):
+        failed = set()
     if failed:
-        again = [t["id"] for t in tasks if set(t["criteria"]) & failed]
-        for tid in again:
-            status[tid] = "pending"
-        return again
-    fix = f"fix-{attempt}"
-    files = sorted({name for task in tasks if not task["id"].startswith("fix-") for name in task["files"]})
-    tasks.append(dict(id=fix, goal="Fix the QA findings and failed checks.", files=files, depends=[],
-                      criteria=list(range(1, len(criteria) + 1)), tests=[]))
-    status[fix] = "pending"
-    return [fix]
+        again = [t["id"] for t in planned if set(t["criteria"]) & failed]
+    else:
+        fix = dict(id=f"fix-{attempt}", goal="Fix the QA findings and failed checks.",
+                   files=sorted({name for t in planned for name in t["files"]}), depends=[],
+                   criteria=list(range(1, len(criteria) + 1)), tests=[])
+        if fits(fix):
+            tasks.append(fix)
+            again = [fix["id"]]
+        else:
+            again = [t["id"] for t in planned]
+    for tid in again:
+        status[tid] = "pending"
+    return again

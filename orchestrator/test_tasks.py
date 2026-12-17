@@ -1,7 +1,9 @@
 """Task plans, parallel waves, file ownership and QA reopening, without models or network."""
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 import time
@@ -59,10 +61,41 @@ class PlanTests(unittest.TestCase):
         self.assertEqual([t["id"] for t in tasks.ready(plan, status)], ["t3", "last"])
 
     def test_outside_ownership(self):
-        wave = [card("a", ["a.py"])]
-        self.assertEqual(tasks.outside(wave, {}, {"a.py": "1"}), [])
-        self.assertEqual(tasks.outside(wave, {}, {"a.py": "1", "b.py": "2"}), ["b.py"])
-        self.assertEqual(tasks.outside(wave, {"b.py": "1"}, {"b.py": "1"}), [])
+        task = card("a", ["a.py"])
+        self.assertEqual(tasks.outside(task, tasks.delta({}, {"a.py": b"1"})), [])
+        self.assertEqual(tasks.outside(task, tasks.delta({}, {"a.py": b"1", "b.py": b"2"})), ["b.py"])
+        self.assertEqual(tasks.outside(task, tasks.delta({"b.py": b"1"}, {"b.py": b"1"})), [])
+
+    def test_wave_never_shares_a_file(self):
+        plan = [card("a", ["x.py"]), card("fix-1", ["x.py", "y.py"])]
+        self.assertEqual([t["id"] for t in tasks.ready(plan, {"a": "pending", "fix-1": "pending"})], ["a"])
+
+    def test_plan_rejects_protected_linked_and_existing_test_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_old.py").write_text("")
+            for name in ("orchestrator/checks.py", ".github/workflows/x.yml", ".env", "tests/test_old.py"):
+                with self.subTest(name), self.assertRaises(ValueError):
+                    tasks.parse(block(card("a", [name], criteria=(1, 2))), CRITERIA, root)
+            tasks.parse(block(card("a", ["tests/test_new.py"], criteria=(1, 2))), CRITERIA, root)
+
+    def test_malformed_dependency_is_a_plan_error(self):
+        with self.assertRaises(ValueError):
+            tasks.parse(block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], [["a"]])), CRITERIA)
+
+    def test_partially_unknown_failures_use_the_fix_path(self):
+        plan = [card("api", ["api.py"]), card("ui", ["ui.ts"], criteria=(2,))]
+        status = {"api": "done", "ui": "done"}
+        rows = [dict(criterion=CRITERIA[0], verdict="FAIL", evidence="x"),
+                dict(criterion="misspelled", verdict="FAIL", evidence="y")]
+        self.assertEqual(tasks.reopen(plan, status, CRITERIA, json.dumps(rows), 1), ["fix-1"])
+
+    def test_oversized_fix_reopens_every_planned_task(self):
+        plan = [card("api", ["api.py"]), card("ui", ["ui.ts"], criteria=(2,))]
+        status = {"api": "done", "ui": "done"}
+        again = tasks.reopen(plan, status, CRITERIA, None, 1, fits=lambda task: False)
+        self.assertEqual((again, len(plan)), (["api", "ui"], 2))
 
     def test_reopen_only_failed_criteria(self):
         plan = [card("api", ["api.py"]), card("ui", ["ui.ts"], criteria=(2,))]
@@ -95,14 +128,34 @@ class Workspace:
         body = "## Acceptance criteria\n" + "\n".join(f"- [ ] {c}" for c in CRITERIA)
         return dict(number=7, title="Drafts", labels=["feature"], body=body)
 
-    def files(self):
-        return {p.name: p.read_text() for p in self.root.glob("*.py")}
+    def changes(self, tree=None):
+        return {p.name: p.read_bytes() for p in (tree or self.root).glob("*.py")}
 
     def tree_path(self):
         return self.root
 
+    @contextmanager
+    def isolate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in self.root.glob("*.py"):
+                shutil.copyfile(path, Path(tmp) / path.name)
+            yield Path(tmp)
+
+    def apply(self, files):
+        for name, data in files.items():
+            if data is None:
+                (self.root / name).unlink()
+            else:
+                (self.root / name).write_bytes(data)
+
+    def at(self, tree):
+        def agent(*args):
+            return self(*args, tree=tree)
+        return agent
+
     def snapshot(self):
-        return hashlib.sha256(json.dumps(self.files(), sort_keys=True).encode()).hexdigest()
+        data = {k: v.decode() for k, v in self.changes().items()}
+        return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     def checks(self):
         return [{"command": "fake", "exit_code": 0}]
@@ -110,7 +163,7 @@ class Workspace:
     def publish(self, summary, digest):
         return dict(pr_url="", dev_url="", sha="")
 
-    def __call__(self, stage, context, usd, tokens, timeout):
+    def __call__(self, stage, context, usd, tokens, timeout, tree=None):
         summary = "ok"
         if stage == "pm":
             summary = ("## Goal\nDrafts\n## Acceptance criteria\n" + "\n".join(f"- [ ] {c}" for c in CRITERIA)
@@ -124,9 +177,9 @@ class Workspace:
                 self.peak = max(self.peak, self.running)
             time.sleep(0.05)
             for name in context["task"]["files"]:
-                (self.root / name).write_text(f"{context['task']['id']} {len(self.contexts)}")
+                (tree / name).write_text(f"{context['task']['id']} {len(self.contexts)}")
             if self.stray:
-                (self.root / "stray.py").write_text("x")
+                (tree / self.stray).write_text("x")
             with self.lock:
                 self.running -= 1
         if stage == "qa":
@@ -159,9 +212,21 @@ class GraphWaveTests(unittest.TestCase):
             self.assertEqual(set(context["outputs"]), {"pm"})
 
     def test_task_writing_another_file_escalates(self):
-        workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], stray=True)
+        workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], stray="stray.py")
         _, state = self.start(workspace)
-        self.assertEqual((state["stage"], state["summary"]), ("escalate", "A task changed files it does not own"))
+        self.assertEqual((state["stage"], state["summary"]), ("escalate", "Task a changed files it does not own"))
+        self.assertFalse((self.root / "stray.py").exists())
+
+    def test_parallel_task_cannot_overwrite_a_sibling(self):
+        plan = [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,))]
+        workspace = Workspace(self.root, plan, stray="b.py")
+        _, state = self.start(workspace)
+        self.assertEqual(state["stage"], "escalate")
+        self.assertFalse((self.root / "b.py").exists())
+
+    def test_deleting_an_unowned_file_is_caught(self):
+        self.assertEqual(tasks.outside(card("a", ["a.py"]), tasks.delta({"old.py": b"x"}, {})), ["old.py"])
+        self.assertEqual(tasks.delta({}, {"gone.py": None}), {"gone.py": None})
 
     def test_qa_failure_reruns_only_the_failed_task(self):
         rows = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="ok"),
@@ -195,11 +260,16 @@ class BbWaveTests(unittest.TestCase):
             with self.subTest(reuse=reuse):
                 workspace = Workspace(root, [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,))])
 
-                def agent(stage, context, *args, workspace=workspace, reuse=reuse):
-                    result = workspace(stage, context, *args)
-                    thread = "thr_same" if reuse and stage == "dev" else f"thr_{next(counter)}"
-                    spec = bb.candidates(bb.routes()[stage])[0]
-                    return dict(result, estimated=True, execution=dict(spec, thread=thread, route="primary"))
+                class Agent:
+                    def __call__(self, stage, context, *args, tree=None, workspace=workspace, reuse=reuse):
+                        result = workspace(stage, context, *args, tree=tree)
+                        thread = "thr_same" if reuse and stage == "dev" else f"thr_{next(counter)}"
+                        spec = bb.candidates(bb.routes()[stage])[0]
+                        return dict(result, estimated=True, execution=dict(spec, thread=thread, route="primary"))
+
+                    def at(self, tree):
+                        return lambda *args: self(*args, tree=tree)
+                agent = Agent()
                 journal = Journal(root / f"bb-{reuse}.db")
                 self.addCleanup(journal.close)
                 journal.start(workspace.read_issue(), Budget(1000, 5), "bb")
@@ -210,3 +280,40 @@ class BbWaveTests(unittest.TestCase):
                 else:
                     self.assertEqual(state["stage"], "qa")
                     self.assertEqual(len(dev["execution"]), 2)
+
+    def test_wave_charges_every_result_before_failing(self):
+        import os
+        from unittest.mock import patch
+        from . import bb
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, EB_BB_USD_PER_MTOK="1"))
+        plan = [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,)), card("c", ["c.py"])]
+        workspace = Workspace(root, plan)
+        seen = iter(range(100))
+
+        class Agent:
+            def __call__(self, stage, context, *args, tree=None):
+                result = workspace(stage, context, *args, tree=tree)
+                tid = context.get("task", {}).get("id")
+                if tid == "c":
+                    error = RuntimeError("limit")
+                    error.known_tokens = 5
+                    raise error
+                thread = "thr_old" if tid == "a" else f"thr_{next(seen)}"
+                spec = bb.candidates(bb.routes()[stage])[0]
+                return dict(result, tokens=10, estimated=True,
+                            execution=dict(spec, thread=thread, route="primary"))
+
+            def at(self, tree):
+                return lambda *args: self(*args, tree=tree)
+        journal = Journal(root / "charge.db")
+        self.addCleanup(journal.close)
+        journal.start(workspace.read_issue(), Budget(1000, 5), "bb")
+        state = journal.load()
+        state["threads"].append("thr_old")
+        journal.save(state)
+        state = run(journal, workspace, Agent(), workspace.checks, "bb", max_steps=4)
+        dev = [e for e in journal.history() if e["stage"] == "dev"][0]
+        self.assertEqual(state["stage"], "escalate")
+        # a and b are charged 10 each even though a reused a thread; c's known 5 tokens are kept.
+        self.assertEqual(dev["tokens"], 25)

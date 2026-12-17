@@ -3,16 +3,28 @@
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import re
 import stat
 import subprocess
 from functools import partial
+import uuid
 
 
 REPO = "dystrophyless/earsburning"
 REMOTE = f"git@github.com:{REPO}.git"
 SSH = ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes")
+
+
+# A candidate cannot revise the gate that evaluates it. Changes to the gate need human review.
+PROTECTED = re.compile(r"(?i)^(?:\.github/|\.agents/skills/|AGENTS\.md$|\.gitattributes$|"
+                       r"\.gitignore$|orchestrator/(?:checks\.py|Verifier\.Dockerfile|__init__\.py)$)"
+                       r"|^(?:\.bb/|scripts/|\.mcp\.json$|\.codex/|\.claude/|CLAUDE\.md$|orchestrator/bb\.py$)"
+                       r"|(?:^|/)(?:ruff\.toml|\.ruff\.toml|pyproject\.toml|sitecustomize\.py)$")
+EXISTING_TEST = re.compile(r"(?i)(?:^|/)(?:tests?/|test[^/]*\.py$)|\.(?:test|spec)\.")
+PRIVATE = re.compile(r"(?i)(^|/)(\.env(?!\.example$)|\.git/|\.ssh/|\.runs/|\.worktrees/|"
+                     r"credentials|secrets?\.|id_(rsa|ed25519))|\.(pem|key|pfx|p12)$")
 
 
 def require(ok, message):
@@ -57,6 +69,23 @@ def command(cwd, *args, data=None, accepted=(0,)):
     require(process.returncode in accepted, f"{args[0]} failed during delivery")
     output = process.stderr if args[0] == "ssh" else process.stdout
     return output.decode("utf-8").rstrip("\r\n")
+
+
+def write(tree: Path, files: dict):
+    for name, data in files.items():
+        path = tree / name
+        require(not PRIVATE.search(name) and ".." not in Path(name).parts and not PROTECTED.search(name),
+                "Refusing private or protected paths")
+        parent = tree
+        for part in Path(name).parts[:-1]:
+            parent = parent / part
+            require(not parent.is_symlink(), "Refusing linked paths")
+        require(not path.is_symlink() and path.resolve().is_relative_to(tree.resolve()), "Refusing linked paths")
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
 
 
 class Delivery:
@@ -143,30 +172,26 @@ class Delivery:
         self._check_tree()
         return self.tree
 
-    def _changes(self):
-        self._check_tree()
-        changed = command(self.tree, "git", "diff", "--name-only", "--no-renames", "-z")
-        new = command(self.tree, "git", "ls-files", "--others", "--exclude-standard", "-z")
-        # A candidate cannot revise the gate that evaluates it. Add new regression
-        # tests in separate files. Changes to the gate need independent human review.
+    def _changes(self, tree=None):
+        if tree is None:
+            tree = self.tree
+            self._check_tree()
+        else:
+            require(not command(tree, "git", "diff", "--cached", "--name-only"), "Staged task changes")
+        changed = command(tree, "git", "diff", "--name-only", "--no-renames", "-z")
+        new = command(tree, "git", "ls-files", "--others", "--exclude-standard", "-z")
         for name in (changed + new).split("\0"):
-            if re.search(r"(?i)^(?:\.github/|\.agents/skills/|AGENTS\.md$|\.gitattributes$|"
-                         r"\.gitignore$|orchestrator/(?:checks\.py|Verifier\.Dockerfile|__init__\.py)$)"
-                         r"|^(?:\.bb/|scripts/|\.mcp\.json$|\.codex/|\.claude/|CLAUDE\.md$|orchestrator/bb\.py$)"
-                         r"|(?:^|/)(?:ruff\.toml|\.ruff\.toml|pyproject\.toml|sitecustomize\.py)$", name):
+            if PROTECTED.search(name):
                 raise RuntimeError("Protected verification path")
         for name in changed.split("\0"):
-            if re.search(r"(?i)(?:^|/)(?:tests?/|test[^/]*\.py$)|\.(?:test|spec)\.", name):
+            if EXISTING_TEST.search(name):
                 raise RuntimeError("Existing verification test changed")
         files = {}
         size = 0
         for name in sorted(set((changed + new).split("\0")) - {""}):
-            path = self.tree / name
-            require(path.resolve() == path and path.is_relative_to(self.tree)
-                    and ".." not in path.parts
-                    and not re.search(r"(?i)(^|/)(\.env(?!\.example$)|\.git/|\.ssh/|\.runs/|"
-                                      r"credentials|secrets?\.|id_(rsa|ed25519))|\.(pem|key|pfx|p12)$",
-                                      name), "Refusing private or linked paths")
+            path = tree / name
+            require(path.resolve() == path and path.is_relative_to(tree)
+                    and ".." not in path.parts and not PRIVATE.search(name), "Refusing private or linked paths")
             if not path.exists():
                 files[name] = None
                 continue
@@ -188,13 +213,34 @@ class Delivery:
     def snapshot(self) -> str:
         return self._digest(self._changes())
 
-    def files(self) -> dict:
-        """Changed files and their content hashes, to check which task touched what."""
-        return {name: hashlib.sha256(data).hexdigest() if data is not None else None
-                for name, data in self._changes().items()}
+    def changes(self, tree=None) -> dict:
+        """Changed files and their bytes (None for a deletion) in the candidate or a task copy."""
+        return self._changes(tree)
 
     def tree_path(self) -> Path:
         return self.tree
+
+    @contextmanager
+    def isolate(self):
+        """A private worktree for one task, holding the current candidate changes."""
+        base = self._check_tree()["base"]
+        current = self._changes()
+        path = self.root / ".worktrees" / f"issue-{self.issue}-task-{uuid.uuid4().hex[:12]}"
+        command(self.root, "git", "worktree", "add", "--detach", str(path), base)
+        try:
+            path = path.resolve()
+            write(path, current)
+            yield path
+        finally:
+            try:
+                command(self.root, "git", "worktree", "remove", "--force", str(path))
+            except RuntimeError:
+                pass  # a leftover copy holds no candidate state; the next prune removes it
+
+    def apply(self, files: dict):
+        """Copy one task's own changes into the candidate."""
+        self._check_tree()
+        write(self.tree, files)
 
     def _preview(self, sha):
         url = os.environ.get("EB_DEV_URL", "")
