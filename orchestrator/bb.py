@@ -235,9 +235,9 @@ class BbAgent:
             result = self.dispatch(stage, spec, route, context, deadline)
         except ProviderLimit as limit:
             # One deterministic switch: the primary hit its limit during the turn.
-            require(route == "primary", "Fallback provider reached its limit")
             spent = limit.tokens
-            require(spent < remaining_tokens, "No allowance after the provider limit")
+            if route != "primary" or spent >= remaining_tokens:
+                raise  # the limit carries its measured tokens to the graph
             spec = candidates(self.policy[stage])[1]
             try:
                 require(available(spec["provider"], self.call) is not False, "No provider available")
@@ -303,15 +303,21 @@ class BbAgent:
             view = self.view(child, project)
             owned = True
             self.verify(view, spec, final=False)
+            def check_limit():
+                events = self.call("thread", "log", child, "--all")
+                if limited(events):
+                    raise ProviderLimit(usage(events))
+
             try:
                 self.wait(child, deadline, "--status", "idle")
             except RuntimeError:
-                # A failed turn never reaches idle and bb exits with an error.
-                events = self.call("thread", "log", child, "--all")
-                if limited(events):
-                    raise ProviderLimit(usage(events)) from None
+                # A failed turn usually leaves the thread in error, so the idle wait fails.
+                check_limit()
                 raise
-            self.verify(self.view(child, project), spec, final=True)
+            view = self.view(child, project)
+            if view["thread"].get("failedTurn") or view["thread"]["status"] != "idle":
+                check_limit()  # an idle thread can still carry a failed turn
+            self.verify(view, spec, final=True)
             events = self.call("thread", "log", child, "--all")
             return outcome(events, child, spec, stage, dispatch, route)
         except BaseException:
