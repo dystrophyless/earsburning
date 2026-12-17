@@ -14,6 +14,13 @@ class Host:
         self.tree = tree
         self.calls = []
         self.child = "thr_test"
+        self.children = []
+        self.follow = False  # mirror the spawn arguments, for fallback scenarios
+        self.limited = set()  # children whose turn hits a provider usage limit
+        self.pool = {"accounts": [dict(provider="claude", enabled=True, status="ready", limitWindows=[]),
+                                  dict(provider="codex", enabled=True, status="ready", limitWindows=[])]}
+        self.catalog = {"claude-code": [dict(id="claude-opus-5-5",
+                                             supportedReasoningEfforts=[dict(reasoningEffort="medium")])]}
         self.options = dict(model="claude-opus-5-5", reasoningLevel="medium",
                             serviceTier="default", permissionMode="accept-edits")
         self.show = dict(thread=dict(id=self.child, projectId="proj_test", providerId="claude-code",
@@ -33,9 +40,25 @@ class Host:
     def __call__(self, *args, **kwargs):
         self.calls.append(args)
         if args[:2] == ("provider", "models"):
-            return [dict(id="claude-opus-5-5",
-                         supportedReasoningEfforts=[dict(reasoningEffort="medium")])]
+            return self.catalog.get(args[2], [])
+        if args[:3] == ("pool", "account", "list"):
+            if isinstance(self.pool, Exception):
+                raise self.pool
+            return self.pool
         if args[:2] == ("thread", "spawn"):
+            if self.children:
+                self.child = f"thr_test{len(self.children)}"
+            self.children.append(self.child)
+            self.show["thread"]["id"] = self.child
+            if self.follow:
+                flag = {name: args[args.index(name) + 1]
+                        for name in ("--provider", "--model", "--reasoning-level")}
+                self.options.update(model=flag["--model"], reasoningLevel=flag["--reasoning-level"])
+                self.show["thread"]["providerId"] = flag["--provider"]
+                self.show["executionOptions"] = self.options.copy()
+                for kind, data in self.events:
+                    if kind == "thread/contextWindowUsage/updated":
+                        data["contextWindowUsage"]["snapshot"]["model"] = flag["--model"]
             if self.events[0][0] == "client/turn/requested":
                 self.events[0][1]["input"] = [{"text": kwargs["prompt"]}]
             return {"id": self.child}
@@ -44,8 +67,13 @@ class Host:
         if args[:2] == ("thread", "wait"):
             return {"matched": True, "threadId": self.child}
         if args[:2] == ("thread", "log"):
+            events = list(self.events)
+            if self.child in self.limited:
+                events = [("thread/tokenUsage/updated", {"tokenUsage": {"total": {"totalTokens": 7}}}),
+                          ("provider/error", {"errorInfo": {"category": "rate-limit"}}),
+                          ("turn/completed", {"status": "failed"})]
             return [dict(threadId=self.child, type=t, data=dict(providerThreadId="p", **d))
-                    for t, d in self.events]
+                    for t, d in events]
         if args[:2] == ("thread", "stop"):
             return {}
         raise AssertionError(args)
@@ -172,7 +200,8 @@ class BBTests(unittest.TestCase):
         ledger.start(fixture.read_issue(), Budget(100, 5), "bb")
         def intake(*args):
             return dict(verdict="pass", summary="ok", estimated=True, tokens=10, cost_usd=0.01,
-                        execution=dict(bb.routes()["intake"], thread="thr_intake"))
+                        execution=dict(bb.candidates(bb.routes()["intake"])[0], thread="thr_intake",
+                                       route="primary"))
         state = run(ledger, fixture, intake, fixture.checks, "bb", max_steps=1)
         self.assertEqual(state["stage"], "pm")
         self.assertTrue(state.get("estimated"))
@@ -202,3 +231,111 @@ class BBTests(unittest.TestCase):
         policy["qa"] = dict(policy["qa"], provider="codex")
         with patch.object(bb, "routes", return_value=policy), self.assertRaises(RuntimeError):
             bb.live_routes()
+
+
+FUTURE, PAST = 4_000_000_000_000, 1
+
+
+def exhausted(provider, reset=FUTURE):
+    return dict(provider=provider, enabled=True, status="exhausted",
+                limitWindows=[dict(status="rejected", resetAt=reset)])
+
+
+class FallbackTests(unittest.TestCase):
+    def setUp(self):
+        BBTests.setUp(self)
+        self.host.follow = True
+        roles = bb.routes()
+        for entry in roles.values():
+            for spec in bb.candidates(entry):
+                self.host.catalog.setdefault(spec["provider"], []).append(
+                    dict(id=spec["model"], supportedReasoningEfforts=[dict(reasoningEffort=spec["reasoning"])]))
+        self.qa = bb.candidates(roles["qa"])
+        # A QA pass needs criterion evidence; routing is the subject here.
+        for kind, data in self.host.events:
+            if kind == "item/completed":
+                data["item"]["text"] = json.dumps({"verdict": "fail", "summary": "returned to dev"})
+
+    def spawned(self):
+        return [{name: c[c.index(name) + 1] for name in ("--provider", "--model", "--reasoning-level")}
+                for c in self.host.calls if c[1:2] == ("spawn",)]
+
+    def run_qa(self):
+        return self.agent("qa", {}, 1, 100, 30)
+
+    def test_exhausted_primary_uses_declared_fallback(self):
+        self.host.pool["accounts"][0] = exhausted("claude")
+        result = self.run_qa()
+        (spawn,) = self.spawned()
+        self.assertEqual((spawn["--provider"], spawn["--model"], spawn["--reasoning-level"]),
+                         (self.qa[1]["provider"], self.qa[1]["model"], self.qa[1]["reasoning"]))
+        self.assertEqual(result["execution"], dict(self.qa[1], thread=self.host.child, route="fallback"))
+
+    def test_both_exhausted_never_spawns(self):
+        self.host.pool["accounts"] = [exhausted("claude"), exhausted("codex")]
+        with self.assertRaises(RuntimeError):
+            self.run_qa()
+        self.assertEqual(self.spawned(), [])
+
+    def test_unknown_pool_keeps_primary(self):
+        self.host.pool = RuntimeError("no pool")
+        self.assertEqual(self.run_qa()["execution"]["route"], "primary")
+
+    def test_window_after_reset_counts_as_available(self):
+        self.host.pool["accounts"][0] = exhausted("claude", reset=PAST)
+        self.assertEqual(self.run_qa()["execution"]["model"], self.qa[0]["model"])
+
+    def test_disabled_accounts_do_not_count(self):
+        self.host.pool["accounts"][0] = dict(provider="claude", enabled=False, status="disabled")
+        self.assertEqual(self.run_qa()["execution"]["route"], "fallback")
+
+    def test_limit_during_turn_switches_once_and_counts_tokens(self):
+        self.host.limited.add("thr_test")
+        result = self.run_qa()
+        self.assertEqual([s["--provider"] for s in self.spawned()],
+                         [self.qa[0]["provider"], self.qa[1]["provider"]])
+        self.assertEqual(result["execution"]["route"], "fallback")
+        self.assertEqual(result["tokens"], 7 + 24)
+        self.assertIn(("thread", "stop", "thr_test"), self.host.calls)
+
+    def test_fallback_limit_stops_without_looping(self):
+        self.host.pool["accounts"][0] = exhausted("claude")
+        self.host.limited.add("thr_test")
+        with self.assertRaises(RuntimeError):
+            self.run_qa()
+        self.assertEqual(len(self.spawned()), 1)
+
+    def test_policy_requires_cross_provider_fallback_and_separate_dev_qa(self):
+        path = self.tree / "roles.json"
+        for change in ("same_provider", "shared_model", "missing"):
+            policy = bb.routes()
+            if change == "same_provider":
+                policy["pm"]["fallback"]["provider"] = policy["pm"]["provider"]
+            elif change == "shared_model":
+                policy["dev"]["fallback"]["model"] = policy["qa"]["fallback"]["model"]
+            else:
+                del policy["intake"]["fallback"]
+            path.write_text(json.dumps(policy))
+            with self.subTest(change), patch.object(bb, "POLICY", path), \
+                    patch.object(bb, "POLICY_SHA256", bb.hashlib.sha256(
+                        json.dumps(policy, sort_keys=True).encode()).hexdigest()):
+                with self.assertRaises(RuntimeError):
+                    bb.routes()
+
+    def test_graph_accepts_only_pinned_routes(self):
+        from .graph import Budget, Journal, run
+        from .proof import Fixture
+        intake = bb.candidates(bb.routes()["intake"])
+        for spec, route, stage in ((intake[1], "fallback", "pm"), (intake[0], "fallback", "escalate"),
+                                   (intake[1], "other", "escalate")):
+            with self.subTest(route=route, model=spec["model"]):
+                fixture = Fixture(self.tree)
+                fixture.path.write_text("unchanged")
+                ledger = Journal(self.tree / f"{route}-{spec['model']}.db")
+                self.addCleanup(ledger.close)
+                ledger.start(fixture.read_issue(), Budget(100, 5), "bb")
+                def agent(*args, spec=spec, route=route):
+                    return dict(verdict="pass", summary="ok", estimated=True, tokens=10, cost_usd=0.01,
+                                execution=dict(spec, thread="thr_intake", route=route))
+                state = run(ledger, fixture, agent, fixture.checks, "bb", max_steps=1)
+                self.assertEqual(state["stage"], stage)
