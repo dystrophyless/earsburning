@@ -180,6 +180,8 @@ def claude_models(session, tree, prompt, answer):
     files = list(projects.glob(f"*/{session}.jsonl"))
     require(len(files) == 1 and not files[0].is_symlink(), "Missing or ambiguous Claude evidence")
     models = set()
+    calls = set()
+    pending = set()
     started = False
     last = None
     with files[0].open(encoding="utf-8") as stream:
@@ -190,14 +192,29 @@ def claude_models(session, tree, prompt, answer):
             require(row["sessionId"] == session and Path(row["cwd"]).resolve() == tree,
                     "Unrelated Claude session")
             message = row["message"]
-            if row["type"] == "user":
-                require(not started and message["content"] == prompt, "Unrelated Claude request")
+            content = message["content"]
+            if row["type"] == "user" and not started:
+                require(content == prompt, "Unrelated Claude request")
                 started = True
+            elif row["type"] == "user":
+                # Claude records tool outputs as user rows within the same turn.
+                last = None
+                require(isinstance(content, list) and content, "Unexpected Claude input")
+                for part in content:
+                    require(part["type"] == "tool_result" and part.get("tool_use_id") in pending,
+                            "Unmatched Claude tool result")
+                    pending.remove(part["tool_use_id"])
             else:
                 require(started, "Missing Claude request")
                 models.add(message["model"])
-                last = "".join(part["text"] for part in message["content"] if part["type"] == "text")
-    require(last == answer, "Unrelated Claude answer")
+                for part in content:
+                    if part["type"] == "tool_use":
+                        key = part.get("id")
+                        require(isinstance(key, str) and key and key not in calls, "Invalid Claude tool ID")
+                        calls.add(key)
+                        pending.add(key)
+                last = "".join(part["text"] for part in content if part["type"] == "text")
+    require(not pending and last == answer, "Incomplete or unrelated Claude answer")
     return models
 
 
