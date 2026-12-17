@@ -8,10 +8,11 @@ from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 
-from . import feed, lemmy, reddit, social, stackexchange
+from . import feed, lemmy, pages, profile, reddit, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
+from .model import Model
 from .verify import TooMany, Verifier
 
 COOKIE = "eb_session"
@@ -25,6 +26,7 @@ STATIC = {
     "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/web/app.css": ("app.css", "text/css; charset=utf-8"),
 }
+PROFILE_LIMIT = 32768
 CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
 
@@ -46,7 +48,8 @@ def poll(store, product, stop, interval, **options):
         refresh_all(store, product, **options)
 
 
-def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None):
+def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
+            model=None, fetch_page=pages.fetch):
     options = options or {}
 
     class Feed(BaseHTTPRequestHandler):
@@ -86,12 +89,12 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             self.end_headers()
             self.wfile.write(body)
 
-        def read_json(self):
+        def read_json(self, limit=4096):
             kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             if kind != "application/json":
                 return None
             length = (self.headers.get("Content-Length") or "").strip()
-            if not (length.isascii() and length.isdigit()) or int(length) > 4096:
+            if not (length.isascii() and length.isdigit()) or int(length) > limit:
                 return None
             raw = self.rfile.read(int(length))
             if len(raw) != int(length):
@@ -137,6 +140,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.static()
             if self.path == "/api/discover/product":
                 return self.get_product()
+            if self.path == "/api/discover/profile":
+                return self.get_profile()
             if self.path != "/api/discover":
                 return self.send_error(404)
             scoped = self.account_store()
@@ -158,14 +163,35 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             terms = scoped.feed(current)["terms"]
             self.send_json(200, {"product": current, "phrases": terms, "sources": list(source_names)})
 
+        def get_profile(self):
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            saved = profile.ProfileStore(scoped.path, scoped.account).get()
+            self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
+
+        def put_profile(self, scoped):
+            data = self.read_json(PROFILE_LIMIT)
+            if data is None:
+                return self.send_json(400, {"error": "Send a JSON object with the profile"})
+            try:
+                saved = profile.ProfileStore(scoped.path, scoped.account).confirm(data)
+                scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            Thread(target=scoped.refresh, args=(saved["product"],), kwargs=options, daemon=True).start()
+            self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
+
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
-            if self.path != "/api/discover/product":
+            if self.path not in ("/api/discover/product", "/api/discover/profile"):
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
+            if self.path == "/api/discover/profile":
+                return self.put_profile(scoped)
             data = self.read_json()
             if data is None:
                 return self.send_json(400, {"error": "Send a JSON object with product and phrases"})
@@ -181,11 +207,13 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(403)
             if auth is not None and self.path.startswith("/api/auth/"):
                 return self.auth_post()
-            if self.path != "/api/discover/decisions":
+            if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft"):
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
+            if self.path == "/api/discover/profile/draft":
+                return self.post_draft(scoped)
             data = self.read_json()
             if data is None:
                 return self.send_error(400)
@@ -200,6 +228,16 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(400)
             except KeyError:
                 return self.send_error(404)
+            self.send_json(200, result)
+
+        def post_draft(self, scoped):
+            data = self.read_json(PROFILE_LIMIT)
+            if data is None:
+                return self.send_json(400, {"error": "Send a JSON object with the product details"})
+            try:
+                result = profile.start(scoped, data, model, fetch_page)
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
             self.send_json(200, result)
 
         def auth_post(self):
@@ -332,7 +370,8 @@ def main():
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
-                  options=options, source_names=names, verifier=verifier)
+                  options=options, source_names=names, verifier=verifier,
+                  model=Model.from_env(os.environ))
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
