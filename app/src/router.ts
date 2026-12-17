@@ -1,0 +1,41 @@
+import { useEffect, useState } from "react";
+
+/* Client routes; the server returns index.html for each (discover/__main__.py ROUTES). */
+export type Path = "/" | "/login" | "/signup" | "/verify" | "/feed" | "/product" | "/settings";
+export const paths: readonly Path[] = ["/", "/login", "/signup", "/verify", "/feed", "/product", "/settings"];
+
+const EVENT = "eb:navigate";
+
+export function currentPath(): Path {
+  const p = location.pathname as Path;
+  return paths.includes(p) ? p : "/";
+}
+
+export function navigate(to: Path, { replace = false } = {}) {
+  if (to === location.pathname) return;
+  if (replace) history.replaceState(null, "", to);
+  else history.pushState(null, "", to);
+  window.dispatchEvent(new Event(EVENT));
+}
+
+export function usePath(): Path {
+  const [path, setPath] = useState(currentPath);
+  useEffect(() => {
+    const on = () => setPath(currentPath());
+    window.addEventListener("popstate", on);
+    window.addEventListener(EVENT, on);
+    return () => {
+      window.removeEventListener("popstate", on);
+      window.removeEventListener(EVENT, on);
+    };
+  }, []);
+  return path;
+}
+
+/** Follow an in-app link without a page load; modified clicks keep the browser's behaviour. */
+export function followLink(event: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; preventDefault: () => void }, to: string) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!paths.includes(to as Path)) return;
+  event.preventDefault();
+  navigate(to as Path);
+}

@@ -1,0 +1,76 @@
+# earsburning app
+
+The application founders use: sign in, sign up with an emailed code, and a
+workspace with a sidebar for **Feed**, **Product** and **Settings**. It is
+React, Vite and TypeScript built from the [design system](../design-system/README.md)
+and talks to the Discover server in [`discover/`](../discover/README.md).
+
+earsburning never posts anywhere. Reply opens a comment field under the post;
+the founder copies the text, opens the thread and marks the post as replied.
+
+## Run it
+
+Use Node 22 and Python 3.11+ from the repository root.
+
+```sh
+(cd design-system && npm ci)
+(cd app && npm ci && npm run build)
+python -m discover --auth --sources hn,stackexchange,lemmy
+```
+
+Open <http://127.0.0.1:8767/>. The server hands out `app/dist` for `/`,
+`/login`, `/signup`, `/verify`, `/feed`, `/product` and `/settings`. Add
+`--verify-email` with the Resend variables from the Discover README to require
+the emailed code.
+
+For live reloading, keep the server running and start Vite on port 5190. It
+forwards `/api` to the server (`EB_API` overrides the address).
+
+```sh
+cd app && npm run dev
+```
+
+## Screens
+
+| Path | Screen |
+| --- | --- |
+| `/login`, `/signup` | Sign in and create an account |
+| `/verify` | The 6-digit code from the sign-up email, with a resend |
+| `/feed` | Posts from `/api/discover` in the design-system feed. Skip, Mark as replied and Move to Inbox save a decision through `/api/discover/decisions` |
+| `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts arrive with #143 |
+| `/settings` | Account email, password change, light, dark or system theme, sign out |
+
+Signed-out visitors go to sign in, unverified accounts to the code step and
+signed-in visitors from the auth pages to the feed. A lost session anywhere
+returns to sign in. Feed decisions: Inbox shows new and watched posts, Done
+shows skipped (`pass`) and replied (`replied`) ones. Reply drafts stay in this
+browser. AI drafts and match scores are not connected yet: Draft explains that,
+and the match badge stays neutral until the fit check (#145) exists.
+
+## Layout
+
+```text
+src/api.ts         typed client for the Discover server
+src/router.ts      path routes on the History API
+src/session.tsx    session state: loading, signed out, unverified, ready
+src/product.tsx    the account's product, shared by the sidebar and screens
+src/feed-model.ts  /api/discover items to design-system posts
+src/screens/       Auth, Feed, Product, Settings
+e2e.py             browser check against the real server
+```
+
+Components and styles come from `../design-system/src` through the `@ds`
+alias. Build new parts in the design system, not here.
+
+## Checks
+
+```sh
+npm run typecheck
+npm run build
+npm run e2e        # needs the build and Playwright for Python
+```
+
+`npm run e2e` starts the Discover server on a temporary database with a fake
+mailer and a fixed source, then drives Chrome through sign up, the emailed
+code, product setup, the feed, a decision that survives a reload, the theme,
+a password change, sign out and sign in with the new password.
