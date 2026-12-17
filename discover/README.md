@@ -121,6 +121,37 @@ Opening a database created before accounts existed assigns all existing
 products, snapshots and decisions to `owner` in one transaction. Reopening it
 changes nothing.
 
+## Sign-in
+
+`--auth` turns on email and password sign-in; without it the server behaves
+as described above. With `--auth` every `/api/discover` route needs a valid
+session and uses that session's account. Without one it returns 401 and
+changes nothing. The account still never comes from the body, query string
+or headers. Add `--secure-cookies` when the server sits behind HTTPS.
+
+    python -m discover scheduler --auth --secure-cookies
+
+| Route | Request | Success | Errors |
+| --- | --- | --- | --- |
+| `POST /api/auth/signup` | JSON `{email, password}` | 201 `{"email"}`, sets cookie | 400 invalid email or password under 8 characters, 409 email taken |
+| `POST /api/auth/login` | JSON `{email, password}` | 200 `{"email"}`, sets cookie | 401 bad credentials, 429 locked |
+| `POST /api/auth/logout` | none | 204, clears cookie and session | none |
+| `GET /api/auth/me` | none | 200 `{"email"}` | 401 |
+
+The cookie is `eb_session=<token>; HttpOnly; SameSite=Strict; Path=/`, plus
+`Secure` with `--secure-cookies`. Sessions last 7 days. Error bodies are JSON
+`{"error": "..."}`; unknown email and wrong password give the same 401.
+After 5 failed logins for one email within 15 minutes, logins for that email
+return 429 until the window passes.
+
+Emails are stored in lowercase. Each user gets an opaque account name such as
+`u0123456789abcdef`. Passwords are stored as PBKDF2-SHA256 with a random
+16-byte salt and 200,000 iterations; session tokens are stored as SHA-256
+hashes. Users, sessions and failed logins live in the same SQLite file. A new
+user has no products: configure one with `--account <their account name>`,
+which `Auth(db).account(email)` returns. The background refresh covers only
+the process `--account`.
+
 ## Verification
 
 Run offline tests from the repository root:

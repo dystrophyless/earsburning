@@ -5,11 +5,14 @@ import json
 import os
 import re
 from pathlib import Path
+from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 
 from . import feed, lemmy, reddit, stackexchange
+from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 
+COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source()}
 
@@ -19,62 +22,128 @@ def poll(store, product, stop, interval, **options):
         store.refresh(product, **options)
 
 
-def handler(store, product):
+def handler(store, product, auth=None, secure=False):
     class Feed(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-                return self.send_error(403)
-            if self.path != "/api/discover":
-                return self.send_error(404)
-            try:
-                body = json.dumps(store.feed(product)).encode()
-            except KeyError:
-                return self.send_error(404)
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
+        def send_json(self, status, obj=None, cookie=None):
+            body = b"" if obj is None else json.dumps(obj).encode()
+            self.send_response(status)
+            if obj is not None:
+                self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if cookie is not None:
+                attrs = "; HttpOnly; SameSite=Strict; Path=/" + ("; Secure" if secure else "")
+                if cookie:
+                    attrs += f"; Max-Age={SESSION_SECONDS}"
+                else:
+                    attrs += "; Max-Age=0"
+                self.send_header("Set-Cookie", f"{COOKIE}={cookie}{attrs}")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
-        def do_POST(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-                return self.send_error(403)
-            if self.path != "/api/discover/decisions":
-                return self.send_error(404)
+        def read_json(self):
             kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
             if kind != "application/json":
-                return self.send_error(400)
+                return None
             length = (self.headers.get("Content-Length") or "").strip()
             if not (length.isascii() and length.isdigit()) or int(length) > 4096:
-                return self.send_error(400)
+                return None
             raw = self.rfile.read(int(length))
             if len(raw) != int(length):
-                return self.send_error(400)
+                return None
             try:
                 data = json.loads(raw)
             except (ValueError, RecursionError):
-                return self.send_error(400)
-            if not isinstance(data, dict):
+                return None
+            return data if isinstance(data, dict) else None
+
+        def token(self):
+            try:
+                jar = SimpleCookie(self.headers.get("Cookie") or "")
+            except CookieError:
+                return None
+            morsel = jar.get(COOKIE)
+            return morsel.value if morsel else None
+
+        def account_store(self):
+            """Store for this request, or None after sending 401."""
+            if auth is None:
+                return store
+            found = auth.lookup(self.token())
+            if found is None:
+                self.send_json(401, {"error": "Sign in required"})
+                return None
+            return Store(auth.path, account=found[1])
+
+        def do_GET(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if auth is not None and self.path == "/api/auth/me":
+                found = auth.lookup(self.token())
+                if found is None:
+                    return self.send_json(401, {"error": "Sign in required"})
+                return self.send_json(200, {"email": found[0]})
+            if self.path != "/api/discover":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            try:
+                result = scoped.feed(product)
+            except KeyError:
+                return self.send_error(404)
+            self.send_json(200, result)
+
+        def do_POST(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if auth is not None and self.path.startswith("/api/auth/"):
+                return self.auth_post()
+            if self.path != "/api/discover/decisions":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            data = self.read_json()
+            if data is None:
                 return self.send_error(400)
             item, decision = data.get("item"), data.get("decision")
             if not isinstance(item, str) or not isinstance(decision, str):
                 return self.send_error(400)
             try:
-                result = store.decide(product, item, decision)
+                result = scoped.decide(product, item, decision)
             except ValueError:
                 return self.send_error(400)
             except KeyError:
                 return self.send_error(404)
-            body = json.dumps(result).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_json(200, result)
+
+        def auth_post(self):
+            if self.path == "/api/auth/logout":
+                auth.logout(self.token())
+                return self.send_json(204, cookie="")
+            if self.path not in ("/api/auth/signup", "/api/auth/login"):
+                return self.send_error(404)
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Invalid request"})
+            email, password = data.get("email"), data.get("password")
+            if self.path == "/api/auth/signup":
+                try:
+                    email, token = auth.signup(email, password)
+                except ValueError:
+                    return self.send_json(400, {"error": "Invalid email or password"})
+                except KeyError:
+                    return self.send_json(409, {"error": "Email already registered"})
+                return self.send_json(201, {"email": email}, cookie=token)
+            try:
+                result = auth.login(email, password)
+            except Locked:
+                return self.send_json(429, {"error": "Too many attempts, try again later"})
+            if result is None:
+                return self.send_json(401, {"error": "Wrong email or password"})
+            return self.send_json(200, {"email": result[0]}, cookie=result[1])
     return Feed
 
 
@@ -90,6 +159,8 @@ def main():
     parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
                         help="comma-separated Stack Exchange sites")
     parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
+    parser.add_argument("--auth", action="store_true", help="require sign-in; account comes from the session")
+    parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
     if not ACCOUNT_RE.fullmatch(args.account):
         parser.error("Invalid account")
@@ -117,8 +188,10 @@ def main():
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
+    auth = Auth(args.db) if args.auth else None
     stop = Event()
-    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(store, args.product)) as server:
+    app = handler(store, args.product, auth=auth, secure=args.secure_cookies)
+    with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
         print(f"http://127.0.0.1:{server.server_port}/api/discover", flush=True)
