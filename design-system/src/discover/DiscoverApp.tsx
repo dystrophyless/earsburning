@@ -4,7 +4,7 @@ import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
 import { ChoiceMenu } from "../ui/ChoiceMenu";
-import { defaults, FeedPreferences, matches, readPreferences, type Preferences } from "./FeedPreferences";
+import { defaults, DEFAULT_MINIMUM, FeedPreferences, matches, readPreferences, type Preferences } from "./FeedPreferences";
 import { day } from "./PostMetrics";
 import { CoverageNotice } from "./parts";
 import { applyTheme, readTheme } from "../theme";
@@ -69,7 +69,11 @@ function Discover() {
   const preferenceKey = `discover-preferences:${route.ns}:${product.id}`;
   const preferences = useMemo(() => saved[preferenceKey] ?? readPreferences(route.ns, product.id),
     [saved, preferenceKey, route.ns, product.id]);
-  const filtered = preferences.minimum > 0 || preferences.sources.length !== defaults.sources.length;
+  const allSources = preferences.sources.length === defaults.sources.length;
+  /** Any narrowing of the inbox, used to explain an empty feed. */
+  const filtered = preferences.minimum > 0 || !allSources;
+  /** Preferences that differ from the default 70% and all sources, marked on the button. */
+  const customized = preferences.minimum !== DEFAULT_MINIMUM || !allSources;
   const pool = inView(route.view).filter(c => route.view !== "new" || matches(c, preferences));
   const groups = {
     all: pool,
@@ -207,7 +211,7 @@ function Discover() {
                   { id: "responses", label: "Most discussed" },
                 ]} />
                 <Button variant="ghost" onClick={() => setEditingPreferences(true)}>
-                  Feed preferences{filtered && <Icon name="check" />}
+                  Feed preferences{customized && <Icon name="check" />}
                 </Button>
               </div>
               {editingPreferences && <FeedPreferences key={preferenceKey} product={product} inbox={inView("new")}

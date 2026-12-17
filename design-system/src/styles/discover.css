@@ -75,7 +75,23 @@
 .project-settings header, .score-row { display: flex; align-items: center; gap: var(--space-md); }
 .project-settings header { justify-content: space-between; }
 .project-settings .tooltip-bottom { left: auto; right: 0; transform: none; }
-.project-settings fieldset { min-width: 0; border: none; margin: 0; padding: 0; }
+.project-settings fieldset { position: relative; min-width: 0; border: none; margin: 0; padding: 0; }
+.project-settings .source-set > legend { float: left; margin: 0; line-height: var(--target-min); }
+.select-all {
+  float: right; min-height: var(--target-min); padding: 0 var(--space-xs); border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--ink); font-size: var(--type-meta-size); font-weight: 500;
+  text-decoration: underline; text-decoration-color: var(--text-muted); text-underline-offset: 3px;
+}
+.source-set > .source-options { clear: both; }
+.select-all:hover:not([aria-disabled="true"]) { text-decoration-color: var(--ink); }
+.select-all[aria-disabled="true"] { color: var(--text-muted); text-decoration: none; cursor: default; }
+.score-result {
+  display: flex; align-items: center; gap: var(--space-md);
+  min-height: 40px; margin-top: var(--space-sm);
+}
+.score-result .settings-preview { flex: 1 1 auto; order: 0; flex-basis: auto; }
+.score-result .metric { min-width: 148px; }
+.match-any { color: var(--text); background: var(--subtle); }
 .project-settings legend { padding: 0; margin-bottom: var(--space-sm); font-weight: 500; }
 .source-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-sm); }
 .source-options label, .score-field {

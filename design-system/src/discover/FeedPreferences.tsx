@@ -8,7 +8,9 @@ import { matchBand } from "./PostMetrics";
 type Source = Conversation["platform"];
 const sources: Source[] = ["Reddit", "Hacker News", "Threads", "Bluesky", "X"];
 export interface Preferences { minimum: number; sources: Source[] }
-export const defaults: Preferences = { minimum: 0, sources };
+/** A new project starts at 70% (Good match); an explicit Any (0%) is kept once saved. */
+export const DEFAULT_MINIMUM = 70;
+export const defaults: Preferences = { minimum: DEFAULT_MINIMUM, sources };
 
 export function readPreferences(ns: string, id: string): Preferences {
   try {
@@ -16,7 +18,7 @@ export function readPreferences(ns: string, id: string): Preferences {
     const saved = stored ? JSON.parse(stored) : { minimum: JSON.parse(localStorage.getItem("discover-minimum:" + ns) ?? "{}")[id] };
     const selected = sources.filter(source => saved.sources?.includes(source));
     return {
-      minimum: Number.isInteger(saved.minimum) && saved.minimum >= 0 && saved.minimum <= 100 ? saved.minimum : 0,
+      minimum: Number.isInteger(saved.minimum) && saved.minimum >= 0 && saved.minimum <= 100 ? saved.minimum : DEFAULT_MINIMUM,
       sources: selected.length ? selected : sources,
     };
   } catch { return defaults; }
@@ -51,14 +53,18 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
           <div><h2 id="settings-title" className="t-h3">Feed preferences</h2><p className="t-meta">{product.name}</p></div>
           <IconButton icon="close" label="Close preferences" tooltipPlacement="bottom" onClick={() => dialog.current?.close()} />
         </header>
-        <fieldset>
+        <fieldset className="source-set">
           <legend>Sources</legend>
+          {/* A bulk action, separate from the sources: it adds the missing ones and never clears a choice. */}
+          <button type="button" className="select-all" aria-disabled={all}
+            onClick={() => { if (!all) setSelected(sources); }}>
+            {all ? "All selected" : "Select all"}
+          </button>
           <div className="source-options">
-            <label><input type="checkbox" checked={all} onChange={() => setSelected(all ? [] : sources)} />All sources</label>
             {sources.map(source => (
               <label key={source}>
                 <input type="checkbox" checked={selected.includes(source)} onChange={e =>
-                  setSelected(e.target.checked ? [...selected, source] : selected.filter(s => s !== source))} />
+                  setSelected(e.target.checked ? sources.filter(s => s === source || selected.includes(s)) : selected.filter(s => s !== source))} />
                 <PlatformLogo platform={source} />{source}
               </label>
             ))}
@@ -78,16 +84,20 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
                   onClick={() => setScore(String(n))}>{n ? n + "%" : "Any"}</button>
               ))}
             </div>
-            {valid && minimum > 0 && <span className={`metric match match-${band}`}><Gauge size={16} aria-hidden="true" />{label}</span>}
-            {valid && minimum === 0 && <span className="t-meta">Any match</span>}
-            <div className="settings-preview" role="status">
+          </div>
+          {/* One fixed-height line: switching Any, 50%, 70%… swaps its contents without moving the dialog. */}
+          <div className="score-result">
+            {valid
+              ? <span className={`metric match match-${minimum > 0 ? band : "any"}`}><Gauge size={16} aria-hidden="true" />{minimum > 0 ? label : "Any match"}</span>
+              : <span className="metric match match-any" aria-hidden="true">—</span>}
+            <span className="settings-preview" role="status">
               {!valid ? "Enter a whole number from 0 to 100." : !selected.length ? "Choose at least one source." :
                 <><strong>{count} of {inbox.length}</strong> posts match</>}
-            </div>
+            </span>
           </div>
         </fieldset>
         <div className="settings-actions">
-          <Button variant="ghost" onClick={() => { setScore("0"); setSelected(sources); }}>Reset</Button>
+          <Button variant="ghost" onClick={() => { setScore(String(DEFAULT_MINIMUM)); setSelected(sources); }}>Reset</Button>
           <Button variant="ghost" onClick={() => dialog.current?.close()}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!valid || !selected.length}>Save changes</Button>
         </div>
