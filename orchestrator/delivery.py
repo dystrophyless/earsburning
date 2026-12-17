@@ -188,6 +188,14 @@ class Delivery:
     def snapshot(self) -> str:
         return self._digest(self._changes())
 
+    def files(self) -> dict:
+        """Changed files and their content hashes, to check which task touched what."""
+        return {name: hashlib.sha256(data).hexdigest() if data is not None else None
+                for name, data in self._changes().items()}
+
+    def tree_path(self) -> Path:
+        return self.tree
+
     def _preview(self, sha):
         url = os.environ.get("EB_DEV_URL", "")
         if not url or not re.fullmatch(r"https://dev\.[a-z0-9.-]+/?", url):

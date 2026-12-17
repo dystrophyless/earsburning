@@ -9,10 +9,11 @@ import runpy
 import sqlite3
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import bb
+from . import bb, tasks
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,79 @@ def validate(result):
         raise ValueError("Malformed response")
 
 
+def verify_bb(state, stage, result):
+    """The dispatcher may use only the pinned primary or the pinned fallback, once per thread."""
+    actual = result.get("execution", {})
+    thread = actual.get("thread", "")
+    chosen = actual.get("route")
+    expected = (dict(bb.candidates(state["roles"][stage])[("primary", "fallback").index(chosen)],
+                     thread=thread, route=chosen) if chosen in ("primary", "fallback") else None)
+    if (not re.fullmatch(r"thr_[a-zA-Z0-9_-]+", thread)
+            or thread in state["threads"] or actual != expected
+            or not result.get("estimated")):
+        raise RuntimeError("Unverified bb role")
+    state["threads"].append(thread)
+    return actual
+
+
+def wave(state, delivery, agent, issue, budget, tokens, usd):
+    """Run the next independent tasks in parallel. Each changes only the files it owns."""
+    batch = tasks.ready(state["tasks"], state["task_status"])
+    if not batch:
+        return "escalate", "No runnable task"
+    before = delivery.files()
+    share_tokens, share_usd = tokens // len(batch), usd / len(batch)
+    if share_tokens <= 0 or share_usd < 0.0001:
+        return "budget_exhausted", "No remaining allowance for the next wave"
+    spec = {"pm": state["outputs"]["pm"]}
+    if "qa" in state["outputs"]:
+        spec["qa"] = state["outputs"]["qa"]
+
+    def one(task):
+        context = dict(issue=issue, outputs=spec, task=task, attempt=state["retries"] + 1, checks=[])
+        return agent("dev", context, share_usd, share_tokens, budget.seconds)
+
+    with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+        futures = [pool.submit(one, task) for task in batch]
+    results, errors = [], []
+    for future in futures:
+        try:
+            results.append(future.result())
+        except Exception as exc:  # collect every outcome before deciding
+            errors.append(exc)
+    state["pending"]["tasks"] = [task["id"] for task in batch]
+    executions = []
+    for result in results:
+        validate(result)
+        state["tokens"] += result["tokens"]
+        state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
+        if state["mode"] == "bb":
+            executions.append(verify_bb(state, "dev", result))
+    if state["mode"] == "bb":
+        state["pending"].update(execution=executions, estimated=True)
+    if errors:
+        error = errors[0]
+        error.known_tokens = sum(getattr(e, "known_tokens", 0) for e in errors)
+        raise error
+    if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
+        return "budget_exhausted", "Provider exceeded allowance, output discarded"
+    if any(result.get("fatal") for result in results):
+        raise RuntimeError("Agent invocation failed")
+    stray = tasks.outside(batch, before, delivery.files())
+    if stray:
+        return "escalate", "A task changed files it does not own"
+    notes = state["outputs"].setdefault("dev", "")
+    for task, result in zip(batch, results):
+        if result["verdict"] != "pass":
+            return "escalate", f"Task {task['id']} did not pass"
+        state["task_status"][task["id"]] = "done"
+        notes += f"\n### {task['id']}\n" + SECRET.sub("[redacted]", result["summary"])[:4000]
+    state["outputs"]["dev"] = notes[-12000:]
+    if any(value == "pending" for value in state["task_status"].values()):
+        return "dev", f"Wave {', '.join(t['id'] for t in batch)} done"
+    return "qa", "All tasks done"
+
+
 def step(state, delivery, agent, checks, issue, budget):
     stage = state["stage"]
     if state["mode"] == "bb":
@@ -141,6 +215,8 @@ def step(state, delivery, agent, checks, issue, budget):
     if tokens <= 0 or usd < 0.0001:
         return "budget_exhausted", "No remaining allowance"
 
+    if stage == "dev":
+        return wave(state, delivery, agent, issue, budget, tokens, usd)
     context = dict(issue=issue, outputs=state["outputs"].copy(),
                    attempt=state["retries"] + 1, checks=[])
     if stage == "qa":
@@ -158,20 +234,9 @@ def step(state, delivery, agent, checks, issue, budget):
     state["tokens"] += result["tokens"]
     state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
     if state["mode"] == "bb":
-        actual = result.get("execution", {})
-        thread = actual.get("thread", "")
-        chosen = actual.get("route")
-        # The dispatcher may use only the pinned primary or the pinned fallback.
-        expected = (dict(bb.candidates(state["roles"][stage])[("primary", "fallback").index(chosen)],
-                         thread=thread, route=chosen) if chosen in ("primary", "fallback") else None)
-        if (not re.fullmatch(r"thr_[a-zA-Z0-9_-]+", thread)
-                or thread in state["threads"] or actual != expected
-                or not result.get("estimated")):
-            raise RuntimeError("Unverified bb role")
-        state["pending"]["execution"] = actual
+        state["pending"]["execution"] = verify_bb(state, stage, result)
         state["pending"]["estimated"] = True
         state["pending"]["provider_model"] = result.get("provider_model")
-        state["threads"].append(thread)
         if readonly and before != delivery.snapshot():
             return "escalate", "Read-only role changed the workspace"
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
@@ -198,6 +263,17 @@ def step(state, delivery, agent, checks, issue, budget):
         if any(c.strip() not in plan["criteria"] for c in original):
             return "clarify", "PM omitted an original criterion"
         state["plan"] = plan
+    if verdict == "pass" and stage == "eng_review":
+        try:
+            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path())
+        except ValueError as exc:
+            if state["retries"] >= budget.retries:
+                return "escalate", "Invalid task plan"
+            state["retries"] += 1
+            state["outputs"]["eng_review"] = "Your task plan was rejected: " + str(exc)[:500]
+            return "eng_review", "Invalid task plan"
+        state["task_status"] = {task["id"]: "pending" for task in state["tasks"]}
+        state["outputs"].pop("dev", None)
     if verdict == "pass" and stage == "qa":
         report = {"issue": issue["number"], "sha": state["digest"],
                   "checks": json.loads(result["summary"]), "tests": state["checks"]}
@@ -218,7 +294,11 @@ def step(state, delivery, agent, checks, issue, budget):
         if state["retries"] >= budget.retries:
             return "escalate", "Retry limit reached"
         state["retries"] += 1
-        return ("dev" if stage == "qa" else "pm"), f"{stage} failed"
+        if stage == "qa":
+            again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
+                                 result["summary"], state["retries"])
+            return "dev", "QA failed: " + ", ".join(again)
+        return "pm", f"{stage} failed"
     return "escalate", f"{stage} did not pass"
 
 

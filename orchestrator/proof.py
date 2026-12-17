@@ -22,6 +22,12 @@ class Fixture:
     def snapshot(self):
         return hashlib.sha256(self.path.read_bytes()).hexdigest()
 
+    def files(self):
+        return {self.path.name: self.snapshot()} if self.path.exists() else {}
+
+    def tree_path(self):
+        return self.path.parent
+
     def checks(self):
         check = "from decision import reopen\nassert not reopen(2,2)\nassert reopen(2,3)"
         # Only execute the fixed fixture below. Never load live agent changes here.
@@ -34,6 +40,10 @@ class Fixture:
         if stage == "pm":
             summary = (f"## Goal\nSurface changes once\n## Acceptance criteria\n- [ ] {self.criterion}"
                        "\n## Out of scope\nIngestion\n## Constraints\nNo external calls")
+        if stage == "eng_review":
+            task = dict(id="decision", goal="Compare revisions strictly", files=[self.path.name],
+                        depends=[], criteria=[1], tests=["repeated revision does not reopen"])
+            summary = "Plan: change decision.py\n```json tasks\n" + json.dumps([task]) + "\n```"
         if stage == "dev":
             operator = ">" if "qa" in context["outputs"] else ">="
             self.path.write_text(f"def reopen(old, new): return new {operator} old\n", encoding="utf8")
