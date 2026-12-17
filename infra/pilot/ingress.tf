@@ -73,10 +73,10 @@ resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.pilot.arn
   port              = 80
   protocol          = "HTTP"
+  # Keep the requested host so app, api and obs upgrade in place; www then redirects to the apex.
   default_action {
     type = "redirect"
     redirect {
-      host        = local.domain
       port        = "443"
       protocol    = "HTTPS"
       status_code = "HTTP_301"
@@ -122,6 +122,8 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-2021-06"
   certificate_arn   = aws_acm_certificate_validation.pilot[0].certificate_arn
+  # HSTS on every host, including ALB redirects and fixed responses (#194).
+  routing_http_response_strict_transport_security_header_value = "max-age=31536000"
   default_action {
     type = "fixed-response"
     fixed_response {
