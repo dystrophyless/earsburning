@@ -14,7 +14,7 @@ Merged on main: PR #44 phone Intake, #59 PRD V1, #60 SDD and handoff, #63 opt-in
 
 | Work | Last observed | Next action |
 | --- | --- | --- |
-| V1 | [PRD](specs/PRD.md) is on main. Product demand remains unproven. | Review scope against pilot and interview evidence. Keep outreach results anonymous. |
+| V1 | [PRD](specs/PRD.md) revised in #97: a feed of requests with a fit check per post, all sources in the code enabled. Product demand remains unproven. | Review scope against pilot and interview evidence. Keep outreach results anonymous. |
 | Design | [#56](https://github.com/dystrophyless/earsburning/issues/56) in progress in a separate thread. | Record owner approval per feature before UI implementation. |
 | DEV | No permanent DEV. The #62 preview was verified, then removed. See the [DEV contract](agents/DEV_CONTRACT.md). | Platform owner builds a scoped deployment workflow for environment `dev` and the exact PR SHA. |
 | Pilot | [#35](https://github.com/dystrophyless/earsburning/issues/35) and [#36](https://github.com/dystrophyless/earsburning/issues/36) open. Domain is earsburning.app, agreed with the instructor. | Close from [pilot evidence](infra/pilot.md) after review. |

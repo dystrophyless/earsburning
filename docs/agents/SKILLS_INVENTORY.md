@@ -1,4 +1,4 @@
-# EarsBurning skill inventory
+# earsburning skill inventory
 
 Count each framework once, regardless of entry points. A distinct MCP integration is eligible once. Keep setup checks separate from evidence that a tool improved a deliverable. There is no numerical target. Select only the tool needed for the current task.
 

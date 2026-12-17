@@ -6,7 +6,7 @@
 
 ## 1. Change order, hold the requests fixed
 
-Use all 22 canonical Reddit requests for each service. Sort the existing [walkthrough](walkthrough.csv) decisions before looking up the corresponding [reference](../publishing-alerts/screen.csv) in the calculation. The investigator already knew both files. They share summaries and product rules. This is a retrospective consistency test with no independent labels. No new model call or search ran. In particular, the fit sort is available to someone using a prompt and a sheet. There is no deployed EarsBurning ranker here.
+Use all 22 canonical Reddit requests for each service. Sort the existing [walkthrough](walkthrough.csv) decisions before looking up the corresponding [reference](../publishing-alerts/screen.csv) in the calculation. The investigator already knew both files. They share summaries and product rules. This is a retrospective consistency test with no independent labels. No new model call or search ran. In particular, the fit sort is available to someone using a prompt and a sheet. There is no deployed earsburning ranker here.
 
 Count reference `review` cards in the first 3, 5 and 10 slots. A `check` is unresolved, not a known bad lead. Use newest UTC date first and larger case number first within a date. Paid first promotes `paid_ok` and then fills from the rest. Simple excludes free-only and advice requests. Fit orders walkthrough reviews, checks and skips. All preserve date order within groups. No draft informs the ranking.
 

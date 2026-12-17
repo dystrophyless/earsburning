@@ -1,33 +1,83 @@
-# EarsBurning V1 · Discover
+# earsburning V1 · Discover
 
-17 December 2026 · [Issue #58](https://github.com/dystrophyless/earsburning/issues/58) · Product proposal for review
+18 December 2026 · [Issue #97](https://github.com/dystrophyless/earsburning/issues/97) revises the [Issue #58](https://github.com/dystrophyless/earsburning/issues/58) proposal
 
-**Help a founder decide whether to answer a request while the buyer is still choosing.**
-One founder reviews one product's queue. Each conversation shows what the buyer
-requires, what the product can prove and what changed since the last decision.
-The founder can pass, wait for evidence or prepare a personal reply.
+**A feed of public posts where people ask for a product like yours, with a fit check on every post.**
+A founder signs up, describes one product and its search phrases, and gets
+one feed from several public sources. Each card says whether the product
+fits the request, does not fit or cannot be judged yet, and why. The founder
+opens the original post and decides: pass, watch or reply personally.
 
-The submission cutoff is 17 December 2026 at 23:59 UTC+05. The owner confirmed
-with the instructor that **earsburning.app** qualifies. This supersedes the
-older .kz requirement in the [pilot notes](../infra/pilot.md). The deadline
-does not imply that the service is available or that a longitudinal test has run.
+The owner set this scope on 18 December 2026. It replaces the earlier
+decision-assistant proposal, which also reopened watched threads after a
+change, prepared reply drafts and tracked reply outcomes. Those parts are
+deferred, not rejected. The domain is **earsburning.app**, agreed with the
+instructor. The deadline does not imply that the service is available or
+that a longitudinal test has run.
 
 ## Why this workflow
 
 The first user already searches for requests and answers personally. Their
 alternative is ordinary search, a saved prompt and a spreadsheet. The bet is
-that remembering prior decisions and checking new facts saves review time or
-reveals useful opportunities they would otherwise miss.
+that one feed across sources plus a visible fit check saves review time or
+reveals useful requests they would otherwise miss.
 
 | Evidence | Consequence for V1 |
 | --- | --- |
-| [CusDev](../product/cusdev-synthesis.md) and [interview log](../product/cusdev-log.md) · 12/15 core operators recalled a request, 9/12 replied personally and 2/9 attributed a sale of their own software to a manual reply. All 15 reported zero current dedicated search spend. | Start with active responders. Measure the outcome of a specific reply separately from interest in EarsBurning. Neither sale validates our service. |
+| [CusDev](../product/cusdev-synthesis.md) and [interview log](../product/cusdev-log.md) · 12/15 core operators recalled a request, 9/12 replied personally and 2/9 attributed a sale of their own software to a manual reply. All 15 reported zero current dedicated search spend. | Start with active responders. The founder writes and sends replies personally. Neither sale validates our service. |
 | [Research synthesis](../product/research-synthesis.md) and [search comparison](../product/discover/README.md) · ordinary Ask HN search found eight eligible pairs in two threads versus one pair in one thread for Discover. | Keep ordinary search as a control. Count distinct threads per product. No claim of better ranking or dependable volume. |
-| [Prompt test](../product/kill-the-prompt/README.md) · a supplied-facts prompt can reproduce many static decisions. A person can maintain the history manually. | Test the incremental value of revisiting a changed conversation. A convincing draft alone cannot pass the test. |
-| [CEO decisions D2, D5–D11](../product/ceo-review.md) and [engineering review E5](../product/eng-review.md) | Stage Discover first. Monitor and Showcase retain separate demand tests. Source selection and publication rights remain open. |
+| [Prompt test](../product/kill-the-prompt/README.md) · a supplied-facts prompt can reproduce many static decisions. | The fit check must show its basis per requirement. A confident label without evidence cannot pass. |
+| [CEO decisions D2, D5–D11](../product/ceo-review.md) and [engineering review E5](../product/eng-review.md) | Stage Discover first. Monitor and Showcase keep separate demand tests. |
 
 These are small, selected samples and self-reports. Frequency, incremental
 sales, willingness to pay and the cost of reliable coverage remain unknown.
+
+## What V1 includes
+
+| ID | Behavior | Acceptance case | State on 18 Dec 2026 |
+| --- | --- | --- | --- |
+| V1-1 Account and product | Sign up with email, password and a one-time email code. Save one product per account with a name, up to ten search phrases and dated product facts: audience, task, supported and unsupported capabilities, limits, each with a source. | A second account cannot read or edit the product, facts, feed or decisions. A capability without a saved fact stays unknown. | Sign-up, email code, product and phrases work in the page. Facts are stored per product (`discover.facts`) but have no page form yet. |
+| V1-2 Feed | Search every enabled source for the phrases and show one feed. Each card shows title as plain text, source, community, posted time, matched phrases and a link to the original. Refresh in the background every 15 minutes. | The same thread found by two phrases yields one card. Newest posts come first. | Implemented for Hacker News, Stack Exchange, Lemmy, Reddit, Threads and X. Threads and X need operator tokens; Reddit may refuse anonymous requests. |
+| V1-3 Request or not | Label each card as a request, promotion, support question, completed choice or uncertain. Keep non-requests out of the main list with a visible reason. | A thank-you naming the brand is never a request. A resolved request shows the reason. | Keyword labels for request, promotion and uncertain exist. Remaining labels and reasons: [#100](https://github.com/dystrophyless/earsburning/issues/100). |
+| V1-4 Fit check | For each request, list what the buyer requires and compare each item with the saved facts: fits, does not fit or unknown. Show an overall label Fits, Partial or No fit, with the fact and source behind each verdict. Any known mismatch means No fit. Missing evidence means unknown, never fits. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves it unknown. A paid-only integration shows No fit. No percentage score. | Not built: [#101](https://github.com/dystrophyless/earsburning/issues/101). |
+| V1-5 Decisions | Save pass, watch or ready per card and keep them across refreshes and reloads. | Reload preserves the decision. Another account cannot see it. | Done. |
+| V1-6 Honest source state | Distinguish waiting, empty, stale, unavailable and removed sources. A failed refresh keeps the last result, shows its time and never reads as "no new posts". Removed posts disappear. | A failed refresh after a success shows stale results with the last success time and keeps decisions. | Stale and unavailable states exist in the feed. Remaining: [#103](https://github.com/dystrophyless/earsburning/issues/103). |
+
+**End-to-end demonstration** ([#107](https://github.com/dystrophyless/earsburning/issues/107), expectations to be updated to this scope).
+Sign up and confirm the email code. Save the scheduler product with its
+facts and phrases. The feed shows one card per thread from at least two
+sources. The LinkedIn request from V1-4 shows its fit verdicts with sources.
+Mark it watch, reload and see the decision kept. Repeat with a failed refresh
+to exercise V1-6. Label simulated inputs. Zero posts are sent by earsburning.
+
+## Sources
+
+All sources in the code are enabled in V1. Each one is opt-in per server
+through `--sources`; HN is the default.
+
+| Source | How V1 reads it | Open risk |
+| --- | --- | --- |
+| Hacker News | Public Algolia search of Ask HN. | [Recurrence check](../product/hn/README.md) failed for 30/30 products. Volume is not dependable. |
+| Stack Exchange | Public API, Software Recommendations by default. | Attribution rules apply to displayed content. |
+| Lemmy | Public API of one instance. | Small volume. |
+| Reddit | Public search listing and page parser; an optional server monitor. | Research found 136 distinct requests, but commercial access, price, display, processing and deletion rules are unresolved. Reddit may refuse anonymous automated access. |
+| Threads, X | Official keyword search with operator tokens. | Threads needs app approval. X reads are paid per request. |
+
+Before treating any source as a paid commitment, document allowed operations,
+removal rules, quota and cost, as set out in the
+[access study](../product/source-access/README.md) and
+[reply review](../product/source-access/replies.md).
+No scraping behind sign-in, private group import or posting from earsburning.
+
+## Deferred after V1
+
+| Deferred | Why | Backlog |
+| --- | --- | --- |
+| Reopen a watched thread once after a material change | Adds value only after the feed and fit check prove useful. | [#102](https://github.com/dystrophyless/earsburning/issues/102) |
+| Reply drafts in the app, AI-generated replies and a Post reply action | The founder replies personally on the platform. Generation and posting need rights and cost checks. | [#105](https://github.com/dystrophyless/earsburning/issues/105) |
+| Reply outcome tracking (reply, signup, payment) | Measured manually in the pilot first. | [#106](https://github.com/dystrophyless/earsburning/issues/106) |
+| Per-user source grants and revocation | V1 uses operator credentials only. Needed before users connect their own accounts. | [#104](https://github.com/dystrophyless/earsburning/issues/104) |
+| Monitor, Showcase, team access, multi-product reporting, billing, email or chat alerts | Separate demand tests (D11). | none |
 
 ## What the public experiments measure
 
@@ -45,61 +95,10 @@ delivery of useful conversations or repeat use.
 
 | Landing promise | V1 interpretation |
 | --- | --- |
-| Find people asking for what you sell | Review eligible requests from declared inputs. Show where each came from. No all-network search guarantee. |
-| See why it fits and prepare a reply | Check requirements against evidence. The pilot's copy interaction illustrates a draft. The intended in-app posting action depends on separate approval. |
-| Know when to return | Surface a material change in the saved queue after a successful update. Reposts stay quiet. No guaranteed latency, email, Telegram, Slack, Discord or webhooks. |
-| One inbox, competitor tracking, testimonials, team access and plan limits | Offer hypotheses. V1 excludes standalone brand alerts, quote collection and embeds, assignments, multi-product reporting, billing and paid quotas. |
-
-## Inputs and release boundary
-
-**Proposed first test.** Use a founder-supplied public reference plus their
-own authorized summary and dated product facts. The founder supplies updates
-manually. Record direct discovery separately from a forwarded lead. A link
-alone grants no permission to fetch, reproduce or send content to a model.
-Use fixtures for demonstrations if rights are unclear. This path can test
-review and persistence only. It cannot prove automated discovery or freshness.
-
-The [access study](../product/source-access/README.md) and
-[reply review](../product/source-access/replies.md) establish these limits.
-
-| Candidate | Decision before enabling it |
-| --- | --- |
-| Reddit | Research found 136 distinct requests. Commercial access, price, display, processing, deletion and reply permissions are unresolved. Keep ingestion and posting off. |
-| Hacker News | Searchable for research. [The recurrence check](../product/hn/README.md) failed for 30/30 products. No dependable feed or integrated posting assumed. |
-| Threads, Bluesky, X | Planned coverage only. Verify each platform separately. Threads needs approvals. X self-serve replies cannot address the studied unsolicited case. The X add-on price establishes no yield. |
-| Stack Exchange or an opt-in read-only GitHub App | E5 alternatives. Verify attribution, permissions and relevant volume first. Read access cannot authorize publication. |
-
-Before a live connector, document allowed operations, user grants, removal
-rules, quota and cost. Demonstrate a permitted read, update, revocation and
-deletion end to end. Enable writing only after a separate account-bound test.
-No scraping fallback, private group import or background posting.
-
-## Functional requirements and acceptance
-
-Each row is a release test for the proposed slice unless explicitly gated.
-The interview codes refer to the anonymized log above.
-
-| ID and basis | Required behavior | Acceptance case |
-| --- | --- | --- |
-| FR1 · C7V, J3N | Save audience, task, supported capabilities, limits and dated evidence per product. | A founder saves a scheduler with a free quota of ten. Reload preserves the quota and source. An undocumented network stays unknown. A second account cannot read or edit the record. |
-| FR2 · S5J, V6C, G9U | Keep one record per product and canonical thread with provenance, last check and decision history. Distinguish an open request from promotion, support and a completed choice. | Importing the same thread through two phrases yields one card. A thank-you naming the brand receives a mention label only. A resolved request records the exclusion reason and offers no draft. |
-| FR3 · C7V, M5F, D7G | Show a status line above the permitted context with each must-have, evidence, unknowns and changes. A known mismatch means pass. Missing evidence means hold. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves the card on hold. A paid-only integration yields a visible mismatch. Neither allows a promotional suggestion. |
-| FR4 · S5J, D9, prompt replay | Save pass, watch or ready decisions. Re-evaluate on a new authorized observation or changed product fact. | A watched thread gains verified free LinkedIn support while the choice remains open. Reopen the same card once with the reason and prior decision. Replaying the update adds no alert. A later closed choice invalidates ready status. |
-| FR5 · M5F, D7 | Let the founder write and edit a reply. Generate only on request with permitted evidence and approved processing. Preserve existing text unless replacement is confirmed. | With generation disabled or unavailable, manual editing works. With generation enabled, every product claim has support. A changed requirement blocks use of the stale suggestion. No draft, copy or edit publishes anything. |
-| FR6 · F7X, N7G, P3N | Retain a source reference and the furthest supported outcome with its basis. Separate prepared, reported reply, verified reply, signup and payment. | Opening the original leaves the reply unknown. A linked signup records only signup. A traffic spike cannot establish a sale. A second observation of that signup adds no conversion. |
-| FR7 · S5J, access review | Distinguish empty, stale, unavailable and removed sources. Respect withdrawal. | A failed refresh shows last success and uncertainty, blocks action and preserves prior decisions. A successful empty check says no new matches. Revocation stops reads and removes restricted content and derived drafts under the agreed deletion policy. |
-
-**Gated target for FR5.** D7 calls for a separate **Post reply** action.
-Keep it unavailable until the source permits it. Then show the destination,
-account and current text, recheck the thread and require an explicit click.
-Only a confirmed platform receipt establishes success. On timeout show unknown
-and reconcile before another attempt. Never retry an uncertain publication.
-
-**End-to-end demonstration.** Save the scheduler request from FR3, watch it,
-reload, add the verified fact from FR4 and inspect the change. Prepare a
-reply, then replay the same update and close the choice. Expect one thread,
-one material change notification, no actionable stale draft and zero sends.
-Label simulated inputs. Repeat with a failed refresh to exercise FR7.
+| Find people asking for what you sell | One feed of requests from the enabled sources. No all-network guarantee. |
+| See why it fits and prepare a reply | The fit check shows why it fits. The founder writes the reply on the platform; in-app drafts are deferred. |
+| Know when to return | Deferred. V1 refreshes every 15 minutes and shows new posts; it does not reopen watched threads. |
+| One inbox, competitor tracking, testimonials, team access and plan limits | Hypotheses outside V1. |
 
 ## Measurement and decisions
 
@@ -150,7 +149,7 @@ positioning and price. D11 leaves the other modules' tests independent.
 
 ## Decisions still needed
 
-- **Owner and engineering** choose the E5 source, approve the manual test boundary and define retention, deletion deadlines and acceptable refresh delay.
+- **Owner and engineering** choose how the fit check reads requirements (rules or a model), what post text may be sent to a model and the monthly cost ceiling for paid sources such as X.
+- **Owner and engineering** define retention and deletion for stored posts and an acceptable refresh delay per source.
 - **Owner and product** freeze the comparison, recruitment window, price after failure and revision time limit before inviting anyone.
-- **Engineering and product** verify rights and cost for generation and posting separately. Until then use manual text and keep external actions disabled.
-- **Product** decide which pilot promises to retain after measuring coverage. Test Monitor with its own audience and Showcase with destination-specific consent and withdrawal before expanding scope.
+- **Product** decide which pilot promises to keep after measuring coverage. Test Monitor with its own audience and Showcase with destination-specific consent and withdrawal before expanding scope.

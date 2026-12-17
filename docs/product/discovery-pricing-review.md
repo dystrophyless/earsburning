@@ -1,4 +1,4 @@
-# EarsBurning · Independent product and pricing review
+# earsburning · Independent product and pricing review
 
 13 December 2026 · [Issue #9](https://github.com/dystrophyless/earsburning/issues/9) · Pre-product
 

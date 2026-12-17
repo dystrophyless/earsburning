@@ -544,7 +544,7 @@ class BbAgent:
         dispatch = "Dispatch " + secrets.token_hex(16)
         prompt = "\n".join([
             dispatch,
-            "Managed EarsBurning role. Do not delegate or change Git, GitHub or external state.",
+            "Managed earsburning role. Do not delegate or change Git, GitHub or external state.",
             "Use only project files. No shell. Do not introduce yourself or send progress.",
             ROLE_PROMPTS[stage], _COMMON_RULES, build_prompt(stage, context),
             'Your complete final reply must be a JSON object with only "verdict" and "summary".',
@@ -558,7 +558,7 @@ class BbAgent:
                            "--parent-self", "--parent-notifications", "off",
                            "--provider", spec["provider"], "--model", spec["model"],
                            "--reasoning-level", spec["reasoning"], "--service-tier", "default",
-                           "--permission-mode", "accept-edits", "--title", f"EarsBurning {stage}",
+                           "--permission-mode", "accept-edits", "--title", f"earsburning {stage}",
                            "--prompt-file", "-", prompt=prompt, timeout=min(left, 45))
         child = launch["id"]
         require(re.fullmatch(r"thr_[a-zA-Z0-9_-]+", child) and child not in self.seen

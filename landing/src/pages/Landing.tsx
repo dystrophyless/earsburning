@@ -124,7 +124,7 @@ export function Landing({ participant }: { participant?: string }) {
 
         <section className="section research" aria-labelledby="research-title">
           <div>
-            <h2 id="research-title">Why we started EarsBurning</h2>
+            <h2 id="research-title">Why we started earsburning</h2>
             <p>Search for “social media scheduler” and you’ll find people with very different needs. One wants to schedule posts from a dashboard. Another wants to keep posting on TikTok and have each video appear elsewhere automatically.</p>
             <p>We compared 22 public requests with two publishing tools. Only <strong>one request</strong> made both shortlists. That’s why Discover starts with what your product actually does.</p>
             <a className="text-link" href={LINKS.study}>See how we reviewed the 22 requests <span aria-hidden="true">↗</span></a>
@@ -217,8 +217,8 @@ export function Landing({ participant }: { participant?: string }) {
               <p>You write the reply, optionally starting from a draft you ask for. In the planned product you would publish it under your own account by pressing Post reply. This demo sends nothing, and live posting isn’t available.</p>
             </details>
             <details>
-              <summary>Does EarsBurning vote, send messages or post on its own?</summary>
-              <p>No. EarsBurning never votes, sends private messages, or posts without your approval.</p>
+              <summary>Does earsburning vote, send messages or post on its own?</summary>
+              <p>No. earsburning never votes, sends private messages, or posts without your approval.</p>
             </details>
           </div>
         </section>

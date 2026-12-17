@@ -1,4 +1,4 @@
-# EarsBurning · CEO review, Part 1.2 (interactive revision)
+# earsburning · CEO review, Part 1.2 (interactive revision)
 
 15 December 2026 · Issue #29 · PR #32 · gstack `/plan-ceo-review` · SELECTIVE EXPANSION · strategy-only · owner present
 
@@ -59,7 +59,7 @@ The owner confirmed D1–D13. This revision supersedes the provisional review. I
 | LANDING-STAGES · owner | D2; d6a6017 | **Each module gets a full landing section with a description and an interface visual. The page clearly separates the local interactive demo (Discover) from mockups of planned functions (Monitor, Showcase). No "Under consideration" wording. No mockup is presented as a working service. No availability dates.** | — | approved | D10 answer: owner chose C, with the D2 clarification. |
 | GATE-CONSEQUENCE · owner | D5, D6, D2; synthesis lines 176–185 | **Adaptive development. When demand for a module is weak, revise that module's functionality, positioning and monetization, and keep working on the others. A Discover failure does not block Monitor or Showcase. Results are evaluated per module. Nothing automatically makes a module free or keeps its price.** | — | approved | D11 answer (parent option D). The price that applies after a failure is still **open**. |
 | DOCS-APPROVAL · owner | 0H | **Working plan and CEO summary approved (third version)** | — | approved | D12. The owner approved the third revision on 15 December. Proposals remain open. The checkpoint is day 7. |
-| POST-SAFEGUARDS · owner | Section 2 gaps; #23 | **Required contract for any future Post reply build. (1) Discover drops threads from the queue in advance when a comment from this account through EarsBurning is known to be impossible: deleted, locked, and similar. Unknown availability is never shown as confirmed. (2) Monitor shows mentions that are allowed to be viewed, even in threads closed to comments, with sending disabled where it is forbidden. (3) The preview is built into the editor: the current text, the account and the target discussion are visible. No extra confirmation window. (4) Only an explicit Post reply press sends. (5) If access is lost while typing or sending fails, the typed text stays in the field and the reason is explained. (6) Duplicate protection. (7) A visible result, with a link on success. (8) Disallowed sending is disabled. (9) A per-platform emergency kill switch for sending. (10) One test per rule. The demo still sends nothing.** | — | approved | D13 answer, 15 Dec: owner confirmed A with amendments (no separate confirmation window; queue pre-exclusion; Monitor view-only mentions; text kept on failure). Scope: requirements for the future product. |
+| POST-SAFEGUARDS · owner | Section 2 gaps; #23 | **Required contract for any future Post reply build. (1) Discover drops threads from the queue in advance when a comment from this account through earsburning is known to be impossible: deleted, locked, and similar. Unknown availability is never shown as confirmed. (2) Monitor shows mentions that are allowed to be viewed, even in threads closed to comments, with sending disabled where it is forbidden. (3) The preview is built into the editor: the current text, the account and the target discussion are visible. No extra confirmation window. (4) Only an explicit Post reply press sends. (5) If access is lost while typing or sending fails, the typed text stays in the field and the reason is explained. (6) Duplicate protection. (7) A visible result, with a link on success. (8) Disallowed sending is disabled. (9) A per-platform emergency kill switch for sending. (10) One test per rule. The demo still sends nothing.** | — | approved | D13 answer, 15 Dec: owner confirmed A with amendments (no separate confirmation window; queue pre-exclusion; Monitor view-only mentions; text kept on failure). Scope: requirements for the future product. |
 | PILOT-RUN · owner | Synthesis line 141 | Not authorized | — | unresolved | Not asked. |
 
 **Superseded rules.** D10 and D11 replace every earlier rule that would stop, cancel or remove a module. That includes the bf9d04d deferrals, the synthesis stop branches "ends the paid direction" and "publish the queue rules as a free template", and any reading of D2, D5 or D6 as an inclusion vote. A missing check result for segment M means **no data**. It is not a failure.
@@ -152,7 +152,7 @@ No integration is cleared for launch. No authorized requests were made and nothi
 
 ## Working plan (amended by D1–D11, the D7 corrections and the D12 review inputs)
 
-**In one line.** EarsBurning is a three-module product built in order: Discover, then Monitor, then Showcase. Discover leads for segment A, with a $19 price hypothesis. Each module has a demand check that steers its design, positioning and monetization, and never removes it. Before 17 December the deliverables are this decision record, amended protocol text, a desk summary for segment M, and a landing spec for #31. None of them validates anything.
+**In one line.** earsburning is a three-module product built in order: Discover, then Monitor, then Showcase. Discover leads for segment A, with a $19 price hypothesis. Each module has a demand check that steers its design, positioning and monetization, and never removes it. Before 17 December the deliverables are this decision record, amended protocol text, a desk summary for segment M, and a landing spec for #31. None of them validates anything.
 
 ### Accepted scope
 
@@ -192,7 +192,7 @@ TARGET UX (no source cleared)                         LOCAL DEMO (#31, sends not
 
 ### Landing specification changes for #31 (d6a6017 is context)
 
-1. Replace the FAQ answer "EarsBurning never posts, votes or sends private messages on your behalf" (`landing/index.html:107` at d6a6017). New meaning: the founder writes the reply, optionally starting from a draft generated on request. The founder publishes it by pressing Post reply under their own account. EarsBurning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing. Live posting is not available.
+1. Replace the FAQ answer "earsburning never posts, votes or sends private messages on your behalf" (`landing/index.html:107` at d6a6017). New meaning: the founder writes the reply, optionally starting from a draft generated on request. The founder publishes it by pressing Post reply under their own account. earsburning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing. Live posting is not available.
 2. **Discover section (local interactive demo).** Use case 8 as a clearly labelled paraphrase, with a link to the original r/digital_marketing post of 30 November 2026. Keep the paraphrase until permission to show the original exists. The status line shows the 15-account capacity against the $39 tier [P1, P2], with budget and weekly volume unknown. Do not write "Fits 2/2". The day-2 and day-3 branches are labelled "simulated", and the decision is shown on day 4. Generate reply shows a prepared example. Post reply shows "Demo: nothing was sent".
 3. **Monitor and Showcase sections.** Each has a description and a static interface mockup, visibly labelled as a mockup of a planned function. No "Under consideration", no dates, no working-service implication, no price.
 4. **Price.** "$19 per product per month for Discover" may appear only as a proposed price.
@@ -261,7 +261,7 @@ Effort until 17 Dec: integrating this file into #29 takes about 1 hour for a hum
 ### Section 1 · Architecture (strategy level)
 
 ```
-                  +--------------------------- EarsBurning (target) ---------------------------+
+                  +--------------------------- earsburning (target) ---------------------------+
  product facts -->| evidence codes (P*, R*)                                                    |
  (founder)        |        |                                                                   |
                   |        v                                                                   |

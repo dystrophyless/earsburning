@@ -2,7 +2,7 @@
 
 14 December 2026 · [Issue #17](https://github.com/dystrophyless/earsburning/issues/17) · [Protocol fixed before counting](https://github.com/dystrophyless/earsburning/commit/cec11950ab396b5018cb90ac20075ed493421481) · [All decisions and sources](screen.csv)
 
-**Keep the paid bundle on hold.** In this sample, 66 of 100 complaints concerned payment or cancellation. None described missing a prospective buyer's request, failing to notice a brand conversation or struggling to publish an approved testimonial. The clearest lesson for EarsBurning concerns how a future subscription would work. The sample supplies no direct reason to build it.
+**Keep the paid bundle on hold.** In this sample, 66 of 100 complaints concerned payment or cancellation. None described missing a prospective buyer's request, failing to notice a brand conversation or struggling to publish an approved testimonial. The clearest lesson for earsburning concerns how a future subscription would work. The sample supplies no direct reason to build it.
 
 ## Recurring problems
 

@@ -1,4 +1,4 @@
-# Engineering review · Whole EarsBurning product (Part 1.2)
+# Engineering review · Whole earsburning product (Part 1.2)
 
 **16 December 2026 · Independent staff engineering review · gstack `/plan-eng-review`**
 
@@ -777,7 +777,7 @@ Verify token signatures, issuer, audience and expiry. Revocation requires its ow
 
 **Purpose:** a genuine, permissioned conversation integration for software founders.
 
-A founder can install a read-only GitHub App on selected repositories. EarsBurning can ingest eligible Issues and comments, observe changes and demonstrate persistent decisions.
+A founder can install a read-only GitHub App on selected repositories. earsburning can ingest eligible Issues and comments, observe changes and demonstrate persistent decisions.
 
 This is a proposed addition to the CEO plan. Authorization to implement it has not been granted.
 
@@ -1083,7 +1083,7 @@ Each error must define:
 
 [CRITICAL] (confidence: 10/10) scripts/check-landing.cjs:94 — The existing page-wide assertion that nothing was sent or stored conflicts with hosted first-party measurement.
 
-[INFORMATIONAL] (confidence: 10/10) landing/index.html:107 — The current FAQ still claims EarsBurning never posts, which conflicts with the future D7 target.
+[INFORMATIONAL] (confidence: 10/10) landing/index.html:107 — The current FAQ still claims earsburning never posts, which conflicts with the future D7 target.
 
 Revise these assertions specifically. Retain the underlying privacy and no-unintended-network guarantees.
 

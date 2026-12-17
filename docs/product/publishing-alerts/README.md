@@ -18,7 +18,7 @@ Each team sees the same 22 historical requests under the category baseline. A se
 - Feeding only the shortlist to a founder would remove 16/22 and 19/22 cards respectively. If the founder must also resolve every uncertainty, they still see **12 and 15**. The amount of time saved is unknown.
 - The five paid signals map to two reviews, one check and two skips for Post Bridge. For Repurpose.io they map to four checks and one skip. A paid-only feed would hide seven of nine proposed reviews across the two teams. These nine decisions concern eight distinct posts.
 - The strongest shared exclusion is the four requests for sustained free use. The teams would also both skip the how-to question, the unified inbox request and the sign-off workflow under these rules.
-- This is a filter on an already screened pool. It does not measure discovery recall, the value of a reply, whether a post is still open, or whether founders would pay for EarsBurning.
+- This is a filter on an already screened pool. It does not measure discovery recall, the value of a reply, whether a post is still open, or whether founders would pay for earsburning.
 
 ## What the founder would see
 
