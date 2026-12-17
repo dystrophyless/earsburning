@@ -11,6 +11,8 @@ from threading import Event, Thread
 from . import feed, lemmy, reddit, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
+from .mailer import MailError, ResendMailer
+from .verify import TooMany, Verifier
 
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
@@ -43,7 +45,7 @@ def poll(store, product, stop, interval, **options):
         refresh_all(store, product, **options)
 
 
-def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",)):
+def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None):
     options = options or {}
 
     class Feed(BaseHTTPRequestHandler):
@@ -115,6 +117,9 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if found is None:
                 self.send_json(401, {"error": "Sign in required"})
                 return None
+            if verifier is not None and verifier.pending(found[0]):
+                self.send_json(403, {"error": "verify"})
+                return None
             return Store(auth.path, account=found[1])
 
         def do_GET(self):
@@ -124,7 +129,9 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 found = auth.lookup(self.token())
                 if found is None:
                     return self.send_json(401, {"error": "Sign in required"})
-                return self.send_json(200, {"email": found[0]})
+                if verifier is None:
+                    return self.send_json(200, {"email": found[0]})
+                return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
             if self.path in STATIC or self.path.startswith("/web/"):
                 return self.static()
             if self.path == "/api/discover/product":
@@ -196,6 +203,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if self.path == "/api/auth/logout":
                 auth.logout(self.token())
                 return self.send_json(204, cookie="")
+            if verifier is not None and self.path in ("/api/auth/verify", "/api/auth/resend"):
+                return self.verify_post()
             if self.path not in ("/api/auth/signup", "/api/auth/login"):
                 return self.send_error(404)
             data = self.read_json()
@@ -209,7 +218,13 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                     return self.send_json(400, {"error": "Invalid email or password"})
                 except KeyError:
                     return self.send_json(409, {"error": "Email already registered"})
-                return self.send_json(201, {"email": email}, cookie=token)
+                if verifier is None:
+                    return self.send_json(201, {"email": email}, cookie=token)
+                try:
+                    verifier.start(email)
+                except MailError:
+                    self.log_message("verification email failed for a new account")
+                return self.send_json(201, {"email": email, "verified": False}, cookie=token)
             try:
                 result = auth.login(email, password)
             except Locked:
@@ -217,7 +232,41 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if result is None:
                 return self.send_json(401, {"error": "Wrong email or password"})
             return self.send_json(200, {"email": result[0]}, cookie=result[1])
+
+        def verify_post(self):
+            found = auth.lookup(self.token())
+            if found is None:
+                return self.send_json(401, {"error": "Sign in required"})
+            email = found[0]
+            if self.path == "/api/auth/resend":
+                try:
+                    verifier.resend(email)
+                except TooMany:
+                    return self.send_json(429, {"error": "Wait a minute before asking for another code"})
+                except MailError:
+                    return self.send_json(502, {"error": "Could not send the code, try again later"})
+                return self.send_json(204)
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Invalid request"})
+            try:
+                outcome = verifier.check(email, data.get("code"))
+            except TooMany:
+                return self.send_json(429, {"error": "Too many attempts, ask for a new code"})
+            if outcome == "expired":
+                return self.send_json(400, {"error": "Code expired, ask for a new code"})
+            if outcome == "wrong":
+                return self.send_json(400, {"error": "Wrong code"})
+            return self.send_json(200, {"email": email, "verified": True})
     return Feed
+
+
+def make_verifier(path, environ, error):
+    """Build the Resend verifier from the environment, or call error() when it is incomplete."""
+    key, sender = environ.get("RESEND_API_KEY"), environ.get("EB_MAIL_FROM")
+    if not key or not sender:
+        error("--verify-email needs the RESEND_API_KEY and EB_MAIL_FROM environment variables")
+    return Verifier(path, ResendMailer(key, sender))
 
 
 def main():
@@ -233,8 +282,14 @@ def main():
                         help="comma-separated Stack Exchange sites")
     parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
     parser.add_argument("--auth", action="store_true", help="require sign-in; account comes from the session")
+    parser.add_argument("--verify-email", action="store_true",
+                        help="send a one-time code through Resend before a new account can use Discover")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
+    if args.verify_email and not args.auth:
+        parser.error("--verify-email requires --auth")
+    if args.verify_email and (not os.environ.get("RESEND_API_KEY") or not os.environ.get("EB_MAIL_FROM")):
+        parser.error("--verify-email needs the RESEND_API_KEY and EB_MAIL_FROM environment variables")
     if not ACCOUNT_RE.fullmatch(args.account):
         parser.error("Invalid account")
     sites = tuple(s.strip() for s in args.se_sites.split(",") if s.strip())
@@ -265,9 +320,10 @@ def main():
         print(json.dumps(store.feed(args.product)))
         return
     auth = Auth(args.db) if args.auth else None
+    verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
-                  options=options, source_names=names)
+                  options=options, source_names=names, verifier=verifier)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
