@@ -28,12 +28,10 @@ from datetime import datetime, timezone
 import json
 import logging
 import math
-from pathlib import Path
 import re
-import sqlite3
 import time
 
-from . import feed
+from . import db as database, feed
 from .profile import ProfileStore
 from .reddit import Unavailable, excerpt
 from .reddit_sources import ArcticShiftTransport, Failover, Health, PageTransport
@@ -214,8 +212,12 @@ def read_channel(transport, kind, argument, state, now):
     return rows, gone, watermark, _merge(kept + guards), served, failed
 
 
-def _columns(db, table):
-    return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+def _add_column(db, table, column, kind):
+    """Additive column on SQLite or PostgreSQL."""
+    if getattr(db, "dialect", "sqlite") == "postgres":
+        db.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {kind}")
+    elif column not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 def setup(db):
@@ -238,8 +240,7 @@ def setup(db):
                                 ("collected_status", "source", "TEXT"),
                                 ("collected_status", "started", "INTEGER"),
                                 ("collected_status", "duration", "REAL")):
-        if column not in _columns(db, table):
-            db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        _add_column(db, table, column, kind)
     Health(db).setup()
     db.commit()
 
@@ -312,11 +313,13 @@ def collect(db, account, profile, transport, clock=time.time):
         for channel in set(rows_state) - current:
             db.execute("DELETE FROM collected_channels WHERE account=? AND product=? AND channel=?", (*key, channel))
         for channel, (mark, ranges) in states.items():
-            db.execute("INSERT OR REPLACE INTO collected_channels(account, product, channel, watermark, open) "
-                       "VALUES(?,?,?,?,?)", (*key, channel, mark, json.dumps(ranges)))
+            db.execute("INSERT INTO collected_channels(account, product, channel, watermark, open) VALUES(?,?,?,?,?) "
+                       "ON CONFLICT(account, product, channel) DO UPDATE SET watermark=excluded.watermark, "
+                       "open=excluded.open", (*key, channel, mark, json.dumps(ranges)))
         for post_id, created in gone_ids.items():
             db.execute("DELETE FROM collected_posts WHERE account=? AND product=? AND id=?", (*key, post_id))
-            db.execute("INSERT OR REPLACE INTO collected_gone VALUES(?,?,?,?)",
+            db.execute("INSERT INTO collected_gone VALUES(?,?,?,?) ON CONFLICT(account, product, id) "
+                       "DO UPDATE SET created=excluded.created",
                        (*key, post_id, float(created) if created is not None else float(now)))
         tombstones = {r[0] for r in db.execute("SELECT id FROM collected_gone WHERE account=? AND product=?", key)}
         for post in found.values():
@@ -326,7 +329,10 @@ def collect(db, account, profile, transport, clock=time.time):
                              (*key, post["id"])).fetchone()
             matched = [c for c, rx in matchers if rx.search(post["title"] + " " + post["body"])]
             merged = list(dict.fromkeys((json.loads(old[0]) if old else []) + post["channels"] + matched))
-            db.execute("INSERT OR REPLACE INTO collected_posts VALUES(?,?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT INTO collected_posts VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account, product, id) DO UPDATE "
+                       "SET title=excluded.title, community=excluded.community, url=excluded.url, "
+                       "posted=excluded.posted, excerpt=excluded.excerpt, channels=excluded.channels, "
+                       "created=excluded.created",
                        (*key, post["id"], post["title"], post["community"], post["url"],
                         post["posted"], post["excerpt"], json.dumps(merged), post["created"]))
         for post_id, title, text, channel_list in db.execute(
@@ -414,7 +420,7 @@ class Scheduler:
 
     def step(self):
         """Collect one due product and return the seconds to wait before the next step."""
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(database.connect(self.path)) as db:
             setup(db)
             due = []
             for account, profile in self._profiles():
@@ -435,7 +441,7 @@ class Scheduler:
         while not stop.is_set():
             try:
                 wait = self.step()
-            except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as error:
+            except (*database.Error, OSError, ValueError, KeyError, TypeError) as error:
                 LOG.warning("reddit scheduler step failed reason=%s at=%s", type(error).__name__, int(self.clock()))
                 wait = self.idle
             stop.wait(wait)
@@ -454,11 +460,12 @@ class FeedSource:
             profile = ProfileStore(self.path, account).get()
             if profile is None or profile["product"] != product:
                 return []
-            with closing(sqlite3.connect(self.path)) as db:
+            with closing(database.connect(self.path)) as db:
                 setup(db)
                 stored = posts(db, account, product)
-        except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
-            return []
+        except (*database.Error, ValueError, KeyError, TypeError) as error:
+            # A silent [] would save a snapshot without Reddit items; Store.refresh keeps the old one.
+            raise Unavailable("Reddit store unavailable") from error
         items = []
         for post in stored:
             text = post["title"] + " " + post["excerpt"]
@@ -510,7 +517,7 @@ def live_check(community, query, transports=None, clock=time.time):
 def main():
     cli = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     cli.add_argument("action", choices=["once", "show", "counts", "status", "live-check"])
-    cli.add_argument("--db", type=Path)
+    cli.add_argument("--db", help="SQLite file path or postgresql:// URL")
     cli.add_argument("--account")
     cli.add_argument("--community")
     cli.add_argument("--query")
@@ -524,7 +531,7 @@ def main():
     if args.db is None:
         cli.error("--db is required")
     if args.action == "status":
-        with closing(sqlite3.connect(args.db)) as db:
+        with closing(database.connect(args.db)) as db:
             setup(db)
             print(json.dumps(_status(db, args.db)))
         return
@@ -533,7 +540,7 @@ def main():
     profile = ProfileStore(args.db, args.account).get()
     if profile is None:
         cli.error("Confirm a product profile first")
-    with closing(sqlite3.connect(args.db)) as db:
+    with closing(database.connect(args.db)) as db:
         setup(db)
         if args.action == "once":
             print(cycle(db, args.account, profile, default_transport(db)))
