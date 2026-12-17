@@ -4,7 +4,7 @@
  */
 import type { Activity } from "../ui";
 
-import type { Requirement } from "./fit";
+import type { MatchSummary, Requirement } from "./fit";
 export type { Fit, Requirement } from "./fit";
 
 export type View = "new" | "done";
@@ -42,7 +42,9 @@ export interface Conversation {
   /** Why this conversation is in the queue now (UX7, UX10). */
   /** What changed since the last look; `need` names the requirement it is about. */
   reason?: { kind: "new" | "changed" | "returned"; text: string; need?: string };
-  /** What the buyer requires, checked against product facts. Unset until the fit check runs. */
+  /** The published match summary for a feed post. */
+  match?: MatchSummary;
+  /** Sample requirements for the reference screens. */
   requirements?: Requirement[];
   /** Set when the buyer called an uncovered need a deal-breaker. */
   verdict?: Verdict;
@@ -115,7 +117,7 @@ export const conversations: Conversation[] = [
     reason: { kind: "returned", text: "Back for another look: Instagram DMs are now required.", need: "an Instagram DM inbox" },
     requirements: [
       { need: "scheduling Instagram posts", short: "Instagram posts", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
-      { need: "an Instagram DM inbox", short: "DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox"), reason: "Asks for an Instagram DM inbox; you schedule posts but have no DM inbox." },
+      { need: "an Instagram DM inbox", short: "DM inbox", fit: "unsupported", must: true, evidence: facts("No direct-message inbox"), reason: "Asks for an Instagram DM inbox; you schedule posts but have no DM inbox." },
     ],
     verdict: "no-fit",
     replies: { kind: "open" },
@@ -142,7 +144,7 @@ export const conversations: Conversation[] = [
       { need: "a flat price for all channels", short: "Flat price", fit: "supported", evidence: pricing("Plans are priced per workspace") },
       { need: "five channels", short: "Five channels", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
       { need: "a monthly plan", short: "Monthly plan", fit: "supported", evidence: pricing("Every plan is billed monthly") },
-      { need: "Bluesky (a bonus)", short: "Bluesky", fit: "unknown" },
+      { need: "Bluesky (a bonus)", short: "Bluesky", fit: "unsupported", must: false, evidence: facts("Bluesky is unavailable"), reason: "The buyer would like Bluesky support, which your product does not offer." },
     ],
     replies: { kind: "open" },
     post: [
@@ -266,7 +268,7 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Buyer chose a tool on day 2",
     reason: { kind: "new", text: "Closed quietly." },
-    requirements: [{ need: "a free plan", short: "Free plan", fit: "unsupported", evidence: pricing("No free plan"), reason: "Asks for a free plan; you have paid plans only." }],
+    requirements: [{ need: "a free plan", short: "Free plan", fit: "unsupported", must: true, evidence: pricing("No free plan"), reason: "Asks for a free plan; you have paid plans only." }],
     replies: { kind: "closed", reason: "The buyer chose another tool." },
     post: ["Need something free for one account, just scheduling."],
     view: "done",
