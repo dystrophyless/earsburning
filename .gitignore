@@ -28,3 +28,5 @@ __pycache__/
 landing/node_modules/
 landing/dist/
 landing/dist-ssr/
+design-system/node_modules/
+design-system/dist/
