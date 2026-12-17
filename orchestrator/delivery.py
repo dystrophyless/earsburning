@@ -210,6 +210,12 @@ class Delivery:
                   for name, data in files.items()}
         return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
 
+    def verify_artifacts(self, artifacts):
+        changes = self._changes()
+        require(all(changes.get(name) == content for name, content in artifacts.items()),
+                "Missing or ignored planning artifacts")
+        require(changes.keys() - artifacts.keys(), "No implementation changes")
+
     def snapshot(self) -> str:
         return self._digest(self._changes())
 
@@ -305,6 +311,9 @@ class Delivery:
         git("push", "origin", f"{sha}:refs/heads/{self.branch}")
         body = (f"Refs #{self.issue}\n\nVerification on {sha}\n\n{summary}\n\n"
                 "Pending DEV evidence and human review.")
+        prefix = f"docs/specs/features/issue-{self.issue}/"
+        if prefix + "spec.md" in files:
+            body += f"\n\n## Spec diff\n\nReview {prefix} in Files changed.\n\n`git diff {git('rev-parse', 'HEAD^')} {sha} -- {prefix}`"
         payload = dict(title=title, head=self.branch, base="main", body=body)
         pr = self._api("pulls", "--input", "-", data=json.dumps(payload).encode())
         require(pr["head"]["sha"] == sha and pr["base"]["ref"] == "main",

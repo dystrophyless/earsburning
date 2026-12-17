@@ -130,7 +130,7 @@ class ClaudeCliTest(unittest.TestCase):
 
     def test_tools_per_stage(self):
         summaries = {"qa": QA_PASS, "incident": "db"}
-        for stage in ("intake", "pm", "eng_review", "dev", "qa", "incident"):
+        for stage in ("intake", "pm", "consistency_review", "dev", "qa", "incident"):
             self.assertFalse(self.run_stage(
                 stage, FAKE_STDOUT=cli_output(summary=summaries.get(stage, "ok")))["fatal"])
             argv = self.recorded()["argv"]

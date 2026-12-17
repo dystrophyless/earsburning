@@ -25,8 +25,8 @@ tests. `command` swaps the CLI binary, for example to a fake CLI in tests.
 | Stage | Tools | Allowed verdicts | Summary contract |
 | --- | --- | --- | --- |
 | `intake` | Read, Glob, Grep | pass, clarify, reject | Reason for the decision, or the questions to ask, or the push-back |
-| `pm` | Read, Glob, Grep | pass, fail | Exactly `## Goal`, `## Acceptance criteria`, `## Out of scope`, `## Constraints`. Each criterion on one `- [ ] ` line |
-| `eng_review` | Read, Glob, Grep | pass, fail | Plan, risks, and tests that prove each criterion |
+| `pm` | Read, Glob, Grep | pass, fail | [One specification, plan and task block](../specs/README.md) |
+| `consistency_review` | Read, Glob, Grep | pass, fail | Return OK on clean pass or a JSON string of 1 to 5 findings (kind, ref, impact, fix). The graph derives pass, pass_with_notes or blocked from the findings. |
 | `dev` | Read, Glob, Grep, Edit, Write | pass, fail | Files changed and the criteria they address |
 | `qa` | Read, Glob, Grep | pass, fail | On pass: a JSON array of `{"criterion", "verdict": "PASS", "evidence"}`, one item per PM criterion, with the criterion text exactly as the PM wrote it minus the `- [ ] ` prefix |
 | `incident` | none | pass | Exactly one of `db`, `deploy`, `upstream`, `unknown` |
