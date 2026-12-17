@@ -1,0 +1,51 @@
+[
+  {
+    "id": "decision-store",
+    "goal": "In discover/feed.py add the decisions table (seq autoincrement, product, item, decision with CHECK in pass/watch/ready, saved, index on product,item,seq) created with IF NOT EXISTS in Store.__init__; add DECISIONS=('pass','watch','ready'); extend Store.feed so each item gains 'decision' and 'decided' (latest by seq, else None) via one grouped query, keeping all existing fields; add Store.decide(product, item, decision)->item dict that raises ValueError for a non-str or unknown value (checked first), KeyError for an unconfigured product or an item id not in the current stored items, inserts nothing when the latest decision equals the new one, otherwise inserts one row with now(), with membership check and insert in one connection under BEGIN IMMEDIATE and no write on error; add Store.history(product, item)->[{'decision','saved'}] oldest first. Do not edit discover/test_feed.py.",
+    "files": [
+      "discover/feed.py",
+      "discover/test_decisions.py"
+    ],
+    "depends": [],
+    "criteria": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "tests": [
+      "Refresh with an injected hit, decide watch on hn:123, assert feed item decision and decided, refresh again and reopen Store on the same file, assert the decision persists",
+      "Decide pass, watch, pass, pass and assert history has three ordered entries and the final decided time equals the third entry",
+      "Assert ValueError for 'maybe' and KeyError for an unknown product and for hn:999, each leaving feed and history unchanged",
+      "Refresh without the decided item, assert decide raises KeyError and the item is absent, refresh with it again and assert the earlier decision shows; undecided items have decision and decided None"
+    ]
+  },
+  {
+    "id": "decision-http",
+    "goal": "In discover/__main__.py add do_POST to the handler using the store contract Store.decide(product, item, decision)->item dict (ValueError=invalid value, KeyError=unknown product or item not in feed), with checks in this order: Host header must equal f'127.0.0.1:{port}' else 403; path must equal /api/discover/decisions else 404; Content-Type media type must be application/json else 400; Content-Length must be an int 0..4096 else 400; the body must parse as a JSON object with str 'item' and 'decision' else 400; then ValueError gives 400 and KeyError gives 404; success returns 200 with the JSON item and the same headers as GET. Leave do_GET unchanged. Update discover/README.md to document the endpoint, status codes, the decision and decided fields and kept history, replacing the 'does not track ... decision history' sentence.",
+    "files": [
+      "discover/__main__.py",
+      "discover/README.md",
+      "discover/test_decisions_http.py"
+    ],
+    "depends": [
+      "decision-store"
+    ],
+    "criteria": [
+      5,
+      6,
+      11,
+      12
+    ],
+    "tests": [
+      "On a loopback server at port 0, POST a valid decision and assert 200 with the item, then GET /api/discover shows it",
+      "POST an invalid value, malformed JSON, a missing field, a text/plain content type and an oversized body, assert 400 each and an unchanged history",
+      "POST an unknown item for 404, a wrong Host header for 403 and another path for 404, each with no stored decision"
+    ]
+  }
+]

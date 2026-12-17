@@ -28,6 +28,44 @@ def handler(store, product):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if self.path != "/api/discover/decisions":
+                return self.send_error(404)
+            kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if kind != "application/json":
+                return self.send_error(400)
+            length = (self.headers.get("Content-Length") or "").strip()
+            if not (length.isascii() and length.isdigit()) or int(length) > 4096:
+                return self.send_error(400)
+            raw = self.rfile.read(int(length))
+            if len(raw) != int(length):
+                return self.send_error(400)
+            try:
+                data = json.loads(raw)
+            except (ValueError, RecursionError):
+                return self.send_error(400)
+            if not isinstance(data, dict):
+                return self.send_error(400)
+            item, decision = data.get("item"), data.get("decision")
+            if not isinstance(item, str) or not isinstance(decision, str):
+                return self.send_error(400)
+            try:
+                result = store.decide(product, item, decision)
+            except ValueError:
+                return self.send_error(400)
+            except KeyError:
+                return self.send_error(404)
+            body = json.dumps(result).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
     return Feed
 
 
