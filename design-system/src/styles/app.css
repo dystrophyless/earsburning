@@ -176,7 +176,6 @@
 .fact-row { display: grid; gap: var(--space-sm); padding-bottom: var(--space-md); border-bottom: 1px solid var(--border); }
 .fact-fields { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-md); margin: 0; padding: 0; border: 0; min-width: 0; }
 .fact-fields .fact-source { grid-column: 2; }
-.fact-kind .select { min-height: var(--control-input); }
 .fact-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-sm); }
 .facts-empty { color: var(--text); }
 .form-actions-sticky {
@@ -190,4 +189,3 @@
   .fact-fields { grid-template-columns: minmax(0, 1fr); }
   .fact-fields .fact-source { grid-column: auto; }
 }
-@media (pointer: coarse) { .fact-kind .select { min-height: var(--target-min); } }

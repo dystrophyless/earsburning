@@ -38,8 +38,9 @@ export function ActivityLine({ activity, fact }: { activity: Activity; fact: str
 
 export function verdictOf(c: Conversation): Verdict {
   if (c.verdict) return c.verdict;
-  const yes = c.requirements.filter((r) => r.fit === "supported").length;
-  const no = c.requirements.filter((r) => r.fit === "unsupported").length;
+  const reqs = c.requirements ?? [];
+  const yes = reqs.filter((r) => r.fit === "supported").length;
+  const no = reqs.filter((r) => r.fit === "unsupported").length;
   return no === 0 ? "fits" : yes === 0 ? "no-fit" : "partial";
 }
 

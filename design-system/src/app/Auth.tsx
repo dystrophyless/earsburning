@@ -55,13 +55,13 @@ export function SignInForm({ onSubmit, pending, error, defaultEmail = "", signUp
     if (Object.keys(next).length === 0) onSubmit({ email: email.trim(), password });
   };
   return (
-    <AuthLayout title="Sign in to earsburning" footer={<>New here? <AppLink className="link" href={signUpHref}>Create an account</AppLink></>}>
+    <AuthLayout title="Sign in to earsburning" footer={<>New here? <AppLink className="link hit" href={signUpHref}>Create an account</AppLink></>}>
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
         <TextField ref={field("email")} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
           value={email} error={errors.email} onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }} />
         <PasswordField ref={field("password")} label="Password" name="password" autoComplete="current-password"
-          labelAction={forgotHref && <AppLink className="link t-meta" href={forgotHref}>Forgot password?</AppLink>}
+          labelAction={forgotHref && <AppLink className="link hit t-meta" href={forgotHref}>Forgot password?</AppLink>}
           value={password} error={errors.password} onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }} />
         <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
       </form>
@@ -97,7 +97,7 @@ export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signIn
   return (
     <AuthLayout title="Create your account"
       lead={<p className="t-body">We send a {codeLength}-digit code to your email to confirm it.</p>}
-      footer={<>Already have an account? <AppLink className="link" href={signInHref}>Sign in</AppLink></>}>
+      footer={<>Already have an account? <AppLink className="link hit" href={signInHref}>Sign in</AppLink></>}>
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
         <TextField ref={field("email")} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
@@ -155,7 +155,7 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, e
   };
   return (
     <AuthLayout title="Check your email"
-      lead={<p className="t-body">Enter the {length}-digit code we sent to <strong className="auth-email">{email}</strong>. <AppLink className="link" href={changeEmailHref}>Use another email</AppLink></p>}>
+      lead={<p className="t-body">Enter the {length}-digit code we sent to <strong className="auth-email">{email}</strong>. <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink></p>}>
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
         <CodeField ref={field("code")} label="Code" name="code" length={length} value={code} error={fieldError}

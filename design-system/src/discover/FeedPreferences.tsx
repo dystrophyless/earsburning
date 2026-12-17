@@ -1,3 +1,5 @@
+import { platformName } from "./platforms";
+import { fitOf, passesMinimum } from "./fit";
 import { useEffect, useRef, useState } from "react";
 import { Gauge } from "lucide-react";
 import { Button, IconButton } from "../ui";
@@ -25,7 +27,7 @@ export function readPreferences(ns: string, id: string): Preferences {
 }
 
 export function matches(c: Conversation, prefs: Preferences) {
-  return prefs.sources.includes(c.platform) && c.metrics.match >= prefs.minimum;
+  return (prefs.sources as string[]).includes(platformName(c.platform)) && passesMinimum(fitOf(c.requirements), prefs.minimum);
 }
 
 export function FeedPreferences({ product, inbox, value, onSave, onClose }: {

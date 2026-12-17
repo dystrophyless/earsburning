@@ -5,7 +5,7 @@ import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
 import { Hint } from "../ui/ChoiceMenu";
 import { ageLabel, Match, PostMetrics } from "./PostMetrics";
-import { PlatformLogo } from "./platforms";
+import { PlatformLogo, platformName } from "./platforms";
 
 export interface PostActions {
   edit: (text: string) => void;
@@ -131,7 +131,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     <article ref={articleRef} className={`post${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
       <div className="post-head">
         <p className="post-source t-meta">
-          <span><Hint text={`Illustrative post on ${c.platform}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? c.author : c.community}</span>
+          <span><Hint text={c.illustrative ? `Illustrative post on ${c.platform}.` : `Posted on ${platformName(c.platform)}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? c.author : c.community}</span>
           {c.community !== c.platform && <span>{c.author}</span>}
           <span>{ageLabel(c.metrics.minutes)}</span>
         </p>
@@ -191,12 +191,9 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             <p className="sheet-title">{c.title}</p>
             <Match c={c} />
           </div>
-          <div className="reply-head">
-            <label className="reply-to" htmlFor={`${uid}-text`}>
-              Your reply <span aria-hidden="true">→</span><span className="visually-hidden">to</span> <span className="reply-author">{c.author}</span> <span className="t-meta">on {c.platform}</span>
-            </label>
-            <IconButton icon="close" label="Close the reply" size="sm" onClick={close} />
-          </div>
+          <label className="reply-to" htmlFor={`${uid}-text`}>
+            Reply to <span className="reply-author">{c.author}</span>
+          </label>
           {c.replies.kind === "unknown" && <Notice tone="neutral" icon="alert">{c.replies.reason} Check the thread before you reply.</Notice>}
           {draft.status === "consent" && draft.pending !== undefined && (
             <Notice tone="info" title="A draft is ready. Replace your text with it?" actions={
@@ -215,7 +212,8 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             ref={textRef}
             id={`${uid}-text`}
             className="textarea reply-field"
-            rows={4}
+            rows={2}
+            placeholder="Write a reply"
             value={draft.text}
             readOnly={draft.status === "consent"}
             aria-describedby={`${uid}-note`}
@@ -226,7 +224,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
               <>
                 <Button size="sm" onClick={() => { textRef.current?.focus(); textRef.current?.select(); }}>Select the text</Button>
                 <a className={buttonClass({ size: "sm" })} href={c.url} target="_blank" rel="noreferrer">Open the thread (new tab)</a>
-                <Button size="sm" variant="ghost" onClick={actions.markReplied}>Mark as replied</Button>
+                <Button size="sm" variant="ghost" onClick={actions.markReplied}>Replied</Button>
               </>
             }>
               Your browser blocked copying. Select the text, copy it yourself and paste it in the thread on {c.platform}. Your text is unchanged.
@@ -234,22 +232,23 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
           )}
           <div className="reply-bar">
             <p className="reply-note t-meta" id={`${uid}-note`}>
-              {hasDraft ? (draft.savedAt ? `Saved ${draft.savedAt} · ` : "Saving… · ") : ""}You post it yourself on {c.platform}
+              {hasDraft ? (draft.savedAt ? `Saved ${draft.savedAt} · ` : "Saving… · ") : ""}You post it yourself on {platformName(c.platform)}
             </p>
             <span className="reply-actions">
+              <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
               {draft.status === "generating" ? (
                 <>
                   <Button size="sm" loading>Drafting…</Button>
                   <Button size="sm" variant="ghost" onClick={actions.stop}>Stop</Button>
                 </>
               ) : (
-                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} title={hasDraft ? "Redraft with AI" : "Draft a reply with AI"} unavailable={!gen.ok} onClick={actions.suggest}>
-                  <Sparkles size={16} aria-hidden="true" />{hasDraft ? "Redraft" : "Draft"}
+                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} unavailable={!gen.ok} onClick={actions.suggest}>
+                  <Sparkles size={16} aria-hidden="true" />{hasDraft ? "Redraft with AI" : "Draft with AI"}
                 </Button>
               )}
               {hasDraft && (
                 <Button size="sm" variant="primary" ref={copyButton} icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
-                  Copy &amp; open
+                  Copy &amp; open post
                 </Button>
               )}
             </span>
@@ -259,8 +258,8 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
       {editorOpen && copy === "copied" && (
         <div className="toast-region copy-popup" role="region" aria-label="Reply copied" ref={popup}>
           <div className="toast">
-            <p><strong>Copied.</strong> Paste it in the thread on {c.platform}. Once posted, mark it as replied.</p>
-            <Button size="sm" variant="primary" onClick={actions.markReplied}>Mark as replied</Button>
+            <p><strong>Copied.</strong> Paste it in the post on {platformName(c.platform)}, then press Replied.</p>
+            <Button size="sm" variant="primary" onClick={actions.markReplied}>Replied</Button>
             <IconButton icon="close" label="Dismiss copy confirmation" tooltipPlacement="bottom" onClick={dismissCopy} />
           </div>
         </div>
