@@ -13,6 +13,7 @@ import json
 import logging
 import random
 import re
+from http.client import HTTPException
 import socket
 import time
 from urllib.error import HTTPError, URLError
@@ -75,6 +76,8 @@ class JsonGetter:
                     raise SourceFailure("json", "429") from error
                 if error.code < 500:
                     raise SourceFailure("json", "403") from error
+                reason = "connection"
+            except HTTPException:
                 reason = "connection"
             except (TimeoutError, socket.timeout):
                 reason = "timeout"
