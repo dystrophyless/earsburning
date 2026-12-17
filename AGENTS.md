@@ -30,6 +30,20 @@ specifications, skills, configuration, tests and infrastructure.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for examples and troubleshooting.
 
+## Tool selection
+
+Start with local files, scoped literal search and installed help. Read only the
+needed lines. Routine tasks require no MCP startup or external lookup.
+Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
+
+- Semble for unknown implementation locations. Start with up to three hits.
+  Reuse excerpts and switch to local search after a miss.
+- Serena for symbol references or cross-file refactoring in a configured
+  language. Reuse the active session and request bodies only when needed.
+- Context7 for an explicit docs request or an unresolved version/API question.
+  Send only public dependency names, versions and a minimal generic question.
+  Keep user prompts, code, logs, internal identifiers and secrets local.
+
 ## Managed agent work
 
 In bb, use [eb-workflow](.bb/skills/eb-workflow/SKILL.md) and the

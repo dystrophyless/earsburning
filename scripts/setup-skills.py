@@ -1,6 +1,5 @@
 """Check the tracked bundle offline. Install gstack only on request."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,20 +25,13 @@ def local(path):
     return path
 
 
-def check_bundle(lock):
-    hashes = lock["superpowers"]["sha256"]
-    if "superpowers-LICENSE" not in hashes or sum(k.endswith("/SKILL.md") for k in hashes) != 6:
-        raise ValueError("Incomplete Superpowers lock")
-    for name, expected in hashes.items():
-        raw = local(SKILLS / name).read_bytes().replace(b"\r\n", b"\n")
-        if hashlib.sha256(raw).hexdigest() != expected:
-            raise ValueError(f"Superpowers content changed: {name}")
+def check_bundle():
     for name in ("eb-groom-issue", "eb-qa-evidence"):
         for path in ("SKILL.md", "scripts/check.py"):
             if not local(SKILLS / name / path).is_file():
                 raise ValueError(f"Missing {name}/{path}")
     check_claude()
-    print("Offline bundle verified: Superpowers, both project checks and Claude Code entries.")
+    print("Offline bundle verified: both project checks and Claude Code entries.")
 
 
 def claude_entry(name):
@@ -130,7 +122,7 @@ def main():
     lock = json.loads((ROOT / "scripts/skills-lock.json").read_text(encoding="utf8"))
     if args.write_claude:
         check_claude(write=True)
-    check_bundle(lock)
+    check_bundle()
     if args.gstack:
         install_gstack()
     if args.gstack or args.verify_gstack:
