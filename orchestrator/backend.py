@@ -139,7 +139,8 @@ file. Tasks without a dependency between them run in parallel, so split along
 file boundaries. Keep each task small enough for one agent to read its files
 and the spec. "criteria" are the 1-based numbers of the PM acceptance criteria;
 every criterion must be covered. Ask for the fewest tests that each catch a bug
-no other test catches. New tests go in new files owned by the task.
+no other test catches. New tests go in new files owned by the task. Never list
+existing tests, CI, policy, scripts or agent configuration; they are read-only.
 verdict "pass" if the spec is implementable as written; "fail" if it has
 blocking gaps (list them). You are read-only.""",
     "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
@@ -288,6 +289,10 @@ class ClaudeCli:
         self.model = model
         self.effort = effort
         self.roles = roles
+
+    def at(self, worktree: Path) -> "ClaudeCli":
+        """The same backend bound to a task copy."""
+        return ClaudeCli(worktree, command=self.command, model=self.model, effort=self.effort, roles=self.roles)
 
     def build_argv(self, stage: str, remaining_usd: float) -> list[str]:
         if not math.isfinite(remaining_usd) or remaining_usd < 0.0001:

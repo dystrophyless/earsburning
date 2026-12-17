@@ -1,7 +1,9 @@
 """Offline fault injection. Scripted roles, real subprocess verification, no network."""
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -22,11 +24,27 @@ class Fixture:
     def snapshot(self):
         return hashlib.sha256(self.path.read_bytes()).hexdigest()
 
-    def files(self):
-        return {self.path.name: self.snapshot()} if self.path.exists() else {}
+    def changes(self, tree=None):
+        path = (tree or self.path.parent) / self.path.name
+        return {self.path.name: path.read_bytes()} if path.exists() else {}
 
     def tree_path(self):
         return self.path.parent
+
+    @contextmanager
+    def isolate(self):
+        with TemporaryDirectory() as tmp:
+            copy = Path(tmp)
+            if self.path.exists():
+                shutil.copyfile(self.path, copy / self.path.name)
+            yield copy
+
+    def apply(self, files):
+        for name, data in files.items():
+            (self.path.parent / name).write_bytes(data)
+
+    def at(self, tree):
+        return Fixture(tree)
 
     def checks(self):
         check = "from decision import reopen\nassert not reopen(2,2)\nassert reopen(2,3)"

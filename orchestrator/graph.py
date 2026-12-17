@@ -137,39 +137,48 @@ def verify_bb(state, stage, result):
     return actual
 
 
+def spec_chars(state, issue):
+    return len(state["outputs"].get("pm", "")) + len(json.dumps(issue, ensure_ascii=False))
+
+
 def wave(state, delivery, agent, issue, budget, tokens, usd):
-    """Run the next independent tasks in parallel. Each changes only the files it owns."""
+    """Run the next independent tasks in parallel, each in its own worktree copy.
+
+    Only a task's own changes reach the candidate, so tasks cannot overwrite each other.
+    """
     batch = tasks.ready(state["tasks"], state["task_status"])
     if not batch:
         return "escalate", "No runnable task"
-    before = delivery.files()
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
     if share_tokens <= 0 or share_usd < 0.0001:
         return "budget_exhausted", "No remaining allowance for the next wave"
     spec = {"pm": state["outputs"]["pm"]}
     if "qa" in state["outputs"]:
-        spec["qa"] = state["outputs"]["qa"]
+        spec["qa"] = state["outputs"]["qa"][:tasks.QA_CHARS]
 
     def one(task):
         context = dict(issue=issue, outputs=spec, task=task, attempt=state["retries"] + 1, checks=[])
-        return agent("dev", context, share_usd, share_tokens, budget.seconds)
+        with delivery.isolate() as copy:
+            before = delivery.changes(copy)
+            result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
+            return result, tasks.delta(before, delivery.changes(copy))
 
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
         futures = [pool.submit(one, task) for task in batch]
-    results, errors = [], []
-    for future in futures:
-        try:
-            results.append(future.result())
-        except Exception as exc:  # collect every outcome before deciding
-            errors.append(exc)
     state["pending"]["tasks"] = [task["id"] for task in batch]
-    executions = []
-    for result in results:
-        validate(result)
-        state["tokens"] += result["tokens"]
-        state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
-        if state["mode"] == "bb":
-            executions.append(verify_bb(state, "dev", result))
+    outcomes, errors, executions = [], [], []
+    # Charge and verify every task before deciding, so no spend or evidence is lost.
+    for task, future in zip(batch, futures):
+        try:
+            result, changes = future.result()
+            validate(result)
+            state["tokens"] += result["tokens"]
+            state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
+            if state["mode"] == "bb":
+                executions.append(verify_bb(state, "dev", result))
+            outcomes.append((task, result, changes))
+        except Exception as exc:
+            errors.append(exc)
     if state["mode"] == "bb":
         state["pending"].update(execution=executions, estimated=True)
     if errors:
@@ -178,15 +187,16 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
         raise error
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
         return "budget_exhausted", "Provider exceeded allowance, output discarded"
-    if any(result.get("fatal") for result in results):
+    if any(result.get("fatal") for _, result, _ in outcomes):
         raise RuntimeError("Agent invocation failed")
-    stray = tasks.outside(batch, before, delivery.files())
-    if stray:
-        return "escalate", "A task changed files it does not own"
-    notes = state["outputs"].setdefault("dev", "")
-    for task, result in zip(batch, results):
+    for task, result, changes in outcomes:
+        if tasks.outside(task, changes):
+            return "escalate", f"Task {task['id']} changed files it does not own"
         if result["verdict"] != "pass":
             return "escalate", f"Task {task['id']} did not pass"
+    notes = state["outputs"].get("dev", "")
+    for task, result, changes in outcomes:
+        delivery.apply(changes)
         state["task_status"][task["id"]] = "done"
         notes += f"\n### {task['id']}\n" + SECRET.sub("[redacted]", result["summary"])[:4000]
     state["outputs"]["dev"] = notes[-12000:]
@@ -265,7 +275,8 @@ def step(state, delivery, agent, checks, issue, budget):
         state["plan"] = plan
     if verdict == "pass" and stage == "eng_review":
         try:
-            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path())
+            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path(),
+                                         spec_chars(state, issue))
         except ValueError as exc:
             if state["retries"] >= budget.retries:
                 return "escalate", "Invalid task plan"
@@ -295,8 +306,11 @@ def step(state, delivery, agent, checks, issue, budget):
             return "escalate", "Retry limit reached"
         state["retries"] += 1
         if stage == "qa":
+            tree, fixed = delivery.tree_path(), spec_chars(state, issue)
+            # A failed command cannot be traced to one criterion, so it gets the fix-task path.
             again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
-                                 result["summary"], state["retries"])
+                                 None if failed else result["summary"], state["retries"],
+                                 lambda task: tasks.size(task, tree, fixed) <= tasks.CONTEXT_TOKENS)
             return "dev", "QA failed: " + ", ".join(again)
         return "pm", f"{stage} failed"
     return "escalate", f"{stage} did not pass"

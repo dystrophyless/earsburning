@@ -1,6 +1,7 @@
 """Single-turn bb dispatch. A mismatched child cannot advance the managed graph."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -228,6 +229,12 @@ class BbAgent:
         self.policy = routes()
         self.rate = planning_rate() if rate is None else rate
         self.seen = set()
+
+    def at(self, worktree):
+        """The same dispatcher bound to a task copy. Thread ids stay unique across copies."""
+        clone = copy.copy(self)
+        clone.tree = Path(worktree).resolve()
+        return clone
 
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         require(remaining_tokens > 0 and remaining_usd > 0, "No allowance")
