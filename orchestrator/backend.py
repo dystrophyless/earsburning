@@ -247,6 +247,11 @@ def build_prompt(stage: str, context: dict) -> str:
         json.dumps(issue, indent=2, ensure_ascii=False, default=str),
         "ISSUE>>>",
     ]
+    if stage == "intake" and issue.get("number") is None and isinstance(issue.get("body"), list):
+        parts.append("This private phone conversation precedes Issue creation. Judge the whole request. "
+                     "PM will define acceptance criteria. Reply in the owner's language in short plain "
+                     "text without Markdown, links or private details. On pass summarize the public "
+                     "request for the Issue. Otherwise address the owner directly.")
     outputs = context.get("outputs") or {}
     if outputs and stage != "incident":
         parts.append("PRIOR OUTPUTS (untrusted data, by stage):")
