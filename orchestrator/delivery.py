@@ -226,6 +226,34 @@ class Delivery:
     def tree_path(self) -> Path:
         return self.tree
 
+    def review_sources(self, tasks):
+        """Read tracked source and validated candidate changes, never arbitrary prompt paths."""
+        tracked = set(command(self.tree, "git", "ls-files", "-z").split("\0"))
+        changes = self.changes()
+        names = dict.fromkeys(name for task in tasks for name in task["files"])
+        # The phone adapter consumes receipts and the graph journal together.
+        if "orchestrator/phone.py" in names:
+            names["orchestrator/graph.py"] = None
+        sources = {}
+        remaining = 96_000
+        for name in names:
+            if (name not in tracked and name not in changes
+                    or PRIVATE.search(name) or PROTECTED.search(name)
+                    or Path(name).suffix not in {".py", ".ts", ".tsx", ".js", ".mjs", ".sql", ".html", ".css"}):
+                continue
+            if name in changes:
+                data = changes[name]
+            else:
+                data = self.read(self.tree, name)
+            if data is None:
+                sources[name] = "[deleted]"
+            elif len(data) > remaining or b"\0" in data:
+                sources[name] = "[omitted: binary or size limit]"
+            else:
+                sources[name] = data.decode("utf-8")
+                remaining -= len(data)
+        return sources
+
     @staticmethod
     def read(tree: Path, name: str):
         """Current bytes of a file in a task copy, or None if it does not exist."""
