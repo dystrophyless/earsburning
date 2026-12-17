@@ -17,19 +17,25 @@ into ignored directories inside the checkout. See [MCP](MCP.md) and
 
 ## Role policy
 
-[.bb/roles.json](../../.bb/roles.json) assigns one provider, model and reasoning
-level to every role. A SHA-256 pin in
-[orchestrator/bb.py](../../orchestrator/bb.py) protects it, so any edit needs a
-reviewed change to both files. Dev and QA must use different models.
+[.bb/roles.json](../../.bb/roles.json) gives every role a primary model and a
+fallback model from the other provider. A SHA-256 pin in
+[orchestrator/bb.py](../../orchestrator/bb.py) protects the file, so any edit
+needs a reviewed change to both files. Dev and QA never share a model, whether
+each runs on its primary or its fallback.
 
-| Role | Model | Reasoning |
-| --- | --- | --- |
-| Intake | Claude Haiku 5.5 | low |
-| PM | Claude Opus 5.5 | medium |
-| Architect (`eng_review`) | Claude Opus 5.5 | medium |
-| Dev | Claude Sonnet 5.5 | medium |
-| QA | Claude Opus 5.5 | high |
-| Incident | Claude Sonnet 5.5 | medium |
+| Role | Primary | Fallback | Reasoning |
+| --- | --- | --- | --- |
+| Intake | Claude Haiku 5.5 | GPT-6 Luna | low |
+| PM | Claude Opus 5.5 | GPT-6.3 Astra | medium |
+| Architect (`eng_review`) | Claude Opus 5.5 | GPT-6.3 Astra | medium |
+| Dev | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
+| QA | Claude Opus 5.5 | GPT-6.3 Astra | medium |
+| Incident | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
+
+QA does not run the tests. The runner runs the tests, Ruff and the secret scan
+with no model involved, and a failed command fails the candidate whatever the
+QA role says. The QA model reviews the diff against every acceptance criterion
+and checks security, so it gets the same tier as the PM and the Architect.
 
 ```sh
 python -m orchestrator roles     # validate the policy offline
@@ -51,14 +57,31 @@ following is true:
 Providers report the model but not the reasoning level. The level is backed by
 bb's recorded execution options only.
 
-The runner never falls back to another model.
+## Fallback
+
+The choice is deterministic and recorded in the trace as `primary` or
+`fallback`:
+
+1. Before each stage, the runner reads `bb pool account list`. A provider is
+   available when at least one enabled account has no rejected limit window,
+   or its rejected windows have already reset.
+2. If the pool reports the primary provider unavailable, the stage runs on the
+   declared fallback. If the fallback is unavailable as well, the run stops.
+   If bb has no pool information, the primary runs.
+3. If the primary hits a usage limit during the turn, the runner stops that
+   thread, counts its tokens and starts the stage once on the fallback. A limit
+   on the fallback stops the run. There is no further switching.
+
+The runner never uses a model outside the policy. The graph accepts a result
+only when its model, level and route match the primary or the declared
+fallback.
 
 Set `EB_BB_USD_PER_MTOK` to a positive planning rate before `start`. bb
 reports tokens but no invoice, so the budget uses this rate as an estimate.
 
 Outside bb, the runner uses the [headless backend](BACKEND.md) with the same
-per-role models and levels. It refuses to start if any role is pinned to a
-provider other than `claude-code`.
+primary models and levels. It has no fallback there, and it refuses to start
+if any primary is pinned to a provider other than `claude-code`.
 
 ## Skill discovery
 
