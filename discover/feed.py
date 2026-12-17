@@ -221,8 +221,10 @@ class Store:
                 """SELECT decision, saved FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None):
-        """sources: callables (product, terms) -> items; default is Ask HN via fetch."""
+    def refresh(self, product, fetch=search, sources=None, after=None):
+        """sources: callables (product, terms) -> items; default is Ask HN via fetch.
+
+        after(items) runs once a new snapshot is saved, for example the fit check."""
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
@@ -240,3 +242,5 @@ class Store:
                 db.execute("""UPDATE feeds SET state=?, checked=?, success=?, items=?
                     WHERE account=? AND product=? AND terms=?""",
                            ("ready" if items else "empty", stamp, stamp, json.dumps(items), *params))
+            if after is not None:
+                after(items)

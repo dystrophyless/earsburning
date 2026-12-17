@@ -8,7 +8,7 @@ from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 
-from . import feed, lemmy, reddit, social, stackexchange
+from . import feed, fit, lemmy, reddit, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -46,7 +46,8 @@ def poll(store, product, stop, interval, **options):
         refresh_all(store, product, **options)
 
 
-def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None):
+def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
+            fit_check=None):
     options = options or {}
 
     class Feed(BaseHTTPRequestHandler):
@@ -142,10 +143,13 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             scoped = self.account_store()
             if scoped is None:
                 return
+            name = scoped.current() or product
             try:
-                result = scoped.feed(scoped.current() or product)
+                result = scoped.feed(name)
             except KeyError:
                 return self.send_json(404, {"error": "No product yet"})
+            if fit_check is not None:
+                fit_check.annotate(result, name)
             self.send_json(200, result)
 
         def get_product(self):
@@ -286,6 +290,10 @@ def main():
     parser.add_argument("--verify-email", action="store_true",
                         help="send a one-time code through Resend before a new account can use Discover")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
+    parser.add_argument("--fit-check", action="store_true",
+                        help="extract buyer requirements with a model; needs ANTHROPIC_API_KEY and anthropic")
+    parser.add_argument("--fit-model", default=os.environ.get("EB_FIT_MODEL") or fit.DEFAULT_MODEL,
+                        help="model ID for the fit check")
     args = parser.parse_args()
     if args.verify_email and not args.auth:
         parser.error("--verify-email requires --auth")
@@ -309,9 +317,17 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", args.fit_model):
+        parser.error("--fit-model takes a model ID such as " + fit.DEFAULT_MODEL)
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     args.db.parent.mkdir(parents=True, exist_ok=True)
+    if args.fit_check:
+        fit_check = fit.FitCheck.from_environment(args.db, os.environ, args.fit_model)
+    else:
+        fit_check = fit.FitCheck(args.db, note="Fit check is off: start the server with --fit-check")
+    if fit_check.enabled:
+        options["after"] = fit_check.refresh_hook()
     try:
         store = Store(args.db, account=args.account)
     except ValueError as e:
@@ -324,13 +340,13 @@ def main():
         except KeyError:
             parser.error("Supply search terms on the first run for this product")
     if args.once:
-        print(json.dumps(store.feed(args.product)))
+        print(json.dumps(fit_check.annotate(store.feed(args.product), args.product)))
         return
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
-                  options=options, source_names=names, verifier=verifier)
+                  options=options, source_names=names, verifier=verifier, fit_check=fit_check)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
