@@ -1,3 +1,4 @@
+import { Sparkles } from "lucide-react";
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
@@ -13,6 +14,7 @@ export interface PostActions {
   accept: () => void;
   keep: () => void;
   copyAndOpen: () => void;
+  dismissCopy?: () => void;
   markReplied: () => void;
   skip: () => void;
   restore: () => void;
@@ -44,6 +46,23 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   const replyRef = useRef<HTMLButtonElement>(null);
   const footRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const dismissCopy = () => {
+    if (popup.current?.contains(document.activeElement)) copyButton.current?.focus({ preventScroll: true });
+    actions.dismissCopy?.();
+  };
+  useEffect(() => {
+    if (!editorOpen || copy !== "copied") return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissCopy();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [editorOpen, copy, actions.dismissCopy]);
   const anchor = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(false);
   const long = c.post.join(" ").length > 160 || c.post.length > 1;
@@ -202,11 +221,6 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             aria-describedby={`${uid}-note`}
             onChange={(e) => actions.edit(e.target.value)}
           />
-          {copy === "copied" && (
-            <Notice tone="info" title="Copied." actions={<Button size="sm" variant="primary" onClick={actions.markReplied}>Mark as replied</Button>}>
-              Paste it in the thread on {c.platform}. When it's posted, mark this post as replied.
-            </Notice>
-          )}
           {copy === "failed" && (
             <Notice tone="error" role="alert" title="Couldn't copy." actions={
               <>
@@ -229,18 +243,27 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
                   <Button size="sm" variant="ghost" onClick={actions.stop}>Stop</Button>
                 </>
               ) : (
-                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} icon="draft" unavailable={!gen.ok} onClick={actions.suggest}>
-                  {hasDraft ? "Redraft" : "Draft"}
+                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} title={hasDraft ? "Redraft with AI" : "Draft a reply with AI"} unavailable={!gen.ok} onClick={actions.suggest}>
+                  <Sparkles size={16} aria-hidden="true" />{hasDraft ? "Redraft" : "Draft"}
                 </Button>
               )}
               {hasDraft && (
-                <Button size="sm" variant="primary" icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
+                <Button size="sm" variant="primary" ref={copyButton} icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
                   Copy &amp; open
                 </Button>
               )}
             </span>
           </div>
         </section>
+      )}
+      {editorOpen && copy === "copied" && (
+        <div className="toast-region copy-popup" role="region" aria-label="Reply copied" ref={popup}>
+          <div className="toast">
+            <p><strong>Copied.</strong> Paste it in the thread on {c.platform}. Once posted, mark it as replied.</p>
+            <Button size="sm" variant="primary" onClick={actions.markReplied}>Mark as replied</Button>
+            <IconButton icon="close" label="Dismiss copy confirmation" tooltipPlacement="bottom" onClick={dismissCopy} />
+          </div>
+        </div>
       )}
     </article>
   );
