@@ -28,7 +28,7 @@ def report(state):
 
 
 def agent_for(tree):
-    return bb.BbAgent(tree) if bb.mode() == "bb" else ClaudeCli(tree)
+    return bb.BbAgent(tree) if bb.mode() == "bb" else ClaudeCli(tree, roles=bb.live_routes())
 
 
 def live(issue, budget=None, *, preview_only=False):
@@ -60,7 +60,7 @@ def live(issue, budget=None, *, preview_only=False):
         image = os.environ["EB_CHECK_IMAGE"]
         if mode == "bb":
             bb.check_catalog(bb.routes())
-        elif not shutil.which("claude"):
+        elif bb.live_routes() and not shutil.which("claude"):
             raise RuntimeError("Missing Claude CLI")
         if not all(shutil.which(tool) for tool in ("gitleaks", "docker")):
             raise RuntimeError("Missing prerequisites")

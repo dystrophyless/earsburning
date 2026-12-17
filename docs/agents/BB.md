@@ -46,14 +46,26 @@ following is true:
 - the model or reasoning level is not in the bb catalog
 - the child reports different execution options, provider, model or checkout
 - the turn does not carry the dispatch's unique marker
-- the provider reports a different model
+- the provider does not report the model it ran, or reports a different one
+
+Providers report the model but not the reasoning level. The level is backed by
+bb's recorded execution options only.
 
 The runner never falls back to another model.
 
 Set `EB_BB_USD_PER_MTOK` to a positive planning rate before `start`. bb
 reports tokens but no invoice, so the budget uses this rate as an estimate.
 
-Outside bb, the runner uses the [headless backend](BACKEND.md) instead.
+Outside bb, the runner uses the [headless backend](BACKEND.md) with the same
+per-role models and levels. It refuses to start if any role is pinned to a
+provider other than `claude-code`.
+
+## Skill discovery
+
+bb lists the project skills in `.agents/skills` for Codex, Pi and ACP
+providers. Claude Code does not discover them automatically. The graph runs
+the two project validators directly, and a Claude session can read a skill
+file by path as [local skills](LOCAL_SKILLS.md) describes.
 
 ## Scope of live checks
 

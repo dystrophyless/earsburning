@@ -15,9 +15,10 @@ result = ClaudeCli(worktree)(stage, context, remaining_usd, remaining_tokens, ti
 `tokens` covers input, output, cache-creation and cache-read tokens.
 `cost_usd` is the CLI's reported `total_cost_usd`.
 
-Defaults: model `claude-opus-5-5`, effort `medium`. Both can be changed
-through the `model` and `effort` constructor arguments, and `command` swaps the
-CLI binary, for example to a fake CLI in tests.
+The runner passes the per-role models and levels from
+[.bb/roles.json](../../.bb/roles.json) through the `roles` argument. Without it,
+the constructor falls back to `claude-opus-5-5` at `medium` for direct use and
+tests. `command` swaps the CLI binary, for example to a fake CLI in tests.
 
 ## Stages
 
