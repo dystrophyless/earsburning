@@ -1,6 +1,6 @@
 # Discover smoke-test landing
 
-The English landing page for EarsBurning Discover with a two-step fake checkout (#31). It follows [the landing plan](../docs/product/landing-plan.md) and [DESIGN.md](../DESIGN.md). Nothing is charged and no payment provider exists. Publishing, domain, HTTPS and the per-id report are tracked in #35.
+The English landing page for earsburning Discover with a two-step fake checkout (#31). It follows [the landing plan](../docs/product/landing-plan.md) and [DESIGN.md](../DESIGN.md). Nothing is charged and no payment provider exists. Publishing, domain, HTTPS and the per-id report are tracked in #35.
 
 ## How it is built
 

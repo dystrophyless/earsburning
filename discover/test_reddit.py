@@ -71,7 +71,7 @@ class RedditTests(unittest.TestCase):
         reddit.search("scheduling tool", c)
         request, timeout = calls[0]
         self.assertEqual(timeout, 7)
-        self.assertIn("EarsBurning", request.get_header("User-agent"))
+        self.assertIn("earsburning", request.get_header("User-agent"))
         self.assertIsNone(request.get_header("Authorization"))
         self.assertTrue(request.full_url.startswith("https://www.reddit.com/search.json?q=scheduling+tool"))
 

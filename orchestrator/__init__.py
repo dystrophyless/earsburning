@@ -1,1 +1,1 @@
-"""Issue-driven engineering workflow for EarsBurning."""
+"""Issue-driven engineering workflow for earsburning."""

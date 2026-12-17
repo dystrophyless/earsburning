@@ -63,7 +63,7 @@ Bazzly published a [database study](https://www.bazzly.ai/case-studies/bazzly-re
 - [Trustpilot](https://www.trustpilot.com/review/bazzly.ai) showed 13 reviews. One [positive account](https://www.trustpilot.com/reviews/6aee38ddad4e35de56027bc1) describes fast project setup. A [negative account](https://www.trustpilot.com/reviews/6aedef7862349356c528a8be) describes links being removed. The earlier audit found one eligible low-rated report. This cannot estimate failure rates.
 - A [self-described 30-day user](https://www.reddit.com/r/GrowthHacking/comments/1y7rh00/bazzly_ai_review_pros_cons_after_30_days/) praised matching and criticized cost, depleted credits and account quality. The author later promoted a competing service. Treat it as a lead for investigation with uncertain incentives.
 
-## Decision for EarsBurning
+## Decision for earsburning
 
 **Discover.** Keep the option to help teams that want to answer under their own identity. A founder needs to know who is asking, what they require, why the product fits, what is missing, whether an answer is welcome and what changed since the last visit. Bazzly already offers much of the search and triage. A generic score or a draft alone offers little differentiation.
 

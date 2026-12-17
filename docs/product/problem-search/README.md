@@ -4,7 +4,7 @@
 
 **Start with cross-posting and scheduling on Reddit.** Of 22 requests in that category, 21 asked about a tool or service and five showed some openness to paying. By contrast, 26 of the 36 requests about finding clients asked for advice. Ranking categories by total requests alone would put the latter first.
 
-For EarsBurning, try alerts that show the task, the author's constraints and the original link. Keep advice in a separate feed. A [manager looking to move Shorts to Reels](https://www.reddit.com/r/SocialMediaManagers/comments/1yflseu/tool_to_republish_youtube_shorts_as_instagram/) wanted a trial before paying. A [developer looking to schedule across networks](https://www.reddit.com/r/vibecoding/comments/1y9e80s/whats_your_favourite_social_media/) accepted paid platforms but needed programmatic access. Those details help a founder decide whether their product fits.
+For earsburning, try alerts that show the task, the author's constraints and the original link. Keep advice in a separate feed. A [manager looking to move Shorts to Reels](https://www.reddit.com/r/SocialMediaManagers/comments/1yflseu/tool_to_republish_youtube_shorts_as_instagram/) wanted a trial before paying. A [developer looking to schedule across networks](https://www.reddit.com/r/vibecoding/comments/1y9e80s/whats_your_favourite_social_media/) accepted paid platforms but needed programmatic access. Those details help a founder decide whether their product fits.
 
 ## Pilot on Reddit
 
@@ -51,7 +51,7 @@ Each product had four fixed searches. Each final capture showed 21 posts. Of 672
 
 - **79 of 136** asked about a tool, service or resource. Of those, 15 considered spending, 13 sought only free options and 51 gave no clear price signal. The other 57 wanted a method or advice.
 - **15 of 136 (11%)** showed some openness to spending on the underlying task. This includes a [study budget of up to $100 per month](https://www.reddit.com/r/Sat/comments/1y29fmq/best_prep_resource/), [buying books](https://www.reddit.com/r/Sat/comments/1xxogqm/which_sat_guidesresources_should_i_study_from/) and [considering hiring help](https://www.reddit.com/r/socialmedia/comments/1yi258n/how_do_content_creators_manage_posting_so/). Neither purchase decisions nor demand for a particular subscription were measured.
-- The closest discussion to EarsBurning itself [asked if monitoring conversations converts](https://www.reddit.com/r/SaaS/comments/1xz9ept/came_across_a_tool_that_finds_potential_customers/). It did not ask for a provider or a method of finding customers, so it is outside the count. A [request for a tool that surfaces leads](https://www.reddit.com/r/b2bmarketing/comments/1yhnsla/tool_that_surfaces_quality_leads/) did qualify. A trial preference alone left the price signal unclear.
+- The closest discussion to earsburning itself [asked if monitoring conversations converts](https://www.reddit.com/r/SaaS/comments/1xz9ept/came_across_a_tool_that_finds_potential_customers/). It did not ask for a provider or a method of finding customers, so it is outside the count. A [request for a tool that surfaces leads](https://www.reddit.com/r/b2bmarketing/comments/1yhnsla/tool_that_surfaces_quality_leads/) did qualify. A trial preference alone left the price signal unclear.
 
 ### Audit notes and limits
 

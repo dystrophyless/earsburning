@@ -1,6 +1,6 @@
 ---
 name: eb-qa-evidence
-description: Audit a QA report against a groomed EarsBurning Issue and the exact tested revision before handing a PR to DEV or returning it to engineering.
+description: Audit a QA report against a groomed earsburning Issue and the exact tested revision before handing a PR to DEV or returning it to engineering.
 ---
 
 # Check independent QA evidence
