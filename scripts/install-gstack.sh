@@ -22,5 +22,5 @@ if [[ ! -d "$source_dir/.git" || $(git -C "$source_dir" rev-parse HEAD) != "$rev
 fi
 
 node scripts/gstack-refs.mjs before
-(cd "$source_dir" && bash ./setup --host codex --no-harness-auto)
+(cd "$source_dir" && bash ./setup --host codex --add-include plan-design-review --no-browser --no-harness-auto)
 node scripts/gstack-refs.mjs after

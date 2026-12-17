@@ -26,6 +26,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for examples and troubleshooting.
 
 ## Managed agent work
 
+In bb, use [eb-workflow](.bb/skills/eb-workflow/SKILL.md) and the
+[project role dispatcher](docs/agents/BB.md) for managed Issues.
+Use the [checkout setup](docs/agents/BB.md) before the first session.
+Use project skill paths and load only the relevant workflow.
+
 Use [the engineering process](docs/agents/PROCESS.md) and its Issue template.
 The coordinator dispatches distinct Intake, PM, Architect, Dev and QA sessions.
 Dev edits only the assigned worktree. QA checks every original criterion and

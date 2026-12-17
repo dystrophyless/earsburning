@@ -1,5 +1,7 @@
 # Agent backend (`orchestrator/backend.py`)
 
+In bb the runner automatically selects [the bb dispatcher](BB.md). The following settings apply outside bb only.
+
 `ClaudeCli(worktree)` runs one graph stage as a fresh, headless Claude Code
 process (`claude -p`) inside the issue's isolated worktree. The graph calls it
 as:

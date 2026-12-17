@@ -20,6 +20,20 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def repository():
+    repo = os.environ.get("EB_REPOSITORY", REPO)
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}", repo)
+            and not repo.lower().endswith(".git"), "Invalid EB_REPOSITORY")
+    return repo
+
+
+def check_origin(cwd, repo):
+    require(repo == repository(), "Repository changed during run")
+    for flags in ((), ("--push",)):
+        remote = command(cwd, "git", "remote", "get-url", *flags, "--all", "origin")
+        require(remote == f"git@github.com:{repo}.git", "Unexpected origin")
+
+
 def trusted_identity():
     login = os.environ.get("EB_AGENT_LOGIN", "")
     ident = os.environ.get("EB_AGENT_IDENT", "")
@@ -50,13 +64,15 @@ class Delivery:
         if type(issue) is not int or issue <= 0:
             raise ValueError("Invalid Issue number")
         self.root = root.resolve()
+        self.repo = repository()
         self.issue = issue
         self.branch = f"issue-{issue}/agent-delivery"
         self.tree = self.root / ".worktrees" / f"issue-{issue}"
         self.marker = self.root / ".runs" / f"delivery-{issue}.json"
 
     def _api(self, path, *args, data=None):
-        return json.loads(command(self.root, "gh", "api", f"repos/{REPO}/{path}",
+        check_origin(self.root, self.repo)
+        return json.loads(command(self.root, "gh", "api", f"repos/{self.repo}/{path}",
                                   *args, data=data))
 
     def read_issue(self) -> dict:
@@ -79,9 +95,7 @@ class Delivery:
 
     def _identity(self, cwd):
         login, ident = trusted_identity()
-        for flags in ((), ("--push",)):
-            require(command(cwd, "git", "remote", "get-url", *flags, "--all", "origin")
-                    == REMOTE, "Unexpected origin")
+        check_origin(cwd, self.repo)
         require(command(cwd, *SSH, "-T", "git@github.com", accepted=(1,))
                 .startswith(f"Hi {login}! You've successfully authenticated,"),
                 "Wrong transport account")
@@ -109,7 +123,7 @@ class Delivery:
     def prepare(self) -> Path:
         issue = self.read_issue()
         self._identity(self.root)
-        fingerprint = hashlib.sha256(json.dumps(issue, sort_keys=True).encode()).hexdigest()
+        fingerprint = hashlib.sha256(json.dumps([self.repo, issue], sort_keys=True).encode()).hexdigest()
         if self.marker.exists():
             require(self._check_tree()["issue"] == fingerprint, "Issue changed during run")
             return self.tree
@@ -136,8 +150,9 @@ class Delivery:
         # A candidate cannot revise the gate that evaluates it. Add new regression
         # tests in separate files. Changes to the gate need independent human review.
         for name in (changed + new).split("\0"):
-            if re.search(r"(?i)^(?:\.github/|\.agents/skills/eb-|AGENTS\.md$|\.gitattributes$|"
+            if re.search(r"(?i)^(?:\.github/|\.agents/skills/|AGENTS\.md$|\.gitattributes$|"
                          r"\.gitignore$|orchestrator/(?:checks\.py|Verifier\.Dockerfile|__init__\.py)$)"
+                         r"|^(?:\.bb/|scripts/|\.mcp\.json$|\.codex/|\.claude/|CLAUDE\.md$|orchestrator/bb\.py$)"
                          r"|(?:^|/)(?:ruff\.toml|\.ruff\.toml|pyproject\.toml|sitecustomize\.py)$", name):
                 raise RuntimeError("Protected verification path")
         for name in changed.split("\0"):
@@ -185,13 +200,13 @@ class Delivery:
         return ""
 
     def recheck(self, pr_url: str, sha: str) -> str:
-        match = re.fullmatch(rf"https://github\.com/{REPO}/pull/([1-9][0-9]*)", pr_url)
+        match = re.fullmatch(rf"https://github\.com/{re.escape(self.repo)}/pull/([1-9][0-9]*)", pr_url)
         require(match and re.fullmatch("[a-f0-9]{40}", sha), "Invalid delivery reference")
         self.read_issue()
         preview = self._preview(sha)
         pr = self._api(f"pulls/{match[1]}")
         require(pr["state"] == "open" and pr["head"]["sha"] == sha
-                and pr["head"]["repo"]["full_name"] == REPO
+                and pr["head"]["repo"]["full_name"] == self.repo
                 and pr["head"]["ref"] == self.branch and pr["base"]["ref"] == "main"
                 and self._api(f"git/ref/heads/{self.branch}")["object"]["sha"] == sha,
                 "PR or branch no longer matches QA")
@@ -224,6 +239,7 @@ class Delivery:
         require(git("rev-parse", f"{sha}^{{tree}}") == tree_id
                 and git("branch", "--show-current") == self.branch,
                 "Commit differs from reviewed tree")
+        check_origin(self.tree, self.repo)
         git("push", "origin", f"{sha}:refs/heads/{self.branch}")
         body = (f"Refs #{self.issue}\n\nVerification on {sha}\n\n{summary}\n\n"
                 "Pending DEV evidence and human review.")
