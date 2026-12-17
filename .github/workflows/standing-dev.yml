@@ -2,7 +2,7 @@ name: Standing DEV
 on:
   status:
   workflow_run:
-    workflows: ["Agent checks", "Project policy"]
+    workflows: ["Agent checks", "Project policy", "Security"]
     types: [completed]
   workflow_dispatch:
     inputs:

@@ -79,6 +79,34 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 
 For an app regression, apply the previous known-good `app_release`; the deployment circuit breaker also rolls back a replacement that never becomes healthy. To take the app off the domain while keeping data, apply with `app_release` empty: routing returns to the pilot and the service is removed, while the database and images remain. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so tasks read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189): about $29/month for the app before usage.
 
+## Production hosts and mail authentication (#194)
+
+`infra/pilot/hosts.tf` adds the production hosts to the same ALB. A second ACM certificate (DNS-validated, attached to the HTTPS listener by SNI) covers app, api and obs, so the issued apex certificate is not replaced.
+
+| Host | Purpose | Routing |
+| --- | --- | --- |
+| earsburning.app | Landing and app | Priorities 5 and 10 (unchanged) |
+| www.earsburning.app | Alias | 301 to the apex |
+| app.earsburning.app | Production frontend | Priority 30, all paths to the app target group (pilot until `app_release` is set) |
+| api.earsburning.app | Production API | Priority 31, all paths to the app target group |
+| obs.earsburning.app | Observability entry | Priority 32, a fixed page that forwards to the CloudWatch dashboard `obs_dashboard` (default `earsburning-prod`). It shows no data; the console requires an AWS IAM sign-in. |
+
+The HTTP listener redirects every host to HTTPS on the same host with 301. The HTTPS listener uses `ELBSecurityPolicy-TLS13-1-2-Res-2021-06` (TLS 1.2 and 1.3 only) and adds `Strict-Transport-Security: max-age=31536000` to every response.
+
+Mail for sign-in codes (Resend): `send.earsburning.app` has an MX to `feedback-smtp.<resend_region>.amazonses.com` and SPF `v=spf1 include:amazonses.com ~all`. `_dmarc.earsburning.app` publishes `p=quarantine` with an optional `rua` from `dmarc_rua`. DKIM (`resend._domainkey`) is created only when `resend_dkim_public_key` holds the public `p=...` value from the Resend domain page; it is public, not a secret. Set `resend_region` to the region chosen when adding the domain in Resend.
+
+Live checks after apply:
+
+```sh
+for h in app api obs; do curl -sI "http://$h.earsburning.app/" | grep -iE '^(HTTP|location)'; done
+for h in app api obs; do curl -sI "https://$h.earsburning.app/healthz" | grep -iE '^(HTTP|strict-transport)'; done
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_1 </dev/null  # must fail
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_2 </dev/null | grep -E 'subject|Verify return'
+curl -s https://obs.earsburning.app/ | grep -o 'console.aws.amazon.com[^"]*'
+dig +short MX send.earsburning.app; dig +short TXT send.earsburning.app
+dig +short TXT resend._domainkey.earsburning.app; dig +short TXT _dmarc.earsburning.app
+```
+
 ## Remaining project requirements
 
 See the [public TLS proof](tls-proof.md), [incident runbooks](RUNBOOKS.md) and [monthly cost estimate](finops.md) for the running pilot.
