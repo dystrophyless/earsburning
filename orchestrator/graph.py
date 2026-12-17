@@ -37,7 +37,7 @@ NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "dev",
 ACTIVE = set(NEXT) | {"deploy_dev"}
 SECRET = re.compile(
     r"(?i)(?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[a-z0-9_-]{8,}"
-    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:\"[^\"]*\"|'[^']*'|\S+)"
+    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:\"(?:\\.|[^\"\\])*\"?|'(?:\\.|[^'\\])*'?|\S+)"
     r"|bearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*)"
 )
 
@@ -310,10 +310,10 @@ def step(state, delivery, agent, checks, issue, budget):
                   "checks": json.loads(result["summary"]), "tests": state["checks"]}
         helper("eb-qa-evidence", "review")(state["plan"], report, state["digest"])
         # Validate structure first. Redact values individually to preserve JSON syntax.
-        summary = json.dumps([{
+        summary = tasks.fit([{
             "criterion": row["criterion"], "verdict": "PASS",
             "evidence": SECRET.sub("[redacted]", row["evidence"])[:2000]
-        } for row in report["checks"]])
+        } for row in report["checks"]], 12000)
     state["outputs"][stage] = summary
     if verdict == "pass":
         return NEXT[stage], f"{stage} passed"
