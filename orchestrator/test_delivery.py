@@ -225,11 +225,18 @@ class LocalGitTests(unittest.TestCase):
     def test_isolation_resume_and_partial_pr(self):
         self.assertEqual(self.item.prepare(), self.tree)
         (self.tree / "new.txt").write_bytes(b"created\n")
+        artifacts = {"docs/specs/features/issue-401/spec.md": b"Approved scope\n"}
+        self.item.apply(artifacts)
+        self.item.verify_artifacts(artifacts)
         snapshot = self.item.snapshot()
         result = self.item.publish("Verified tests", snapshot)
         self.assertEqual(result["dev_url"], "")
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(self.posts[0]["body"].splitlines()[0], "Refs #401")
+        self.assertIn("## Spec diff", self.posts[0]["body"])
+        self.assertIn("docs/specs/features/issue-401/", self.posts[0]["body"])
+        self.assertEqual(self.git("show", self.item.branch + ":docs/specs/features/issue-401/spec.md"),
+                         "Approved scope")
         self.assertEqual(self.posts[0]["base"], "main")
         self.assertEqual(self.posts[0]["head"], "issue-401/agent-delivery")
         self.assertEqual(len(self.pushes), 1)

@@ -337,8 +337,18 @@ class BBTests(unittest.TestCase):
             self.assertEqual(bb.mode(), "live")
 
     def test_roles(self):
-        self.assertEqual(set(bb.routes()), {"intake", "pm", "eng_review", "dev", "qa", "incident"})
+        self.assertEqual(set(bb.routes()), {"intake", "pm", "consistency_review", "dev", "qa", "incident"})
         self.assertNotEqual(bb.routes()["dev"]["model"], bb.routes()["qa"]["model"])
+
+    def test_requested_primary_roles(self):
+        policy = bb.routes()
+        for role, model, effort in (
+            ("pm", "claude-opus-5-5", "medium"),
+            ("consistency_review", "gpt-6.3-astra", "medium"),
+            ("dev", "gpt-6.2-sol", "high"),
+            ("qa", "gpt-6.3-astra", "medium"),
+        ):
+            self.assertEqual((policy[role]["model"], policy[role]["reasoning"]), (model, effort))
 
     def test_live_mode_uses_pinned_role_models(self):
         from .backend import ClaudeCli
@@ -514,7 +524,7 @@ class FallbackTests(unittest.TestCase):
             elif change == "shared_model":
                 policy["dev"]["fallback"]["model"] = policy["qa"]["fallback"]["model"]
             elif change == "plan_reviewer_shares_model":
-                policy["pm"]["fallback"]["model"] = policy["eng_review"]["model"]
+                policy["pm"]["fallback"]["model"] = policy["consistency_review"]["model"]
             else:
                 del policy["intake"]["fallback"]
             path.write_text(json.dumps(policy))
