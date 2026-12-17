@@ -149,7 +149,9 @@ include the relevant plan decisions and exact shared interfaces (paths, types,
 error behavior) consistently on both sides. Give every task at least one
 criterion and one concrete test. Treat shared interfaces as dependencies
 unless the contract is fixed and each side can be tested independently.
-Rules: at most 12 tasks and 8 files per task. No two tasks may list the same
+Rules: at most 12 tasks and 8 files per task. Ids are lowercase slugs of at most
+41 characters that do not start with fix-. Each goal has at most 2000 characters.
+Each test is a short description of at most 500 characters, not test code. No two tasks may list the same
 file. Tasks without a dependency between them run in parallel, so split along
 file boundaries. Keep each task small enough for one agent to read its files
 and the spec. "criteria" are the 1-based numbers of the PM acceptance criteria;

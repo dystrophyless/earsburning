@@ -10,7 +10,7 @@ import time
 import unittest
 
 from . import tasks
-from .backend import build_prompt
+from .backend import ROLE_PROMPTS, build_prompt
 from .graph import Budget, Journal, run
 
 CRITERIA = ["Users can save a draft.", "Drafts survive a restart."]
@@ -50,6 +50,18 @@ class PlanTests(unittest.TestCase):
         for name, summary in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 tasks.parse(summary, CRITERIA)
+
+    def test_rejections_name_the_field_and_length(self):
+        cases = {
+            "a: test 2 has 501 characters, max 500": dict(tests=["ok", "y" * 501]),
+            "a: test 1 must be a non-empty string": dict(tests=[" "]),
+            "a: tests must be a non-empty list": dict(tests=[]),
+            "a: goal has 2001 characters, max 2000": dict(goal="g" * 2001),
+            "a: goal must be a non-empty string": dict(goal=""),
+        }
+        for message, change in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, "^" + message):
+                tasks.parse(block(dict(card("a", ["a.py"], criteria=(1, 2)), **change)), CRITERIA)
 
     def test_task_too_large_for_one_context(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -372,9 +384,33 @@ class GraphWaveTests(unittest.TestCase):
         workspace = Workspace(self.root, [card("a", ["a.py"])])  # criterion 2 uncovered
         journal, state = self.start(workspace)
         self.assertEqual(state["stage"], "escalate")
+        # One free format repair, then two counted retries.
         self.assertEqual([e["target"] for e in journal.history()],
-                         ["pm", "pm", "pm", "escalate"])
+                         ["pm", "pm", "pm", "pm", "escalate"])
         self.assertEqual(state["summary"], "Invalid task plan")
+
+    def test_rejected_plan_is_repaired_without_a_retry(self):
+        long = dict(card("a", ["a.py"], criteria=(1, 2)), tests=["x" * 547])
+        seen = []
+
+        class Repairing(Workspace):
+            def __call__(self, stage, context, *args, **kwargs):
+                if stage == "pm":
+                    seen.append(dict(context["outputs"]))
+                    if len(seen) == 2:
+                        self.plan = [card("a", ["a.py"], criteria=(1, 2))]
+                return super().__call__(stage, context, *args, **kwargs)
+        workspace = Repairing(self.root, [long])
+        _, state = self.start(workspace)
+        self.assertEqual(state["stage"], "await_dev")
+        self.assertEqual(state["retries"], 0)
+        feedback = seen[1]["implementation_plan"]
+        self.assertIn("a: test 1 has 547 characters, max 500", feedback)
+        self.assertIn("Fix only this error", feedback)
+        self.assertIn('"x' + "x" * 546 + '"', feedback)
+        prompt = " ".join(ROLE_PROMPTS["pm"].split())
+        self.assertIn("at most 500 characters", prompt)
+        self.assertIn("at most 2000 characters", prompt)
 
 
 class BbWaveTests(unittest.TestCase):
