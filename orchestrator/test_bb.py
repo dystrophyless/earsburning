@@ -17,6 +17,7 @@ class Host:
         self.children = []
         self.follow = False  # mirror the spawn arguments, for fallback scenarios
         self.limited = set()  # children whose turn hits a provider usage limit
+        self.idle_on_failure = False  # a failed turn ends idle with failedTurn set
         self.pool = {"accounts": [dict(provider="claude", enabled=True, status="ready", limitWindows=[]),
                                   dict(provider="codex", enabled=True, status="ready", limitWindows=[])]}
         self.catalog = {"claude-code": [dict(id="claude-opus-5-5",
@@ -63,9 +64,11 @@ class Host:
                 self.events[0][1]["input"] = [{"text": kwargs["prompt"]}]
             return {"id": self.child}
         if args[:2] == ("thread", "show"):
+            if self.child in self.limited and self.idle_on_failure:
+                return dict(self.show, thread=dict(self.show["thread"], failedTurn={"id": "t"}))
             return self.show
         if args[:2] == ("thread", "wait"):
-            if self.child in self.limited:
+            if self.child in self.limited and not self.idle_on_failure:
                 raise RuntimeError("bb thread wait failed")
             return {"matched": True, "threadId": self.child}
         if args[:2] == ("thread", "log"):
@@ -313,6 +316,27 @@ class FallbackTests(unittest.TestCase):
             self.run_qa()
         self.assertEqual(len(self.spawned()), 2)
         self.assertEqual(caught.exception.known_tokens, 7 + 7)
+
+    def test_idle_thread_with_failed_turn_still_switches(self):
+        self.host.idle_on_failure = True
+        self.host.limited.add("thr_test")
+        result = self.run_qa()
+        self.assertEqual((result["execution"]["route"], result["tokens"]), ("fallback", 7 + 24))
+
+    def test_limits_that_stop_the_run_keep_measured_tokens(self):
+        for case in ("fallback_route", "over_budget"):
+            with self.subTest(case):
+                self.setUp()
+                self.host.limited.add("thr_test")
+                if case == "fallback_route":
+                    self.host.pool["accounts"][0] = exhausted("claude")
+                    call = self.run_qa
+                else:
+                    call = lambda: self.agent("qa", {}, 1, 5, 30)  # noqa: E731
+                with self.assertRaises(RuntimeError) as caught:
+                    call()
+                self.assertEqual(caught.exception.known_tokens, 7)
+                self.assertEqual(len(self.spawned()), 1)
 
     def test_malformed_or_blocked_pool(self):
         for accounts in (None, [None], [dict(provider="claude", enabled=True, limitWindows=[None])]):
