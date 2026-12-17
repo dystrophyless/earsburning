@@ -27,7 +27,7 @@ def report(state):
     ) if key in state}
 
 
-def live(issue, budget=None):
+def live(issue, budget=None, *, preview_only=False):
     delivery = Delivery(ROOT, issue)
     file = RUNS / f"issue-{issue}.sqlite3"
     if budget is None and not file.exists():
@@ -38,10 +38,14 @@ def live(issue, budget=None):
         state = journal.load()
         if not state or state["mode"] != "live" or state["issue"] != issue or state["pending"]:
             raise RuntimeError("Missing, mismatched or interrupted run")
-        if state["stage"] == "await_dev":
+        if preview_only and state["stage"] not in ("await_dev", "await_human"):
+            raise RuntimeError("No preview to verify")
+        if state["stage"] == "await_dev" or preview_only:
             started = time.time()
             url = delivery.recheck(state["pr_url"], state["sha"])
-            if url:
+            if not url:
+                return {"stage": "await_dev"}
+            if state["stage"] == "await_dev":
                 state.update(stage="await_human", dev_url=url)
                 journal.save(state, dict(id=uuid.uuid4().hex, started=started, ended=time.time(),
                                          stage="await_dev", target="await_human",
@@ -96,7 +100,7 @@ def main():
         return live(args.issue)
     budget = Budget(args.tokens, args.usd, args.retries, args.seconds)
     if args.command == "phone":
-        return phone.poll(lambda n: live(n, budget), RUNS)
+        return phone.poll(lambda n: live(n, budget), RUNS, recheck=lambda n: live(n, preview_only=True))
     if args.command == "alert":
         def diagnose(event):
             result = ClaudeCli(ROOT, model="claude-opus-5-5")(

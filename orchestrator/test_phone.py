@@ -61,6 +61,21 @@ class PhoneTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             phone.poll(self.runner, self.root)
 
+    def test_delayed_preview_sent_only_after_verified_deployment(self):
+        self.runner.return_value = {"stage": "await_dev", "pr_url": phone.WEB + "/pull/91"}
+        verified = {"stage": "await_human", "dev_url": "https://dev.example.org",
+                    "pr_url": phone.WEB + "/pull/91", "summary": "QA PASS"}
+        self.wire.side_effect = [[update()], {}, [], {}, KeyboardInterrupt()]
+        replies = iter([self.runner.return_value, verified])
+        with self.assertRaises(KeyboardInterrupt):
+            phone.poll(self.runner, self.root, recheck=lambda number: next(replies))
+        sent = [c.kwargs["text"] for c in self.wire.call_args_list if c.args[1] == "sendMessage"]
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn("https://dev.example.org", sent[0])
+        self.assertIn("https://dev.example.org", sent[1])
+        self.batch([update()])
+        self.runner.assert_called_once_with(90)
+
     def test_authorized_and_durable_dedupe(self):
         self.wire.side_effect = [[update(), update()], {}, KeyboardInterrupt()]
         with self.assertRaises(KeyboardInterrupt):

@@ -171,18 +171,35 @@ def _handle(db, token, owner, update, run_issue):
         number = _create_issue(*request, uid)
         with db:
             db.execute("UPDATE receipts SET issue=?, status='running' WHERE id=?", (number, uid))
-        report = _report(number, run_issue(number))
+        result = run_issue(number)
+        report = _report(number, result)
     except Exception:
         _send(token, owner, "Task interrupted. Check the private receipt ledger before retrying.")
         raise PhoneError("Phone dispatch halted for reconciliation.") from None
     with db:
         db.execute("UPDATE receipts SET status='report_pending' WHERE id=?", (uid,))
     _send(token, owner, report)
+    status = "await_dev" if result.get("stage") == "await_dev" else "reported"
     with db:
-        db.execute("UPDATE receipts SET status='reported' WHERE id=?", (uid,))
+        db.execute("UPDATE receipts SET status=? WHERE id=?", (status, uid))
 
 
-def poll(run_issue, state_dir: Path):
+def _previews(db, token, owner, recheck):
+    rows = db.execute("SELECT id,issue FROM receipts WHERE status='await_dev' ORDER BY id").fetchall()
+    for uid, number in rows:
+        result = recheck(number)
+        if result.get("stage") != "await_human" or not result.get("dev_url"):
+            continue
+        with db:
+            claim = db.execute("UPDATE receipts SET status='report_pending' "
+                               "WHERE id=? AND status='await_dev'", (uid,))
+        if claim.rowcount:
+            _send(token, owner, _report(number, result))
+            with db:
+                db.execute("UPDATE receipts SET status='reported' WHERE id=?", (uid,))
+
+
+def poll(run_issue, state_dir: Path, *, recheck=None):
     """Long-poll a dedicated bot. run_issue(number) returns a report dict."""
     _agent_login()
     token, owner = _credentials()
@@ -191,6 +208,8 @@ def poll(run_issue, state_dir: Path):
         db.execute("CREATE TABLE IF NOT EXISTS receipts (id INTEGER PRIMARY KEY, issue INTEGER, status TEXT)")
         offset = 0
         while True:
+            if recheck and os.environ.get("EB_DEV_URL"):
+                _previews(db, token, owner, recheck)
             updates = _telegram(token, "getUpdates", allowed_updates=["message"],
                                 timeout=25, limit=10, offset=offset)
             if not isinstance(updates, list):
