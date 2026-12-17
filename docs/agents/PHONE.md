@@ -4,6 +4,8 @@ This is an opt-in adapter for [#37](https://github.com/dystrophyless/earsburning
 
 ## Text to task
 
+On a fork, [set the target repository](DELIVERY.md#choosing-the-repository) with `EB_REPOSITORY` before starting the listener. The adapter checks the fetch and push URLs of the runner's `origin` before polling and before each Issue creation. Use the fork's own bot and credentials. An unset target expects the original repository.
+
 Use one dedicated Telegram bot, one polling process and one private, durable state directory per bot. Do not use a bot with another poller or webhook. Inject `EB_TELEGRAM_TOKEN`, `EB_TELEGRAM_OWNER_ID` and `EB_TELEGRAM_CHAT_ID` from a secret store. The last two must be the same positive Telegram ID.
 
 Set the required `EB_AGENT_LOGIN` in the trusted runner environment to the authorized AI workflow account. Scope its `GH_TOKEN` to this process. Before publishing an Issue, the adapter checks the authenticated GitHub login against this setting. It verifies the returned author again before starting the graph. Keep secrets out of agent and test subprocesses. Set `EB_DEV_URL` to the trusted HTTPS preview origin.
@@ -14,7 +16,7 @@ Only start `orchestrator.phone.poll(run_issue, state_dir)` with an authorized de
 /task Show QA status in the run report | A failed criterion displays FAIL
 ```
 
-The adapter ignores forwards, other accounts, groups and ordinary text. A task has a goal and a check separated by one pipe, each 4–240 plain characters. It creates an open Issue on `dystrophyless/earsburning` with `phone-triggered` and `ai-agent` labels. The graph handles necessity review before implementation. A phone request never grants production approval.
+The adapter ignores forwards, other accounts, groups and ordinary text. A task has a goal and a check separated by one pipe, each 4–240 plain characters. It creates an open Issue in the verified repository with `phone-triggered` and `ai-agent` labels. The graph handles necessity review before implementation. A phone request never grants production approval.
 
 The synchronous callback accepts the integer Issue number. Its result can include `stage`, `pr_url`, `dev_url`, `tokens`, `cost_usd` and `summary`. The reply accepts a repository PR URL, the configured DEV origin and a fixed test verdict such as `QA PASS` or `8 passed, 0 failed`. No raw findings are forwarded. The CLI also rechecks pending previews between Telegram polls when EB_DEV_URL is configured. A second message with the preview is sent only after the current deployment, PR and branch agree. A failed or stale recheck needs operator review. Stop the listener when the authorized experiment ends.
 

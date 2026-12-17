@@ -26,7 +26,7 @@ flowchart TD
     qa -->|no retries| escalate
 ```
 
-- Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Each role receives the original Issue and prior outputs in a fresh process.
+- Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Each role receives the original Issue and prior outputs in a fresh bb thread or headless process.
 - Dev alone can edit the candidate. It leaves the index untouched. QA reads the changes and checks each criterion. A command failure overrides a favorable opinion. A stale digest, missing evidence, invalid response or unknown spend stops delivery. Review [the role contracts](BACKEND.md).
 - An approved candidate passes a content scan. Delivery opens one partial PR and waits for external DEV automation. The operator confirms the required check and PR evidence, then follows the normal human review process. The runner has no production writer.
 - Run independent checks with [the repository commands](../../AGENTS.md). The bootstrap suite covers the runner and Issue policy. Add application lint, typing, contract, integration and browser checks before enabling application tasks.
@@ -51,7 +51,7 @@ List ownership, allowed files, dependencies and evidence requirements.
 
 ## Operator guide
 
-After the bootstrap is available on main, use a trusted disposable worker. Configure [identity, scanning and delivery](DELIVERY.md), [the verification image](VERIFIER.md) and [agent access](BACKEND.md). Restrict the state directory and worktrees to the worker using local ACLs. They contain private role summaries. Keep them out of shared artifacts.
+After the bootstrap is available on main, use a trusted disposable worker. Configure [identity, scanning and delivery](DELIVERY.md), [the verification image](VERIFIER.md) and [bb role dispatch](BB.md) or [headless access](BACKEND.md). Restrict the state directory and worktrees to the worker using local ACLs. They contain private role summaries. Keep them out of shared artifacts.
 
 The commands below use placeholders. Supply previously approved limits. A live start can spend money and publish a PR. The phone listener creates public Issues. Never put tokens on the command line.
 
@@ -64,7 +64,7 @@ python -m orchestrator phone --tokens N --usd USD
 python -m orchestrator alert SANITIZED_EXPORT --tokens N --usd USD
 ```
 
-Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff and sets a CLI spend limit. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture and QA. The timeout applies separately to each agent and verification command.
+Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture and QA. The timeout applies separately to each agent and verification command.
 
 ## Recovery
 

@@ -11,7 +11,9 @@ import sqlite3
 import subprocess
 
 
-REPO = "dystrophyless/earsburning"
+from .delivery import REPO, check_origin, repository
+
+ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
 STAGES = {"await_human", "await_dev", "escalate", "clarify", "rejected", "budget_exhausted"}
 PRIVATE = re.compile(
@@ -80,6 +82,8 @@ def _agent_login():
 
 def _create_issue(goal, criterion, update_id):
     login = _agent_login()
+    repo = repository()
+    check_origin(ROOT, repo)
     if _gh("user", "--jq", ".login") != login:
         raise PhoneError("Expected the AI workflow owner for this repository.")
     body = (
@@ -87,13 +91,13 @@ def _create_issue(goal, criterion, update_id):
         f"<!-- phone-update-{update_id} -->"
     )
     payload = dict(title=goal[:100], body=body, labels=["ai-agent", "phone-triggered"])
-    raw = _gh(f"repos/{REPO}/issues", "--method", "POST", "--input", "-",
+    raw = _gh(f"repos/{repo}/issues", "--method", "POST", "--input", "-",
               data=json.dumps(payload))
     try:
         issue = json.loads(raw)
         number = issue["number"]
         if (type(number) is int and number > 0 and issue["state"] == "open"
-                and issue["html_url"] == f"{WEB}/issues/{number}"
+                and issue["html_url"] == f"https://github.com/{repo}/issues/{number}"
                 and issue["user"]["login"] == login
                 and set(payload["labels"]) <= {label["name"] for label in issue["labels"]}):
             return number
@@ -119,7 +123,8 @@ def _request(message, owner):
 
 
 def _report(number, result):
-    lines = [f"{WEB}/issues/{number}"]
+    web = f"https://github.com/{repository()}"
+    lines = [f"{web}/issues/{number}"]
     stage = result.get("stage")
     if isinstance(stage, str) and stage in STAGES:
         lines.append(stage)
@@ -131,7 +136,7 @@ def _report(number, result):
         lines.append("Request declined. Review scope on this Issue before proceeding. "
                      "Only use /task for a separate change. It creates a new Issue.")
     pr = result.get("pr_url")
-    if isinstance(pr, str) and re.fullmatch(re.escape(WEB) + r"/pull/[1-9]\d*", pr):
+    if isinstance(pr, str) and re.fullmatch(re.escape(web) + r"/pull/[1-9]\d*", pr):
         lines.append(pr)
     dev = os.environ.get("EB_DEV_URL", "")
     if re.fullmatch(r"https://[a-zA-Z0-9.-]+/?", dev) and result.get("dev_url") == dev:
@@ -140,7 +145,8 @@ def _report(number, result):
     if type(tokens) is int and tokens >= 0:
         lines.append(f"Tokens: {tokens}")
     if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
-        lines.append("Cost: $" + format(cost, ".6f"))
+        label = "Budget estimate" if result.get("estimated") else "Cost"
+        lines.append(f"{label}: $" + format(cost, ".6f"))
     # Never forward free-form findings. Only permit fixed status strings or counts.
     summary = result.get("summary")
     if isinstance(summary, str) and re.fullmatch(
@@ -203,6 +209,7 @@ def poll(run_issue, state_dir: Path, *, recheck=None):
     """Long-poll a dedicated bot. run_issue(number) returns a report dict."""
     _agent_login()
     token, owner = _credentials()
+    check_origin(ROOT, repository())
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(sqlite3.connect(state_dir / "phone.sqlite3")) as db:
         db.execute("CREATE TABLE IF NOT EXISTS receipts (id INTEGER PRIMARY KEY, issue INTEGER, status TEXT)")
@@ -256,7 +263,7 @@ def packet(export: Path, diagnose=None):
     if not isinstance(cause, str) or cause not in _CAUSES:
         cause = "unknown"
     return (f"PROD {safe['slo']} on {safe['route']}\nTrace {safe['trace']}\n"
-            f"Recent change ({safe['component']}): {WEB}/compare/{safe['before']}...{safe['after']}\n"
+            f"Recent change ({safe['component']}): https://github.com/{repository()}/compare/{safe['before']}...{safe['after']}\n"
             f"{_CAUSES[cause]}")
 
 

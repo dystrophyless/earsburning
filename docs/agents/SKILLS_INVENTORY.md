@@ -1,58 +1,25 @@
 # EarsBurning skill inventory
 
-## External skills
+Count each framework once, regardless of entry points. A distinct MCP integration is eligible once. Keep setup checks separate from evidence that a tool improved a deliverable. There is no numerical target. Select only the tool needed for the current task.
 
-The [installer](../../scripts/install-gstack.sh) pins [garrytan/gstack v1.110.3.0](https://github.com/garrytan/gstack/tree/be20e6f4fc329c3b0be59cb9243e42aad029c3fc).
-The #37 checkout exposed 13 local entry points under `.agents/skills/`.
-The names below link to their upstream instructions. The setup and verification commands are in [CONTRIBUTING.md](../../CONTRIBUTING.md#project-local-gstack-for-codex).
+## External frameworks and tools
 
-**10 external skills have usage evidence across the linked branches.** Four gstack reviews cover product work and six Superpowers workflows cover the engineering bootstrap. A linked review on a PR records usage even while the PR awaits merge. To count another skill, add a link to the actual run, findings or generated artifact and identify the associated Issue.
-
-| Upstream skill | Use in EarsBurning | Evidence |
+| Integration | Use when | Evidence and limits |
 |---|---|---|
-| [office-hours](https://github.com/garrytan/gstack/blob/v1.110.3.0/office-hours/SKILL.md) | Pressure-test demand for recurring monitoring | [#5 memo](../memos/earsburning.md) and [study outcome](../product/office-hours.md) |
-| [plan-ceo-review](https://github.com/garrytan/gstack/blob/v1.110.3.0/plan-ceo-review/SKILL.md) | Narrow Discover and separate proposed features from validated demand | [PR #32](https://github.com/dystrophyless/earsburning/pull/32), [decisions D1–D13](https://github.com/dystrophyless/earsburning/blob/15a1dec23c69246544961c53c81408abe67eaa75/docs/product/ceo-review.md) |
-| [plan-design-review](https://github.com/garrytan/gstack/blob/v1.110.3.0/plan-design-review/SKILL.md) | Review interaction states and disclosure | [PR #33](https://github.com/dystrophyless/earsburning/pull/33), [design review](https://github.com/dystrophyless/earsburning/blob/d18a175bb7fda4ef2dc1c62259089ad2ea7f023e/docs/product/design-review.md) |
-| [plan-eng-review](https://github.com/garrytan/gstack/blob/v1.110.3.0/plan-eng-review/SKILL.md) | Assess data flow, failure modes and external source access | [PR #33](https://github.com/dystrophyless/earsburning/pull/33), [engineering review](https://github.com/dystrophyless/earsburning/blob/d18a175bb7fda4ef2dc1c62259089ad2ea7f023e/docs/product/eng-review.md) |
+| [gstack v1.110.3.0](https://github.com/garrytan/gstack/tree/be20e6f4fc329c3b0be59cb9243e42aad029c3fc) | A product assumption, design or plan needs a focused review | [Demand study](../product/office-hours.md), [scope decisions](https://github.com/dystrophyless/earsburning/pull/32), [design and engineering](https://github.com/dystrophyless/earsburning/pull/33). Four reviews in one framework. |
+| [Superpowers 7.1.0](https://github.com/obra/superpowers/tree/v7.1.0/skills) | Developing a change, reproducing a failure, coordinating independent work or verifying a fix | [Bootstrap review](bootstrap-review.md) and [regression tests](../../orchestrator/test_graph.py). Six workflows in one framework. |
+| [Serena](MCP.md) | Navigate symbols in a known area | Project activation during #37. Local server discovery checked separately. |
+| [Semble](MCP.md) | Locate an implementation from a description | Located the backend for #37. Local server discovery checked separately. |
+| [Context7](MCP.md) | Current library behavior is material to the task | Local server discovery only. No documentation query claimed. |
 
-### Superpowers 7.1.0
+Run [the checkout setup](BB.md) once. The [skill lock](../../scripts/skills-lock.json) and [local guide](LOCAL_SKILLS.md) describe the selected files. The [MCP guide](MCP.md) lists versions, setup and smoke tests. No global skill pack is required. Avoid loading full frameworks into role prompts.
 
-Installed in the development environment as a Codex plugin. The six local SKILL.md Git blob IDs were matched against the upstream v7.1.0 tree. These workflows guided the bootstrap team. They are independent of the restricted headless sessions. See the [review and verification record](bootstrap-review.md) for reproductions and scope.
+## Project skills
 
-| Upstream skill | Use under [Issue 37](https://github.com/dystrophyless/earsburning/issues/37) |
-|---|---|
-| [receiving-code-review](https://github.com/obra/superpowers/blob/v7.1.0/skills/receiving-code-review/SKILL.md) | Verified a reviewer?s malformed JSON example locally and kept identity checks while moving expected values to local settings. |
-| [requesting-code-review](https://github.com/obra/superpowers/blob/v7.1.0/skills/requesting-code-review/SKILL.md) | Requested a fresh read-only assessment of the changes from `3377b06` through `2f24d2f` with concrete acceptance boundaries. |
-| [test-driven-development](https://github.com/obra/superpowers/blob/v7.1.0/skills/test-driven-development/SKILL.md) | Reproduced four failures in [graph tests](../../orchestrator/test_graph.py) before fixing the decision paths. |
-| [systematic-debugging](https://github.com/obra/superpowers/blob/v7.1.0/skills/systematic-debugging/SKILL.md) | Traced valid evidence from JSON input through redaction to a missing closing delimiter. Changed the order of validation and redaction. |
-| [dispatching-parallel-agents](https://github.com/obra/superpowers/blob/v7.1.0/skills/dispatching-parallel-agents/SKILL.md) | Assigned the [CI workflow](../../.github/workflows/agent-checks.yml) and [isolated verifier](../../orchestrator/Verifier.Dockerfile) to separate workers and checked them together. |
-| [verification-before-completion](https://github.com/obra/superpowers/blob/v7.1.0/skills/verification-before-completion/SKILL.md) | Reran the offline suite, graph proof and policy tests before publishing. See [PR checks](https://github.com/dystrophyless/earsburning/pull/39/checks). |
-
-### Installed with no usage evidence counted
-
-| Upstream skill | Intended purpose |
-|---|---|
-| [gstack](https://github.com/garrytan/gstack/blob/v1.110.3.0/SKILL.md) | Select a workflow |
-| [autoplan](https://github.com/garrytan/gstack/blob/v1.110.3.0/autoplan/SKILL.md) | Coordinate plan reviews |
-| [careful](https://github.com/garrytan/gstack/blob/v1.110.3.0/careful/SKILL.md) | Warn about destructive commands |
-| [freeze](https://github.com/garrytan/gstack/blob/v1.110.3.0/freeze/SKILL.md) | Limit edit scope |
-| [unfreeze](https://github.com/garrytan/gstack/blob/v1.110.3.0/unfreeze/SKILL.md) | End a scoped editing session |
-| [review](https://github.com/garrytan/gstack/blob/v1.110.3.0/review/SKILL.md) | Inspect a diff before merge |
-| [qa](https://github.com/garrytan/gstack/blob/v1.110.3.0/qa/SKILL.md) | Exercise browser workflows |
-| [gstack-ship](https://github.com/garrytan/gstack/blob/v1.110.3.0/ship/SKILL.md) | Prepare a release under the project PR rules |
-| [gstack-upgrade](https://github.com/garrytan/gstack/blob/v1.110.3.0/gstack-upgrade/SKILL.md) | Upgrade the pinned installation in a dedicated Issue |
-
-## Original team skills
-
-Both helpers run offline on Python 3.11+ and use the standard library. The [graph](../../orchestrator/graph.py) checks successful PM and QA outputs through the same functions as the standalone scripts. QA binds its report to the 64-character worktree digest before commit or a 40-character PR head SHA. Neither helper writes to GitHub.
-
-| Skill | Handoff | Local exercise under [#37](https://github.com/dystrophyless/earsburning/issues/37) |
+| Skill | Enforced operation | Evidence |
 |---|---|---|
-| [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) | PM exports the exact acceptance checklist | After grooming, the helper returned all five criteria from the live #37 Issue. |
-| [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md) | QA checks coverage, tested SHA and process exits | A pre-implementation report against base `3377b06` marked all five criteria pending verification. The helper returned exit 1 despite passing skill tests. This exercise made no claim of live acceptance. |
+| [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) | Validate PM output and retain each original checkbox | [Graph](../../orchestrator/graph.py) and [helper tests](../../orchestrator/test_skills.py) |
+| [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md) | Check criterion coverage, tested digest and command exits | [Retry trace](offline-trace.json) and [helper tests](../../orchestrator/test_skills.py) |
+| [eb-workflow](../../.bb/skills/eb-workflow/SKILL.md) | Coordinate a bb run through the repository dispatcher | [Routing tests](../../orchestrator/test_bb.py) and [scope of live checks](BB.md) |
 
-Reproduce the synthetic success, stale commit, missing evidence, duplicate checks and failure cases with [the CLI tests](../../orchestrator/test_skills.py).
-
-```sh
-python -B -m unittest discover -s orchestrator -p test_skills.py -v
-```
+The two Python validators run even when a client has no skill discovery. The bb skill tells the coordinator when to use the dispatcher. The dispatcher enforces routing and transitions.

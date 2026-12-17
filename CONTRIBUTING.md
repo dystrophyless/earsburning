@@ -1,7 +1,7 @@
 # Contributing
 
 Follow the [mandatory project rules](AGENTS.md) for every change, including
-documentation-only updates. Start with the [task form](https://github.com/dystrophyless/earsburning/issues/new?template=task.yml).
+documentation-only updates. Open the [task form](.github/ISSUE_TEMPLATE/task.yml) in the target repository.
 Select labels that describe the work. If you cannot apply labels, wait for
 a maintainer to label the Issue before starting.
 
@@ -41,14 +41,21 @@ GitHub cannot inspect local edits before they are pushed.
 
 Run the policy tests locally with `node --test .github/scripts/issue-workflow.test.mjs`.
 
+## Project-local AI setup
+
+After cloning a trusted revision, run `python scripts/bootstrap.py` once
+before opening the editor. For an offline check use
+`python scripts/bootstrap.py --offline`. See [prerequisites and bb roles](docs/agents/BB.md),
+[the skills inventory](docs/agents/SKILLS_INVENTORY.md) and [fork settings](docs/agents/DELIVERY.md).
+
 ## Project-local gstack for Codex
 
 From the repository root in Git Bash, with Git, Bun 1.4.2+ and Node.js
 on PATH, run the installer once per checkout.
 
 ```bash
-bash scripts/install-gstack.sh
-bash .claude/skills/gstack/setup --status
+python scripts/setup-skills.py --gstack
+python scripts/setup-skills.py --verify-gstack
 ```
 
 The installer verifies the pinned [gstack release](https://github.com/garrytan/gstack/releases/tag/v1.110.3.0)
