@@ -1,7 +1,7 @@
 # Server Reddit monitor
 
-Requires discover.reddit_fetch (#119), discover.reddit_html and discover.reddit
-(#114) in the same Python 3.11+ installation. Use a server with permitted
+Requires discover.reddit_fetch (#119) and discover.reddit_html in the same
+Python 3.11+ installation. Use a server with permitted
 Reddit HTML access and a persistent local SQLite volume shared with Discover.
 Run as an unprivileged service user. Keep the database private.
 
