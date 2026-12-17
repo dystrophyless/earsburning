@@ -45,7 +45,7 @@ signed-in visitors from the auth pages to the feed. A lost session anywhere
 returns to sign in. Feed decisions: Inbox shows new and watched posts, Done
 shows skipped (`pass`) and replied (`replied`) ones. Reply drafts stay in this
 browser. AI drafts and match scores are not connected yet: Draft explains that,
-and the match badge stays neutral until the fit check (#145) exists.
+and the match badge reads "Not checked yet" until the fit check (#145) exists.
 
 ## Layout
 
@@ -72,5 +72,6 @@ npm run e2e        # needs the build and Playwright for Python
 
 `npm run e2e` starts the Discover server on a temporary database with a fake
 mailer and a fixed source, then drives Chrome through sign up, the emailed
-code, product setup, the feed, a decision that survives a reload, the theme,
+code, product setup, the feed, Skip and Replied surviving a reload, copying a
+reply and opening the post, the theme,
 a password change, sign out and sign in with the new password.

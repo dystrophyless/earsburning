@@ -49,6 +49,8 @@ def serve(db, mailer):
                   source_names=["hn"], app_dir=ROOT / "dist")
     server = ThreadingHTTPServer(("127.0.0.1", 0), app)
     app.log_message = lambda *args: None
+    # The browser drops keep-alive connections when the test closes it; that is not a failure.
+    server.handle_error = lambda *args: None
     Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -73,6 +75,9 @@ def main():
             browser = launch(p)
             context = browser.new_context(viewport={"width": 1280, "height": 900})
             context.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+            # Copy & open post opens the thread in a new tab; answer it locally instead of the network.
+            context.route("https://news.ycombinator.com/**", lambda route: route.fulfill(
+                status=200, content_type="text/html", body="<title>thread</title>"))
             page = context.new_page()
             errors = []
             # 401 before sign-in and 404 before product setup are answers the app expects;
@@ -154,6 +159,31 @@ def main():
                     done = page.locator("article", has=page.get_by_role("heading", name=POSTS[0][1]))
                     expect(done.get_by_text("Skipped")).to_be_visible()
                 step("a skipped post stays in Done after a reload", decide)
+
+                def reply():
+                    page.get_by_role("button", name="Folder").click()
+                    page.get_by_role("menuitemradio", name="Inbox").click()
+                    post = page.locator("article", has=page.get_by_role("heading", name=POSTS[1][1]))
+                    post.get_by_role("button", name="Reply").click()
+                    field = post.get_by_role("textbox")
+                    expect(field).to_be_focused()
+                    field.fill("We built Planner for small teams; happy to help.")
+                    with context.expect_page() as opened:
+                        post.get_by_role("button", name="Copy & open post").click()
+                    tab = opened.value
+                    tab.wait_for_load_state()
+                    assert tab.url == f"https://news.ycombinator.com/item?id={POSTS[1][0]}", tab.url
+                    tab.close()
+                    copied = page.evaluate("navigator.clipboard.readText()")
+                    assert copied == "We built Planner for small teams; happy to help.", copied
+                    page.get_by_role("region", name="Reply copied").get_by_role("button", name="Replied").click()
+                    expect(page.get_by_role("heading", name=POSTS[1][1])).to_have_count(0)
+                    page.reload()
+                    page.get_by_role("button", name="Folder").click()
+                    page.get_by_role("menuitemradio", name="Done (2)").click()
+                    done = page.locator("article", has=page.get_by_role("heading", name=POSTS[1][1]))
+                    expect(done.get_by_text("You replied")).to_be_visible()
+                step("Reply copies the text, opens the post and Replied stays after a reload", reply)
 
                 def product_reload():
                     page.get_by_role("navigation").get_by_role("link", name="Product").first.click()
