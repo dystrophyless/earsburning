@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppLink, Button, buttonClass, EmptyState, Notice, Skeleton, Tabs, useFeedback } from "@ds";
+import {
+  AppLink, Button, buttonClass, DEFAULT_MINIMUM, EmptyState, FeedPreferences, fitOf, Icon, matches, Notice,
+  readPreferences, relevance, Skeleton, Tabs, useFeedback, type Preferences,
+} from "@ds";
 import { ChoiceMenu } from "@ds/ui/ChoiceMenu";
 import { draftKey, emptyDraft } from "@ds/discover/composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "@ds/discover/FeedPost";
@@ -17,6 +20,8 @@ const time = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", min
 
 type Load = { status: "loading" } | { status: "no-product" } | { status: "error"; message: string } | { status: "ok"; feed: Feed };
 type Age = "all" | "day" | "week" | "month";
+type Sort = "match" | "newest";
+const PREFERENCES_NS = "app";
 
 export function FeedScreen() {
   const { product } = useProduct();
@@ -25,6 +30,9 @@ export function FeedScreen() {
   const [view, setView] = useState<View>("new");
   const [age, setAge] = useState<Age>("all");
   const [open, setOpen] = useState<string>();
+  const [sort, setSort] = useState<Sort>("match");
+  const [editingPreferences, setEditingPreferences] = useState(false);
+  const [savedPreferences, setSavedPreferences] = useState<Record<string, Preferences>>({});
   const [copied, setCopied] = useState<{ id: string; result: CopyResult }>();
   const { drafts, dispatch, get } = useDrafts("app");
   const posts = useRef<Record<string, FeedPostHandle | null>>({});
@@ -51,14 +59,22 @@ export function FeedScreen() {
 
   const feed = load.status === "ok" ? load.feed : undefined;
   const items = useMemo(() => (feed ? feed.items.map((i) => toConversation(i, feed)) : []), [feed]);
-  const inView = items.filter((c) => c.view === view);
+  // Minimum match and sources apply to the Inbox; Done keeps everything the founder handled.
+  const productName = product?.product ?? "";
+  const sources = product?.sources ?? [];
+  const preferences = savedPreferences[productName] ?? readPreferences(PREFERENCES_NS, productName, sources);
+  const narrowed = preferences.minimum > 0 || preferences.sources.length < sources.length;
+  const customized = preferences.minimum !== DEFAULT_MINIMUM || preferences.sources.length < sources.length;
+  const inbox = items.filter((c) => c.view === "new");
+  const inView = view === "new" ? inbox.filter((c) => matches(c, preferences)) : items.filter((c) => c.view === "done");
   const groups: Record<Age, Conversation[]> = {
     all: inView,
     day: inView.filter((c) => c.metrics.minutes < DAY),
     week: inView.filter((c) => c.metrics.minutes < 7 * DAY),
     month: inView.filter((c) => c.metrics.minutes < 30 * DAY),
   };
-  const visible = [...groups[age]].sort((a, b) => a.metrics.minutes - b.metrics.minutes);
+  const visible = [...groups[age]].sort((a, b) =>
+    (sort === "match" ? relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements)) : 0) || a.metrics.minutes - b.metrics.minutes);
   const done = items.filter((c) => c.view === "done").length;
 
   /** Save a decision; the feed shows it at once and rolls back if the server refuses. */
@@ -152,6 +168,29 @@ export function FeedScreen() {
               { id: "week", label: "7 days", count: groups.week.length },
               { id: "month", label: "30 days", count: groups.month.length },
             ]} />
+            <div className="feed-tools">
+              <ChoiceMenu label="Sort posts" value={sort} onChange={setSort} options={[
+                { id: "match", label: "Most relevant" },
+                { id: "newest", label: "Latest first" },
+              ]} />
+              <Button variant="ghost" onClick={() => setEditingPreferences(true)}>
+                Feed preferences{customized && <Icon name="check" />}
+              </Button>
+            </div>
+            {editingPreferences && product && (
+              <FeedPreferences key={productName} productName={productName} sources={sources} inbox={inbox}
+                value={preferences} onClose={() => setEditingPreferences(false)} onSave={(next) => {
+                  setSavedPreferences((all) => ({ ...all, [productName]: next }));
+                  setOpen(undefined);
+                  setAge("all");
+                  try {
+                    localStorage.setItem(`discover-preferences:${PREFERENCES_NS}:${productName}`, JSON.stringify(next));
+                    toast({ text: "Feed preferences saved on this device." });
+                  } catch {
+                    toast({ text: "Preferences apply only until you reload." });
+                  }
+                }} />
+            )}
           </div>
         )}
       </header>
@@ -179,7 +218,7 @@ export function FeedScreen() {
             We'll try again in 15 minutes. Nothing was found yet for {product?.product ?? "your product"}.
           </EmptyState>
         ) : visible.length ? (
-          <div className="posts" role={undefined}>
+          <div className="posts">
             {visible.map((c, i) => (
               <FeedPost key={c.id} ref={(h) => { posts.current[c.id] = h; }} c={c}
                 draft={drafts[draftKey(c.productId, c.id, AUTHOR)] ?? emptyDraft(draftKey(c.productId, c.id, AUTHOR))}
@@ -191,6 +230,11 @@ export function FeedScreen() {
         ) : age !== "all" ? (
           <EmptyState title="No posts match this filter." icon="search" actions={<Button onClick={() => setAge("all")}>Show all</Button>}>
             Try another post filter.
+          </EmptyState>
+        ) : view === "new" && narrowed && inbox.length > 0 ? (
+          <EmptyState title="No posts match these preferences." icon="search"
+            actions={<Button onClick={() => setEditingPreferences(true)}>Edit preferences</Button>}>
+            Select more sources or lower the minimum match score.
           </EmptyState>
         ) : view === "done" ? (
           <EmptyState title="Nothing done yet." icon="clock">Posts you reply to or skip appear here.</EmptyState>

@@ -147,6 +147,18 @@ def main():
                     expect(page.get_by_role("heading", name=POSTS[1][1])).to_be_visible()
                 step("the feed shows the found posts", feed)
 
+                def preferences():
+                    page.get_by_role("button", name="Feed preferences").click()
+                    dialog = page.get_by_role("dialog", name="Feed preferences")
+                    expect(dialog.get_by_role("checkbox", name="Hacker News")).to_be_checked()
+                    dialog.get_by_label("Minimum match score").fill("90")
+                    dialog.get_by_role("button", name="Save changes").click()
+                    expect(dialog).to_have_count(0)
+                    # Posts the fit check has not scored stay visible whatever the minimum.
+                    expect(page.get_by_role("heading", name=POSTS[0][1])).to_be_visible()
+                    expect(page.get_by_text("Not checked yet").first).to_be_visible()
+                step("feed preferences list the product's sources and keep unscored posts", preferences)
+
                 def decide():
                     post = page.locator("article", has=page.get_by_role("heading", name=POSTS[0][1]))
                     post.get_by_role("button", name="Skip").click()
