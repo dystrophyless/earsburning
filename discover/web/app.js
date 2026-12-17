@@ -5,6 +5,8 @@
   const DECISIONS = [["pass", "Pass"], ["watch", "Watch"], ["ready", "Ready"]];
   let mode = "login";
   let last = null;
+  let product = null;
+  let pendingTimer = null;
 
   function setStatus(text, kind) {
     const el = $("status");
@@ -15,10 +17,14 @@
   function show(view) {
     $("auth").hidden = view !== "auth";
     $("feed").hidden = view !== "feed";
+    $("setup").hidden = view !== "setup";
   }
 
   function showAuth(message) {
     last = null;
+    product = null;
+    clearTimeout(pendingTimer);
+    $("edit-search").hidden = true;
     $("cards").replaceChildren();
     $("who").textContent = "";
     $("signout").hidden = true;
@@ -106,7 +112,83 @@
     show("feed");
   }
 
+  function showSetup(current, message) {
+    clearTimeout(pendingTimer);
+    $("setup-product").value = current ? current.product : "";
+    $("setup-phrases").value = current ? current.phrases.join("\n") : "";
+    $("setup-cancel").hidden = !current;
+    $("setup-error").textContent = "";
+    const sources = current && Array.isArray(current.sources) ? current.sources.join(", ") : "";
+    $("setup-sources").textContent = sources ? "Sources: " + sources : "";
+    setStatus(message || "");
+    show("setup");
+    $("setup-product").focus();
+  }
+
+  async function fetchProduct() {
+    // Returns {status, body}; body is the saved product on 200.
+    let res;
+    try {
+      res = await fetch("/api/discover/product", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    } catch {
+      return { status: 0, body: null };
+    }
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  }
+
+  async function editSearch() {
+    const { status, body } = await fetchProduct();
+    if (status === 401) return showAuth("Your session ended. Sign in again.");
+    showSetup(status === 200 && body ? body : product);
+  }
+
+  async function submitSetup(event) {
+    event.preventDefault();
+    const name = $("setup-product").value.trim();
+    const phrases = $("setup-phrases").value.split("\n").map((s) => s.trim()).filter(Boolean);
+    const error = $("setup-error");
+    if (!name) return (error.textContent = "Enter a product name.");
+    if (phrases.length < 1 || phrases.length > 10) return (error.textContent = "Enter 1 to 10 search phrases, one per line.");
+    $("setup-submit").disabled = true;
+    error.textContent = "";
+    let res;
+    try {
+      res = await fetch("/api/discover/product", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product: name, phrases }),
+      });
+    } catch {
+      res = null;
+    } finally {
+      $("setup-submit").disabled = false;
+    }
+    if (res && res.status === 401) return showAuth("Your session ended. Sign in again.");
+    let body = null;
+    try {
+      body = res ? await res.json() : null;
+    } catch {
+      body = null;
+    }
+    if (!res || !res.ok) {
+      error.textContent = (body && typeof body.error === "string" && body.error) || "Could not save. Try again later.";
+      return;
+    }
+    product = body;
+    last = null;
+    $("edit-search").hidden = false;
+    return loadFeed();
+  }
+
   async function loadFeed() {
+    clearTimeout(pendingTimer);
     setStatus("Loading discussions…");
     let res;
     try {
@@ -115,6 +197,7 @@
       return failed();
     }
     if (res.status === 401) return showAuth("Your session ended. Sign in again.");
+    if (res.status === 404 && !$("signout").hidden) return showSetup(null, "Set up your product to start searching.");
     if (!res.ok) return failed();
     let feed;
     try {
@@ -125,7 +208,8 @@
     switch (feed.state) {
       case "pending":
         render(feed, true);
-        return setStatus("Discover is still searching. Check back in a minute.");
+        pendingTimer = setTimeout(loadFeed, 3000);
+        return setStatus("Discover is searching your sources. Results appear here when the search finishes.");
       case "empty":
         last = feed;
         render(feed, true);
@@ -240,6 +324,13 @@
         $("who").textContent = "";
       }
       $("signout").hidden = false;
+      const { status, body } = await fetchProduct();
+      if (status === 401) return showAuth("Your session ended. Sign in again.");
+      if (status === 404) return showSetup(null, "Set up your product to start searching.");
+      if (status === 200 && body) {
+        product = body;
+        $("edit-search").hidden = false;
+      }
     } else {
       // Sign-in is not enabled on this server: show the feed without an account.
       $("who").textContent = "";
@@ -252,6 +343,9 @@
     $("auth-form").addEventListener("submit", submitAuth);
     $("auth-toggle").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
     $("signout").addEventListener("click", signOut);
+    $("setup-form").addEventListener("submit", submitSetup);
+    $("setup-cancel").addEventListener("click", loadFeed);
+    $("edit-search").addEventListener("click", editSearch);
     start();
   });
 })();
