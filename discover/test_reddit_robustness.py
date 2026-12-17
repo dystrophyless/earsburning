@@ -84,6 +84,38 @@ class RobustnessTests(unittest.TestCase):
             ("pages", "community", "challenge"), ("pages", "search", "challenge"),
             ("arctic_shift", "community", "connection"), ("arctic_shift", "search", "connection")])
 
+    def test_live_check_with_default_classes_makes_real_requests(self):
+        from unittest import mock
+        sent = []
+
+        class Pages:
+            def listings(self, phrases, communities):
+                sent.append("pages")
+                raise reddit_fetch.Unavailable("challenge", reason="challenge")
+
+        def opener(request, timeout):
+            sent.append("archive")
+            return Truncated()
+        getter = lambda: JsonGetter(opener=opener, sleep=lambda s: None, clock=lambda: 0,  # noqa: E731
+                                    jitter=lambda a, b: 0)
+        with mock.patch.object(rc, "PageTransport", lambda: PageTransport(Pages())), \
+                mock.patch.object(rc, "ArcticShiftTransport", type("A", (ArcticShiftTransport,), {
+                    "__init__": lambda self: ArcticShiftTransport.__init__(self, getter())})):
+            lines = rc.live_check("saas", "crm")
+        self.assertEqual(len(sent), 2 + 2 * 2)  # two page requests, two archive lines with one retry each
+        self.assertFalse(any(str(line["reason"]).startswith("error:") for line in lines))
+        self.assertEqual([line["reason"] for line in lines], ["challenge", "challenge", "connection", "connection"])
+
+    def test_a_non_network_error_reports_its_own_reason(self):
+        class Broken:
+            name = "broken"
+
+            def community(self, name, token=None):
+                raise TypeError("bug")
+            search = community
+        lines = rc.live_check("a", "b", [Broken()])
+        self.assertEqual({line["reason"] for line in lines}, {"error:TypeError"})
+
 
 if __name__ == "__main__":
     unittest.main()
