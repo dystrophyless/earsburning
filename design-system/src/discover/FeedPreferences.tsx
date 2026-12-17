@@ -72,19 +72,20 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
               <input inputMode="numeric" aria-label="Minimum match score" aria-invalid={!valid}
                 value={score} onChange={e => setScore(e.target.value)} onFocus={e => e.target.select()} />%
             </label>
+            <div className="score-presets" role="group" aria-label="Score presets">
+              {[0, 50, 70, 85, 95].map(n => (
+                <button key={n} className="hit" type="button" aria-pressed={valid && minimum === n}
+                  onClick={() => setScore(String(n))}>{n ? n + "%" : "Any"}</button>
+              ))}
+            </div>
             {valid && minimum > 0 && <span className={`metric match match-${band}`}><Gauge size={16} aria-hidden="true" />{label}</span>}
             {valid && minimum === 0 && <span className="t-meta">Any match</span>}
-          </div>
-          <div className="score-presets">
-            {[0, 50, 70, 85, 95].map(n => (
-              <Button key={n} size="sm" aria-pressed={valid && minimum === n} onClick={() => setScore(String(n))}>{n ? n + "%" : "Any"}</Button>
-            ))}
+            <div className="settings-preview" role="status">
+              {!valid ? "Enter a whole number from 0 to 100." : !selected.length ? "Choose at least one source." :
+                <><strong>{count} of {inbox.length}</strong> posts match</>}
+            </div>
           </div>
         </fieldset>
-        <div className="settings-preview" role="status">
-          {!valid ? "Enter a whole number from 0 to 100." : !selected.length ? "Choose at least one source." :
-            <><strong>{count} of {inbox.length}</strong> Inbox posts match. Done stays unchanged.</>}
-        </div>
         <div className="settings-actions">
           <Button variant="ghost" onClick={() => { setScore("0"); setSelected(sources); }}>Reset</Button>
           <Button variant="ghost" onClick={() => dialog.current?.close()}>Cancel</Button>
