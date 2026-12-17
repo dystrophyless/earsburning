@@ -162,6 +162,10 @@ Independently verify the Dev Agent's work against the PM acceptance criteria.
 Use the CHECKS block (results of commands the orchestrator ran) as evidence,
 and read the changed code yourself. Look for missed criteria, regressions,
 missing tests and security issues (OWASP, secrets, injection, unsafe input).
+Judge only the criteria and the spec's scope. Do not fail for work the spec
+defers or excludes, for example a race a later backend will resolve while the
+frontend uses a mock, or for hypothetical edge cases no criterion requires.
+Note such observations as "Follow-up: ..." in a PASS row's evidence instead.
 
 verdict "pass" only if every acceptance criterion is met, every check passed
 and there is no blocking security issue. On "pass" the summary MUST be only a
