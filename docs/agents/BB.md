@@ -100,8 +100,13 @@ The choice is deterministic and recorded in the trace as `primary` or
 2. If the pool reports the primary provider unavailable, the stage runs on the
    declared fallback. If the fallback is unavailable as well, the run stops.
    If bb has no pool information or returns malformed data, the primary runs.
+   A provider listed in `EB_BB_EXCLUDE_PROVIDERS` (comma-separated, for example
+   `codex`) counts as unavailable without a pool lookup. Every role whose
+   primary is excluded runs its declared fallback, and a role whose fallback
+   is excluded too stops the run.
 3. If the primary hits a usage limit during the turn, the runner stops that
-   thread, counts its tokens and starts the stage once on the fallback. A limit
+   thread, counts its tokens and starts the stage once on the fallback, unless
+   the fallback is excluded or the turn used the remaining allowance. A limit
    on the fallback stops the run. There is no further switching. When the
    fallback fails, the trace keeps the measured tokens of both turns and marks
    the rest of the attempt as unknown usage.
@@ -111,7 +116,15 @@ only when its model, level and route match the primary or the declared
 fallback.
 
 Set `EB_BB_USD_PER_MTOK` to a positive planning rate before `start`. bb
-reports tokens but no invoice, so the budget uses this rate as an estimate.
+reports tokens but no invoice, so the budget uses this rate as an estimate for
+fresh input. `EB_BB_USD_PER_MTOK_CACHE_READ`, `EB_BB_USD_PER_MTOK_CACHE_WRITE`
+and `EB_BB_USD_PER_MTOK_OUTPUT` set the other token classes and default to the
+base rate. Fresh input is the total minus output, cache reads and cache writes,
+which matches both Claude and Codex usage. Tokens without a consistent
+breakdown, including those carried by a failed turn, cost the highest rate.
+The run state records the rates and exclusions, and each trace event records
+its token classes. A resumed run or phone Intake handoff stops when either
+differs from the current environment.
 
 Outside bb, the runner uses the [headless backend](BACKEND.md), which runs only
 Claude. Each role uses its Claude setting, primary or fallback, and there is no
