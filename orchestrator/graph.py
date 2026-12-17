@@ -256,6 +256,8 @@ def step(state, delivery, agent, checks, issue, budget):
         return wave(state, delivery, agent, issue, budget, tokens, usd)
     context = dict(issue=issue, outputs=state["outputs"].copy(),
                    attempt=state["retries"] + 1, checks=[])
+    if stage == "pm" and state.get("project_evidence"):
+        context["project_evidence"] = state["project_evidence"]
     if stage == "qa":
         state["digest"] = delivery.snapshot()
         context["checks"] = checks()
