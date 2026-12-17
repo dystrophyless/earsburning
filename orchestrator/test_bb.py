@@ -65,6 +65,8 @@ class Host:
         if args[:2] == ("thread", "show"):
             return self.show
         if args[:2] == ("thread", "wait"):
+            if self.child in self.limited:
+                raise RuntimeError("bb thread wait failed")
             return {"matched": True, "threadId": self.child}
         if args[:2] == ("thread", "log"):
             events = list(self.events)
@@ -304,6 +306,52 @@ class FallbackTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_qa()
         self.assertEqual(len(self.spawned()), 1)
+
+    def test_limit_on_both_turns_keeps_measured_tokens(self):
+        self.host.limited.update({"thr_test", "thr_test1"})
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_qa()
+        self.assertEqual(len(self.spawned()), 2)
+        self.assertEqual(caught.exception.known_tokens, 7 + 7)
+
+    def test_malformed_or_blocked_pool(self):
+        for accounts in (None, [None], [dict(provider="claude", enabled=True, limitWindows=[None])]):
+            with self.subTest(accounts=accounts):
+                self.host.pool = {"accounts": accounts}
+                self.assertIsNone(bb.available("claude-code", self.host))
+        for blocked in (dict(error="auth"), dict(heldUntil=FUTURE)):
+            with self.subTest(blocked=blocked):
+                self.host.pool = {"accounts": [dict(provider="claude", enabled=True, status="ready",
+                                                    limitWindows=[], **blocked)]}
+                self.assertFalse(bb.available("claude-code", self.host))
+
+    def test_failed_stop_keeps_the_switch(self):
+        self.host.limited.add("thr_test")
+        host = self.host
+
+        def stop_fails(*args, **kwargs):
+            if args[:2] == ("thread", "stop"):
+                raise RuntimeError("stop failed")
+            return host(*args, **kwargs)
+        self.agent.call = stop_fails
+        self.assertEqual(self.run_qa()["execution"]["route"], "fallback")
+
+    def test_graph_adds_known_tokens_from_failed_stage(self):
+        from .graph import Budget, Journal, run
+        from .proof import Fixture
+        fixture = Fixture(self.tree)
+        fixture.path.write_text("unchanged")
+        ledger = Journal(self.tree / "known.db")
+        self.addCleanup(ledger.close)
+        ledger.start(fixture.read_issue(), Budget(100, 5), "bb")
+
+        def agent(*args):
+            error = RuntimeError("fallback failed")
+            error.known_tokens = 14
+            raise error
+        state = run(ledger, fixture, agent, fixture.checks, "bb", max_steps=1)
+        self.assertEqual((state["stage"], state["tokens"]), ("escalate", 14))
+        self.assertTrue(ledger.history()[0]["usage_unknown"])
 
     def test_policy_requires_cross_provider_fallback_and_separate_dev_qa(self):
         path = self.tree / "roles.json"
