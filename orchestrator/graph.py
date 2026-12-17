@@ -48,6 +48,14 @@ def helper(name, func):
     return runpy.run_path(str(skills / name / "scripts" / "check.py"))[func]
 
 
+def initial_state(budget, mode):
+    state = dict(stage="intake", mode=mode, limits=asdict(budget), tokens=0, cost_usd=0,
+                 retries=0, outputs={}, revision=0, pending=None, summary="Ready")
+    if mode == "bb":
+        state.update(estimated=True, roles=bb.routes(), threads=[], rate=bb.planning_rate())
+    return state
+
+
 class Journal:
     """One durable checkpoint and one trace event per finished node, atomically."""
 
@@ -68,20 +76,25 @@ class Journal:
     def history(self):
         return [json.loads(r[0]) for r in self.db.execute("SELECT data FROM trace ORDER BY rowid")]
 
-    def start(self, issue, budget, mode):
+    def start(self, issue, budget, mode, *, intake=None):
         if (type(issue.get("number")) is not int or issue["number"] < 1
                 or not issue.get("labels") or not issue.get("body")
                 or not issue.get("title")):
             raise ValueError("Expected a labeled Issue")
-        state = dict(issue=issue["number"], stage="intake", mode=mode,
-                     limits=asdict(budget), tokens=0, cost_usd=0, retries=0,
-                     outputs={}, revision=0, pending=None, summary="Ready",
-                     issue_hash=fingerprint(issue))
-        if mode == "bb":
-            state.update(estimated=True, roles=bb.routes(), threads=[],
-                         rate=bb.planning_rate())
+        state = initial_state(budget, mode)
+        events = []
+        if intake is not None:
+            prior, events = intake
+            if (prior["stage"] != "pm" or prior["pending"] or not events
+                    or events[-1]["target"] != "pm" or prior["issue_hash"] != fingerprint(issue)
+                    or any(prior.get(k) != state.get(k) for k in ("mode", "limits", "roles", "rate"))
+                    or prior["tokens"] >= budget.tokens or budget.usd - prior["cost_usd"] < 0.0001):
+                raise ValueError("Invalid phone Intake handoff")
+            state = prior.copy()
+        state.update(issue=issue["number"], issue_hash=fingerprint(issue))
         with self.db:
             self.db.execute("INSERT INTO run VALUES(1,?)", (json.dumps(state),))
+            self.db.executemany("INSERT INTO trace VALUES(?)", [(json.dumps(e),) for e in events])
 
     def retire(self, node_id):
         """Record an interrupted operation as uncertain. Never repeat its side effects."""
@@ -343,6 +356,28 @@ def step(state, delivery, agent, checks, issue, budget):
     return "escalate", f"{stage} did not pass"
 
 
+def finish_node(state, delivery, agent, checks, budget):
+    """Account for one claimed node, including known spend on exceptions."""
+    event = state["pending"]
+    stage = state["stage"]
+    tokens, cost = state["tokens"], state["cost_usd"]
+    try:
+        target, summary = step(state, delivery, agent, checks, delivery.read_issue(), budget)
+    except Exception as exc:
+        # Never persist subprocess output, raw API errors or credentials.
+        target, summary = "escalate", f"{stage} stopped: {type(exc).__name__}"
+        event["usage_unknown"] = True
+        known = getattr(exc, "known_tokens", 0)
+        if state["mode"] == "bb" and type(known) is int and known > 0:
+            state["tokens"] += known
+            state["cost_usd"] = round(state["cost_usd"] + known * state["rate"] / 1_000_000, 10)
+    event.update(target=target, ended=time.time(), reason=summary,
+                 tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
+    if stage == "qa":
+        event["checks"] = state.get("checks", [])
+    state.update(stage=target, summary=summary, pending=None)
+
+
 def run(journal, delivery, agent, checks, mode, *, max_steps=None):
     """Resume only committed boundaries. An uncertain external effect needs inspection."""
     state = journal.load()
@@ -358,22 +393,7 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None):
                      attempt=state["retries"] + 1)
         state["pending"] = event
         journal.save(state)
-        tokens, cost = state["tokens"], state["cost_usd"]
-        try:
-            target, summary = step(state, delivery, agent, checks, delivery.read_issue(), budget)
-        except Exception as exc:
-            # Never persist subprocess output, raw API errors or credentials.
-            target, summary = "escalate", f"{stage} stopped: {type(exc).__name__}"
-            event["usage_unknown"] = True
-            known = getattr(exc, "known_tokens", 0)
-            if state["mode"] == "bb" and type(known) is int and known > 0:
-                state["tokens"] += known
-                state["cost_usd"] = round(state["cost_usd"] + known * state["rate"] / 1_000_000, 10)
-        event.update(target=target, ended=time.time(), reason=summary,
-                     tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
-        if stage == "qa":
-            event["checks"] = state.get("checks", [])
-        state.update(stage=target, summary=summary, pending=None)
+        finish_node(state, delivery, agent, checks, budget)
         journal.save(state, event)
         steps += 1
     return state
