@@ -1,0 +1,57 @@
+[
+  {
+    "id": "pm-overflow-retry",
+    "goal": "In orchestrator/graph.py step(), add PM_LIMIT = 12000 and the helper pm_overflow(state, budget, n). Run it on the PM pass branch after the existing allowance and fatal checks and before the common summary slice, with n = len(result['summary']) unsliced. Behaviour: if n <= 12000, nothing changes. If retries >= budget.retries, return ('escalate', 'PM output too long: {n} > 12000 characters; retry limit reached'). If no tokens remain or under 0.0001 USD remains, return ('budget_exhausted', 'PM output too long: {n} > 12000 characters; no remaining allowance'). Otherwise increment retries, set outputs['implementation_plan'] to guidance under 500 characters (only n, the limit and generic rules: keep criteria verbatim, shorten goal, plan and task goals, never truncate), and return ('pm', 'PM output too long: {n} > 12000 characters'). Leave outputs pm, plan, tasks, review_blockers and plan_repaired unchanged on overflow. Remove the old 'PM specification exceeds the storage limit' check. Never store or review oversize text, and never reset charges.",
+    "files": [
+      "orchestrator/graph.py",
+      "orchestrator/test_pm_overflow.py"
+    ],
+    "depends": [],
+    "criteria": [
+      1,
+      3,
+      4
+    ],
+    "tests": [
+      "Scripted PM with combined summary of 12000 chars reaches review; 12001 returns to pm with the length in the guidance, retries +1 and no review call.",
+      "An oversize result followed by a compact repair passes to review with all criteria intact.",
+      "At the retry limit and with zero allowance, the run ends in escalate or budget_exhausted with the length in the reason and stored pm, plan and tasks unchanged."
+    ]
+  },
+  {
+    "id": "overflow-recovery",
+    "goal": "Create orchestrator/recovery.py with recover_overflow(journal), using only Journal load, history and save. Order: (1) a pending node raises ValueError; (2) if stage == 'pm' and the last event has stage 'recover', return without writing; (3) require stage == 'escalate', summary exactly 'PM specification exceeds the storage limit', a last event with stage 'pm', target 'escalate' and that reason, retries < limits['retries'], tokens remaining and at least 0.0001 USD remaining. Otherwise raise ValueError and do not write. On accept, set stage 'pm' and summary 'Recovered PM overflow', write generic guidance to outputs['implementation_plan'], and save with one event: a new id, stage 'recover', target 'pm', started/ended, a reason, tokens 0 and cost_usd 0, with no execution or thread. Keep retries, tokens, cost_usd, checks, threads and earlier events. In orchestrator/__main__.py add a 'recover' subcommand that takes issue and shares the trace/retire branch. A missing ledger raises 'Missing run'. On success print the same state/events/pending report.",
+    "files": [
+      "orchestrator/recovery.py",
+      "orchestrator/__main__.py",
+      "orchestrator/test_pm_recovery.py"
+    ],
+    "depends": [],
+    "criteria": [
+      2,
+      3,
+      5,
+      6
+    ],
+    "tests": [
+      "A legacy overflow journal recovers to pm with the same counters, checks and events plus exactly one recover event.",
+      "Pending node, including a PM claim saved after recovery, exhausted retries or budget, and an unrelated escalation each raise ValueError, and the journal file is unchanged.",
+      "A second call on a recovered journal with no pending node writes nothing."
+    ]
+  },
+  {
+    "id": "recovery-docs",
+    "goal": "In docs/agents/PROCESS.md, add 'python -m orchestrator recover ISSUE' to the command list next to retire. Add a step: it applies only to the legacy PM overflow escalation; it refuses pending work, exhausted retries or budget and any other escalation; it keeps charges and history; and the operator runs resume afterwards. Use role names only.",
+    "files": [
+      "docs/agents/PROCESS.md"
+    ],
+    "depends": [],
+    "criteria": [
+      2,
+      3
+    ],
+    "tests": [
+      "PROCESS.md lists the recover command with its refusal rules and the resume follow-up, and names no accounts."
+    ]
+  }
+]

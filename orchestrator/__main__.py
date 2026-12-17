@@ -16,6 +16,7 @@ from .checks import verify
 from .delivery import Delivery, ci_outcome
 from .graph import ACTIVE, Budget, Journal, run
 from .proof import proof
+from .recovery import recover_overflow
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".runs"
@@ -97,6 +98,8 @@ def main():
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
     commands.add_parser("bb-check", help="Verify the role catalog in this bb environment")
     commands.add_parser("proof", help="Offline exercise with scripted roles and real assertions")
+    recover = commands.add_parser("recover", help="Reopen a legacy PM overflow checkpoint for resume")
+    recover.add_argument("issue", type=int)
     for name in ("start", "resume", "trace", "retire", "phone", "alert"):
         cmd = commands.add_parser(name)
         if name in ("start", "resume", "trace", "retire"):
@@ -117,13 +120,15 @@ def main():
         return bb.check_catalog(bb.routes())
     if args.command == "proof":
         return proof()
-    if args.command in ("trace", "retire"):
+    if args.command in ("trace", "retire", "recover"):
         path = RUNS / f"issue-{args.issue}.sqlite3"
         if not path.exists():
             raise ValueError("Missing run")
         with closing(Journal(path)) as journal:
             if args.command == "retire":
                 journal.retire(args.node_id)
+            elif args.command == "recover":
+                recover_overflow(journal)
             return {"state": report(journal.load()), "events": journal.history(),
                     "pending": journal.load()["pending"]}
     if args.command == "resume":
