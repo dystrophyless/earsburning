@@ -10,6 +10,9 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 
+DECISIONS = ("pass", "watch", "ready")
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -80,6 +83,11 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS feeds (
                 product TEXT PRIMARY KEY, terms TEXT NOT NULL, state TEXT DEFAULT 'pending',
                 checked TEXT, success TEXT, items TEXT DEFAULT '[]')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT NOT NULL, item TEXT NOT NULL,
+                decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
+                saved TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(product, item, seq)")
 
     def configure(self, product, terms):
         terms = list(dict.fromkeys(" ".join(q.split()) for q in terms if q.strip()))
@@ -95,11 +103,51 @@ class Store:
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE product=?",
                              (product,)).fetchone()
+            latest = {item: (decision, saved) for item, decision, saved in db.execute(
+                """SELECT item, decision, saved FROM decisions WHERE seq IN
+                   (SELECT MAX(seq) FROM decisions WHERE product=? GROUP BY item)""", (product,))}
         if row is None:
             raise KeyError(product)
         terms, state, checked, success, items = row
+        items = json.loads(items)
+        for item in items:
+            item["decision"], item["decided"] = latest.get(item["id"], (None, None))
         return dict(productId=product, terms=json.loads(terms), state=state,
-                    checked=checked, last_success=success, items=json.loads(items))
+                    checked=checked, last_success=success, items=items)
+
+    def decide(self, product, item, decision):
+        if not isinstance(decision, str) or decision not in DECISIONS:
+            raise ValueError("Unknown decision")
+        db = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute("SELECT items FROM feeds WHERE product=?", (product,)).fetchone()
+                if row is None:
+                    raise KeyError(product)
+                found = next((i for i in json.loads(row[0]) if i.get("id") == item), None)
+                if found is None:
+                    raise KeyError(item)
+                last = db.execute("""SELECT decision, saved FROM decisions
+                    WHERE product=? AND item=? ORDER BY seq DESC LIMIT 1""", (product, item)).fetchone()
+                if last is None or last[0] != decision:
+                    last = (decision, now())
+                    db.execute("INSERT INTO decisions(product, item, decision, saved) VALUES (?, ?, ?, ?)",
+                               (product, item, *last))
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+        found["decision"], found["decided"] = last
+        return found
+
+    def history(self, product, item):
+        with closing(sqlite3.connect(self.path)) as db:
+            return [dict(decision=d, saved=s) for d, s in db.execute(
+                "SELECT decision, saved FROM decisions WHERE product=? AND item=? ORDER BY seq",
+                (product, item))]
 
     def refresh(self, product, fetch=search):
         terms = self.feed(product)["terms"]

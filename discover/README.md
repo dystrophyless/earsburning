@@ -30,7 +30,27 @@ development service without account authentication. Keep it on loopback.
 
 The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
-can fall out of the window. The demo does not track replies or decision history.
+can fall out of the window. The demo does not track replies.
+
+## Decisions
+
+Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
+(UTC time of the latest decision or null). Save one with:
+
+    POST /api/discover/decisions
+    Content-Type: application/json
+
+    {"item": "hn:123", "decision": "watch"}
+
+The response is 200 with the updated item. Status codes: 400 for a missing
+or non-JSON content type, a missing or invalid Content-Length, a body over
+4096 bytes, malformed JSON, a non-object body, missing or non-string fields or
+an unknown decision value; 403 for a wrong Host header; 404 for another path
+or an item not in the current feed. Rejected requests store nothing.
+
+Every saved decision is kept as ordered history in SQLite. Decisions and
+history survive refreshes, items that leave and return to the feed, and
+restarts. History is not returned over HTTP.
 
 ## Verification
 
