@@ -73,8 +73,21 @@ following is true:
 - the turn does not carry the dispatch's unique marker
 - the provider does not report the model it ran, or reports a different one
 
-Providers report the model but not the reasoning level. The level is backed by
-bb's recorded execution options only.
+The dispatcher checks the reasoning level in bb's recorded execution options.
+When using a local Codex rollout it also checks the recorded effort.
+
+## Evidence for managed reviews
+
+If bb omits the Codex model snapshot, the dispatcher checks one local rollout in
+`$CODEX_HOME/sessions` (default `~/.codex/sessions`). The session ID, single turn,
+checkout, model, reasoning level, dispatch input and final answer must agree.
+Missing or conflicting evidence stops the run. Attributable usage remains chargeable
+even when the verdict is rejected. Keep rollout files outside Git.
+
+Consistency review and QA receive up to 96,000 bytes of source from planned files
+in the checkout, including validated candidate changes for QA. Phone reviews also
+include the graph journal implementation. The source is untrusted. Reviewers must
+report missing evidence when they cannot verify a required behavior.
 
 ## Fallback
 

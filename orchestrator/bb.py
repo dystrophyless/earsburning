@@ -218,6 +218,53 @@ def claude_models(session, tree, prompt, answer):
     return models
 
 
+def codex_models(session, tree, prompt, answer, effort):
+    """Bind a local Codex rollout to the single completed dispatch."""
+    require(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session),
+            "Invalid Codex session")
+    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    files = list(root.glob(f"*/*/*/rollout-*-{session}.jsonl"))
+    require(len(files) == 1 and not files[0].is_symlink()
+            and files[0].resolve().is_relative_to(root.resolve()), "Missing or ambiguous Codex evidence")
+    turn = model = None
+    meta = requested = answered = complete = False
+    with files[0].open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            kind, data = row["type"], row["payload"]
+            if kind == "session_meta":
+                require(not meta and data["id"] == session and Path(data["cwd"]).resolve() == tree,
+                        "Unrelated Codex session")
+                meta = True
+            elif kind == "event_msg" and data["type"] == "task_started":
+                require(meta and not turn and data["turn_id"], "Unexpected Codex turn")
+                turn = data["turn_id"]
+            elif kind == "turn_context":
+                require(turn and data["turn_id"] == turn and not model and data["model"]
+                        and data["effort"] == effort and Path(data["cwd"]).resolve() == tree,
+                        "Unrelated Codex context")
+                model = data["model"]
+            elif kind == "response_item" and data["type"] == "message":
+                if data["role"] == "user":
+                    require(not requested, "Unexpected Codex follow-up")
+                    # bb can prepend project instructions before the dispatch.
+                    if [part.get("text") for part in data["content"]] == [prompt]:
+                        require(model, "Missing Codex context")
+                        requested = True
+                elif data["role"] == "assistant":
+                    require(requested and not answered, "Unexpected Codex response")
+                    if data.get("phase") == "final_answer":
+                        require([part.get("text") for part in data["content"]] == [answer],
+                                "Unrelated Codex response")
+                        answered = True
+            elif kind == "event_msg" and data["type"] == "task_complete":
+                require(answered and not complete and data["turn_id"] == turn
+                        and data["last_agent_message"] == answer, "Unrelated Codex completion")
+                complete = True
+    require(complete, "Incomplete Codex evidence")
+    return {model}
+
+
 def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None):
     require(all(row["threadId"] == child for row in events), "Mixed thread evidence")
 
@@ -247,11 +294,23 @@ def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None)
     require(usage, "No bb usage")
     tokens = usage[-1]["tokenUsage"]["total"]["totalTokens"]
     require(type(tokens) is int and tokens > 0, "Invalid bb usage")
-    messages = [d["item"]["text"] for d in collect("item/completed")
+    try:
+        return checked_answer(collect("item/completed"), spec, stage, observed, session, tree,
+                              request["input"][0]["text"], child, route, options, tokens)
+    except Exception as error:
+        # The request and usage are bound even when its verdict cannot advance the graph.
+        error.known_tokens = tokens
+        raise
+
+
+def checked_answer(items, spec, stage, observed, session, tree, prompt, child, route, options, tokens):
+    messages = [d["item"]["text"] for d in items
                 if d["item"]["type"] == "agentMessage"]
     require(messages, "Missing bb verdict")
     if not observed and spec["provider"] == "claude-code" and tree is not None:
-        observed = claude_models(session, tree, request["input"][0]["text"], messages[-1])
+        observed = claude_models(session, tree, prompt, messages[-1])
+    if not observed and spec["provider"] == "codex" and tree is not None:
+        observed = codex_models(session, tree, prompt, messages[-1], spec["reasoning"])
     require(observed == {spec["model"]}, "Missing or mismatched provider model")
     result = json.loads(messages[-1])
     require(isinstance(result, dict) and set(result) == {"verdict", "summary"}
