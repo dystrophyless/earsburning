@@ -26,7 +26,7 @@ Open <http://127.0.0.1:5180/>. The catalog has four pages:
 | --- | --- |
 | Foundations | Colour, type, shape, space and motion tokens in the current theme |
 | Components | Base components with the variants and states Discover uses |
-| Discover parts | The feed post closed and with the reply open, illustrative Match and post metrics, product facts, coverage notices |
+| Discover parts | The feed post closed and with the reply open, illustrative relevance and engagement details, product facts, coverage notices |
 | Discover screens | The working feed on desktop and phone side by side, with a scenario panel |
 
 Use the theme switch in the header for light, dark or the system setting.

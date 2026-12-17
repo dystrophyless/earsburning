@@ -32,12 +32,12 @@ Use:
 - `reading` (16/24) for other people's words and for anything the user writes;
 - the tray–card structure: content in white cards, actions on the tray head or foot;
 - plain labels: Still active, Going quiet, Closed, each with a time fact;
-- a platform logo, community, author and age opposite the Match percentage, then a linked title, excerpt, contextual badges and Skip, Save, Reply;
-- custom hover and focus explanations for each logo and badge. Keep sample data explicitly illustrative.
+- a platform logo, community, author and age opposite a neutral relevance percentage and meter, then a linked title, excerpt, plain text details and Skip, Save, Reply;
+- custom hover and focus explanations for each logo and post detail. Keep sample data explicitly illustrative.
 
 Never:
 - use red (`brand`) for buttons, links or errors — red means a conversation is still active;
-- use amber except for Going quiet or Recent Post;
+- use amber except for Going quiet;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
 - use invented metrics outside illustrative prototypes;
 - promise or imply publishing from EarsBurning while no posting connection is approved;

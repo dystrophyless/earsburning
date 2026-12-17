@@ -34,7 +34,7 @@ export interface Conversation {
   community: string;
   author: string;
   posted: string;
-  /** Illustrative prototype data only. No live ranking, traffic or account integration. */
+  /** Illustrative prototype data only. No live account integration. */
   metrics: {
     match: number;
     minutes: number;
@@ -42,8 +42,6 @@ export interface Conversation {
     comments: number;
     intent: string;
     own?: boolean;
-    rank?: number;
-    traffic?: string;
   };
   url: string;
   activity: Activity;
@@ -135,7 +133,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c2",
-    metrics: { match: 95, minutes: 5760, votes: 10, comments: 22, intent: "Seeking an alternative", rank: 3, traffic: "700" },
+    metrics: { match: 95, minutes: 5760, votes: 10, comments: 22, intent: "Seeking an alternative" },
     productId: "product-a",
     title: "Alternative to our scheduler that doesn't charge per channel?",
     platform: "Reddit",
@@ -158,7 +156,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c4",
-    metrics: { match: 87, minutes: 1440, votes: 41, comments: 16, intent: "Asking for recommendations", rank: 1, traffic: "2.5k" },
+    metrics: { match: 87, minutes: 1440, votes: 41, comments: 16, intent: "Asking for recommendations" },
     productId: "product-a",
     title: "Ask HN: What do small agencies use to schedule posts in several languages?",
     platform: "Hacker News",
@@ -225,7 +223,7 @@ export const conversations: Conversation[] = [
   },
   {
     id: "c5",
-    metrics: { match: 93, minutes: 8640, votes: 9, comments: 12, intent: "Looking for an approval tool", rank: 6 },
+    metrics: { match: 93, minutes: 8640, votes: 9, comments: 12, intent: "Looking for an approval tool" },
     productId: "product-a",
     title: "Tool for getting client approval on posts?",
     platform: "Reddit",

@@ -154,7 +154,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
             ["t-reading", "Reading · 16/24 (posts, composer)", "We're a two-person studio managing social for 15 small clients."],
             ["t-body", "Body · 14/20", "Results from the other sources are complete."],
             ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 min ago"],
-            ["t-label", "Label · 12.5/17.5", "98% Match"],
+            ["t-label", "Label · 12.5/17.5", "98% relevant"],
           ].map(([cls, label, sample]) => (
             <div className="type-row" key={cls}>
               <span className="t-meta">{label}</span>
@@ -235,7 +235,7 @@ function Components() {
         </Row>
       </Specimen>
 
-      <Specimen title="Badge" use="For the landing and settings. The Discover feed uses no badges: activity is a line of text with a red dot only while people are still talking.">
+      <Specimen title="Badge" use="For the landing and settings. Discover uses plain text for post details.">
         <Row label="Feed activity">
           <ActivityLine activity="active" fact="New reply today" />
           <ActivityLine activity="quiet" fact="Last reply 4 days ago" />
@@ -316,7 +316,7 @@ function DiscoverParts() {
   const key = draftKey("product-a", "c1", "you");
   return (
     <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
-      <Specimen title="Feed post" use="Illustrative Match and engagement metrics. Hover or focus each badge and source logo for context.">
+      <Specimen title="Feed post" use="Illustrative relevance and engagement metrics. Hover or focus each detail and source logo for context.">
         <div className="specimen-stack">
           <FeedPost c={c[0]} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
         </div>

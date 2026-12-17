@@ -1,10 +1,9 @@
-import { Icon, type IconName } from "./Icon";
 import { useRef, type KeyboardEvent } from "react";
 
-export interface TabItem<T extends string> { id: T; label: string; suffix?: string; icon?: IconName; count?: number }
+export interface TabItem<T extends string> { id: T; label: string; count?: number }
 
 /**
- * Segmented tabs on the tray. Arrow keys move between tabs (WAI-ARIA tabs
+ * Tabs with optional counts. Arrow keys move between tabs (WAI-ARIA tabs
  * pattern with automatic activation); the panel is labelled by the tab.
  */
 export function Tabs<T extends string>({ items, value, onChange, label, idPrefix }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; label: string; idPrefix: string }) {
@@ -34,8 +33,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idPrefix
           onClick={() => onChange(item.id)}
           onKeyDown={(e) => onKey(e, i)}
         >
-          {item.icon && <Icon name={item.icon} />}
-          <span>{item.label}{item.suffix && <span className="tab-suffix">{item.suffix}</span>}</span>
+          <span>{item.label}</span>
           {item.count !== undefined && <span className="tab-count">{item.count}</span>}
         </button>
       ))}
