@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 
-DECISIONS = ("pass", "watch", "ready")
+DECISIONS = ("pass", "watch", "ready", "replied")
 PASS_REASONS = ("not_request", "no_fit", "too_late", "advertising", "other")
 ACCOUNT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
@@ -110,11 +110,12 @@ class Store:
         db.execute(feeds.format("feeds"))
         db.execute("""CREATE TABLE IF NOT EXISTS setups (
             account TEXT PRIMARY KEY, product TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+        decisions = """CREATE TABLE IF NOT EXISTS {} (
             seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
             product TEXT NOT NULL, item TEXT NOT NULL,
-            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
-            saved TEXT NOT NULL)""")
+            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
+            saved TEXT NOT NULL)"""
+        db.execute(decisions.format("decisions"))
         if "account" not in {r[1] for r in db.execute("PRAGMA table_info(feeds)")}:
             db.execute("DROP TABLE IF EXISTS feeds_new")
             db.execute(feeds.format("feeds_new"))
@@ -126,6 +127,16 @@ class Store:
             db.execute("ALTER TABLE decisions ADD COLUMN account TEXT NOT NULL DEFAULT 'owner'")
         if "reason" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
             db.execute("ALTER TABLE decisions ADD COLUMN reason TEXT")
+        schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='decisions'").fetchone()[0]
+        widened = re.sub(r"(CHECK\s*\(\s*decision\s+IN\s*\([^)]*)\)", r"\1,'replied')", schema, count=1)
+        if "'replied'" not in schema and widened != schema:
+            # SQLite cannot widen a CHECK constraint: copy every column into a table whose
+            # definition differs only in the allowed decisions.
+            db.execute("DROP TABLE IF EXISTS decisions_new")
+            db.execute(re.sub(r"^CREATE TABLE\s+(IF NOT EXISTS\s+)?\"?decisions\"?", "CREATE TABLE decisions_new", widened))
+            db.execute("INSERT INTO decisions_new SELECT * FROM decisions")
+            db.execute("DROP TABLE decisions")
+            db.execute("ALTER TABLE decisions_new RENAME TO decisions")
         db.execute("DROP INDEX IF EXISTS decisions_item")
         db.execute("CREATE INDEX decisions_item ON decisions(account, product, item, seq)")
 

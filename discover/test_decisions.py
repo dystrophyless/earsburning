@@ -1,6 +1,8 @@
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 
 from discover.feed import Store
 
@@ -71,6 +73,60 @@ class ReturnTests(unittest.TestCase):
             store.refresh("p", lambda term: [hit("124")])
             store.refresh("p", lambda term: [hit("123")])
             self.assertEqual(store.feed("p")["items"][0]["decision"], "ready")
+
+
+class RepliedTests(unittest.TestCase):
+    def test_replied_is_a_decision_and_unknown_values_are_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(os.path.join(d, "d.sqlite"))
+            store.configure("p", ["CRM"])
+            store.refresh("p", lambda term: [hit("123")])
+            self.assertEqual(store.decide("p", "hn:123", "replied")["decision"], "replied")
+            self.assertEqual(Store(os.path.join(d, "d.sqlite")).feed("p")["items"][0]["decision"], "replied")
+            with self.assertRaises(ValueError):
+                store.decide("p", "hn:123", "posted")
+
+    def test_older_database_keeps_its_history_and_accepts_replied(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "d.sqlite")
+            store = Store(path)
+            store.configure("p", ["CRM"])
+            store.refresh("p", lambda term: [hit("123")])
+            store.decide("p", "hn:123", "watch")
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("DROP TABLE decisions")
+                db.execute("""CREATE TABLE decisions (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
+                    product TEXT NOT NULL, item TEXT NOT NULL,
+                    decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
+                    saved TEXT NOT NULL)""")
+                db.execute("""INSERT INTO decisions(seq, account, product, item, decision, saved)
+                    VALUES (7, 'owner', 'p', 'hn:123', 'ready', '2026-12-01T00:00:00+00:00')""")
+            store = Store(path)
+            self.assertEqual(store.history("p", "hn:123"),
+                             [dict(decision="ready", saved="2026-12-01T00:00:00+00:00", reason=None)])
+            store.decide("p", "hn:123", "replied")
+            self.assertEqual([h["decision"] for h in Store(path).history("p", "hn:123")], ["ready", "replied"])
+
+    def test_widening_keeps_columns_added_later(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "d.sqlite")
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("""CREATE TABLE decisions (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
+                    product TEXT NOT NULL, item TEXT NOT NULL,
+                    decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
+                    saved TEXT NOT NULL)""")
+                db.execute("ALTER TABLE decisions ADD COLUMN reason TEXT")
+                db.execute("""INSERT INTO decisions(account, product, item, decision, saved, reason)
+                    VALUES ('owner', 'p', 'hn:1', 'pass', '2026-12-01T00:00:00+00:00', 'no_fit')""")
+            Store(path)
+            Store(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT item, decision, reason FROM decisions").fetchall(),
+                                 [("hn:1", "pass", "no_fit")])
+                db.execute("""INSERT INTO decisions(account, product, item, decision, saved)
+                    VALUES ('owner', 'p', 'hn:1', 'replied', '2026-12-02T00:00:00+00:00')""")
 
 
 if __name__ == "__main__":
