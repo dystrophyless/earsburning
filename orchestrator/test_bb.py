@@ -44,6 +44,12 @@ class Host:
         self.calls.append(args)
         if args[:2] == ("environment", "list"):
             return self.environments
+        if args[:2] == ("environment", "create"):
+            self.created = dict(id="env_test", projectId="proj_test", hostId="host_local",
+                                path=str(self.tree), status="ready", environmentProviderId="project-checkout")
+            return dict(self.created, path=None, status="creating")
+        if args[:2] == ("environment", "show"):
+            return self.created
         if args[:2] == ("provider", "models"):
             return self.catalog.get(args[2], [])
         if args[:3] == ("pool", "account", "list"):
@@ -119,13 +125,33 @@ class BBTests(unittest.TestCase):
         spawn = next(args for args in self.host.calls if args[1] == "spawn")
         self.assertEqual(spawn[spawn.index("--environment") + 1], "env_test")
 
-    def test_unregistered_worktree_uses_path(self):
+    def test_unregistered_worktree_is_registered_before_dispatch(self):
         self.host.environments[0]["path"] = str(self.tree.parent)
         self.host.environments.append(dict(self.host.environments[0], id="env_remote",
                                            hostId="host_other", path=str(self.tree)))
         self.invoke()
+        create, = [args for args in self.host.calls if args[:2] == ("environment", "create")]
+        self.assertEqual(create[create.index("--machine") + 1], "host_local")
+        self.assertEqual(create[create.index("--provider") + 1], "project-checkout")
+        self.assertEqual(json.loads(create[create.index("--inputs") + 1]), {"path": str(self.tree)})
         spawn = next(args for args in self.host.calls if args[1] == "spawn")
-        self.assertEqual(spawn[spawn.index("--environment") + 1], str(self.tree))
+        self.assertEqual(spawn[spawn.index("--environment") + 1], "env_test")
+
+    def test_registration_drift_stops_before_prompt(self):
+        self.host.environments[0]["path"] = str(self.tree.parent)
+        for field, value in (("status", "error"), ("hostId", "other"), ("projectId", "other"),
+                             ("path", str(self.tree.parent)), ("id", "env_other"),
+                             ("environmentProviderId", "git-worktree")):
+            def drift(*args, **kwargs):
+                row = self.host(*args, **kwargs)
+                if args[:2] == ("environment", "show"):
+                    return dict(row, **{field: value})
+                return row
+
+            self.agent.call = drift
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertFalse(self.host.children)
 
     def test_ambiguous_checkout_stops_before_spawn(self):
         self.host.environments.append(dict(self.host.environments[0], id="env_duplicate"))
