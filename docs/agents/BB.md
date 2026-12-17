@@ -121,7 +121,14 @@ fresh input. `EB_BB_USD_PER_MTOK_CACHE_READ`, `EB_BB_USD_PER_MTOK_CACHE_WRITE`
 and `EB_BB_USD_PER_MTOK_OUTPUT` set the other token classes and default to the
 base rate. Fresh input is the total minus output, cache reads and cache writes,
 which matches both Claude and Codex usage. Tokens without a consistent
-breakdown, including those carried by a failed turn, cost the highest rate.
+breakdown cost the highest rate. For failed turns, the trace stores measured
+counts in `failed_usage` per attempt. A missing breakdown on one attempt leaves
+the other attempts' class rates intact. Usage can still be incomplete.
+
+PM may send plain progress prose before one JSON verdict on a new line. The
+dispatcher verifies the original message and parses the complete JSON suffix.
+Other roles still require a standalone verdict.
+
 The run state records the rates and exclusions, and each trace event records
 its token classes. A resumed run or phone Intake handoff stops when either
 differs from the current environment.

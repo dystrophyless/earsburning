@@ -73,6 +73,52 @@ class CostTests(unittest.TestCase):
     def run_pm(self):
         return self.agent("pm", {}, 5, 1_000_000, 30)
 
+    def answer(self, text):
+        for kind, data in self.host.events:
+            if kind == "item/completed" and data["item"]["type"] == "agentMessage":
+                data["item"]["text"] = text
+
+    def test_pm_plain_progress_before_one_verdict(self):
+        self.answer('Checking `example.py`.\r\n\r\n{"verdict":"pass","summary":"nested {value}"}')
+        self.assertEqual(self.run_pm()["summary"], "nested {value}")
+
+    def test_only_unambiguous_pm_progress_is_allowed(self):
+        answer = '{"verdict":"pass","summary":"ok"}'
+        for stage, text in [("pm", answer + "\n" + answer), ("pm", "Progress\n" + answer + " extra"),
+                            ("pm", "broken {\n" + answer), ("pm", "Progress\n[]\n" + answer),
+                            ("pm", "Progress\n" + answer[:-1]), ("dev", "Progress\n" + answer)]:
+            with self.subTest(stage=stage, text=text), self.assertRaises(json.JSONDecodeError):
+                self.answer(text)
+                self.agent(stage, {}, 5, 1_000_000, 30)
+
+    def test_failed_verdict_preserves_class_prices_in_journal(self):
+        from .graph import Budget, Journal, run
+        from .proof import Fixture
+        fixture = Fixture(self.tree)
+        fixture.path.write_text("unchanged")
+        ledger = Journal(self.tree / "failed.db")
+        self.addCleanup(ledger.close)
+        ledger.start(fixture.read_issue(), Budget(100_000, 5), "bb")
+        self.usage(CLAUDE)
+        self.answer("bad verdict")
+        state = run(ledger, fixture, self.agent, fixture.checks, "bb", max_steps=1)
+        self.assertEqual(state["stage"], "escalate")
+        self.assertEqual(state["tokens"], 42323)
+        self.assertAlmostEqual(state["cost_usd"], (6 + 11249 + 58122 + 6735) / 1_000_000)
+        self.assertEqual(ledger.history()[0]["failed_usage"], [
+            dict(tokens=42323, token_classes=bb.token_classes(CLAUDE))])
+
+    def test_partial_failure_prices_only_unclassified_tokens_high(self):
+        self.host.limited.add("thr_test")
+        self.usage(CLAUDE)
+        self.answer("bad verdict")
+        with self.assertRaises(json.JSONDecodeError) as caught:
+            self.run_pm()
+        self.assertEqual(caught.exception.known_tokens, 42330)
+        self.assertEqual(bb.failed_usage(caught.exception), [
+            dict(tokens=7, token_classes=None),
+            dict(tokens=42323, token_classes=bb.token_classes(CLAUDE))])
+
     def test_known_breakdown_is_priced_per_class(self):
         self.usage(CLAUDE)
         result = self.run_pm()
