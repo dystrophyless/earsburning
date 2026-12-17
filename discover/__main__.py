@@ -9,12 +9,13 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import db as database, feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
+from . import db as database, feed, lemmy, migrate, pages, profile, reddit, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
 from .model import Model
 from .verify import TooMany, Verifier
+from .work_queue import QueueUnavailable, WorkQueue
 
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
@@ -41,17 +42,26 @@ CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 
 MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
 
 
-def refresh_all(store, product, **options):
+def refresh_all(store, product, queue=None, **options):
     """Refresh the process product and every account that saved a product through setup."""
+    def refresh(scoped, current):
+        if queue is None:
+            scoped.refresh(current, **options)
+        else:
+            try:
+                queue.enqueue(scoped.account, current)
+            except QueueUnavailable:
+                print("Scheduled collection could not be queued", flush=True)
+
     if product is not None:
-        store.refresh(product, **options)
+        refresh(store, product)
     if not isinstance(store, Store):
         return
     for account in Store.setup_accounts(store.path):
         scoped = Store(store.path, account=account)
         current = scoped.current()
         if current is not None and (account, current) != (store.account, product):
-            scoped.refresh(current, **options)
+            refresh(scoped, current)
 
 
 def poll(store, product, stop, interval, **options):
@@ -60,7 +70,7 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None):
     options = options or {}
     provider = provider or scoring.RuleProvider()
     app_dir = Path(app_dir).resolve()
@@ -207,6 +217,16 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             saved = profile.ProfileStore(scoped.path, scoped.account).get()
             self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
+        def refresh_product(self, scoped, product, result):
+            if queue is not None:
+                try:
+                    queue.enqueue(scoped.account, product)
+                except QueueUnavailable:
+                    return self.send_json(503, {"error": "Saved, but collection could not be queued. Try again."})
+            else:
+                Thread(target=scoped.refresh, args=(product,), kwargs=options, daemon=True).start()
+            self.send_json(200, result)
+
         def put_profile(self, scoped):
             data = self.read_json(PROFILE_LIMIT)
             if data is None:
@@ -216,8 +236,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
-            Thread(target=scoped.refresh, args=(saved["product"],), kwargs=options, daemon=True).start()
-            self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
+            self.refresh_product(scoped, saved["product"],
+                                 {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -236,8 +256,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 name, terms = scoped.setup(data.get("product"), data.get("phrases"))
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
-            Thread(target=scoped.refresh, args=(name,), kwargs=options, daemon=True).start()
-            self.send_json(200, {"product": name, "phrases": terms, "sources": list(source_names)})
+            self.refresh_product(scoped, name, {"product": name, "phrases": terms, "sources": list(source_names)})
 
         def do_POST(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -414,6 +433,9 @@ def main():
     if not database.is_postgres(args.db):
         args.db = Path(args.db)
         args.db.parent.mkdir(parents=True, exist_ok=True)
+    migrate.require_current(args.db)
+    queue_url = os.environ.get("QUEUE_URL")
+    queue = WorkQueue.connect(queue_url) if queue_url and not args.once else None
     try:
         store = Store(args.db, account=args.account)
     except ValueError as e:
@@ -422,7 +444,11 @@ def main():
         if args.terms:
             store.configure(args.product, args.terms)
         try:
-            store.refresh(args.product, **options)
+            if queue is None:
+                store.refresh(args.product, **options)
+            else:
+                store.feed(args.product)  # Verify the product is configured before enqueueing.
+                queue.enqueue(store.account, args.product)
         except KeyError:
             parser.error("Supply search terms on the first run for this product")
     if args.once:
@@ -431,13 +457,14 @@ def main():
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
-    app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
+    app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
-        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
+        collection = dict(options, queue=queue)
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
         worker.start()
-        Thread(target=refresh_all, args=(store, None), kwargs=options, daemon=True).start()
+        Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

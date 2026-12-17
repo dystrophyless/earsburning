@@ -11,6 +11,7 @@ file path and goes straight to ``sqlite3``.
 The password is never part of the URL in production: libpq reads it from
 ``PGPASSWORD`` in the environment.
 """
+import os
 import re
 import sqlite3
 from threading import Lock
@@ -55,13 +56,14 @@ _once, _once_lock = set(), Lock()
 
 
 def once(target, key, create):
-    """Run schema creation once per process for PostgreSQL; SQLite keeps running it every time.
+    """Run legacy schema creation once per PostgreSQL process. Managed deployments use migrations.
 
-    ``create`` receives an open connection inside a transaction that holds the write lock,
-    so two processes creating the same tables cannot collide.
+    ``create`` receives a transaction holding the write lock. SQLite callers manage their own schema.
     """
     if not is_postgres(target):
         return False
+    if os.environ.get("EB_MANAGED_SCHEMA") == "1":
+        return True
     with _once_lock:
         if (target, key) in _once:
             return True
@@ -155,7 +157,8 @@ class _Pool:
                 if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
                     return conn
                 conn.close()
-        return psycopg.connect(url, connect_timeout=10)
+        # A transaction pool can assign a different server connection per transaction.
+        return psycopg.connect(url, connect_timeout=10, prepare_threshold=None)
 
     def put(self, url, conn):
         if conn.closed or conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
