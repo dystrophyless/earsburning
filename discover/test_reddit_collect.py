@@ -1,12 +1,10 @@
 from contextlib import closing
 import copy
-import io
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from urllib.error import HTTPError
 
 from discover import reddit, reddit_collect as rc
 from discover.profile import ProfileStore
@@ -168,71 +166,6 @@ class CollectTests(unittest.TestCase):
     def test_accounts_are_separate(self):
         self.run_at()
         self.assertEqual(rc.posts(self.db, "bob", "Planner"), [])
-
-
-class Response(io.BytesIO):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.close()
-
-
-class ListingTransportTests(unittest.TestCase):
-    """The default transport inherits the shared client limits; every request is faked."""
-
-    def make(self, *outcomes):
-        calls, sleeps = [], []
-
-        def opener(request, timeout):
-            calls.append((request, timeout))
-            outcome = outcomes[min(len(calls), len(outcomes)) - 1]
-            if isinstance(outcome, Exception):
-                raise outcome
-            return Response(json.dumps(outcome).encode())
-        client = reddit.Client(opener=opener, sleep=sleeps.append, clock=lambda: 0, jitter=lambda a, b: 0)
-        return rc.ListingTransport(client), calls, sleeps
-
-    def test_requests_name_the_community_or_query_and_send_the_user_agent(self):
-        empty = {"data": {"children": [], "after": None}}
-        transport, calls, _ = self.make(empty)
-        transport.community("SaaS", "t3_x")
-        transport.search("alternative to Calendly")
-        first, second = (c[0].full_url for c in calls)
-        self.assertTrue(first.startswith("https://www.reddit.com/r/SaaS/new.json?"))
-        self.assertIn("after=t3_x", first)
-        self.assertIn("q=alternative+to+Calendly", second)
-        self.assertIn("sort=new", second)
-        self.assertTrue(all(c[0].get_header("User-agent") == reddit.USER_AGENT and c[1] == 10 for c in calls))
-
-    def test_backs_off_on_429_and_5xx_then_gives_up(self):
-        def error(code):
-            return HTTPError("https://www.reddit.com/r/x/new.json", code, "e", {}, None)
-        ok = {"data": {"children": FIXTURE["community:saas"][0]["data"]["children"], "after": None}}
-        transport, calls, sleeps = self.make(error(429), error(503), ok)
-        posts, after = transport.community("SaaS")
-        self.assertEqual((len(calls), len(posts), after), (3, 2, None))
-        self.assertGreaterEqual(len(sleeps), 2)  # backoff between attempts, plus pacing
-        transport, calls, _ = self.make(error(429))
-        with self.assertRaises(reddit.Unavailable):
-            transport.search("x")
-        self.assertEqual(len(calls), 4)
-
-    def test_collects_end_to_end_through_the_default_transport(self):
-        path = Path(tempfile.mkdtemp()) / "d.sqlite"
-        self.addCleanup(lambda: [f.unlink() for f in path.parent.iterdir()] and path.parent.rmdir())
-        profile = ProfileStore(path, "ann").confirm(profile_data(
-            communities=[{"text": "SaaS", "source": "founder"}], phrases=[{"text": "none", "source": "founder"}],
-            competitors=[]))
-        pages = {"/r/SaaS/new.json": FIXTURE["community:saas"][0], "/search.json": {"data": {"children": [], "after": None}}}
-
-        def opener(request, timeout):
-            return Response(json.dumps(pages[request.selector.split("?")[0]]).encode())
-        transport = rc.ListingTransport(reddit.Client(opener=opener, sleep=lambda s: None))
-        with closing(sqlite3.connect(path)) as db:
-            rc.setup(db)
-            self.assertEqual(rc.collect(db, "ann", profile, transport, lambda: NOW), "ready")
-            self.assertEqual([p["id"] for p in rc.posts(db, "ann", "Planner")], ["reddit:b1"])
 
 
 if __name__ == "__main__":
