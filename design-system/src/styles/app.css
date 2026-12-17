@@ -270,7 +270,7 @@
 
 /* Sticky bars must never cover the focused control (top bar, bottom tabs, Save bar). */
 .shell :is(input, textarea, select, button, a, [tabindex]) { scroll-margin-block: 88px 120px; }
-.shell-nav { gap: 6px; }
+.shell-nav { gap: var(--space-sm); }
 @media (max-width: 680px) { .input { min-height: var(--target-min); } }
 .form-error-anchor:focus { outline: none; }
 .form-status-error { color: var(--error); font-weight: 500; }

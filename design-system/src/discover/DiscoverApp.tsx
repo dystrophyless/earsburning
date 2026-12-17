@@ -13,9 +13,12 @@ import { AppShell } from "../app/AppShell";
 
 /** The demo account shown in the shell; the account screens use the same one. */
 export const DEMO_ACCOUNT = { name: "Alex Founder", email: "founder@example.com", plan: "Trial · 7 days left" };
-const accountHref = (screen: string) => {
+const accountHref = (screen: string, product?: string) => {
+  const q = new URLSearchParams({ screen });
+  if (product) q.set("product", product);
   const theme = new URLSearchParams(location.hash.split("?")[1] ?? "").get("theme");
-  return `#/app/account?screen=${screen}${theme ? `&theme=${theme}` : ""}`;
+  if (theme) q.set("theme", theme);
+  return `#/app/account?${q}`;
 };
 import { useDrafts, usePlacements, type Placement } from "./store";
 
@@ -185,7 +188,7 @@ function Discover() {
       products={products.map((p) => ({ id: p.id, name: p.name }))} productId={product.id}
       onProductChange={(id) => { resetView(); go(route, { product: id, view: "new", open: undefined }); }}
       feedCount={counts.new}
-      hrefs={{ feed: location.hash, product: accountHref("product"), settings: accountHref("settings") }}>
+      hrefs={{ feed: location.hash, product: accountHref("product", product.id), settings: accountHref("settings", product.id) }}>
       <div className="feed" id="feed" tabIndex={-1}>
         <header className="feed-head">
           <div className="feed-title">

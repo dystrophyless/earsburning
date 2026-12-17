@@ -56,6 +56,15 @@ export function ProductForm({ initial = blank, onSave, onDirtyChange, maxPhrases
     focusField(focusNext.current);
     focusNext.current = null;
   });
+  /** Sticky bars change height (an error, the phone tabs), so measure them after focus moves. */
+  const keepClear = (el: Element | null) => {
+    if (!(el instanceof HTMLElement) || el.closest(".form-actions-sticky")) return;
+    const r = el.getBoundingClientRect();
+    const bar = form.current?.querySelector(".form-actions-sticky")?.getBoundingClientRect();
+    const top = document.querySelector(".shell-top")?.getBoundingClientRect().bottom ?? 0;
+    if (bar && r.bottom > bar.top - 8) window.scrollBy(0, r.bottom - bar.top + 16);
+    else if (r.top < top + 8) window.scrollBy(0, r.top - top - 16);
+  };
   /** Focus a field and make sure it is not hidden under the sticky bars. */
   const focusField = (key: string) => {
     const el = form.current?.querySelector<HTMLElement>(`[data-key="${key}"]`);
@@ -145,7 +154,8 @@ export function ProductForm({ initial = blank, onSave, onDirtyChange, maxPhrases
 
   const phraseCount = draft.phrases.filter((p) => p.trim()).length;
   return (
-    <form ref={form} className="form product-form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
+    <form ref={form} className="form product-form" noValidate onSubmit={submit} aria-busy={pending || undefined}
+      onFocus={(e) => keepClear(e.target)}>
       {state.kind === "failed" && <div ref={errorBox} tabIndex={-1} className="form-error-anchor"><FormError title={state.failure.title}>{state.failure.text ?? "Your changes are still here."}</FormError></div>}
 
       <section className="tray settings-section" aria-labelledby={`${uid}-about`}>

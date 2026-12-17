@@ -4,7 +4,7 @@
  *   #/app/account?screen=sign-in|sign-up|code|product|product-no-facts|settings|feed&state=idle|pending|error&theme=…
  * Every server call is simulated. Nothing leaves the browser.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, FeedbackProvider, Notice } from "../ui";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme";
 import { AppShell, PageHeader, type AppSection } from "./AppShell";
@@ -93,8 +93,16 @@ export function AppDemo() {
   const [data, setData] = useState<Record<string, ProductDraft>>(() => ({ ...productData }));
   const [productId, setProductIdState] = useState(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("product") ?? "product-a");
   const [adding, setAdding] = useState(false);
+  // The form keeps one key while a new product is created, so edits made during the save survive.
+  const [formKey, setFormKey] = useState<string>();
   const [dirty, setDirty] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | "add">();
+  const prompt = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pendingSwitch === undefined) return;
+    prompt.current?.scrollIntoView({ block: "center" });
+    prompt.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [pendingSwitch]);
   const setProductId = (id: string) => {
     setProductIdState(id);
     const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
@@ -109,8 +117,9 @@ export function AppDemo() {
   const applySwitch = (target: string | "add") => {
     setPendingSwitch(undefined);
     setDirty(false);
-    if (target === "add") { setAdding(true); if (!screen.startsWith("product")) go("product"); return; }
+    if (target === "add") { setAdding(true); setFormKey(`new-${Date.now()}`); if (!screen.startsWith("product")) go("product"); return; }
     setAdding(false);
+    setFormKey(undefined);
     setProductId(target);
   };
   useEffect(() => {
@@ -154,15 +163,15 @@ export function AppDemo() {
             {(screen === "product" || screen === "product-no-facts") && (
               <div className="page page-narrow">
                 <PageHeader title={adding ? "New product" : "Product"} lead="What earsburning searches for and what it checks posts against." />
-                {pendingSwitch !== undefined && (
+                {pendingSwitch !== undefined && <div ref={prompt}>
                   <Notice tone="info" role="alert" title={`You have unsaved changes to ${adding ? "the new product" : current.name}.`} actions={
                     <>
                       <Button size="sm" variant="primary" onClick={() => setPendingSwitch(undefined)}>Keep editing</Button>
                       <Button size="sm" onClick={() => applySwitch(pendingSwitch)}>Discard changes</Button>
                     </>
                   }>Save them first, or discard them to {pendingSwitch === "add" ? "add a product" : `open ${list.find((p) => p.id === pendingSwitch)?.name}`}.</Notice>
-                )}
-                <ProductForm key={adding ? "new" : current.id} initial={adding ? undefined : data[current.id]} onSave={save} onDirtyChange={setDirty}
+                </div>}
+                <ProductForm key={formKey ?? current.id} initial={adding ? undefined : data[current.id]} onSave={save} onDirtyChange={setDirty}
                   savedAt={fail || adding ? undefined : "10:42"}
                   factsSlot={screen === "product-no-facts" ? <FactsUnavailable /> : undefined} />
               </div>

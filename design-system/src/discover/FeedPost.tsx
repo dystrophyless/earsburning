@@ -1,5 +1,5 @@
 import { Sparkles } from "lucide-react";
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
@@ -150,6 +150,16 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     anchor.current = top === undefined ? null : Math.min(Math.max(top, 96), window.innerHeight - 96);
     onEditor(false);
   };
+  /** On a phone the sheet and its copy confirmation are modal: Tab wraps around both. */
+  const trapTab = (e: ReactKeyboardEvent) => {
+    if (e.key !== "Tab" || !matchMedia(PHONE).matches) return;
+    const items = Array.from(articleRef.current?.querySelectorAll<HTMLElement>(
+      ':is(.post-editor, .copy-popup) :is(button:not([disabled]), a[href], textarea, input, [tabindex="0"])') ?? [])
+      .filter((el) => el.getClientRects().length > 0);
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+  };
   const gen = canGenerate(draft, { kind: "available" });
   const replyTarget = c.author ? `Reply to ${c.author}` : `Reply on ${c.community}`;
 
@@ -214,13 +224,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
         <section className="post-editor" id={`${uid}-editor`} aria-label={`${replyTarget}: ${c.title}`}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.preventDefault(); close(); return; }
-            // On a phone the sheet is modal: Tab wraps around inside it.
-            if (e.key !== "Tab" || !matchMedia(PHONE).matches) return;
-            const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], textarea, input, [tabindex="0"]'))
-              .filter((el) => el.getClientRects().length > 0);
-            const first = items[0], last = items[items.length - 1];
-            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
-            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+            trapTab(e);
           }}>
           <div className="sheet-head">
             <p className="sheet-title">{c.title}</p>
@@ -291,7 +295,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
         </section>
       )}
       {editorOpen && copy === "copied" && (
-        <div className="toast-region copy-popup" role="region" aria-label="Reply copied" ref={popup}>
+        <div className="toast-region copy-popup" role="region" aria-label="Reply copied" ref={popup} onKeyDown={trapTab}>
           <div className="toast">
             <p><strong>Copied.</strong> Paste it in the post on {platformName(c.platform)}, then press Replied.</p>
             <Button size="sm" variant="primary" onClick={actions.markReplied}>Replied</Button>
