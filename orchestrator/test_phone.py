@@ -50,6 +50,8 @@ class PhoneTests(unittest.TestCase):
         self.connect = self.enterContext(patch.object(phone.http.client, "HTTPSConnection"))
         self.sleep = self.enterContext(patch.object(phone.time, "sleep"))
         self.gh = self.enterContext(patch.object(phone, "_gh"))
+        self.project = self.enterContext(patch.object(phone, "_project", return_value=dict(
+            map="PROJECT_MAP.md", main="a"*40, production=None, catalog={})))
         self.issue = {
             "state": "open", "number": 90, "user": {"login": "test-workflow-owner"},
             "html_url": phone.WEB + "/issues/90",
@@ -74,6 +76,38 @@ class PhoneTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.poll()
         return self.wire.call_args_list[-2].kwargs["text"]
+
+    def test_duplicate_requires_difference_before_publication(self):
+        self.project.return_value["catalog"] = {"44": dict(kind="PR", state="open", title="Voice requests")}
+        self.agent.return_value.update(summary="WORK 44 Which languages?")
+        reply = self.turn(1, "Add voice messages")
+        self.assertIn(phone.WEB + "/pull/44", reply)
+        self.assertNotIn("WORK", reply)
+        self.gh.assert_not_called()
+        self.agent.return_value.update(summary="Support Spanish.")
+        self.turn(2, "Spanish only")
+        self.assertNotIn("Voice requests", self.gh.call_args.kwargs["data"])
+        self.runner.assert_called_once()
+
+    def test_catalog_match_without_keyword_hits(self):
+        self.project.return_value["catalog"] = {
+            "51": dict(kind="issue", state="open", title="Telegram notifications")}
+        self.agent.return_value.update(verdict="clarify", summary="WORK 51 Что нужно добавить?")
+        self.assertIn(phone.WEB + "/issues/51", self.turn(1, "Покажи, на каком этапе работа"))
+        self.gh.assert_not_called()
+
+    def test_exact_generated_title_prevents_automatic_pass(self):
+        query = "Добавь уведомления о ходе выполнения задачи. " * 4
+        self.project.return_value["catalog"] = {
+            "51": dict(kind="issue", state="open", title=query[:100].strip())}
+        self.assertIn(phone.WEB + "/issues/51", self.turn(1, query))
+        self.gh.assert_not_called()
+
+    def test_unverified_reference_never_publishes(self):
+        for uid, summary in enumerate(("WORK 1 Missing", "WORK invalid", "WORK 99 Missing")):
+            self.agent.return_value.update(summary=summary)
+            self.assertIn("stopped", self.turn(uid, "Add voice messages"))
+        self.gh.assert_not_called()
 
     def test_reject_before_github(self):
         self.agent.return_value.update(verdict="reject", summary="This feature already exists.")
@@ -123,6 +157,8 @@ class PhoneTests(unittest.TestCase):
             pm = Mock(return_value=dict(verdict="fail", summary="Needs work", tokens=2, cost_usd=0.01))
             graph.run(journal, source, pm, None, "live", max_steps=1)
             pm.assert_called_once_with("pm", ANY, 0.97, 75, 300)
+            self.assertEqual(pm.call_args.args[1]["project_evidence"]["main"], "a"*40)
+            self.assertNotIn("PROJECT_MAP", payload["body"])
             self.assertEqual(pm.call_args.args[1]["outputs"]["intake"], "Add totals to QA.")
 
     def test_three_round_limit(self):
