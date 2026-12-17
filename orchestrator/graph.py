@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import bb, sdd, tasks
-from .delivery import Delivery
+from .delivery import Delivery, ci_outcome
 
 
 @dataclass(frozen=True)
@@ -276,8 +276,14 @@ def step(state, delivery, agent, checks, issue, budget):
                  f"Reviewed changes SHA-256: {state['digest']}"]
         proof.extend(f"- {c['command']} (exit {c['exit_code']})" for c in state["checks"])
         result = delivery.publish("\n".join(proof), state["digest"])
-        state.update(pr_url=result["pr_url"], dev_url=result["dev_url"], sha=result["sha"])
-        return ("await_human" if result["dev_url"] else "await_dev"), "QA PASS"
+        state.update(pr_url=result["pr_url"], dev_url=result["dev_url"], sha=result["sha"],
+                     ci=result.get("ci", []))
+        state["pending"]["ci"] = state["ci"]
+        failed = ci_outcome(state["ci"])[1]
+        if failed:
+            return "escalate", "CI failed: " + ", ".join(failed)
+        pending = "ci" in result and ci_outcome(state["ci"])[0] == "pending"
+        return ("await_human" if result["dev_url"] and not pending else "await_dev"), "QA PASS"
 
     tokens = budget.tokens - state["tokens"]
     usd = budget.usd - state["cost_usd"]

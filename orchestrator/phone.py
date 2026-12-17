@@ -15,7 +15,7 @@ import uuid
 
 
 from . import graph, project_map
-from .delivery import REPO, check_origin, command, repository
+from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin, ci_outcome, command, repository
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
@@ -308,6 +308,17 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     return request, state, events
 
 
+def _ci_lines(checks):
+    """Fixed-format CI lines from validated names and enumerated states, never logs."""
+    if not isinstance(checks, list):
+        return []
+    rows = [c for c in checks if isinstance(c, dict) and isinstance(c.get("name"), str)
+            and CI_NAME.fullmatch(c["name"]) and c.get("status") in CI_STATUSES
+            and c.get("conclusion") in CI_OK | CI_FAILED | {"pending", "unknown"}]
+    lines = [f"CI {ci_outcome(rows)[0]}"] if rows else ["CI pending"]
+    return lines + [f"CI {c['name']}: {c['status']}/{c['conclusion']}" for c in rows[:10]]
+
+
 def _report(number, result):
     web = f"https://github.com/{repository()}"
     lines = [f"{web}/issues/{number}"]
@@ -322,6 +333,7 @@ def _report(number, result):
     dev = os.environ.get("EB_DEV_URL", "")
     if re.fullmatch(r"https://[a-zA-Z0-9.-]+/?", dev) and result.get("dev_url") == dev:
         lines.append(dev)
+    lines.extend(_ci_lines(result.get("ci")))
     tokens, cost = result.get("tokens"), result.get("cost_usd")
     if type(tokens) is int and tokens >= 0:
         lines.append(f"Tokens: {tokens}")
