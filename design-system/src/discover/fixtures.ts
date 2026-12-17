@@ -3,7 +3,6 @@
  * nothing here describes real people, posts or product facts.
  */
 import type { Activity } from "../ui";
-import type { Availability, PostedResult } from "./composer";
 
 export type Fit = "supported" | "unsupported" | "unknown";
 
@@ -15,7 +14,12 @@ export interface Requirement {
   evidence?: { fact: string; source: string; checked: string };
 }
 
-export type Tab = "review" | "saved" | "history";
+export type View = "new" | "saved" | "done";
+
+/** Whether the thread still accepts replies. EarsBurning never posts; the founder replies in the thread. */
+export type Replies = { kind: "open" } | { kind: "closed"; reason: string } | { kind: "unknown"; reason: string };
+
+export type Outcome = { kind: "replied"; at: string } | { kind: "skipped" } | { kind: "closed"; reason: string };
 
 export interface Conversation {
   id: string;
@@ -31,29 +35,25 @@ export interface Conversation {
   /** Why this conversation is in the queue now (UX7, UX10). */
   reason: { kind: "new" | "changed" | "returned"; text: string };
   requirements: Requirement[];
-  availability: Availability;
-  /** Where a reply would go. */
-  target: string;
+  replies: Replies;
   post: string[];
   lang?: string;
-  tab: Tab;
-  /** History entries: why it left the queue. */
-  outcome?: { kind: "posted"; result: PostedResult } | { kind: "closed"; reason: string };
+  view: View;
+  /** Done entries: why it left the feed. */
+  outcome?: Outcome;
 }
 
 export interface Product {
   id: string;
   name: string;
-  /** Posting identity per platform. */
-  accounts: Record<string, string>;
   lastChecked: string;
   setupComplete: boolean;
 }
 
 export const products: Product[] = [
-  { id: "product-a", name: "Product A", accounts: { Reddit: "u/founder", "Hacker News": "founder_a", "Stack Exchange": "founder-a", "Indie Hackers": "founder-a" }, lastChecked: "10:42", setupComplete: true },
-  { id: "product-b", name: "Product B", accounts: { Reddit: "u/productb_team" }, lastChecked: "09:15", setupComplete: true },
-  { id: "product-c", name: "Product C", accounts: {}, lastChecked: "—", setupComplete: false },
+  { id: "product-a", name: "Product A", lastChecked: "10:42", setupComplete: true },
+  { id: "product-b", name: "Product B", lastChecked: "09:15", setupComplete: true },
+  { id: "product-c", name: "Product C", lastChecked: "—", setupComplete: false },
 ];
 
 const pricing = (fact: string) => ({ fact, source: "Pricing page", checked: "2 Dec" });
@@ -74,17 +74,16 @@ export const conversations: Conversation[] = [
     reason: { kind: "changed", text: "The buyer confirmed a budget under $50 a month." },
     requirements: [
       { need: "15 client accounts", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
-      { need: "Budget under $50 a month", fit: "supported", evidence: pricing("Pro plan is $39 a month") },
-      { need: "About 60 posts a week", fit: "unknown" },
+      { need: "budget under $50 a month", fit: "supported", evidence: pricing("Pro plan is $39 a month") },
+      { need: "about 60 posts a week", fit: "unknown" },
     ],
-    availability: { kind: "available" },
-    target: "r/socialmedia · original discussion",
+    replies: { kind: "open" },
     post: [
       "We're a two-person studio managing social for 15 small clients. Our current tool charges per seat and per channel, and the bill doubled when we added two clients last month.",
       "Must have: one calendar across all clients, client approval before posting, and no per-seat pricing. Nice to have: a first-comment option on Instagram.",
       "Edit: budget is under $50 a month. We'd switch this week if something fits.",
     ],
-    tab: "review",
+    view: "new",
   },
   {
     id: "c3",
@@ -101,15 +100,14 @@ export const conversations: Conversation[] = [
     requirements: [
       { need: "Instagram posting", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
       { need: "Instagram DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
-      { need: "Two team members", fit: "supported", evidence: pricing("Starter includes 2 members") },
+      { need: "two team members", fit: "supported", evidence: pricing("Starter includes 2 members") },
     ],
-    availability: { kind: "available" },
-    target: "Indie Hackers · original post",
+    replies: { kind: "open" },
     post: [
       "Running socials for our bakery. I schedule posts fine, but answering DMs across two phones is chaos.",
       "Update: really what I need is one place for scheduling AND the Instagram DM inbox. If it can't do DMs it's not worth switching.",
     ],
-    tab: "review",
+    view: "new",
   },
   {
     id: "c2",
@@ -124,15 +122,14 @@ export const conversations: Conversation[] = [
     activityFact: "Last reply 4 days ago",
     reason: { kind: "new", text: "New request that matches what Product A supports." },
     requirements: [
-      { need: "Flat price for all channels", fit: "supported", evidence: pricing("Plans are priced per workspace") },
+      { need: "a flat price for all channels", fit: "supported", evidence: pricing("Plans are priced per workspace") },
       { need: "Bluesky", fit: "unknown" },
     ],
-    availability: { kind: "available" },
-    target: "r/marketing · original discussion",
+    replies: { kind: "open" },
     post: [
       "We post to five channels and pay for each one. Looking for something with a flat price. Bluesky support would be a bonus.",
     ],
-    tab: "review",
+    view: "new",
   },
   {
     id: "c4",
@@ -147,11 +144,10 @@ export const conversations: Conversation[] = [
     activityFact: "Last reply yesterday",
     reason: { kind: "new", text: "New request that mentions multilingual scheduling." },
     requirements: [
-      { need: "Posts in several languages", fit: "supported", evidence: facts("One post can hold several language versions") },
-      { need: "Approval by the client", fit: "supported", evidence: facts("Client approval links") },
+      { need: "posts in several languages", fit: "supported", evidence: facts("One post can hold several language versions") },
+      { need: "approval by each client", fit: "supported", evidence: facts("Client approval links") },
     ],
-    availability: { kind: "view-only", reason: "EarsBurning can't post on Hacker News. Open the original to reply there." },
-    target: "Ask HN · original discussion",
+    replies: { kind: "open" },
     lang: "en",
     post: [
       "We run social accounts for clients in Germany, Poland, Ukraine and Japan. Every post exists in up to four languages and each client signs off on their own version.",
@@ -159,7 +155,7 @@ export const conversations: Conversation[] = [
       "Приклад: «Кожна мовна версія публікується лише після підтвердження клієнта». 例：「各言語版はクライアントの承認後にのみ公開されます。」",
       "Our current process lives in a spreadsheet: https://docs.example.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-agency-multilingual-calendar/edit#gid=0",
     ],
-    tab: "review",
+    view: "new",
   },
   {
     id: "c6",
@@ -174,13 +170,12 @@ export const conversations: Conversation[] = [
     activityFact: "New answer today",
     reason: { kind: "new", text: "New request about a scheduling API." },
     requirements: [
-      { need: "Public API", fit: "supported", evidence: facts("REST API on all plans") },
-      { need: "Webhooks on publish", fit: "unknown" },
+      { need: "a public API", fit: "supported", evidence: facts("REST API on all plans") },
+      { need: "webhooks on publish", fit: "unknown" },
     ],
-    availability: { kind: "availability-unknown", reason: "We couldn't confirm that this question still accepts answers. Posting stays off until we can." },
-    target: "Software Recommendations · question",
+    replies: { kind: "unknown", reason: "We couldn't confirm that this question still accepts answers." },
     post: ["We need to schedule posts from our own app. A REST API is a must; webhooks when a post goes out would save us polling."],
-    tab: "review",
+    view: "new",
   },
   {
     id: "c5",
@@ -194,11 +189,10 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Replies closed 2 days ago",
     reason: { kind: "changed", text: "Replies were closed after you saved this." },
-    requirements: [{ need: "Client approval", fit: "supported", evidence: facts("Client approval links") }],
-    availability: { kind: "view-only", reason: "Replies are closed on this discussion. You can still read it." },
-    target: "r/agency · original discussion",
+    requirements: [{ need: "client approval", fit: "supported", evidence: facts("Client approval links") }],
+    replies: { kind: "closed", reason: "Replies are closed on this discussion." },
     post: ["How do you get clients to approve posts without a 40-message email thread?"],
-    tab: "saved",
+    view: "saved",
   },
   {
     id: "h1",
@@ -211,16 +205,12 @@ export const conversations: Conversation[] = [
     url: "https://www.reddit.com/r/consulting/comments/example7",
     activity: "quiet",
     activityFact: "Last reply 3 days ago",
-    reason: { kind: "new", text: "You replied." },
-    requirements: [{ need: "One account", fit: "supported", evidence: pricing("Starter connects 3 accounts") }],
-    availability: { kind: "available" },
-    target: "r/consulting · original discussion",
+    reason: { kind: "new", text: "New request." },
+    requirements: [{ need: "one account", fit: "supported", evidence: pricing("Starter connects 3 accounts") }],
+    replies: { kind: "open" },
     post: ["Solo consultant here. I want something simple that doesn't nag me with analytics."],
-    tab: "history",
-    outcome: {
-      kind: "posted",
-      result: { url: "https://www.reddit.com/r/consulting/comments/example7/reply", at: "Mon 14:05", account: "u/founder", target: "r/consulting" },
-    },
+    view: "done",
+    outcome: { kind: "replied", at: "Mon 14:05" },
   },
   {
     id: "h2",
@@ -234,11 +224,10 @@ export const conversations: Conversation[] = [
     activity: "closed",
     activityFact: "Buyer chose a tool on day 2",
     reason: { kind: "new", text: "Closed quietly." },
-    requirements: [{ need: "Free plan", fit: "unsupported", evidence: pricing("No free plan") }],
-    availability: { kind: "view-only", reason: "This conversation is closed." },
-    target: "r/Instagram · original discussion",
+    requirements: [{ need: "a free plan", fit: "unsupported", evidence: pricing("No free plan") }],
+    replies: { kind: "closed", reason: "The buyer chose another tool." },
     post: ["Need something free for one account, just scheduling."],
-    tab: "history",
+    view: "done",
     outcome: { kind: "closed", reason: "Buyer chose another tool on day 2" },
   },
   {
@@ -254,21 +243,14 @@ export const conversations: Conversation[] = [
     activityFact: "New reply today",
     reason: { kind: "new", text: "New request that matches what Product B supports." },
     requirements: [
-      { need: "Shared inbox", fit: "supported", evidence: facts("Shared inbox on all plans") },
-      { need: "Three agents", fit: "supported", evidence: pricing("Team plan includes 5 agents") },
+      { need: "a shared inbox", fit: "supported", evidence: facts("Shared inbox on all plans") },
+      { need: "three agents", fit: "supported", evidence: pricing("Team plan includes 5 agents") },
     ],
-    availability: { kind: "available" },
-    target: "r/CustomerSuccess · original discussion",
+    replies: { kind: "open" },
     post: ["Three of us answer support email from one Gmail account. What's a sane next step?"],
-    tab: "review",
+    view: "new",
   },
 ];
-
-/** Per-product posting switches (the emergency stop, UX21). Off by default here to show the state. */
-export const initialPostingSwitches: Record<string, Record<string, boolean>> = {
-  "product-a": { Reddit: true, "Stack Exchange": true, "Indie Hackers": false },
-  "product-b": { Reddit: true },
-};
 
 export const coverage = [
   { source: "Reddit", state: "Checked", when: "Today 10:42" },
@@ -277,23 +259,19 @@ export const coverage = [
 ];
 
 export type QueueState = "ready" | "loading" | "caught-up" | "setup" | "no-source" | "no-matches" | "outage" | "partial";
-export type PostOutcome = "success" | "reject" | "unknown";
 export type GenerateOutcome = "success" | "fail" | "withheld";
-export type CheckOutcome = "found" | "absent";
-export type Seed = "none" | "typed" | "consent" | "rejected" | "unknown" | "posted";
+export type Seed = "none" | "typed" | "consent";
 
 export interface Scenario {
   queue: QueueState;
-  post: PostOutcome;
   generate: GenerateOutcome;
-  check: CheckOutcome;
   seed: Seed;
 }
 
-export const defaultScenario: Scenario = { queue: "ready", post: "success", generate: "success", check: "found", seed: "none" };
+export const defaultScenario: Scenario = { queue: "ready", generate: "success", seed: "none" };
 
 export const queueStates: { id: QueueState; label: string }[] = [
-  { id: "ready", label: "Conversations to review" },
+  { id: "ready", label: "Posts to review" },
   { id: "partial", label: "Partial coverage" },
   { id: "loading", label: "Loading" },
   { id: "caught-up", label: "Caught up" },

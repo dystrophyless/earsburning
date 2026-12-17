@@ -31,16 +31,19 @@ Use:
 - Inter only, weight 400 for text and 500 for headings and labels;
 - `reading` (16/24) for other people's words and for anything the user writes;
 - the tray–card structure: content in white cards, actions on the tray head or foot;
-- plain labels: Still active, Going quiet, Closed, each with a time fact.
+- plain labels: Still active, Going quiet, Closed, each with a time fact;
+- the feed post order: source, title, three lines, one fit sentence with Details, then activity and Skip, Save, Comment.
 
 Never:
 - use red (`brand`) for buttons, links or errors — red means a conversation is still active;
 - use amber except for Going quiet;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
 - show scores, percentages, "hot lead", "AI-powered" or celebratory counts;
-- let activity imply fit, or fit imply posting: show them as separate facts;
+- add a match percentage, classification chips or rows of badges to a post;
+- promise or imply publishing from EarsBurning while no posting connection is approved;
+- add a second panel that repeats the post: read, judge and answer in place;
 - put the mascot near a decision (posting, consent, settings) or on working screens other than empty states;
-- post, generate or replace text without an explicit press; Enter never posts;
+- suggest, copy or replace text without an explicit press; Enter never sends anything;
 - hide why an action is unavailable: keep it focusable and show the reason;
 - animate anything that is not feedback to the user's own action or loading.
 
@@ -49,8 +52,9 @@ Never:
 Every list or card ships with: loading (skeleton plus status text), each
 distinct empty state, error with the user's text kept, success that stays on
 the record, partial or unavailable data with the reason, and a read-only
-variant when the platform does not allow the action. The reply composer uses
-`src/discover/composer.ts`; extend its tests before changing behaviour.
+variant when the thread no longer accepts replies. Drafts use
+`src/discover/composer.ts`, keyed by product, post and author; extend its
+tests before changing behaviour.
 
 ## Accessibility
 
@@ -58,7 +62,7 @@ variant when the platform does not allow the action. The reply composer uses
 - 44 × 44 px effective targets: use `.hit` on small controls, keep 8 px apart.
 - Landmarks, one `h1` per screen, a skip link, visible labels, no information in placeholders.
 - Polite announcements through `useFeedback().announce`; `role="alert"` only for failures and uncertain outcomes.
-- Below 900 px: separate list and detail, Back restores tab, scroll and focus.
+- Opening an inline editor moves focus into it; closing it returns focus to the control that opened it without moving the page.
 - Reduced motion: no animation at all.
 
 ## Checklist before review

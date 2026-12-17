@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { Icon, type IconName } from "./Icon";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
@@ -13,6 +13,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Keeps the button focusable and explains why it is unavailable (ST7). */
   unavailable?: boolean;
   block?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function buttonClass({ variant = "secondary", size = "md", block }: Pick<ButtonProps, "variant" | "size" | "block">) {
