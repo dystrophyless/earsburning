@@ -173,7 +173,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             <>
               <Button variant="ghost" size="sm" onClick={actions.skip}>Skip</Button>
               {closed ? (
-                <span className="post-closed t-meta">Replies closed</span>
+                <Button variant="primary" size="sm" disabled>Replies closed</Button>
               ) : !editorOpen && (
                 <Button ref={replyRef} variant="primary" size="sm" aria-expanded={false} aria-controls={`${uid}-editor`} onClick={() => onEditor(true)}>
                   {hasDraft ? "Continue reply" : "Reply"}

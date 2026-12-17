@@ -177,7 +177,6 @@
 .requirement-evidence { display: block; }
 
 .post-actions { display: flex; align-items: center; gap: var(--space-xs); margin-left: auto; }
-.post-closed { padding: 0 var(--space-sm); }
 
 /* ── Reply, threaded under the post ──────────────────────────── */
 .post-editor {
