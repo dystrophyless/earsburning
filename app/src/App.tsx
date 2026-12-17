@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { AppShell, Button, EmptyState, FeedbackProvider, LinkProvider } from "@ds";
+import { AppShell, Button, EmptyState, FeedbackProvider, LinkProvider, useFeedback } from "@ds";
 import { followLink, navigate, usePath, type Path } from "./router";
 import { ProductProvider, useProduct } from "./product";
 import { SessionProvider, useSession, type Session } from "./session";
@@ -84,6 +84,8 @@ function Screens() {
 
 function Workspace({ path, email }: { path: Path; email: string }) {
   const { product } = useProduct();
+  const { signOut } = useSession();
+  const { toast } = useFeedback();
   const current = path === "/product" ? "product" : path === "/settings" ? "settings" : "feed";
   let screen: ReactNode;
   if (current === "product") screen = <ProductScreen />;
@@ -91,6 +93,7 @@ function Workspace({ path, email }: { path: Path; email: string }) {
   else screen = <FeedScreen />;
   return (
     <AppShell current={current} account={{ email }} productName={product?.product}
+      onSignOut={() => void signOut().catch(() => toast({ text: "Couldn't sign out. Try again." }))}
       hrefs={{ feed: "/feed", product: "/product", settings: "/settings" }}>
       {screen}
     </AppShell>

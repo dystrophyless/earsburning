@@ -244,7 +244,7 @@ export function FeedScreen() {
             We check again every 15 minutes.
           </EmptyState>
         ) : (
-          <EmptyState title="You're caught up." mascot>No new posts for {product?.product}. We check again every 15 minutes.</EmptyState>
+          <EmptyState title="You're caught up." icon="feed">No new posts for {product?.product}. We check again every 15 minutes.</EmptyState>
         )}
       </div>
     </div>
