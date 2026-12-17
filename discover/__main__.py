@@ -2,6 +2,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 import re
 from pathlib import Path
@@ -12,6 +13,9 @@ from urllib.parse import urlsplit
 from . import feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
+from .fit_cache import FitCheck
+from .fit_contract import FitCheckError
+from .fit_openrouter import OpenRouterClient
 from .mailer import MailError, ResendMailer
 from .model import Model
 from .verify import TooMany, Verifier
@@ -43,6 +47,10 @@ MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm r
 
 def refresh_all(store, product, **options):
     """Refresh the process product and every account that saved a product through setup."""
+    fit_check = options.get("fit_check")
+    targets = []
+    if fit_check is not None:
+        options["match_targets"] = targets
     if product is not None:
         store.refresh(product, **options)
     if not isinstance(store, Store):
@@ -52,6 +60,8 @@ def refresh_all(store, product, **options):
         current = scoped.current()
         if current is not None and (account, current) != (store.account, product):
             scoped.refresh(current, **options)
+    if fit_check is not None:
+        fit_check.refresh(targets)
 
 
 def poll(store, product, stop, interval, **options):
@@ -63,6 +73,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP):
     options = options or {}
     provider = provider or scoring.RuleProvider()
+    fit_check = options.get("fit_check") or FitCheck(provider)
     app_dir = Path(app_dir).resolve()
 
     class Feed(BaseHTTPRequestHandler):
@@ -180,8 +191,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if scoped is None:
                 return
             try:
-                result = scoring.annotate(scoped.path, scoped.account, provider,
-                                          scoped.feed(scoped.current() or product))
+                result = fit_check.annotate(scoped, scoped.feed(scoped.current() or product))
             except KeyError:
                 return self.send_json(404, {"error": "No product yet"})
             self.send_json(200, result)
@@ -361,11 +371,22 @@ def make_verifier(path, environ, error):
     return Verifier(path, ResendMailer(key, sender))
 
 
+def make_fit_check(enabled, provider, environ):
+    if not enabled:
+        return FitCheck(provider)
+    try:
+        return FitCheck(provider, OpenRouterClient.from_env(environ))
+    except FitCheckError:
+        logging.getLogger("discover.fit_cache").error("Fit check configuration error (invalid_route_config)")
+        return FitCheck(provider, invalid_config=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("product", nargs="?")
     parser.add_argument("terms", nargs="*")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--fit-check", action="store_true", help="check requests against confirmed product facts")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
     parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
@@ -400,7 +421,8 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     provider = scoring.provider_from_env(os.environ)
-    options = dict(scorer=scoring.scorer(provider))
+    fit_check = make_fit_check(args.fit_check, provider, os.environ)
+    options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
     if names != ["hn"]:
         options["sources"] = [SOURCES[n] for n in names]
     if args.product is None and (args.once or not args.auth):

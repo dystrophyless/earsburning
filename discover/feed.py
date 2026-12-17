@@ -9,6 +9,8 @@ import sqlite3
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from . import fit_cache
+
 
 DECISIONS = ("pass", "watch", "ready", "replied")
 PASS_REASONS = ("not_request", "no_fit", "too_late", "advertising", "other")
@@ -108,6 +110,7 @@ class Store:
             state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
             PRIMARY KEY(account, product))"""
         db.execute(feeds.format("feeds"))
+        fit_cache.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS setups (
             account TEXT PRIMARY KEY, product TEXT NOT NULL)""")
         decisions = """CREATE TABLE IF NOT EXISTS {} (
@@ -244,9 +247,10 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None):
+    def refresh(self, product, fetch=search, sources=None, scorer=None, fit_check=None, match_targets=None):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
-        scorer: optional callable (store, product, items) run after a complete snapshot is saved."""
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        fit_check: optional match stage, batched when match_targets is provided."""
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
@@ -269,3 +273,8 @@ class Store:
                     scorer(self, product, items)
                 except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
                     pass  # Scoring is retried on the next refresh and must never fail a refresh.
+            if fit_check is not None and items:
+                if match_targets is None:
+                    fit_check.refresh([(self, product)])
+                else:
+                    match_targets.append((self, product))
