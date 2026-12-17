@@ -1,6 +1,6 @@
-# Building with the EarsBurning design system
+# Building with the earsburning design system
 
-These rules apply to every agent that builds or changes EarsBurning screens,
+These rules apply to every agent that builds or changes earsburning screens,
 including Sonnet sessions that implement application features. The root
 [AGENTS.md](../AGENTS.md) workflow still applies: one Issue, one branch, one PR.
 
@@ -27,20 +27,26 @@ Change a token only together with `DESIGN.md` and a new Decisions Log row.
 
 Use:
 - only semantic tokens (`var(--ink)`, `var(--space-md)`, `var(--radius-card)`), never raw hex values or layer-1 names (`--c-*`);
-- components from `src/ui` and `src/discover`; compose them before writing new CSS;
+- components from `src/ui`, `src/app` and `src/discover`; compose them before writing new CSS;
+- in the application (`app/`), import from the package entry (`@ds`) and `@ds/styles/index.css`, never from catalog or fixture files; see the README;
+- `AppShell` for every signed-in page (Feed, Product, Settings) and `AuthLayout` forms for signed-out screens; route links through `LinkProvider`;
+- the forms' own checks and states: pass server results through `pending` and `error` (`{ title, text }`) or throw from the async callbacks; never clear what the user typed on failure;
 - Inter only, weight 400 for text and 500 for headings and labels; feed post titles are semibold (600);
 - `reading` (16/24) for other people's words and for anything the user writes;
 - the tray–card structure: content in white cards, actions on the tray head or foot;
 - plain labels: Still active, Going quiet, Closed, each with a time fact;
 - a platform logo, community, author and age opposite a compact Match badge, then a linked title, excerpt, matte context tags and Skip and Reply actions;
+- the Match badge only from `fitOf(requirements)`: the share of requirements the product facts confirm, Weak whenever one does not fit, the main reason first in the tooltip, and "Not checked yet" before the fit check runs;
+- the reply as a simple comment field: Cancel, Draft with AI, Copy & open post, then Replied;
 - custom hover and focus explanations for each logo and post detail. Keep sample data explicitly illustrative.
 
 Never:
 - use red (`brand`) for buttons, links or errors — red indicates activity or a weak match;
 - use amber except for Going quiet and moderate matches (50% through 69% inclusive). Good matches from 70% through 80% and strong matches above 80% use green and weak matches below 50% use red;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
-- use invented metrics outside illustrative prototypes;
-- promise or imply publishing from EarsBurning while no posting connection is approved;
+- use invented metrics outside illustrative prototypes, or let a model produce the match percentage;
+- mark real posts as illustrative: set `illustrative` only on sample data;
+- promise or imply publishing from earsburning while no posting connection is approved;
 - add a second panel that repeats the post: read, judge and answer in place;
 - put the mascot near a decision (posting, consent, settings) or on working screens other than empty states;
 - suggest, copy or replace text without an explicit press; Enter never sends anything;
@@ -71,5 +77,6 @@ tests before changing behaviour.
 - [ ] Light and dark themes checked.
 - [ ] 320, 390, 899, 900, 1199, 1200 and 1440 px checked.
 - [ ] Keyboard only: every action reachable, focus visible, Escape closes overlays and returns focus.
-- [ ] `npm test`, `npm run build` and `npm run verify` pass; add `verify.py` checks for new flows.
+- [ ] `npm test`, `npm run build` and `npm run verify` pass; add `verify.py` checks for new flows (`python verify.py <step>` runs one step).
+- [ ] The name is written "earsburning", lowercase, everywhere.
 - [ ] Copy is plain and specific; no category clichés.
