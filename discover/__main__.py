@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
+import time
 from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
@@ -14,6 +15,7 @@ from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
 from .model import Model
+from .telemetry import Telemetry, new_span_id, trace_context
 from .verify import TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
 
@@ -70,12 +72,47 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None):
     options = options or {}
     provider = provider or scoring.RuleProvider()
     app_dir = Path(app_dir).resolve()
 
     class Feed(BaseHTTPRequestHandler):
+        account = None
+        status = None
+
+        def handle_one_request(self):
+            if telemetry is None:
+                return super().handle_one_request()
+            start = (time.monotonic_ns(), time.time_ns())
+            self.account, self.status, self.command = None, None, None
+            try:
+                super().handle_one_request()
+            finally:
+                if self.command:
+                    trace_id, parent = trace_context(getattr(self, "headers", None) or {})
+                    telemetry.request(self.command, self.path, self.status, start, trace_id, new_span_id(),
+                                      parent, self.account)
+
+        def send_response(self, code, message=None):
+            self.status = code
+            super().send_response(code, message)
+
+        def log_request(self, code="-", size="-"):
+            if telemetry is None:
+                super().log_request(code, size)
+
+        def log_message(self, format, *args):
+            if telemetry is None:
+                return super().log_message(format, *args)
+            telemetry.log("warn", format % args if args else format)
+
+        def lookup(self):
+            """Session (email, account) or None; remembers the account for the request log."""
+            found = auth.lookup(self.token())
+            self.account = found[1] if found is not None else None
+            return found
+
         def send_json(self, status, obj=None, cookie=None):
             body = b"" if obj is None else json.dumps(obj).encode()
             self.send_response(status)
@@ -159,7 +196,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             """Store for this request, or None after sending 401."""
             if auth is None:
                 return store
-            found = auth.lookup(self.token())
+            found = self.lookup()
             if found is None:
                 self.send_json(401, {"error": "Sign in required"})
                 return None
@@ -176,7 +213,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_body(200 if ok else 503, b"ok\n" if ok else b"database unavailable\n",
                                       "text/plain; charset=utf-8", "no-store")
             if auth is not None and self.path == "/api/auth/me":
-                found = auth.lookup(self.token())
+                found = self.lookup()
                 if found is None:
                     return self.send_json(401, {"error": "Sign in required"})
                 if verifier is None:
@@ -333,7 +370,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             return self.send_json(200, {"email": result[0]}, cookie=result[1])
 
         def password_post(self):
-            if auth.lookup(self.token()) is None:
+            if self.lookup() is None:
                 return self.send_json(401, {"error": "Sign in required"})
             data = self.read_json()
             if data is None:
@@ -349,7 +386,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             return self.send_json(204)
 
         def verify_post(self):
-            found = auth.lookup(self.token())
+            found = self.lookup()
             if found is None:
                 return self.send_json(401, {"error": "Sign in required"})
             email = found[0]
@@ -459,7 +496,7 @@ def main():
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
-                  model=Model.from_env(os.environ), provider=provider)
+                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ))
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue)
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
