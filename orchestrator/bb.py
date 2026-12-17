@@ -208,7 +208,7 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
     require(isinstance(result, dict) and set(result) == {"verdict", "summary"}
             and result["verdict"] in ALLOWED_VERDICTS[stage], "Invalid role verdict")
     summary = result["summary"]
-    if stage == "qa" and result["verdict"] == "pass" and isinstance(summary, list):
+    if stage == "qa" and isinstance(summary, list):
         summary = json.dumps(summary, ensure_ascii=False)
     require(isinstance(summary, str) and summary.strip(), "Invalid summary")
     if stage == "incident":

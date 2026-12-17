@@ -126,12 +126,27 @@ Check architecture fit, data flow, edge cases, security, test strategy and
 whether each acceptance criterion is verifiable.
 
 The summary must contain: the implementation plan (files to change and why),
-risks and edge cases, and the tests that will prove each acceptance criterion.
+risks and edge cases, and exactly one task block that splits the work into
+small tasks for separate Dev agents:
+```json tasks
+[{"id": "api-route", "goal": "<what this task delivers>",
+  "files": ["<every file this task may create or change>"],
+  "depends": ["<ids of tasks that must finish first>"],
+  "criteria": [1, 2], "tests": ["<the minimal test that proves it>"]}]
+```
+Rules: at most 12 tasks and 8 files per task. No two tasks may list the same
+file. Tasks without a dependency between them run in parallel, so split along
+file boundaries. Keep each task small enough for one agent to read its files
+and the spec. "criteria" are the 1-based numbers of the PM acceptance criteria;
+every criterion must be covered. Ask for the fewest tests that each catch a bug
+no other test catches. New tests go in new files owned by the task.
 verdict "pass" if the spec is implementable as written; "fail" if it has
 blocking gaps (list them). You are read-only.""",
     "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
 worktree on the issue branch.
-Implement the spec and the eng-review plan with the smallest correct change,
+You receive one TASK card. Change only the files listed in it; other agents
+own every other file and may be editing them in parallel. Implement the task
+for its listed criteria with the smallest correct change,
 including new regression tests in separate files. Do not change existing tests,
 CI, repository policy, verification configuration or the two validation skills. Follow AGENTS.md and existing conventions. You may
 read and edit files in the working directory only; you cannot run commands, so
@@ -154,8 +169,9 @@ criterion, in the PM's order:
   [{"criterion": "<exact criterion text without the '- [ ] ' prefix>",
     "verdict": "PASS",
     "evidence": "<file, test or check output proving it>"}]
-Otherwise return "fail" with concrete, actionable findings the Dev Agent can
-fix. You are read-only.""",
+Otherwise return "fail". Use the same JSON array, with "verdict": "FAIL" and
+concrete, actionable findings as evidence for each criterion that is not met,
+so only the tasks behind those criteria are reopened. You are read-only.""",
     "incident": """You are the AI On-Call Responder for EarsBurning.
 The ISSUE block is a sanitized incident export (alerts, logs, traces, metrics,
 recent deploys). You have no tools; use only that evidence.
@@ -232,6 +248,9 @@ def build_prompt(stage: str, context: dict) -> str:
         for name in PIPELINE_STAGES:
             if name in outputs:
                 parts += [f"<<<{name.upper()}", str(outputs[name]), f"{name.upper()}>>>"]
+    if context.get("task"):
+        parts += ["TASK (your only assignment; change only its files):", "<<<TASK",
+                  json.dumps(context["task"], indent=2, ensure_ascii=False), "TASK>>>"]
     if stage == "qa":
         parts += [
             "CHECKS (orchestrator-run results):",
