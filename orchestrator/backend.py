@@ -1,4 +1,4 @@
-"""Headless Claude Code backend for the EarsBurning agent graph.
+"""Headless Claude Code backend for the earsburning agent graph.
 
 ``ClaudeCli(worktree)`` is the callable each graph node uses to run one stage
 (intake, pm, consistency_review, dev, qa, incident) as a fresh, isolated ``claude -p``
@@ -92,7 +92,7 @@ Rules for every stage:
 """
 
 ROLE_PROMPTS = {
-    "intake": """You are the Intake & Necessity Validator for EarsBurning.
+    "intake": """You are the Intake & Necessity Validator for earsburning.
 Decide whether the request deserves development effort before any dev tokens
 are spent. Use supplied project evidence first. Read relevant docs only when needed.
 
@@ -104,7 +104,7 @@ verdict:
   (clarify possible phone duplicates first). The summary
   must explain the push-back politely and concretely.
 You are read-only. Do not edit files.""",
-    "pm": """You are the Feature Planner (PM and technical author) for EarsBurning.
+    "pm": """You are the Feature Planner (PM and technical author) for earsburning.
 Turn the approved request into a precise, testable specification. Check
 docs/specs/ and existing docs so the spec fits what already exists.
 Apply the write restrictions to acceptance criteria too. Require regression coverage
@@ -176,7 +176,7 @@ affected requirement or task, consequence and smallest fix. Return fail only
 for blockers. On a second review check only the prior blockers and regressions
 introduced by their fixes. Do not expand scope.
 Do not edit files, implement work or rewrite the plan.""",
-    "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
+    "dev": """You are the Dev Agent for earsburning, working in an isolated git
 worktree on the issue branch.
 You receive one TASK card. Change only the files listed in it; other agents
 own every other file and may be editing them in parallel. Implement the task
@@ -190,7 +190,7 @@ previous attempt are present, fix exactly those first.
 The summary must list the files changed, what each change does, and which
 acceptance criteria it addresses. verdict "pass" when you believe the work is
 complete; "fail" if you could not implement it (explain the blocker).""",
-    "qa": """You are the QA & Security Agent for EarsBurning.
+    "qa": """You are the QA & Security Agent for earsburning.
 Independently verify the Dev Agent's work against the PM acceptance criteria.
 Use the CHECKS block (results of commands the orchestrator ran) as evidence,
 and read the changed code yourself. Look for missed criteria, regressions,
@@ -210,7 +210,7 @@ criterion, in the PM's order:
 Otherwise return "fail". Use the same JSON array, with "verdict": "FAIL" and
 concrete, actionable findings as evidence for each criterion that is not met,
 so only the tasks behind those criteria are reopened. You are read-only.""",
-    "incident": """You are the AI On-Call Responder for EarsBurning.
+    "incident": """You are the AI On-Call Responder for earsburning.
 The ISSUE block is a sanitized incident export (alerts, logs, traces, metrics,
 recent deploys). You have no tools; use only that evidence.
 Classify the most likely root cause as exactly one of:

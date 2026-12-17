@@ -59,4 +59,4 @@ for product in ("post_bridge","repurpose"):
                              if r[product]=="review" and k not in found])
 ```
 
-Zero of three prior review pairs resurfaced by ID in the two formatting runs. This is neither market recall nor a win for EarsBurning. The archive used four searches, human screening and a different capture time. A check can still be valuable. No founder judged these results. Before building, test whether fresh alerts beat repeated free searches at equal review time on opportunities founders would actually answer.
+Zero of three prior review pairs resurfaced by ID in the two formatting runs. This is neither market recall nor a win for earsburning. The archive used four searches, human screening and a different capture time. A check can still be valuable. No founder judged these results. Before building, test whether fresh alerts beat repeated free searches at equal review time on opportunities founders would actually answer.

@@ -60,7 +60,7 @@ def collect(root, repo, gh, safe):
             if label and safe(name := label[1] or label[2]):
                 index[path].append(name)
     lines = ["# PROJECT_MAP.md", f"main {sha}",
-             "EarsBurning helps teams find public discussions, brand mentions and social proof.",
+             "earsburning helps teams find public discussions, brand mentions and social proof.",
              "Pilot and AI delivery are separate. A file or merged PR does not prove availability."]
     lines.extend(f"- {path}: {', '.join(names)[:100]}" for path, names in index.items())
     try:

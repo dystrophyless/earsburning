@@ -8,7 +8,7 @@ Unsent English drafts. Use each only with permission. Keep the decision table ou
 
 Hi Jack,
 
-I’m testing whether EarsBurning can cut down the time founders spend looking for relevant discussions. Could you or the person handling acquisition at Post Bridge give me a quick gut check?
+I’m testing whether earsburning can cut down the time founders spend looking for relevant discussions. Could you or the person handling acquisition at Post Bridge give me a quick gut check?
 
 Imagine you saw these on the day they appeared. Which would you have answered, skipped, or needed more context for?
 
@@ -26,7 +26,7 @@ Thanks for taking a look!
 
 Hi Repurpose team,
 
-Could you pass this to the founder or developer who looks for new customers? I’m testing which discussions are worth surfacing through EarsBurning.
+Could you pass this to the founder or developer who looks for new customers? I’m testing which discussions are worth surfacing through earsburning.
 
 Imagine you saw these posts when they were new. For each, would you have replied, skipped it, or needed more context?
 

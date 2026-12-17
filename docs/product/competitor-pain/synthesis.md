@@ -50,7 +50,7 @@ Group by the main obstacle for this comparison only. One card can mention severa
 | Publishing proof | [g0-3, g2-3 and g2-5](reviews.csv), [wpd0](followup.csv) | Template editing, brand styling, incorrect site detection and missing plugin controls. The last reviewer uninstalled. |
 | Billing and support | [refund](supplement.csv) | A buyer reported unanswered emails after cancellation. The refund outcome is unknown. |
 
-Only one vendor supplies all four low ratings about finding discussions. None of those four establishes how often a better match would lead to a sale. For example, 325215 describes people with complaints who lacked buying intent. Count that as a reason to check intent separately from negative sentiment. The four publishing cases span two vendors. Neither group tells us what a founder would pay for EarsBurning.
+Only one vendor supplies all four low ratings about finding discussions. None of those four establishes how often a better match would lead to a sale. For example, 325215 describes people with complaints who lacked buying intent. Count that as a reason to check intent separately from negative sentiment. The four publishing cases span two vendors. Neither group tells us what a founder would pay for earsburning.
 
 The [supplement](supplement.csv) transcribes four previously counted observations from [the pagination check](expanded.md) and [the Showcase follow-up](coverage.md). On G2, use the date, score and described problem together. The two July 30, 2024 Testimonial.to cards rated three concern different issues, styling and a refund. The links open review lists whose ordering can change.
 

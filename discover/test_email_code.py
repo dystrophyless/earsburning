@@ -195,12 +195,12 @@ class EmailCodeHttpTests(unittest.TestCase):
 class ResendMailerTests(unittest.TestCase):
     def test_posts_the_code_with_bearer_key_and_timeout(self):
         opener = Opener([None])
-        ResendMailer(KEY, "EarsBurning <noreply@earsburning.app>", opener=opener).send_code("a@b.co", "123456")
+        ResendMailer(KEY, "earsburning <noreply@earsburning.app>", opener=opener).send_code("a@b.co", "123456")
         (request, timeout), = opener.requests
         self.assertEqual((request.full_url, request.get_method(), timeout), (RESEND_URL, "POST", 10))
         self.assertEqual(request.get_header("Authorization"), "Bearer " + KEY)
         body = json.loads(request.data)
-        self.assertEqual(body["from"], "EarsBurning <noreply@earsburning.app>")
+        self.assertEqual(body["from"], "earsburning <noreply@earsburning.app>")
         self.assertEqual(body["to"], ["a@b.co"])
         self.assertIn("123456", body["text"])
         self.assertIn("123456", body["html"])

@@ -18,7 +18,7 @@ The answer retained the exclusions for 1yflun9, 1yawsq5, 1ydgqrz and 1yh8x92 and
 
 ## Thirty historical days
 
-Replay the [22 requests](../publishing-alerts/README.md) as if each became visible on its recorded UTC day. Assume complete retrieval for a seven-day rolling search ending each day, fixed decisions and no updates. Use exactly the same inputs for a daily AI search with a ledger, a sheet and EarsBurning. All three reduce to the same set difference. The first column deliberately models a user rereading every unchanged result.
+Replay the [22 requests](../publishing-alerts/README.md) as if each became visible on its recorded UTC day. Assume complete retrieval for a seven-day rolling search ending each day, fixed decisions and no updates. Use exactly the same inputs for a daily AI search with a ledger, a sheet and earsburning. All three reduce to the same set difference. The first column deliberately models a user rereading every unchanged result.
 
 | Filter | Repeated card appearances including first sightings | Unique cards | Repeats suppressed | Days with additions |
 |---|---:|---:|---:|---:|

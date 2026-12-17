@@ -1,6 +1,6 @@
-# EarsBurning
+# earsburning
 
-EarsBurning helps founders find people who are already asking for a product like theirs. **Discover**, the first module, searches public discussions for a founder's phrases and shows the requests in one feed, so the founder can decide which ones to answer.
+earsburning helps founders find people who are already asking for a product like theirs. **Discover**, the first module, searches public discussions for a founder's phrases and shows the requests in one feed, so the founder can decide which ones to answer.
 
 ## Current state
 

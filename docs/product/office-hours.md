@@ -1,4 +1,4 @@
-# EarsBurning · Office Hours
+# earsburning · Office Hours
 
 12 December 2026 · [Issue #5](https://github.com/dystrophyless/earsburning/issues/5) · Track A · Discovery, pre-product
 

@@ -1,4 +1,4 @@
-"""Reject incomplete or stale QA reports for a specific EarsBurning Issue."""
+"""Reject incomplete or stale QA reports for a specific earsburning Issue."""
 
 import json
 import re

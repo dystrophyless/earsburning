@@ -2,7 +2,7 @@
 
 12 December 2026 · [Issue #5](https://github.com/dystrophyless/earsburning/issues/5) · [Decision trail](office-hours.md)
 
-**Selected reference: [Bazzly](https://trustmrr.com/startup/bazzly).** Its founder-facing Reddit workflow starts with a product URL and separates buyer opportunities from brand mentions. That is the closest starting point with verified recurring revenue in this search. EarsBurning targets a narrower job for small SaaS teams that answer in their own name. Determine whether a customer still needs help, show the relevant conversation and track any promise made in the reply. This is an unvalidated positioning choice.
+**Selected reference: [Bazzly](https://trustmrr.com/startup/bazzly).** Its founder-facing Reddit workflow starts with a product URL and separates buyer opportunities from brand mentions. That is the closest starting point with verified recurring revenue in this search. earsburning targets a narrower job for small SaaS teams that answer in their own name. Determine whether a customer still needs help, show the relevant conversation and track any promise made in the reply. This is an unvalidated positioning choice.
 
 ## Three products, three jobs
 
@@ -39,6 +39,6 @@ These are illustrative observations for Track A. They do not satisfy the separat
 - **[EmbedSocial](https://embedsocial.com/social-listening/lead-generation/)** is the closest direct suite. [Premium](https://embedsocial.com/pricing/) advertises X keyword monitoring, rights management, 15 sources and 100,000 monthly views for $80/month billed annually. Its overlap undermines a claim that bundling three modules is unique. No qualifying TrustMRR profile was verified for it.
 - [SnitchFeed](https://snitchfeed.com/use-cases/launch-monitoring) already advertises launch alerts across networks. [F5Bot](https://f5bot.com/) and a manual list are low-cost substitutes. The next interview should reconstruct the last missed follow-up, its consequence and the workaround actually used.
 
-## Decision for EarsBurning
+## Decision for earsburning
 
 The [frequency test](hn/README.md) rejects a recurring HN-only plan. For a hypothetical $12 launch pass, $1.50 in other variable costs and 20 free checks at $0.08 leave **$8.90** before acquisition, labor, taxes and fixed costs. At 130 checks only **$0.10** remains. Even a positive contribution per purchase does not fix sparse repeat usage. No observed conversion or delivered cost is available. These estimates do not substitute for measured unit economics at scale.
