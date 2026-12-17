@@ -235,14 +235,28 @@ resource "aws_ecs_task_definition" "app" {
       logConfiguration = local.app_logging
     },
     {
+      # Fargate mounts the empty volume as root. Only this one-shot chown runs as root.
+      name                   = "proxy-init", essential = false
+      image                  = "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.proxy[0].image_digest}"
+      user                   = "0"
+      readonlyRootFilesystem = true
+      entryPoint             = ["/bin/chown"]
+      command                = ["101:101", "/tmp"]
+      mountPoints            = [{ sourceVolume = "proxy-tmp", containerPath = "/tmp" }]
+      logConfiguration       = local.app_logging
+    },
+    {
       name                   = "proxy", essential = true
       image                  = "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.proxy[0].image_digest}"
       cpu                    = 32, memoryReservation = 40
       readonlyRootFilesystem = true
       portMappings           = [{ containerPort = 8080, protocol = "tcp" }]
       mountPoints            = [{ sourceVolume = "proxy-tmp", containerPath = "/tmp" }]
-      dependsOn              = [{ containerName = "app", condition = "START" }]
-      logConfiguration       = local.app_logging
+      dependsOn = [
+        { containerName = "app", condition = "START" },
+        { containerName = "proxy-init", condition = "SUCCESS" }
+      ]
+      logConfiguration = local.app_logging
     },
     local.app_pool_container,
     local.app_worker_container,
