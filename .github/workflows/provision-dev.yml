@@ -2,6 +2,10 @@ name: Provision DEV
 on:
   workflow_dispatch:
     inputs:
+      recover_empty_marker:
+        description: Verify and untaint the empty initial release marker
+        type: boolean
+        default: false
       approved:
         description: "Reviewed plan SHA256 (leave blank for plan only)"
         type: string
@@ -39,6 +43,7 @@ jobs:
           AWS_DEFAULT_REGION: eu-central-1
           STATE_BUCKET: ${{ secrets.DEV_STATE_BUCKET }}
           TF_VAR_alert_email: ${{ secrets.DEV_BUDGET_EMAIL }}
+          RECOVER: ${{ inputs.recover_empty_marker }}
           APPROVED: ${{ inputs.approved }}
         run: |
           umask 077
@@ -46,6 +51,14 @@ jobs:
           trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE" dev.plan' EXIT
           curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
           ./terraform init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET" >/dev/null
+          if [[ "$RECOVER" == true ]]; then
+            test -z "$APPROVED"
+            marker=/earsburning/dev/verified
+            aws ssm get-parameter --name "$marker" --output json | jq -e '.Parameter | .Type=="String" and .Value=="{}" and .Version==1' >/dev/null
+            aws ecs describe-services --cluster earsburning-dev --services earsburning-dev --output json | jq -e '.services | length==1 and .[0].desiredCount==0 and .[0].runningCount==0 and .[0].pendingCount==0' >/dev/null
+            ./terraform state pull | jq -e --arg marker "$marker" '[.resources[] | select(.mode=="managed" and .type=="aws_ssm_parameter" and .name=="verified" and .module==null) | .instances[]] | length==1 and .[0].status=="tainted" and .[0].attributes.id==$marker' >/dev/null
+            ./terraform untaint -lock-timeout=30s aws_ssm_parameter.verified
+          fi
           ./terraform plan -input=false -out=dev.plan -no-color >/dev/null
           ./terraform show -json dev.plan | python -B plan.py
           if [[ -n "$APPROVED" ]]; then
