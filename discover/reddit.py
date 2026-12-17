@@ -102,3 +102,20 @@ def collect(product, terms, fetch=None):
             if term not in rows[key]["matched_terms"]:
                 rows[key]["matched_terms"].append(term)
     return sorted(rows.values(), key=lambda item: item["posted"], reverse=True)
+
+
+def html_source(provider):
+    """Source built on caller-supplied page HTML: provider(phrases) -> list of HTML pages."""
+    from . import reddit_html
+
+    def source(product, terms):
+        posts = {}
+        for page in provider(list(terms)):
+            for item in reddit_html.parse_listing(page):
+                permalink = item["url"].removeprefix("https://www.reddit.com")
+                posts.setdefault(item["id"], dict(
+                    id=item["id"].removeprefix("reddit:"), title=item["title"], selftext=item["excerpt"],
+                    subreddit=item["community"][2:], permalink=permalink,
+                    created_utc=datetime.fromisoformat(item["posted"]).timestamp()))
+        return collect(product, terms, lambda term: list(posts.values()))
+    return source

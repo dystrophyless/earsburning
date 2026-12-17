@@ -49,6 +49,16 @@ fails the refresh, so the feed becomes unavailable or stale and keeps the last
 snapshot. Any callable `source(product, terms) -> items` can replace it via
 `Store.refresh(product, sources=[...])`. Offline tests: `discover/test_reddit.py`.
 
+`discover/reddit_html.py` parses Reddit page HTML that the caller supplies and
+never fetches. `parse_listing(html)` reads feed and search pages
+(`shreddit-post` and search post units) into the same item shape, skipping
+removed posts and duplicates. `parse_thread(chunks)` returns comments with id,
+parent, depth, text and posted time, building the tree from each comment's
+explicit `parentid` so chunk order does not matter; the latest copy of an
+edited comment wins and deleted comments keep their place with no text.
+`reddit.html_source(provider)` turns `provider(phrases) -> [html, ...]` into a
+source; defaults are unchanged. Offline tests: `discover/test_reddit_html.py`.
+
 ## Decisions
 
 Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
