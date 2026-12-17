@@ -33,6 +33,52 @@ class GitHubEnvironmentTests(unittest.TestCase):
         self.assertEqual(env["GH_TOKEN"], "test-value")
 
 
+class ProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("CREATE TABLE progress (id INTEGER, key TEXT, PRIMARY KEY (id, key))")
+        self.addCleanup(self.db.close)
+        self.send = self.enterContext(patch.object(phone, "_send"))
+        self.progress = phone._Progress(self.db, "token", 42, 7)
+
+    def sent(self):
+        return [call.args[2] for call in self.send.call_args_list]
+
+    def test_fixed_messages_for_started_stages_and_stops(self):
+        for stage, attempt in (("intake", 1), ("pm", 1), ("consistency_review", 1), ("dev", 1), ("qa", 1),
+                               ("deploy_dev", 1)):
+            self.progress(dict(stage=stage, attempt=attempt, reason="free text sk-secret"))
+        self.assertEqual(self.sent(), ["Planning started.", "Development started.", "QA started."])
+        self.progress(dict(stage="qa", attempt=1, target="escalate", reason="raw log token=abc"))
+        self.assertEqual(self.sent()[-1], "Stopped at QA: needs human review.")
+        self.progress(dict(stage="dev", attempt=2, target="budget_exhausted"))
+        self.assertEqual(self.sent()[-1], "Stopped at development: budget exhausted.")
+        self.progress(dict(stage="qa", attempt=2, target="deploy_dev"))
+        self.assertEqual(len(self.sent()), 5)
+        for value in ("free text", "sk-secret", "raw log", "token=abc"):
+            self.assertNotIn(value, "\n".join(self.sent()))
+        self.assertTrue(all(c.args[3] == phone.PROGRESS_WAIT for c in self.send.call_args_list))
+
+    def test_repeat_events_are_not_sent_twice_but_new_attempts_are(self):
+        for attempt in (1, 1, 2):
+            self.progress(dict(stage="dev", attempt=attempt))
+        self.assertEqual(self.sent(), ["Development started."] * 2)
+        restarted = phone._Progress(self.db, "token", 42, 7)
+        restarted(dict(stage="dev", attempt=2))
+        self.assertEqual(len(self.sent()), 2)
+
+    def test_failed_sender_is_swallowed_and_not_retried(self):
+        self.send.side_effect = phone.PhoneError("down")
+        self.progress(dict(stage="pm", attempt=1))
+        self.progress(dict(stage="pm", attempt=1))
+        self.assertEqual(self.send.call_count, 1)
+
+    def test_interrupted_names_only_a_known_stage(self):
+        self.assertNotIn("during", self.progress.interrupted())
+        self.progress(dict(stage="dev", attempt=1))
+        self.assertIn("during development", self.progress.interrupted())
+
+
 class PhoneTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
@@ -47,6 +93,10 @@ class PhoneTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(delivery, "command", return_value=delivery.REMOTE))
         self.wire = self.enterContext(patch.object(phone, "_telegram"))
+        # Progress messages have their own tests. Keep the legacy wire sequences unchanged.
+        self.silence = patch.object(phone._Progress, "send")
+        self.silence.start()
+        self.addCleanup(self.silence.stop)
         self.connect = self.enterContext(patch.object(phone.http.client, "HTTPSConnection"))
         self.sleep = self.enterContext(patch.object(phone.time, "sleep"))
         self.gh = self.enterContext(patch.object(phone, "_gh"))
@@ -157,7 +207,7 @@ class PhoneTests(unittest.TestCase):
             self.assertIn(text, payload["body"])
         self.assertNotIn("Which report?", payload["body"])
         self.assertNotIn("- [ ]", payload["body"])
-        number, intake = self.runner.call_args.args
+        number, intake, _ = self.runner.call_args.args
         issue = dict(number=number, **payload)
         with closing(graph.Journal(self.root / "graph.db")) as journal:
             with self.assertRaises(ValueError):
@@ -235,7 +285,7 @@ class PhoneTests(unittest.TestCase):
                                             "input_audio": {"format": "ogg", "data": "T2dnUw=="}})
         payload = json.loads(self.gh.call_args.kwargs["data"])
         self.assertIn("Show QA status, pipe, Display FAIL", payload["body"])
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
         self.assertIn("issues/90", self.reply)
         for value in ("Show QA status", "fixture", "T2dnUw=="):
             self.assertNotIn(value, self.reply)
@@ -244,7 +294,7 @@ class PhoneTests(unittest.TestCase):
     def assert_voice_request(self, transcript):
         self.voice((200, json.dumps({"text": transcript}).encode()))
         self.assertEqual(self.agent.call_args.args[1]["issue"]["body"], [{"owner": transcript}])
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
 
     def test_russian_voice_with_check(self):
         self.assert_voice_request("Задача: Добавить поиск. ПРОВЕРКА — Поиск находит отчёт.")
@@ -264,7 +314,7 @@ class PhoneTests(unittest.TestCase):
         *_, fallback = self.voice((415, b""), (200, b'{"text":"/task Show status | Display FAIL"}'))
         self.assertEqual(json.loads(fallback.request.call_args.args[2])["model"],
                          "openai/whisper-large-v3-turbo")
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
 
     def test_voice_failure_is_bounded_and_private(self):
         self.voice(*[(503, b"private details")] * 4)
@@ -323,7 +373,7 @@ class PhoneTests(unittest.TestCase):
         self.assertNotIn("https://dev.example.org", sent[0])
         self.assertIn("https://dev.example.org", sent[1])
         self.batch([update()])
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
 
     def test_authorized_and_durable_dedupe(self):
         self.wire.side_effect = [[update(), update()], {}, KeyboardInterrupt()]
@@ -331,7 +381,7 @@ class PhoneTests(unittest.TestCase):
             self.poll()
         self.assertEqual(self.wire.call_args.kwargs["offset"], 124)
         self.batch([update()])
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
         self.assertEqual(self.gh.call_count, 2)
         self.assertEqual(self.gh.call_args.args[0], "repos/dystrophyless/earsburning/issues")
         payload = json.loads(self.gh.call_args.kwargs["data"])
@@ -344,6 +394,45 @@ class PhoneTests(unittest.TestCase):
         data = (self.root / "phone.sqlite3").read_bytes()
         self.assertNotIn(b"Show QA status", data)
         self.assertNotIn(b"x" * 21, data)
+
+    def test_owner_gets_acceptance_and_intake_messages_before_the_run(self):
+        self.silence.stop()
+        self.runner.side_effect = lambda n, intake, progress: (
+            progress(dict(stage="qa", attempt=1)), self.runner.return_value)[1]
+        self.wire.side_effect = [[update()], {}, {}, {}, {}, KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            self.poll()
+        sent = [c.kwargs["text"] for c in self.wire.call_args_list if c.args[1] == "sendMessage"]
+        self.assertEqual(sent[0], "Request accepted.")
+        self.assertEqual(sent[1], "Intake passed. " + phone.WEB + "/issues/90")
+        self.assertEqual(sent[2], "QA started.")
+        self.assertIn("pull/91", sent[3])
+        waits = [c.kwargs["wait"] for c in self.wire.call_args_list if c.args[1] == "sendMessage"]
+        self.assertEqual(waits, [phone.PROGRESS_WAIT] * 3 + [40])
+        db = sqlite3.connect(self.root / "phone.sqlite3")
+        try:
+            keys = {k for _, k in db.execute("SELECT id,key FROM progress")}
+        finally:
+            db.close()
+        self.assertEqual(keys, {"accepted", "intake", "qa:1"})
+
+    def test_notification_failure_does_not_stop_the_run(self):
+        self.silence.stop()
+        self.wire.side_effect = [[update()], phone.PhoneError("down"), phone.PhoneError("down"), {},
+                                 KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            self.poll()
+        self.runner.assert_called_once_with(90, ANY, ANY)
+        sent = [c.kwargs["text"] for c in self.wire.call_args_list if c.args[1] == "sendMessage"]
+        self.assertIn("pull/91", sent[-1])
+
+    def test_interrupted_run_names_the_last_started_stage(self):
+        self.runner.side_effect = lambda n, intake, progress: (
+            progress(dict(stage="dev", attempt=1)), 1 / 0)[1]
+        self.wire.side_effect = [[update()], {}]
+        with self.assertRaises(phone.PhoneError):
+            self.poll()
+        self.assertIn("during development", self.wire.call_args.kwargs["text"])
 
     def test_unauthorized_messages_and_forwards_are_silent(self):
         for i, change in enumerate((
@@ -436,7 +525,7 @@ class PhoneTests(unittest.TestCase):
             self.poll()
         self.assertNotIn("sensitive", self.wire.call_args.kwargs["text"])
         self.batch([update()])
-        self.runner.assert_called_once_with(90, ANY)
+        self.runner.assert_called_once_with(90, ANY, ANY)
         db = sqlite3.connect(self.root / "phone.sqlite3")
         try:
             self.assertEqual(db.execute("SELECT issue,status FROM receipts").fetchone(), (90, "running"))

@@ -463,7 +463,16 @@ def finish_node(state, delivery, agent, checks, budget):
     state.update(stage=target, summary=summary, pending=None)
 
 
-def run(journal, delivery, agent, checks, mode, *, max_steps=None):
+def _progress(progress, event):
+    # Notifications are advisory. A failing callback never changes the run.
+    if progress:
+        try:
+            progress(dict(event))
+        except Exception:
+            pass
+
+
+def run(journal, delivery, agent, checks, mode, *, max_steps=None, progress=None):
     """Resume only committed boundaries. An uncertain external effect needs inspection."""
     state = journal.load()
     if state["mode"] != mode:
@@ -480,7 +489,9 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None):
             event["attempt"] += 1
         state["pending"] = event
         journal.save(state)
+        _progress(progress, event)
         finish_node(state, delivery, agent, checks, budget)
         journal.save(state, event)
+        _progress(progress, event)
         steps += 1
     return state
