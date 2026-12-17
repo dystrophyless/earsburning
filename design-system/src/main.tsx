@@ -17,7 +17,7 @@ const isApp = () => location.hash.startsWith("#/app/");
 function Root() {
   const [app, setApp] = useState(isApp);
   useEffect(() => {
-    const on = () => setApp(isApp());
+    const on = () => { applyTheme(readTheme()); setApp(isApp()); };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);

@@ -116,7 +116,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
         <p className="post-source t-meta">
           <span><Hint text={`Originally posted on ${c.platform} in ${c.community}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community}</span>
           <span>{c.author}</span>
-          <span><Icon name="clock" size={12} /> {c.posted}</span>
+          <span>{c.posted}</span>
         </p>
         <Match c={c} />
       </div>

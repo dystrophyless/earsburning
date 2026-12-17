@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, EmptyState, FeedbackProvider, Icon, Skeleton, Tabs, useFeedback } from "../ui";
+import { Button, EmptyState, FeedbackProvider, Icon, IconButton, Skeleton, Tabs, useFeedback } from "../ui";
 import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
 import { ChoiceMenu } from "../ui/ChoiceMenu";
-import { ranked, recent } from "./PostMetrics";
+import { recent } from "./PostMetrics";
 import { CoverageNotice } from "./parts";
-import { go, useRoute, type Route } from "./route";
+import { applyTheme, readTheme } from "../theme";
+import { go, useMedia, useRoute, type Route } from "./route";
 import { useDrafts, usePlacements, type Placement } from "./store";
 
 const now = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -48,7 +49,7 @@ function Discover() {
     return items.filter((c) => c.view === view);
   };
   const [sort, setSort] = useState<"match" | "newest" | "comments">("match");
-  const [filter, setFilter] = useState<"all" | "recent" | "ranked" | "own">("all");
+  const [filter, setFilter] = useState<"all" | "recent" | "own">("all");
   const settings = useRef<HTMLDialogElement>(null);
   const [minimums, setMinimums] = useState<Record<string, number>>(() => {
     try { return JSON.parse(localStorage.getItem("discover-minimum:" + route.ns) ?? "{}") ?? {}; }
@@ -60,7 +61,6 @@ function Discover() {
   const groups = {
     all: pool,
     recent: pool.filter(recent),
-    ranked: pool.filter(ranked),
     own: pool.filter(c => c.metrics.own),
   };
   const visible = [...groups[filter]].sort((a, b) => {
@@ -175,20 +175,19 @@ function Discover() {
                 value={filter}
                 onChange={id => { setOpen(undefined); setFilter(id); }}
                 items={[
-                  { id: "all", label: "All", icon: "layers", count: pool.length },
-                  { id: "recent", label: "Recent", icon: "flame", count: groups.recent.length },
-                  { id: "ranked", label: "Top-Ranked", suffix: " (SEO/LLM)", icon: "globe", count: groups.ranked.length },
-                  { id: "own", label: "Own account", icon: "account", count: groups.own.length },
+                  { id: "all", label: "All", count: pool.length },
+                  { id: "recent", label: "Last 24h", count: groups.recent.length },
+                  { id: "own", label: "By you", count: groups.own.length },
                 ]}
               />
               <div className="feed-tools">
-                <ChoiceMenu label="Sort posts" prefix="Sort: " value={sort} onChange={setSort} options={[
-                  { id: "match", label: "Best Match" },
-                  { id: "newest", label: "Newest" },
-                  { id: "comments", label: "Most Comments" },
+                <ChoiceMenu label="Sort posts" value={sort} onChange={setSort} options={[
+                  { id: "match", label: "Most relevant" },
+                  { id: "newest", label: "Latest first" },
+                  { id: "comments", label: "Most discussed" },
                 ]} />
-                <Button variant="ghost" icon="sliders" onClick={() => { setPending(minimum); settings.current?.showModal(); }}>
-                  Project Settings{minimum > 0 && ` · ${minimum}%+`}
+                <Button variant="ghost" onClick={() => { setPending(minimum); settings.current?.showModal(); }}>
+                  Feed preferences{minimum > 0 && ` · ${minimum}%+`}
                 </Button>
               </div>
               <dialog ref={settings} aria-labelledby="settings-title" className="project-settings">
@@ -201,12 +200,12 @@ function Discover() {
                     toast({ text: "Project settings saved on this device." });
                   } catch { toast({ text: "Settings apply only until you reload." }); }
                 }}>
-                  <div><h2 id="settings-title" className="t-h3">Project Settings</h2><p className="t-meta">{product.name}</p></div>
-                  <label>Minimum match · {pending}%
+                  <div><h2 id="settings-title" className="t-h3">Feed preferences</h2><p className="t-meta">{product.name}</p></div>
+                  <label>Minimum relevance · {pending}%
                     <input type="range" min="0" max="100" value={pending} onChange={e => setPending(e.target.valueAsNumber)} />
                   </label>
                   <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Saved and Done stay visible at any threshold.</p>
-                  <p className="t-meta">This prototype uses illustrative scores, rankings, accounts and traffic.</p>
+                  <p className="t-meta">This prototype uses illustrative scores, accounts and engagement.</p>
                   <div className="settings-actions">
                     <Button variant="ghost" onClick={() => settings.current?.close()}>Cancel</Button>
                     <Button type="submit" variant="primary">Save changes</Button>
@@ -244,7 +243,7 @@ function Discover() {
           ) : filter !== "all" || (route.view === "new" && minimum > 0 && counts.new > 0) ? (
             <EmptyState title="No posts match these filters." icon="search"
               actions={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all</Button> : undefined}>
-              {filter !== "all" ? "Try another post filter." : "Lower the minimum match in Project Settings."}
+              {filter !== "all" ? "Try another post filter." : "Lower the minimum match in Feed preferences."}
             </EmptyState>
           ) : (
             <FeedEmpty state={state} view={route.view} productName={product.name} lastChecked={product.lastChecked} onAction={(t) => toast({ text: t })} />
@@ -257,6 +256,20 @@ function Discover() {
 
 function TopBar({ product, onProduct }: { product: Product; onProduct: (id: string) => void }) {
   const id = useId();
+  const systemDark = useMedia("(prefers-color-scheme: dark)");
+  const choice = readTheme();
+  const dark = choice === "dark" || (choice === "system" && systemDark);
+  const toggleTheme = () => {
+    const next = dark ? "light" : "dark";
+    const [path, query] = location.hash.split("?");
+    const params = new URLSearchParams(query);
+    if (params.has("theme")) {
+      params.set("theme", next);
+      history.replaceState(history.state, "", path + "?" + params);
+    }
+    applyTheme(next, window.self === window.top);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  };
   return (
     <header className="topbar">
       <span className="logo" role="img" aria-label="earsburning" />
@@ -270,6 +283,8 @@ function TopBar({ product, onProduct }: { product: Product; onProduct: (id: stri
         </select>
         <Icon name="chevronDown" size={12} />
       </span>
+      <IconButton icon={dark ? "themeLight" : "themeDark"} label={dark ? "Switch to light theme" : "Switch to dark theme"}
+        tooltipPlacement="bottom" onClick={toggleTheme} />
     </header>
   );
 }
