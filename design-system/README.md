@@ -26,13 +26,13 @@ Open <http://127.0.0.1:5180/>. The catalog has four pages:
 | --- | --- |
 | Foundations | Colour, type, shape, space and motion tokens in the current theme |
 | Components | Base components with the variants and states Discover uses |
-| Discover parts | The feed post closed and with the reply open, illustrative relevance and engagement details, product facts, coverage notices |
+| Discover parts | The feed post closed and with the reply open, illustrative Match and context badges, product facts, coverage notices |
 | Discover screens | The working feed on desktop and phone side by side, with a scenario panel |
 
 Use the theme switch in the header for light, dark or the system setting.
 In **Discover screens**, choose a feed state, a starting draft and the
 outcome of Draft, then use the previews: press Reply, write or press Draft,
-close the reply with ×, Skip, Save, Copy & open, Mark as replied. **Open full screen**
+close the reply with ×, Skip, Copy & open, Mark as replied. **Open full screen**
 opens the same prototype at the browser's size. **Reset the prototype**
 clears saved drafts and moves.
 
@@ -41,7 +41,7 @@ The full-screen address is `#/app/discover?…`. Its parameters:
 | Parameter | Values |
 | --- | --- |
 | `product` | `product-a`, `product-b`, `product-c` (setup incomplete) |
-| `view` | `new`, `saved`, `done` |
+| `view` | `new`, `done` |
 | `open` | a post whose editor starts open: `c1` (fits), `c3` (Still active, Instagram DM inbox not covered), `c4` (long multilingual post), `c6` (replies not confirmed) |
 | `queue` | `ready`, `partial`, `loading`, `caught-up`, `setup`, `no-source`, `no-matches`, `outage` |
 | `generate` | `success`, `fail`, `withheld` |
@@ -63,7 +63,7 @@ AA violations, 44 px effective targets and no posting promise or score. On a
 phone and on desktop it runs the comment flow: the editor opens under the
 post with focus in the field, Escape keeps the draft, the feed position and
 returns focus, a suggestion asks before replacing text and never reaches
-another post, Copy & open copies and opens the thread, Skip, Save and Mark
+another post, Copy & open copies and opens the thread, Skip and Mark
 as replied undo, and drafts survive reload. It also checks the keyboard path,
 a shrunken viewport with the editor focused and reduced motion.
 

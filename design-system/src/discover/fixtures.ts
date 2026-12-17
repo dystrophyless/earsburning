@@ -16,7 +16,7 @@ export interface Requirement {
   evidence?: { fact: string; source: string; checked: string };
 }
 
-export type View = "new" | "saved" | "done";
+export type View = "new" | "done";
 
 /** The card's verdict. Derived from the requirements unless a deal-breaker decides it. */
 export type Verdict = "fits" | "partial" | "no-fit";
@@ -233,11 +233,11 @@ export const conversations: Conversation[] = [
     url: "https://www.reddit.com/r/agency/comments/example5",
     activity: "closed",
     activityFact: "Replies closed 2 days ago",
-    reason: { kind: "changed", text: "Replies were closed after you saved this." },
+    reason: { kind: "changed", text: "Replies are closed." },
     requirements: [{ need: "client approval", short: "Client approval", fit: "supported", evidence: facts("Client approval links") }],
     replies: { kind: "closed", reason: "Replies are closed on this discussion." },
     post: ["How do you get clients to approve posts without a 40-message email thread?"],
-    view: "saved",
+    view: "new",
   },
   {
     id: "h1",
