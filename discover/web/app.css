@@ -51,3 +51,5 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; jus
 textarea { resize: vertical; }
 .panel { max-width: 28rem; }
 .feed-head { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; }
+.check { display: flex; gap: .5rem; align-items: center; }
+.panel textarea { width: 100%; }
