@@ -1,7 +1,10 @@
+import io
+import json
 import unittest
 
 from discover import fit, fit_eval, scoring
 from discover.fit_contract import FitCheckError, HardRuleFinding, Requirement, validate_response
+from discover.fit_openrouter import OpenRouterClient
 
 
 def requirement(name="scheduling", **fields):
@@ -79,6 +82,47 @@ class FitEvidenceTests(unittest.TestCase):
             ("Product description: Schedule posts", "Limit: No video", "Plan: Plus: $25/month"),
         )])
         self.assertEqual(fit.confirmed_facts(None), ())
+
+    def test_queries_are_absent_from_serialized_openrouter_input(self):
+        item = {
+            "title": "Need scheduling like example.org/path?token=PRIVATE",
+            "excerpt": "See https://example.org/p?q=O'Reilly&token=PRIVATE#plans under $10",
+        }
+        profile = {
+            "description": "See example.org/help?token=PRIVATE and https://example.org/p?q=O'Reilly&token=PRIVATE",
+            "capabilities": [{"text": "scheduling"}],
+            "plans": [{"text": "Starter", "price": "$25/month"}],
+        }
+        model = {"requirements": [
+            requirement(),
+            requirement("budget", kind="price", post_quote="under $10", fact_quote="$25/month"),
+        ]}
+        captured = []
+
+        def transport(request, *, timeout):
+            body = json.loads(request.data)
+            captured.append(json.loads(body["messages"][1]["content"]))
+            response = {"choices": [{"message": {"content": json.dumps(model)}}]}
+            return io.BytesIO(json.dumps(response).encode())
+
+        client = OpenRouterClient("test-key", opener=transport, log=lambda event: None)
+        quote = "under $10"
+        start = scoring.post_text(item).index(quote)
+        reason = "The post's budget is below the cheapest plan ($25/month)."
+        finding = HardRuleFinding("price", start, start + len(quote), quote, "$25/month", reason)
+        result = fit.evaluate(item, fit.confirmed_facts(profile), client, finding)
+
+        self.assertEqual(captured, [{
+            "title": "Need scheduling like example.org/path",
+            "excerpt": "See https://example.org/p#plans under $10",
+            "facts": [
+                "Product description: See example.org/help and https://example.org/p",
+                "Capability: scheduling",
+                "Plan: Starter: $25/month",
+            ],
+        }])
+        self.assertEqual((result["percentage"], result["confirmed"], result["total"], result["reason"]),
+                         (49, 1, 2, reason))
 
     def test_requires_literal_post_span_in_one_prepared_field(self):
         result = evaluate({"title": "Need scheduling", "excerpt": "for LinkedIn"}, [
