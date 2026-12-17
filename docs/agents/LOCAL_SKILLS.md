@@ -11,7 +11,7 @@ The default command verifies the tracked files with Python 3.11+ and no network,
 
 ## Select one workflow when relevant
 
-Codex reads project skills from `.agents/skills/`. For bb or Claude Code sessions without automatic discovery, read the linked file directly from this checkout and resolve references relative to it. Follow the repository's role permissions and Issue policy. Never give an agent broader access just to run an example from upstream.
+Codex reads project skills from `.agents/skills/`. Claude Code finds them through the tracked entries in `.claude/skills/`, which point back to `.agents/skills/`. Any other client can read the linked file directly from this checkout and resolve references relative to it. Follow the repository's role permissions and Issue policy. Never give an agent broader access just to run an example from upstream.
 
 | Situation | Local Superpowers entry |
 |---|---|
