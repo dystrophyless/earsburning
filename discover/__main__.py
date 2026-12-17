@@ -3,15 +3,20 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 from threading import Event, Thread
 
+from . import feed, lemmy, reddit, stackexchange
 from .feed import ACCOUNT_RE, Store
 
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
+           "stackexchange": stackexchange.source(), "lemmy": lemmy.source()}
 
-def poll(store, product, stop, interval):
+
+def poll(store, product, stop, interval, **options):
     while not stop.wait(interval):
-        store.refresh(product)
+        store.refresh(product, **options)
 
 
 def handler(store, product):
@@ -81,9 +86,23 @@ def main():
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
     parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
+    parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
+    parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
+                        help="comma-separated Stack Exchange sites")
+    parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
     args = parser.parse_args()
     if not ACCOUNT_RE.fullmatch(args.account):
         parser.error("Invalid account")
+    sites = tuple(s.strip() for s in args.se_sites.split(",") if s.strip())
+    if not sites or any(not re.fullmatch(r"[a-z0-9.-]{1,64}", s) for s in sites):
+        parser.error("--se-sites takes comma-separated site names such as softwarerecs")
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", args.lemmy_instance):
+        parser.error("--lemmy-instance takes a host name such as lemmy.world")
+    SOURCES.update(stackexchange=stackexchange.source(sites), lemmy=lemmy.source(args.lemmy_instance))
+    names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
+    if not names or any(n not in SOURCES for n in names):
+        parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
+    options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
     args.db.parent.mkdir(parents=True, exist_ok=True)
     try:
         store = Store(args.db, account=args.account)
@@ -92,7 +111,7 @@ def main():
     if args.terms:
         store.configure(args.product, args.terms)
     try:
-        store.refresh(args.product)
+        store.refresh(args.product, **options)
     except KeyError:
         parser.error("Supply search terms on the first run for this product")
     if args.once:
@@ -100,7 +119,7 @@ def main():
         return
     stop = Event()
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler(store, args.product)) as server:
-        worker = Thread(target=poll, args=(store, args.product, stop, 900), daemon=True)
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
         print(f"http://127.0.0.1:{server.server_port}/api/discover", flush=True)
         try:
