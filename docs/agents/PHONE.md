@@ -20,6 +20,25 @@ The listener uses the graph's configured Intake role before creating an Issue. I
 
 The synchronous callback accepts the Issue number and the approved Intake state and events. Its result can include `stage`, `pr_url`, `dev_url`, `tokens`, `cost_usd` and `summary`. The reply accepts a repository PR URL, the configured DEV origin and a fixed test verdict such as `QA PASS` or `8 passed, 0 failed`. No raw findings are forwarded. The CLI also rechecks pending previews between Telegram polls when EB_DEV_URL is configured. A second message with the preview is sent only after the current deployment, PR and branch agree. A failed or stale recheck needs operator review. Stop the listener when the authorized experiment ends.
 
+### Project context
+
+Before each Intake call the listener builds PROJECT_MAP.md in memory from the GitHub main SHA.
+It refreshes origin/main if needed. Failure to verify main or retrieve Issues stops the turn
+before agent spend or publication. A missing production record means release status is unknown.
+Only a successful latest production deployment matching that SHA counts as deployment evidence.
+It cannot establish whether an individual feature is enabled.
+
+The map is limited to 4,200 characters from up to 60 selected files. Intake compares the
+request by meaning with the map and the titles and states of up to 100 recently updated
+Issues and PRs. No keyword filter selects which titles the model can see. Unsafe titles
+are excluded. Retrieval commands receive no chat text. The prompt asks for at most two
+targeted local lookups if uncertain. Older work and paraphrases can be missed.
+
+For a possible duplicate Intake asks what should differ. The listener validates a cited
+GitHub number against the catalog before attaching a link. An exact open or merged title match
+on the first turn also forces clarification. PM receives the selected evidence privately.
+The publication rules above still apply.
+
 ### Voice to task
 
 For voice input, inject `OPENROUTER_API_KEY` into the listener from a secret store using a private environment file outside the repository. Text commands work without this key. Keep HTTP debug logging off.
