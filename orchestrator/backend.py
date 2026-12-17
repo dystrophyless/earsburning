@@ -116,7 +116,9 @@ each on its own line with no extra words, numbering or punctuation:
 Under "## Acceptance criteria" put each criterion on exactly one line of the
 form "- [ ] <criterion>". Each criterion must be independently testable and
 fit on that single line. Preserve every original Issue checkbox verbatim. Put nothing else under that heading.
-"## Constraints" covers security, budget, compatibility and conventions.
+"## Goal" must stand alone without the Issue body. Keep individual checks in
+the checklist. Put all shared rules in "## Constraints", including security,
+budget, compatibility and conventions. Stay within 12000 characters.
 
 verdict "pass" when the spec is complete; "fail" if a spec cannot be written
 from the available information (explain why). You are read-only.""",
@@ -134,6 +136,12 @@ small tasks for separate Dev agents:
   "depends": ["<ids of tasks that must finish first>"],
   "criteria": [1, 2], "tests": ["<the minimal test that proves it>"]}]
 ```
+Keep the complete response within 12000 characters. Dev sees only the common
+PM sections, assigned criteria and its own task. Make each goal self-contained:
+include the relevant plan decisions and exact shared interfaces (paths, types,
+error behavior) consistently on both sides. Give every task at least one
+criterion and one concrete test. Treat shared interfaces as dependencies
+unless the contract is fixed and each side can be tested independently.
 Rules: at most 12 tasks and 8 files per task. No two tasks may list the same
 file. Tasks without a dependency between them run in parallel, so split along
 file boundaries. Keep each task small enough for one agent to read its files
