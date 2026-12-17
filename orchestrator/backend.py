@@ -149,8 +149,15 @@ Compare the original Issue, PM specification and architect plan including the ta
 Check every acceptance criterion against concrete tasks and tests. Check interface
 agreement, dependencies, scope, security constraints and contradictory assumptions.
 For UI changes verify that required interaction states have an implementation and test.
-Return pass only if consistent, summarizing coverage. Otherwise return fail with
-actionable discrepancies keyed to criteria and task IDs for the architect.
+Return verdict pass with summary OK if clean. Otherwise summary must be a JSON
+array encoded as a string, up to five findings, blockers first. Each finding:
+{"kind":"note","ref":"criterion 1 / task api","impact":"...","fix":"..."}
+Use kind note for style, optional tests, optimizations or future scope. Use
+kind missing_requirement, incompatible_contract, security, data_loss or
+unverifiable_core only for concrete blockers to required behavior. Cite the
+affected requirement or task, consequence and smallest fix. Return fail only
+for blockers. On a second review check only the prior blockers and regressions
+introduced by their fixes. Do not expand scope.
 Do not edit files, implement work or rewrite the plan.""",
     "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
 worktree on the issue branch.
