@@ -33,3 +33,39 @@ Record incident times in UTC, along with the last change, release and affected r
 - **Detect.** Check the AWS bill or Cost Explorer daily by service and usage type for spend above the [FinOps baseline](finops.md). Use the pilot tags where billing supports them and allow for reporting lag.
 - **Diagnose.** Compare task count and public IPv4 hours, ALB LCU usage and traffic, CloudWatch ingestion, DynamoDB requests and backups, and CodeBuild/ECR/S3 usage against the last normal period. Correlate the increase with releases, retries or an approved load window.
 - **Recover.** End the triggering test or revert a release that drives excess requests or logging. Confirm target tracking returns the service toward one task when CPU drops. For a persistent compute spike, review a temporary capacity cap and restore it when traffic and health are stable. Terraform ignores direct changes to desired count, so use the managed scaling bounds for a lasting cap. Recheck task and target health, usage stabilizing and the next billing update. Retain data and state.
+
+## Production SLOs and alerts
+
+Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard, the alarms below and the alert path: alarm -> SNS topic `earsburning-prod-alerts` -> Lambda `earsburning-prod-alerts` -> the team Telegram bot. Alarms also notify on recovery (`OK`). All alarms use 60-second periods, so a breach reaches the phone in under two minutes after its evaluation window.
+
+| SLO | Target | Alarm | Fires when |
+| --- | --- | --- | --- |
+| Availability | at least one healthy app target at all times; 99.5% monthly | `earsburning-prod-down` | `HealthyHostCount` minimum < 1 for 1 minute (missing data counts as down) |
+| Errors | 5xx below 5% of requests | `earsburning-prod-5xx` | (target 5xx + ALB 5xx) / requests > 5% for 2 of 2 minutes |
+| Latency | p95 `TargetResponseTime` at most 1 s | `earsburning-prod-p95-latency` | p95 > 1 s for 3 of 3 minutes |
+
+Alarms exist only while `app_release` is set. The dashboard shows requests per minute, p50/p95/p99 latency, 5xx counts and rate, healthy targets and running tasks, database connections and the app's own latency metric from ADOT.
+
+**Logs and traces.** The app writes one JSON object per request to `/earsburning/app` with `ts`, `level`, `msg`, `trace_id`, `span_id`, `user_id` (a keyed hash, never the email), `method`, `path` (no query string), `status` and `duration_ms`. The trace id comes from the ALB's `X-Amzn-Trace-Id` or an incoming `traceparent`. The ADOT sidecar forwards spans to X-Ray and the `app_latency` metric to the `earsburning/App` namespace. To follow one request, open its trace in X-Ray, or query Logs Insights: `fields @timestamp, status, duration_ms, path | filter trace_id = "<id>"`.
+
+**Set up the Telegram secret once.** Terraform creates only the empty secret container. With an operator session, write the existing bot's token and the team chat id without saving them in shell history or files:
+
+```sh
+read -rs BOT_TOKEN; read -r CHAT_ID
+aws secretsmanager put-secret-value --region eu-central-1 --secret-id earsburning-alerts-telegram \
+  --secret-string "$(printf '{"bot_token":"%s","chat_id":"%s"}' "$BOT_TOKEN" "$CHAT_ID")"
+unset BOT_TOKEN CHAT_ID
+```
+
+**Send a test alert.** Force an alarm state; CloudWatch returns it to the real state at the next evaluation, which also sends an `OK` message:
+
+```sh
+aws cloudwatch set-alarm-state --region eu-central-1 --alarm-name earsburning-prod-5xx \
+  --state-value ALARM --state-reason "Test alert from the runbook"
+```
+
+If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsburning-prod-alerts` log group for secret or Telegram errors, then the SNS subscription.
+
+**AI on-call hook.** Set the Terraform variable `oncall_hook_url` to an HTTPS endpoint of the read-only on-call responder. The Lambda POSTs `{"alarm": <CloudWatch alarm JSON>}` to it before alerting and appends the returned `summary` to the Telegram message. A failing or slow hook (20 s timeout) never blocks the alert.
+
+**Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
