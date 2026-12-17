@@ -230,9 +230,8 @@ class Health:
                 (source, "failing", now, reason, until))
 
     def rows(self):
-        cursor = self.db.execute("SELECT source, state, success, failure, reason, failures, backoff_until "
-                                 "FROM collected_sources ORDER BY source")
-        names = [c[0] for c in cursor.description]
+        names = ["source", "state", "success", "failure", "reason", "failures", "backoff_until"]
+        cursor = self.db.execute(f"SELECT {', '.join(names)} FROM collected_sources ORDER BY source")
         return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 

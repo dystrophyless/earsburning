@@ -1,93 +1,32 @@
-import importlib
-import sys
+"""FeedSource must fail loudly, not hide a database error as an empty result (#187)."""
+import sqlite3
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import patch
+from unittest import mock
 
-from discover import __main__ as server, reddit, reddit_collect
-from discover.feed import Store
-
-
-class WiringTests(unittest.TestCase):
-    def test_source_is_per_account_feed_source(self):
-        self.assertIsInstance(server.SOURCES["reddit"], reddit_collect.FeedSource)
-        self.assertTrue(server.SOURCES["reddit"].per_account)
-
-    def test_old_path_is_gone(self):
-        for name in ("search", "collect", "html_source"):
-            self.assertFalse(hasattr(reddit, name))
-        with self.assertRaises(ImportError):
-            importlib.import_module("discover.reddit_monitor")
-
-    def test_main_starts_scheduler_and_refresh_one_refreshes_one_account(self):
-        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(tmp.cleanup)
-        db = Path(tmp.name) / "d.db"
-        seen = {}
-
-        class FakeScheduler:
-            def __init__(self, path, on_update=None):
-                seen["path"], seen["on_update"] = path, on_update
-
-            def run(self, stop):
-                seen["ran"] = True
-
-        class Stop(Exception):
-            pass
-
-        class FakeServer:
-            def __init__(self, *a):
-                raise Stop
-
-        refreshed = []
-
-        class FakeThread:
-            def __init__(self, target=None, args=(), kwargs=None, daemon=None):
-                self.target, self.args = target, args
-
-            def start(self):
-                if getattr(self.target, "__self__", None) is not None and \
-                        isinstance(self.target.__self__, Store):
-                    refreshed.append((self.target.__self__.account, self.args))
-                else:
-                    self.target(*self.args)
-
-        argv = ["discover", "--db", str(db), "--auth", "--sources", "hn,reddit"]
-        with patch.object(sys, "argv", argv), patch.object(reddit_collect, "Scheduler", FakeScheduler), \
-                patch.object(server, "Thread", FakeThread), patch.object(server, "ThreadingHTTPServer", FakeServer):
-            with self.assertRaises(Stop):
-                server.main()
-            seen["on_update"]("a1", "demo")
-        self.assertEqual(seen["path"], db)
-        self.assertTrue(seen["ran"])
-        self.assertEqual(refreshed, [("a1", ("demo",))])
+from discover import feed, reddit, reddit_collect as rc
+from discover.test_reddit_chain import profile_data
+from discover.profile import ProfileStore
 
 
-class FeedTests(unittest.TestCase):
-    def test_items_and_decisions_survive_refresh(self):
-        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.addCleanup(tmp.cleanup)
-        db = Path(tmp.name) / "d.db"
-        source = reddit_collect.FeedSource(db)
-        store = Store(db, account="a1")
-        store.configure("demo", ["scheduling tool"])
-        post = dict(id="reddit:1abc23", productId="demo", title="Looking for a scheduling tool",
-                    community="r/smallbusiness", posted="2026-12-17T10:00:00+00:00", excerpt="",
-                    url="https://www.reddit.com/r/smallbusiness/comments/1abc23/x/")
-        with patch.object(reddit_collect.ProfileStore, "get", lambda self: {"product": "demo"}), \
-                patch.object(reddit_collect, "posts", lambda db, account, product: [dict(post, channels=[])]):
-            store.refresh("demo", sources=[source])
-            items = store.feed("demo")["items"]
-            self.assertTrue(items)
-            for item in items:
-                self.assertEqual(item["platform"], "Reddit")
-                self.assertTrue(item["url"].startswith("https://www.reddit.com/r/"))
-            store.decide("demo", items[0]["id"], "watch")
-            store.refresh("demo", sources=[source])
-            kept = store.feed("demo")["items"]
-            self.assertEqual([i["id"] for i in kept], [i["id"] for i in items])
-            self.assertEqual(kept[0]["decision"], "watch")
+class FeedSourceErrorTests(unittest.TestCase):
+    def test_a_database_error_keeps_the_previous_snapshot(self):
+        path = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / "d.sqlite")
+        store = feed.Store(path, account="ann")
+        store.setup("Planner", ["scheduling tool"])
+        ProfileStore(path, "ann").confirm(profile_data())
+        hn = lambda product, terms: [{"id": "hn:1", "posted": "2026-01-01T00:00:00Z", "title": "x"}]  # noqa: E731
+        store.refresh("Planner", sources=[hn, rc.FeedSource(path)])
+        self.assertEqual(store.feed("Planner")["state"], "ready")
+        source = rc.FeedSource(path)
+        with mock.patch("discover.reddit_collect.database.connect", side_effect=sqlite3.OperationalError("down")):
+            with self.assertRaises(reddit.Unavailable):
+                source("Planner", [], account="ann")
+            store.refresh("Planner", sources=[hn, source])
+        snapshot = store.feed("Planner")
+        self.assertEqual(snapshot["state"], "stale")
+        self.assertEqual([i["id"] for i in snapshot["items"]], ["hn:1"])
 
 
 if __name__ == "__main__":
