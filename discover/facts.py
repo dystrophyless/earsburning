@@ -1,9 +1,11 @@
-"""Store dated product facts and retain their history in SQLite."""
+"""Store dated product facts and retain their history in SQLite or PostgreSQL."""
 
 import re
-import sqlite3
 from contextlib import closing
 from datetime import date, datetime, timezone
+
+from . import db as database
+from .db import connect
 
 
 KINDS = ("audience", "task", "capability", "limit", "plan", "competitor", "phrase", "community")
@@ -23,7 +25,9 @@ class FactStore:
 
     def __init__(self, path):
         self.path = path
-        with closing(sqlite3.connect(path)) as connection, connection:
+        if database.once(path, "facts", self._create_postgres):
+            return
+        with closing(connect(path)) as connection, connection:
             connection.executescript(
                 """
                 BEGIN;
@@ -42,6 +46,19 @@ class FactStore:
                 """
             )
             self._widen_kinds(connection)
+
+    @staticmethod
+    def _create_postgres(connection):
+        connection.execute(f"""CREATE TABLE IF NOT EXISTS product_facts (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            product TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ({", ".join(repr(k) for k in KINDS)})),
+            name TEXT NOT NULL,
+            value TEXT NOT NULL,
+            source TEXT NOT NULL,
+            dated TEXT NOT NULL,
+            saved TEXT NOT NULL)""")
+        connection.execute("CREATE INDEX IF NOT EXISTS product_facts_lookup ON product_facts (product, kind, name, seq)")
 
     @staticmethod
     def _widen_kinds(connection):
@@ -103,7 +120,7 @@ class FactStore:
             rows.append((product, kind, name, value, source, dated, saved))
 
         try:
-            with closing(sqlite3.connect(self.path)) as connection, connection:
+            with closing(connect(self.path)) as connection, connection:
                 connection.execute("BEGIN IMMEDIATE")
                 connection.executemany(
                     """
@@ -113,17 +130,17 @@ class FactStore:
                     rows,
                 )
                 return self._facts(connection, product)
-        except sqlite3.Error as error:
+        except database.Error as error:
             raise ValueError("could not save product facts") from error
 
     def facts(self, product):
         """Return current facts for the product in save order."""
-        with closing(sqlite3.connect(self.path)) as connection:
+        with closing(connect(self.path)) as connection:
             return self._facts(connection, product)
 
     @staticmethod
     def _facts(connection, product):
-        connection.row_factory = sqlite3.Row
+        connection.row_factory = database.NAMED_ROWS
         rows = connection.execute(
             """
             SELECT kind, name, value, source, dated
@@ -140,8 +157,8 @@ class FactStore:
 
     def capability(self, product, name):
         """Return current capability evidence or an unknown result."""
-        with closing(sqlite3.connect(self.path)) as connection:
-            connection.row_factory = sqlite3.Row
+        with closing(connect(self.path)) as connection:
+            connection.row_factory = database.NAMED_ROWS
             row = connection.execute(
                 """
                 SELECT kind, name, value, source, dated FROM product_facts
@@ -156,8 +173,8 @@ class FactStore:
 
     def history(self, product, kind, name):
         """Return every version of a fact, including when it was saved."""
-        with closing(sqlite3.connect(self.path)) as connection:
-            connection.row_factory = sqlite3.Row
+        with closing(connect(self.path)) as connection:
+            connection.row_factory = database.NAMED_ROWS
             rows = connection.execute(
                 """
                 SELECT kind, name, value, source, dated, saved FROM product_facts

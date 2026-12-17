@@ -9,12 +9,34 @@ page is the [earsburning app](../app/README.md); build it once with Node 22.
     (cd app && npm ci && npm run build)
     python -m discover --auth --sources hn,stackexchange,lemmy
 
-Open http://127.0.0.1:8767/, create an account, enter a product name and up to
-ten search phrases, and the feed fills in as the sources answer. Change the
-phrases later under Product. Data lives in `.runs/discover.sqlite3`;
-pass `--db` for another file and `--port` for another port. With `--auth` the
+Open http://127.0.0.1:8767/, create an account, finish onboarding (product
+name, a website or description, then the reviewed profile) and the feed, which
+is the home page, fills in as the sources answer. Change the phrases later
+under Product. Data lives in `.runs/discover.sqlite3`; pass `--db` for another
+file and `--port` for another port. With `--auth` the
 positional product is optional; without it a product is still required, as in
 the examples below.
+
+## PostgreSQL
+
+Production keeps accounts in PostgreSQL. Pass a URL instead of a file, or set
+`EB_DATABASE_URL`. Keep the password out of the URL: libpq reads it from
+`PGPASSWORD` (or `PGUSER` and `PGPASSWORD` together).
+
+    pip install --require-hashes -r discover/requirements-postgres.txt  # Linux image
+    PGPASSWORD=... python -m discover --auth \
+      --db "postgresql://discover@db.example:5432/discover?sslmode=verify-full&sslrootcert=/etc/rds-ca.pem"
+
+`discover/db.py` gives every store the same small connection API on both
+databases and pools PostgreSQL connections. Tables are created on first use.
+`GET /healthz` returns 200 only while the database answers, otherwise 503.
+Run the PostgreSQL tests against a disposable database; they drop the Discover
+tables first:
+
+    docker run -d --rm --name eb-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+    EB_TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/postgres python -B -m unittest discover.test_postgres
+
+The Reddit monitor and collector command-line tools still use their own SQLite files.
 
 ## Product setup
 
