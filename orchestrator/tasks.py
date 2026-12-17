@@ -144,25 +144,38 @@ def outside(task, changes):
     return sorted(name for name in changes if name.casefold() not in owned)
 
 
+def rows(qa_summary, criteria):
+    """QA rows when the report has exactly one well-formed row with evidence per criterion, else None."""
+    try:
+        data = json.loads(qa_summary) if qa_summary is not None else None
+    except (ValueError, TypeError):
+        return None
+    if not (isinstance(data, list) and len(data) == len(criteria) and all(
+            isinstance(r, dict) and r.get("verdict") in ("PASS", "FAIL")
+            and isinstance(r.get("criterion"), str) and isinstance(r.get("evidence"), str)
+            and r["evidence"].strip() for r in data)):
+        return None
+    return data if sorted(r["criterion"] for r in data) == sorted(criteria) else None
+
+
+def findings(report, criteria, task, limit=QA_CHARS):
+    """The failed QA rows behind one task's criteria, each shortened to fit the Dev prompt."""
+    mine = [r for r in report if r["verdict"] == "FAIL" and criteria.index(r["criterion"]) + 1 in task["criteria"]]
+    share = max(200, limit // max(1, len(mine)) - 200)
+    return json.dumps([dict(criterion=r["criterion"], evidence=r["evidence"][:share]) for r in mine],
+                      ensure_ascii=False)[:limit]
+
+
 def reopen(tasks, status, criteria, qa_summary, attempt, fits=lambda task: True):
     """After a QA failure, reopen only the tasks that cover failed criteria.
 
-    qa_summary is None when an automated check failed. A failure that does not map cleanly to
-    criteria adds one fix task over the plan's files when that fits one context, or else reopens
-    every planned task. Returns the ids that will run again.
+    qa_summary is None when an automated check failed. A report without exactly one well-formed row
+    with evidence per criterion adds one fix task over the plan's files when that fits one context,
+    or else reopens every planned task. Returns the ids that will run again.
     """
     planned = [t for t in tasks if not t["id"].startswith("fix-")]
-    failed = set()
-    try:
-        rows = json.loads(qa_summary) if qa_summary is not None else None
-        # Trust the mapping only for one well-formed row per criterion.
-        if (isinstance(rows, list) and len(rows) == len(criteria)
-                and all(isinstance(r, dict) and r.get("verdict") in ("PASS", "FAIL") for r in rows)
-                and sorted(r.get("criterion") for r in rows if isinstance(r.get("criterion"), str))
-                == sorted(criteria)):
-            failed = {criteria.index(r["criterion"]) + 1 for r in rows if r["verdict"] == "FAIL"}
-    except (ValueError, TypeError):
-        failed = set()
+    report = rows(qa_summary, criteria)
+    failed = {criteria.index(r["criterion"]) + 1 for r in report if r["verdict"] == "FAIL"} if report else set()
     if failed:
         again = [t["id"] for t in planned if set(t["criteria"]) & failed]
     else:
