@@ -36,10 +36,15 @@ def safe_path(name, tree=None):
             f"Invalid path {name!r}")
     require(not PROTECTED.search(name) and not PRIVATE.search(name), f"Protected or private path {name}")
     if tree is not None:
+        root = tree.resolve()
         path = tree
-        for part in name.split("/"):
+        for depth, part in enumerate(name.split("/"), 1):
             path = path / part
-            require(not path.is_symlink(), f"Linked path {name}")
+            linked = path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+            require(not linked and path.resolve().is_relative_to(root), f"Linked path {name}")
+            last = depth == len(name.split("/"))
+            require(not path.exists() or (path.is_file() if last else path.is_dir()),
+                    f"{name} collides with an existing file or directory")
         require(not (path.exists() and EXISTING_TEST.search(name)), f"Existing test {name} is read-only")
 
 
@@ -63,8 +68,8 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_cha
     for task in tasks:
         require(isinstance(task, dict) and set(task) == KEYS, "Each task needs exactly " + ", ".join(sorted(KEYS)))
         tid = task["id"]
-        require(isinstance(tid, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", tid) and tid not in ids,
-                "Task ids must be unique lowercase slugs")
+        require(isinstance(tid, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", tid) and tid not in ids
+                and not tid.startswith("fix-"), "Task ids must be unique lowercase slugs not starting with fix-")
         ids.add(tid)
         require(isinstance(task["goal"], str) and 0 < len(task["goal"].strip()) <= 2000, f"{tid}: invalid goal")
         files = task["files"]
@@ -84,6 +89,8 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_cha
         require(isinstance(task["depends"], list) and all(
             isinstance(d, str) and d in ids and d != task["id"] for d in task["depends"]),
                 f"{task['id']}: unknown dependency")
+    for key in owners:
+        require(not any(other.startswith(key + "/") for other in owners), f"{key} is both a file and a directory")
     covered = {c for task in tasks for c in task["criteria"]}
     missing = [i for i in range(1, len(criteria) + 1) if i not in covered]
     require(not missing, f"No task covers criteria {missing}")
@@ -121,10 +128,14 @@ def ready(tasks, status):
     return wave[:MAX_PARALLEL]
 
 
-def delta(before, after):
-    """The changes a task made in its own copy, including deletions."""
-    return {name: after.get(name) for name in set(before) | set(after)
-            if before.get(name, MISSING) != after.get(name, MISSING)}
+def delta(before, after, read=None):
+    """The changes a task made in its own copy, including deletions and restorations.
+
+    before and after list files that differ from the base commit. A file that leaves the list was
+    restored to its base contents, so read() returns the actual bytes (None only if it is absent).
+    """
+    names = [name for name in set(before) | set(after) if before.get(name, MISSING) != after.get(name, MISSING)]
+    return {name: (after[name] if name in after else read(name) if read else None) for name in names}
 
 
 def outside(task, changes):
@@ -144,10 +155,12 @@ def reopen(tasks, status, criteria, qa_summary, attempt, fits=lambda task: True)
     failed = set()
     try:
         rows = json.loads(qa_summary) if qa_summary is not None else None
-        if isinstance(rows, list) and rows and all(isinstance(r, dict) for r in rows):
-            bad = [r for r in rows if r.get("verdict") != "PASS"]
-            if bad and all(r.get("criterion") in criteria for r in bad):
-                failed = {criteria.index(r["criterion"]) + 1 for r in bad}
+        # Trust the mapping only for one well-formed row per criterion.
+        if (isinstance(rows, list) and len(rows) == len(criteria)
+                and all(isinstance(r, dict) and r.get("verdict") in ("PASS", "FAIL") for r in rows)
+                and sorted(r.get("criterion") for r in rows if isinstance(r.get("criterion"), str))
+                == sorted(criteria)):
+            failed = {criteria.index(r["criterion"]) + 1 for r in rows if r["verdict"] == "FAIL"}
     except (ValueError, TypeError):
         failed = set()
     if failed:
