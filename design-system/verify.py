@@ -232,11 +232,44 @@ def account_screens(browser, base):
     switcher.click()
     page.get_by_role("menuitemradio", name=re.compile("support inbox", re.I)).click()
     check(page.get_by_role("button", name="Keep editing").is_visible(), "switching with unsaved changes asks first")
+    keep = page.get_by_role("button", name="Keep editing")
+    check(keep.evaluate("e => e === document.activeElement") and keep.evaluate("e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }"), "the unsaved-changes prompt is focused and in view")
     page.get_by_role("button", name="Discard changes").click()
     check("support" in page.locator('[data-key="name"]').input_value().lower(), "the form shows the chosen product")
     switcher.click()
     page.get_by_role("menuitem", name="Add product").click()
     check(page.locator('[data-key="name"]').input_value() == "", "Add product opens a blank form")
+    page.locator('[data-key="name"]').fill("New A")
+    page.locator('[data-key="phrase-0"]').fill("new phrase")
+    page.get_by_role("button", name="Save product").click()
+    page.locator('[data-key="name"]').fill("New B")
+    page.wait_for_timeout(1000)
+    check(page.locator('[data-key="name"]').input_value() == "New B" and page.get_by_text("Unsaved changes").is_visible(), "edits made while a new product saves are kept")
+    # Leaving Discover keeps the chosen product.
+    page.goto(f"{base}#/app/discover?product=product-b&view=new")
+    page.reload()
+    page.locator('a[href*="screen=product"]:visible').first.click()
+    check("support" in page.locator('[data-key="name"]').input_value().lower(), "Product opened from Discover shows the chosen product")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    gap = page.evaluate("getComputedStyle(document.querySelector('.shell-nav')).rowGap")
+    check(gap == "8px", f"sidebar items are 8 px apart ({gap})")
+    # Tabbing through the form never leaves a field under the Save bar.
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto(f"{base}#/app/account?screen=product&state=error&product=product-a")
+    page.reload()
+    page.get_by_role("button", name="Save product").click()
+    page.wait_for_timeout(900)
+    page.locator('[data-key="name"]').focus()
+    hidden = []
+    for _ in range(30):
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(30)
+        covered = page.evaluate("""() => { const el = document.activeElement; if (el.closest('.form-actions-sticky, .shell-bottom, .shell-top') || !el.closest('.product-form')) return null;
+          const r = el.getBoundingClientRect(); const bar = document.querySelector('.form-actions-sticky').getBoundingClientRect();
+          return r.bottom > bar.top + 1 ? el.dataset.key || el.tagName : null; }""")
+        if covered:
+            hidden.append(covered)
+    check(not hidden, f"focused fields stay clear of the Save bar ({hidden[:3]})")
     # Sidebar: logo, product switcher and profile menu work from the keyboard.
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(f"{base}#/app/account?screen=settings&product=product-a")
@@ -438,6 +471,19 @@ def keyboard_and_mobile(browser, base):
         if not page.evaluate("!!document.activeElement.closest('.post-editor, .copy-popup')"):
             outside.append(page.evaluate("document.activeElement.outerHTML.slice(0, 80)"))
     check(not outside, f"phone sheet keeps Tab inside ({outside[:2]})")
+    # After copying, Replied is in the Tab loop.
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    post(page, "c4").get_by_role("textbox", name="Reply to").fill("Thanks, try our scheduler.")
+    with page.context.expect_page() as opened:
+        post(page, "c4").get_by_role("button", name="Copy & open post").click()
+    opened.value.close()
+    reached = False
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.textContent.trim()") == "Replied":
+            reached = True
+            break
+    check(reached, "Replied is reachable with Tab in the phone sheet")
     check(not errors, f"phone: console {errors[:3]}")
     ctx.close()
     # Keep my text returns focus to the field.
