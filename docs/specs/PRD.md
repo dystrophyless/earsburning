@@ -10,8 +10,9 @@ opens the original post and decides: pass, watch or reply personally.
 
 The owner set this scope on 18 December 2026. It replaces the earlier
 decision-assistant proposal, which also reopened watched threads after a
-change, prepared reply drafts and tracked reply outcomes. Those parts are
-deferred, not rejected. The domain is **earsburning.app**, agreed with the
+change and tracked reply outcomes. Those parts are deferred, not rejected.
+Replies stay personal: earsburning drafts one on request and the founder
+posts it on the platform. The domain is **earsburning.app**, agreed with the
 instructor. The deadline does not imply that the service is available or
 that a longitudinal test has run.
 
@@ -42,12 +43,19 @@ sales, willingness to pay and the cost of reliable coverage remain unknown.
 | V1-4 Fit check | For each request, list what the buyer requires and compare each item with the saved facts: fits, does not fit or unknown. Show an overall label Fits, Partial or No fit, with the fact and source behind each verdict. Any known mismatch means No fit. Missing evidence means unknown, never fits. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves it unknown. A paid-only integration shows No fit. No percentage score. | Not built: [#101](https://github.com/dystrophyless/earsburning/issues/101). |
 | V1-5 Decisions | Save pass, watch or ready per card and keep them across refreshes and reloads. | Reload preserves the decision. Another account cannot see it. | Done. |
 | V1-6 Honest source state | Distinguish waiting, empty, stale, unavailable and removed sources. A failed refresh keeps the last result, shows its time and never reads as "no new posts". Removed posts disappear. | A failed refresh after a success shows stale results with the last success time and keeps decisions. | Stale and unavailable states exist in the feed. Remaining: [#103](https://github.com/dystrophyless/earsburning/issues/103). |
+| V1-7 Reply | Under each request a plain comment field, like a comment box on the platform, with Draft with AI. The model drafts from the post and the saved product facts; the founder edits it. Copy & open post copies the text and opens the original; the founder posts it there and presses Replied, which moves the card to Done. The draft is kept per post until the founder replies or clears it. earsburning never posts. | Draft with AI fills an empty field; with text already typed it asks before replacing it. Copy & open post opens the original and the card waits for Replied. Zero posts are sent by earsburning. | Designed in the [design system](../../DESIGN.md) ([#56](https://github.com/dystrophyless/earsburning/issues/56)); app: [#152](https://github.com/dystrophyless/earsburning/issues/152); keeping drafts: [#105](https://github.com/dystrophyless/earsburning/issues/105). |
+
+Drafting runs only when the founder asks and follows the same model,
+data and cost rules as the fit check. The design's sidebar has a product
+switcher; with one product per account in V1 it shows that product, and
+Add product appears only when extra products are offered.
 
 **End-to-end demonstration** ([#107](https://github.com/dystrophyless/earsburning/issues/107), expectations to be updated to this scope).
 Sign up and confirm the email code. Save the scheduler product with its
 facts and phrases. The feed shows one card per thread from at least two
 sources. The LinkedIn request from V1-4 shows its fit verdicts with sources.
-Mark it watch, reload and see the decision kept. Repeat with a failed refresh
+Mark it watch, reload and see the decision kept. Draft a reply with AI,
+copy and open the post, then press Replied. Repeat with a failed refresh
 to exercise V1-6. Label simulated inputs. Zero posts are sent by earsburning.
 
 ## Sources
@@ -74,7 +82,7 @@ No scraping behind sign-in, private group import or posting from earsburning.
 | Deferred | Why | Backlog |
 | --- | --- | --- |
 | Reopen a watched thread once after a material change | Adds value only after the feed and fit check prove useful. | [#102](https://github.com/dystrophyless/earsburning/issues/102) |
-| Reply drafts in the app, AI-generated replies and a Post reply action | The founder replies personally on the platform. Generation and posting need rights and cost checks. | [#105](https://github.com/dystrophyless/earsburning/issues/105) |
+| A Post reply action or any posting from earsburning | The founder posts personally on the platform. Posting needs per-platform rights. | none |
 | Reply outcome tracking (reply, signup, payment) | Measured manually in the pilot first. | [#106](https://github.com/dystrophyless/earsburning/issues/106) |
 | Per-user source grants and revocation | V1 uses operator credentials only. Needed before users connect their own accounts. | [#104](https://github.com/dystrophyless/earsburning/issues/104) |
 | Monitor, Showcase, team access, multi-product reporting, billing, email or chat alerts | Separate demand tests (D11). | none |
@@ -96,7 +104,7 @@ delivery of useful conversations or repeat use.
 | Landing promise | V1 interpretation |
 | --- | --- |
 | Find people asking for what you sell | One feed of requests from the enabled sources. No all-network guarantee. |
-| See why it fits and prepare a reply | The fit check shows why it fits. The founder writes the reply on the platform; in-app drafts are deferred. |
+| See why it fits and prepare a reply | The fit check shows why it fits. The founder writes or drafts the reply with AI in the app, then posts it personally on the platform (V1-7). |
 | Know when to return | Deferred. V1 refreshes every 15 minutes and shows new posts; it does not reopen watched threads. |
 | One inbox, competitor tracking, testimonials, team access and plan limits | Hypotheses outside V1. |
 
