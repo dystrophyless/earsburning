@@ -158,11 +158,14 @@ def step(state, delivery, agent, checks, issue, budget):
     state["tokens"] += result["tokens"]
     state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
     if state["mode"] == "bb":
-        route = state["roles"][stage]
         actual = result.get("execution", {})
         thread = actual.get("thread", "")
+        chosen = actual.get("route")
+        # The dispatcher may use only the pinned primary or the pinned fallback.
+        expected = (dict(bb.candidates(state["roles"][stage])[("primary", "fallback").index(chosen)],
+                         thread=thread, route=chosen) if chosen in ("primary", "fallback") else None)
         if (not re.fullmatch(r"thr_[a-zA-Z0-9_-]+", thread)
-                or thread in state["threads"] or actual != dict(route, thread=thread)
+                or thread in state["threads"] or actual != expected
                 or not result.get("estimated")):
             raise RuntimeError("Unverified bb role")
         state["pending"]["execution"] = actual
