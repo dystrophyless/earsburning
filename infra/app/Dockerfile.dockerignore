@@ -1,0 +1,11 @@
+*
+!discover/
+!app/
+!design-system/
+**/node_modules
+**/dist
+**/__pycache__
+discover/test_*
+discover/fixtures
+app/e2e.py
+design-system/research
