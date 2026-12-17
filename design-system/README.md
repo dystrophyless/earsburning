@@ -89,7 +89,11 @@ the catalog are not exported.
 - Wrap the app in `<LinkProvider render={...}>` to route in-app links through
   the application's router; without it they are plain links.
 - `ProductForm` takes `factsSlot` to replace the facts section, e.g.
-  `<FactsUnavailable />` while facts cannot be saved.
+  `<FactsUnavailable />` while facts cannot be saved. `onSave` then gets a
+  `ProductSave` without the `facts` key, so stored facts are never cleared.
+- Give `ProductForm` a `key` per product (and a separate key for a new one) so
+  switching products resets it. `onDirtyChange` reports unsaved edits; ask
+  before switching away from them.
 - Every screen sits in one `<FeedbackProvider>` for announcements and toasts.
 
 ## Checks
