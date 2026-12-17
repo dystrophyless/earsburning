@@ -18,7 +18,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "8ab0239965bf759be9aa571ed8cba2d9fa8e6db0a9e0c64034f8a02fd765e59c"
+POLICY_SHA256 = "19b5a7f190de34f94f1e0d6eee0664bb781f3dbcbaee215b1825f6a4d97683d2"
 
 
 def require(condition, message):
@@ -65,7 +65,7 @@ def routes():
                 and all(map(_valid, candidates(entry)))
                 and entry["fallback"]["provider"] != entry["provider"], "Invalid role settings")
     # An author and its reviewer never share a model, on any route.
-    for author, reviewer in (("dev", "qa"), ("pm", "eng_review")):
+    for author, reviewer in (("dev", "qa"), ("pm", "consistency_review")):
         first, second = ({spec["model"] for spec in candidates(policy[role])} for role in (author, reviewer))
         require(not first & second, f"{author} and {reviewer} share a model")
     return policy

@@ -1,4 +1,4 @@
-"""Deterministic task plans. The Architect splits a spec into small tasks that own disjoint files.
+"""Deterministic task plans. The planner splits a spec into small tasks that own disjoint files.
 
 Independent tasks run in parallel waves. Each Dev sees only its own task card and may change
 only the files it owns, so parallel work never conflicts and each task fits one context window.
@@ -32,6 +32,16 @@ MISSING = object()
 QA_CHARS = 12000
 
 
+def shared_sections(spec):
+    """Extract shared PM context without forwarding the original checklist."""
+    parts = re.split(r"(?m)^#{1,6}[ \t]+([^\n]+)$", spec.replace("\r\n", "\n"))
+    headings = ["Goal", "Acceptance criteria", "Out of scope", "Constraints"]
+    require(not parts[0].strip() and parts[1::2] == headings and all(s.strip() for s in parts[2::2]),
+            "Expected four ordered PM sections")
+    return "\n".join(f"## {name}\n{body.strip()}" for name, body in zip(headings, parts[2::2])
+                     if name != "Acceptance criteria")
+
+
 def safe_path(name, tree=None):
     require(isinstance(name, str) and PATH.fullmatch(name) and ".." not in name.split("/"),
             f"Invalid path {name!r}")
@@ -58,9 +68,10 @@ def size(task, tree, fixed_chars):
 
 
 def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_chars: int = 0) -> list[dict]:
-    """Return the validated task list from the Architect summary or raise ValueError."""
+    """Return the validated task list from the planner summary or raise ValueError."""
     blocks = BLOCK.findall(summary)
     require(len(blocks) == 1, "Expected exactly one ```json tasks block")
+    require(BLOCK.sub("", summary).strip(), "Missing technical plan")
     try:
         tasks = json.loads(blocks[0])
     except json.JSONDecodeError as exc:
@@ -80,12 +91,13 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_cha
                 f"{tid}: expected 1 to {MAX_FILES} files")
         for name in files:
             safe_path(name, tree)
+            require(not name.casefold().startswith("docs/specs/features/"), "Reserved feature artifact")
             key = name.casefold()
             require(key not in owners, f"{name} is owned by {owners.get(key)} and {tid}")
             owners[key] = tid
-        require(isinstance(task["tests"], list) and all(isinstance(t, str) and len(t) <= 500
+        require(isinstance(task["tests"], list) and task["tests"] and all(isinstance(t, str) and t.strip() and len(t) <= 500
                                                         for t in task["tests"]), f"{tid}: invalid tests")
-        require(isinstance(task["criteria"], list) and all(
+        require(isinstance(task["criteria"], list) and task["criteria"] and all(
             type(c) is int and 1 <= c <= len(criteria) for c in task["criteria"]),
             f"{tid}: criteria must be 1-based criterion numbers")
     for task in tasks:

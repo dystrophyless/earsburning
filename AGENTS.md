@@ -1,3 +1,9 @@
+# Start here
+
+Read [project context](docs/PROJECT.md) and [handoff](docs/HANDOFF.md).
+Refresh GitHub state before assuming work is available. Follow the
+[planning contract](docs/specs/README.md) for managed feature changes.
+
 # Mandatory GitHub workflow
 
 **1 Issue → 1 Branch → N Commits → 1 Pull Request**
@@ -32,7 +38,7 @@ Use the [checkout setup](docs/agents/BB.md) before the first session.
 Use project skill paths and load only the relevant workflow.
 
 Use [the engineering process](docs/agents/PROCESS.md) and its Issue template.
-The coordinator dispatches distinct Intake, PM, Architect, Dev and QA sessions.
+The coordinator dispatches distinct Intake, Feature Planner, Engineering & Consistency Reviewer, Dev and QA sessions.
 Dev edits only the assigned worktree. QA checks every original criterion and
 returns failures to Dev within the run budget. Never bypass a failed check,
 retry uncertain remote writes or promote to production autonomously.
