@@ -1,0 +1,39 @@
+# Mobile intake and incident adapter
+
+This is an opt-in adapter for [#37](https://github.com/dystrophyless/earsburning/issues/37). Offline fixtures exercise the interfaces. Live phone, deployment, production alert timing and model accuracy still require separate evidence.
+
+## Text to task
+
+Use one dedicated Telegram bot, one polling process and one private, durable state directory per bot. Do not use a bot with another poller or webhook. Inject `EB_TELEGRAM_TOKEN`, `EB_TELEGRAM_OWNER_ID` and `EB_TELEGRAM_CHAT_ID` from a secret store. The last two must be the same positive Telegram ID.
+
+Set the required `EB_AGENT_LOGIN` in the trusted runner environment to the authorized AI workflow account. Scope its `GH_TOKEN` to this process. Before publishing an Issue, the adapter checks the authenticated GitHub login against this setting. It verifies the returned author again before starting the graph. Keep secrets out of agent and test subprocesses. Set `EB_DEV_URL` to the trusted HTTPS preview origin.
+
+Only start `orchestrator.phone.poll(run_issue, state_dir)` with an authorized delivery callback. Each accepted command **publishes both fields to the public repository** and can start an engineering run. Use only public AI workflow requests. Never include private data. Input checks catch some credential patterns and cannot classify all confidential text.
+
+```text
+/task Show QA status in the run report | A failed criterion displays FAIL
+```
+
+The adapter ignores forwards, other accounts, groups and ordinary text. A task has a goal and a check separated by one pipe, each 4–240 plain characters. It creates an open Issue on `dystrophyless/earsburning` with `phone-triggered` and `ai-agent` labels. The graph handles necessity review before implementation. A phone request never grants production approval.
+
+The synchronous callback accepts the integer Issue number. Its result can include `stage`, `pr_url`, `dev_url`, `tokens`, `cost_usd` and `summary`. The reply accepts a repository PR URL, the configured DEV origin and a fixed test verdict such as `QA PASS` or `8 passed, 0 failed`. No raw findings are forwarded.
+
+### Failure recovery
+
+If the graph asks for clarification, update the existing Issue and request an operator review. Resolve rejected requests there too. Every fresh `/task` delivery creates a separate Issue. The adapter does not resume a blocked run from a chat response.
+
+SQLite records the update ID before any external action. Repeat deliveries are ignored even after a restart. Keep `phone.sqlite3` outside Git. A crash may require manual reconciliation. Inspect `receipts` and the Issue body marker `phone-update-<id>` before any retry. Check for a created Issue at `creating`, an existing run at `running`, or a missed reply at `report_pending`. Reuse existing Issues and runs. Never clear receipts to force replay. A transport error exits the poller. Restart it after checking connectivity. A long run blocks new tasks, so run alert delivery separately.
+
+## Read-only incidents
+
+A trusted monitor should call `orchestrator.phone.alert(export_path, diagnose)` on each PROD SLO breach. It reads a local JSON packet, never shells out or mutates production, and sends the owner a private alert. The exporter provides only templated routes, actual trace and deploy references, and a suspected signal.
+
+```json
+{"slo":"p95","route":"/api/issues/{id}","trace":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","before":"aaaaaaa","after":"bbbbbbb","component":"api","signal":"db"}
+```
+
+Supported SLOs are `down`, `5xx` and `p95`. The component is one of `api`, `frontend`, `worker`, `db`, `ingress` or `infra`. Only the seven listed fields reach the optional classifier. Supply a trusted, time-bounded, read-only AI callable accepting that dict and returning one of `db`, `deploy`, `upstream` or `unknown`. Without a classifier, the signal drives a deterministic recommendation. Invalid classifier output or an exception produces an unknown cause. The alert includes the route, trace, changed component, compare link and recommended action. Confirm suspected causes against telemetry before acting.
+
+## Verification
+
+`python -B -m unittest orchestrator.test_phone -v` uses local fixtures only. For live acceptance preserve a redacted phone screenshot, Issue, graph trace, PR, verified DEV URL and actual usage report. Measure alert time from the monitor trigger to phone receipt and check diagnostic accuracy against a controlled incident.
