@@ -15,7 +15,7 @@ import uuid
 
 
 from . import graph, project_map
-from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin, ci_outcome, command, repository
+from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin, ci_outcome, command, repository, verify_product
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
@@ -203,6 +203,7 @@ def _create_issue(goal, summary, update_id):
     login = _agent_login()
     repo = repository()
     check_origin(ROOT, repo)
+    verify_product(ROOT)
     if _gh("user", "--jq", ".login") != login:
         raise PhoneError("Expected the AI workflow owner for this repository.")
     body = (
@@ -524,6 +525,7 @@ def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
     _agent_login()
     token, owner = _credentials()
     check_origin(ROOT, repository())
+    verify_product(ROOT)
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(sqlite3.connect(state_dir / "phone.sqlite3")) as db:
         db.execute("PRAGMA secure_delete=ON")

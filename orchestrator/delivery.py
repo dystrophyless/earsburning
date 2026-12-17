@@ -1,5 +1,6 @@
 """Issue-scoped delivery for the EarsBurning agent engineering account."""
 
+import base64
 import hashlib
 import json
 import os
@@ -81,6 +82,42 @@ def trusted_identity():
     return login, ident
 
 
+PRODUCT_URL = f"https://github.com/{REPO}.git"
+PRODUCT_LOGIN = "Ramung55"
+PRODUCT_EMAIL = "147878476+Ramung55@users.noreply.github.com"
+
+
+def product_transport():
+    mode = os.environ.get("EB_GIT_TRANSPORT", "ssh")
+    require(mode in ("ssh", "product-https"), "Unknown Git transport")
+    if mode == "ssh":
+        return False
+    require(repository() == REPO and trusted_identity() == (
+        PRODUCT_LOGIN, f"{PRODUCT_LOGIN} <{PRODUCT_EMAIL}>"
+    ) and os.environ.get("GH_TOKEN"), "Invalid product publisher")
+    return True
+
+
+def verify_product(cwd):
+    if not product_transport():
+        return
+    check_origin(cwd, REPO)
+    # The same process token is used for the API and the URL-specific Git header.
+    require(command(cwd, "gh", "api", "user", "--jq", ".login") == PRODUCT_LOGIN,
+            "Wrong product account")
+    require(command(cwd, "gh", "api", f"repos/{REPO}", "--jq", ".permissions.push") == "true",
+            "Missing product write access")
+    require(command(cwd, "git", "ls-remote", "origin", "refs/heads/main").endswith("\trefs/heads/main"),
+            "Product main unavailable")
+    verify_commit_identity(cwd, trusted_identity()[1])
+
+
+def verify_commit_identity(cwd, ident):
+    for role in ("AUTHOR", "COMMITTER"):
+        require(command(cwd, "git", "var", f"GIT_{role}_IDENT").rsplit(" ", 2)[0] == ident,
+                "Wrong commit identity")
+
+
 def command(cwd, *args, data=None, accepted=(0,)):
     # Do not echo command output, Issue text or scanner findings on failure.
     blocked = ("GIT_", "BB_", "EB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "CLAUDE_")
@@ -89,6 +126,22 @@ def command(cwd, *args, data=None, accepted=(0,)):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(blocked)}
     env.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1",
                GIT_SSH_COMMAND=" ".join(SSH), GIT_TERMINAL_PROMPT="0")
+    if args[0] == "git" and product_transport():
+        if args[1:2] in (("commit",), ("var",)):
+            env.update(GIT_AUTHOR_NAME=PRODUCT_LOGIN, GIT_AUTHOR_EMAIL=PRODUCT_EMAIL,
+                       GIT_COMMITTER_NAME=PRODUCT_LOGIN, GIT_COMMITTER_EMAIL=PRODUCT_EMAIL)
+        if args[1:2] in (("ls-remote",), ("fetch",), ("push",)):
+            require(args.count("origin") == 1, "Unexpected Git destination")
+            check_origin(cwd, REPO)
+            require(not command(cwd, "git", "config", "--get-regexp", r"^url\..*\.(push)?insteadof$",
+                                accepted=(0, 1)), "Git URL rewrites are not supported")
+            auth = base64.b64encode(("x-access-token:" + os.environ["GH_TOKEN"]).encode()).decode()
+            env["GIT_PRODUCT_AUTH"] = "Authorization: Basic " + auth
+            args = ("git", "-c", "credential.helper=", "-c", "http.extraHeader=",
+                    "-c", "http.followRedirects=false", "-c", "protocol.allow=never",
+                    "-c", "protocol.https.allow=always",
+                    f"--config-env=http.{PRODUCT_URL}.extraHeader=GIT_PRODUCT_AUTH",
+                    *(PRODUCT_URL if arg == "origin" else arg for arg in args[1:]))
     process = subprocess.run(args, cwd=cwd, env=env, input=data or b"",
                              capture_output=True, timeout=120)
     require(process.returncode in accepted, f"{args[0]} failed during delivery")
@@ -149,13 +202,14 @@ class Delivery:
 
     def _identity(self, cwd):
         login, ident = trusted_identity()
+        if product_transport():
+            verify_product(cwd)
+            return
         check_origin(cwd, self.repo)
         require(command(cwd, *SSH, "-T", "git@github.com", accepted=(1,))
                 .startswith(f"Hi {login}! You've successfully authenticated,"),
                 "Wrong transport account")
-        for role in ("AUTHOR", "COMMITTER"):
-            require(command(cwd, "git", "var", f"GIT_{role}_IDENT").rsplit(" ", 2)[0] == ident,
-                    "Wrong commit identity")
+        verify_commit_identity(cwd, ident)
 
     def _pulls(self):
         pages = self._api("pulls?state=all&per_page=100", "--paginate", "--slurp")
@@ -386,6 +440,10 @@ class Delivery:
                 and git("branch", "--show-current") == self.branch,
                 "Commit differs from reviewed tree")
         check_origin(self.tree, self.repo)
+        if product_transport():
+            ident = trusted_identity()[1]
+            require(git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", sha).splitlines() == [ident, ident],
+                    "Unexpected product commit identity")
         git("push", "origin", f"{sha}:refs/heads/{self.branch}")
         body = (f"Refs #{self.issue}\n\nVerification on {sha}\n\n{summary}\n\n"
                 "Pending DEV evidence and human review.")
@@ -396,6 +454,8 @@ class Delivery:
         pr = self._api("pulls", "--input", "-", data=json.dumps(payload).encode())
         require(pr["head"]["sha"] == sha and pr["base"]["ref"] == "main",
                 "Unexpected PR head or base")
+        if product_transport():
+            require(pr["user"]["login"] == PRODUCT_LOGIN, "Unexpected PR author")
         preview = self.recheck(pr["html_url"], sha) if os.environ.get("EB_DEV_URL") else ""
         try:
             checks = self.ci(sha)
