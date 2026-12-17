@@ -247,6 +247,17 @@ class StartupTests(Base):
         self.assertEqual(source.prefix, "x")
         self.assertEqual(set(events.ALARMED) >= {"x_daily_cap_reached", "source_secret_missing"}, True)
 
+    def test_collection_sources_schedule_social_and_name_others(self):
+        from discover.__main__ import collection_sources
+        sources = collection_sources(["hn", "x"], self.db, {})
+        self.assertEqual([s.prefix for s in sources], ["hn", "x"])
+        self.assertIn("social_phrases", self.db.read_bytes().decode("latin-1"))
+
+    def test_migration_creates_schedule_tables(self):
+        sql = (Path(__file__).with_name("migrations") / "0002_social_schedule.sql").read_text()
+        for table in ("social_budget", "social_phrases", "source_status"):
+            self.assertIn(f"CREATE TABLE IF NOT EXISTS {table}", sql)
+
     def test_status_command(self):
         status.record(self.db, "x", "HTTP 429")
         out = StringIO()

@@ -1,0 +1,4 @@
+/private/
+/results/
+/tokens*.json
+*.sqlite3*
