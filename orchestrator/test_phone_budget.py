@@ -88,9 +88,9 @@ class BudgetCommandTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.replies(), [
             f"https://github.com/{phone.repository()}/issues/90\n"
-            "Intake: 10 tokens, $0.010000\nPM: 20 tokens, $0.020000\n"
-            "Dev: 100 tokens, $0.100000, usage partly unknown\nQA: 7 tokens, $0.250000\n"
-            "Total: 137 tokens (incomplete)\nBudget estimate: $0.380000"])
+            "Intake: 10 tokens, $0.01\nPM: 20 tokens, $0.02\n"
+            "Dev: 100 tokens, $0.10, usage partly unknown\nQA: 7 tokens, $0.25\n"
+            "Total: 137 tokens (incomplete)\nBudget estimate: $0.38"])
         for text in ("SECRET", "pull", "thread"):
             self.assertNotIn(text, self.replies()[0])
         self.agent.assert_not_called()
@@ -100,11 +100,19 @@ class BudgetCommandTests(unittest.TestCase):
         with closing(sqlite3.connect(self.root / "phone.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT status FROM receipts WHERE id=11").fetchone(), ("budget",))
 
+    def test_round_only_after_summing_stage_costs(self):
+        self.journal(90, [event("dev", 12000, 0.034), event("dev", 345, 0.034)],
+                     tokens=12345, cost_usd=0.068)
+        self.receipts((9, 90))
+        self.poll([message("/budget", 11)])
+        self.assertEqual(self.replies()[0].splitlines()[-3:], [
+            "Dev: 12 345 tokens, $0.07", "Total: 12 345 tokens", "Cost: $0.07"])
+
     def test_cost_label_without_estimate(self):
         self.journal(90, [event("deploy_dev", 3, 0.5)], tokens=3, cost_usd=0.5)
         self.receipts((9, 90))
         self.poll([message("/budget", 11)])
-        self.assertTrue(self.replies()[0].endswith("Deploy: 3 tokens, $0.500000\nTotal: 3 tokens\nCost: $0.500000"))
+        self.assertTrue(self.replies()[0].endswith("Deploy: 3 tokens, $0.50\nTotal: 3 tokens\nCost: $0.50"))
 
     def test_invalid_numbers_mark_the_stage_partial(self):
         self.journal(90, [event("pm", -1, 0.1), event("qa", 5, float("inf"))], tokens=0, cost_usd=0)
