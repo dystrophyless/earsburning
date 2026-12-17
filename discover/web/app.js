@@ -3,6 +3,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const DECISIONS = [["pass", "Pass"], ["watch", "Watch"], ["ready", "Ready"]];
+  const REASONS = [["not_request", "Not a request"], ["no_fit", "Does not fit"], ["too_late", "Too late"],
+    ["advertising", "Advertising"], ["other", "Other"]];
   let mode = "login";
   let last = null;
   let product = null;
@@ -169,8 +171,23 @@
       b.addEventListener("click", () => decide(item, value, actions));
       actions.append(b);
     }
-    actions.append(el("span", "muted", item.decision ? "Marked " + item.decision : "Not marked"));
+    const reasonLabel = (REASONS.find(([v]) => v === item.reason) || [])[1];
+    actions.append(el("span", "muted", item.decision
+      ? "Marked " + item.decision + (reasonLabel ? ": " + reasonLabel : "") : "Not marked"));
     li.append(actions);
+    if (item.decision === "pass") {
+      const reasons = el("div", "actions reasons");
+      reasons.append(el("span", "muted", "Why pass? (optional)"));
+      for (const [value, label] of REASONS) {
+        const b = el("button", null, label);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(item.reason === value));
+        b.disabled = readOnly;
+        b.addEventListener("click", () => decide(item, "pass", reasons, value));
+        reasons.append(b);
+      }
+      li.append(reasons);
+    }
     return li;
   }
 
@@ -310,7 +327,7 @@
     }
   }
 
-  async function decide(item, decision, actions) {
+  async function decide(item, decision, actions, reason) {
     for (const b of actions.querySelectorAll("button")) b.disabled = true;
     let res;
     try {
@@ -318,7 +335,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item: item.id, decision }),
+        body: JSON.stringify(reason ? { item: item.id, decision, reason } : { item: item.id, decision }),
       });
     } catch {
       res = null;
