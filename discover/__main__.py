@@ -9,7 +9,7 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
+from . import feed, lemmy, pages, profile, reddit_collect, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -17,7 +17,8 @@ from .model import Model
 from .verify import TooMany, Verifier
 
 COOKIE = "eb_session"
-SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search),
+           "reddit": reddit_collect.FeedSource(Path(".runs/discover.sqlite3")),
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
            "threads": social.source("threads"), "x": social.source("x")}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
@@ -389,7 +390,8 @@ def main():
         parser.error("--se-sites takes comma-separated site names such as softwarerecs")
     if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", args.lemmy_instance):
         parser.error("--lemmy-instance takes a host name such as lemmy.world")
-    SOURCES.update(stackexchange=stackexchange.source(sites), lemmy=lemmy.source(args.lemmy_instance))
+    SOURCES.update(reddit=reddit_collect.FeedSource(args.db), stackexchange=stackexchange.source(sites),
+                   lemmy=lemmy.source(args.lemmy_instance))
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
@@ -423,6 +425,13 @@ def main():
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
+    if "reddit" in names:
+        def refresh_one(account, product):
+            Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options,
+                   daemon=True).start()
+
+        Thread(target=reddit_collect.Scheduler(args.db, on_update=refresh_one).run, args=(stop,),
+               daemon=True).start()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider)
