@@ -34,7 +34,7 @@ each runs on its primary or its fallback.
 
 Intake judges whether a request is worth building, so it uses a mid-tier
 model. On the primary route, a provider other than the PM's reviews the plan.
-One planner session writes all three artifacts. A fresh session checks engineering feasibility and consistency. A different model reviews the Dev implementation. The policy check
+One planner thread writes the specification, plan and tasks in separate steps. A fresh session checks engineering feasibility and consistency. A different model reviews the Dev implementation. The policy check
 keeps the planner and the reviewer, and Dev and QA, on different models on every
 route, including fallbacks and runs outside bb.
 
@@ -49,6 +49,8 @@ python -m orchestrator bb-check  # confirm every model and level in this bb envi
 ```
 
 ## Enforcement
+
+This section and the next two apply to the [legacy Python graph](GRAPH.md). In [the chat process](PROCESS.md) the orchestrator follows the same role policy by instruction.
 
 The dispatcher looks up the checkout in the current project on the current host.
 For an unregistered worktree it registers the existing folder with the
