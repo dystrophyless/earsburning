@@ -28,18 +28,19 @@ Change a token only together with `DESIGN.md` and a new Decisions Log row.
 Use:
 - only semantic tokens (`var(--ink)`, `var(--space-md)`, `var(--radius-card)`), never raw hex values or layer-1 names (`--c-*`);
 - components from `src/ui` and `src/discover`; compose them before writing new CSS;
-- Inter only, weight 400 for text and 500 for headings and labels;
+- Inter only, weight 400 for text and 500 for headings and labels; feed post titles are semibold (600);
 - `reading` (16/24) for other people's words and for anything the user writes;
 - the tray–card structure: content in white cards, actions on the tray head or foot;
 - plain labels: Still active, Going quiet, Closed, each with a time fact;
-- the feed post order: source, title, three lines, one fit sentence with Details, then activity and Skip, Save, Comment.
+- the feed post order: platform logo and source with the match label, title, a two-line quote, then the signal row with Why it fits and Skip, Save, Reply;
+- one match label per post (Fits, Partial, No fit, icon plus word) and one signal row (✓ covered, ✕ not covered, ? not known).
 
 Never:
 - use red (`brand`) for buttons, links or errors — red means a conversation is still active;
 - use amber except for Going quiet;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
 - show scores, percentages, "hot lead", "AI-powered" or celebratory counts;
-- add a match percentage, classification chips or rows of badges to a post;
+- add a match percentage, vote counts or any badge row besides the match label and the signal row;
 - promise or imply publishing from EarsBurning while no posting connection is approved;
 - add a second panel that repeats the post: read, judge and answer in place;
 - put the mascot near a decision (posting, consent, settings) or on working screens other than empty states;

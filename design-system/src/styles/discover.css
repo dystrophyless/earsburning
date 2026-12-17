@@ -35,9 +35,9 @@
 .product-select:hover { background: var(--ghost-hover); }
 
 /* ── Feed column ─────────────────────────────────────────────── */
-.feed { max-width: 880px; margin: 0 auto; padding: var(--space-lg) var(--space-lg) var(--space-section); }
+.feed { max-width: 1040px; margin: 0 auto; padding: var(--space-xl) var(--space-xl) var(--space-section); }
 .feed:focus-visible { outline: none; }
-.feed-head { display: grid; gap: var(--space-sm); margin-bottom: var(--space-md); }
+.feed-head { display: grid; gap: var(--space-md); margin-bottom: var(--space-lg); }
 .feed-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); }
 .feed-head .notice { margin-top: var(--space-xs); }
 .feed-controls { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-md); border-bottom: 1px solid var(--border); }
@@ -47,12 +47,12 @@
 .sort-select { padding-left: 32px; padding-right: var(--space-md); color: var(--text); font-weight: 400; }
 .coverage-list { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); }
 .coverage-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
-.posts, .feed-loading { display: grid; gap: var(--space-sm); }
+.posts, .feed-loading { display: grid; gap: var(--space-md); }
 
 /* ── Post ────────────────────────────────────────────────────── */
 .post {
-  display: grid; gap: 6px;
-  padding: var(--space-md) var(--space-lg) var(--space-sm);
+  display: grid; gap: var(--space-sm);
+  padding: var(--space-lg) var(--space-xl);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
@@ -61,14 +61,9 @@
 }
 .post-skeleton { gap: var(--space-md); padding-bottom: var(--space-lg); }
 .post-head { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
-.platform-mark {
-  flex: none; display: inline-grid; place-items: center;
-  min-width: 22px; height: 22px; padding: 0 4px;
-  border-radius: var(--radius-sm);
-  background: var(--subtle); box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
-}
 .post-source { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.platform-logo { display: inline-block; width: 16px; height: 16px; margin-right: 6px; vertical-align: -3px; }
+:root[data-theme="dark"] .platform-se, :root[data-theme="dark"] .platform-ih { color: var(--ink) !important; }
 .post-community { color: var(--ink); font-weight: 500; }
 .post-open { flex: none; color: var(--text-muted); }
 .post-open:hover { color: var(--ink); }
@@ -115,7 +110,7 @@
 .post-foot {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: var(--space-xs) var(--space-md);
-  margin-top: 2px;
+  margin-top: var(--space-xs);
 }
 .post-signals { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); min-width: 0; }
 .signals { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); }
@@ -161,8 +156,8 @@
 /* ── Reply, threaded under the post ──────────────────────────── */
 .post-editor {
   display: grid; gap: var(--space-sm);
-  margin: var(--space-xs) 0 var(--space-xs) 10px;
-  padding: var(--space-xs) 0 var(--space-xs) var(--space-lg);
+  margin: var(--space-xs) 0 0 10px;
+  padding: var(--space-xs) 0 0 var(--space-lg);
   border-left: 2px solid var(--border);
 }
 .sheet-head { display: none; }
@@ -191,7 +186,8 @@
   .feed { padding: var(--space-md) var(--space-sm) var(--space-3xl); }
   .feed-head { padding: 0 var(--space-sm); }
   .feed-controls { flex-wrap: wrap; }
-  .post { padding: var(--space-md) var(--space-md) var(--space-sm); border-radius: var(--radius-lg); }
+  .feed { padding: var(--space-md) var(--space-sm) var(--space-3xl); }
+  .post { padding: var(--space-lg) var(--space-lg) var(--space-md); border-radius: var(--radius-lg); }
   .post-head { align-items: flex-start; }
   .post-foot { flex-direction: column; align-items: stretch; }
   .post-actions { margin-left: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }

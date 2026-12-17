@@ -317,17 +317,17 @@ function DiscoverParts() {
   const key = draftKey("product-a", "c1", "you");
   return (
     <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
-      <Specimen title="Feed post" use="Source line, title, three lines of the post, one fit sentence with Details, then activity and Skip, Save, Comment. No score, no badges.">
+      <Specimen title="Feed post" use="Platform logo and source with the match label, a semibold title, a two-line quote, then the signal row with Why it fits and Skip, Save, Reply. No percentage, no other badges.">
         <div className="specimen-stack">
           <FeedPost c={c[0]} product={p} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
-      <Specimen title="Feed post, comment open" use="Comment opens the editor right under the post with focus in the field. Hide or Escape keeps the draft; the button then reads Continue draft.">
+      <Specimen title="Feed post, reply open" use="Reply opens a threaded editor under the post with focus in the field; on a phone it is a full-screen sheet. × or Escape keeps the draft; the button then reads Continue reply. Draft is the main action while the field is empty, Copy & open once it has text.">
         <div className="specimen-stack">
           <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "I built this scheduler — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
-      <Specimen title="Requirements under Details" use="Each need with the product fact behind it. Not known never becomes covered.">
+      <Specimen title="Requirements under Why it fits" use="Each need with the product fact behind it. Not known never becomes covered.">
         <div className="specimen-stack"><RequirementList requirements={c[1].requirements} /></div>
       </Specimen>
       <Specimen title="Source coverage" use="Zero posts during an outage must not look like a quiet day.">
@@ -345,7 +345,7 @@ function DiscoverParts() {
 const scenarioOptions: { key: keyof Scenario; label: string; options: { id: string; label: string }[] }[] = [
   { key: "queue", label: "Feed", options: queueStates },
   { key: "seed", label: "Draft on the first post", options: [{ id: "none", label: "Empty" }, { id: "typed", label: "Typed text" }, { id: "consent", label: "Suggestion waiting for consent" }] },
-  { key: "generate", label: "When you press Suggest a draft", options: [{ id: "success", label: "A draft arrives" }, { id: "fail", label: "It fails" }, { id: "withheld", label: "Withheld: unsupported claims" }] },
+  { key: "generate", label: "When you press Draft", options: [{ id: "success", label: "A draft arrives" }, { id: "fail", label: "It fails" }, { id: "withheld", label: "Withheld: unsupported claims" }] },
 ];
 
 function Screens({ theme }: { theme: ThemeChoice }) {
@@ -357,7 +357,7 @@ function Screens({ theme }: { theme: ThemeChoice }) {
   };
   const full = `${location.pathname}${src("full").replace(/ns=full-\d+&?/, "")}`;
   return (
-    <Page title="Discover screens" intro="One feed of found posts on desktop and on a phone. Both previews are the working prototype: press Comment, write, hide, skip or save. Illustrative data — no source is connected and nothing is posted.">
+    <Page title="Discover screens" intro="One feed of found posts on desktop and on a phone. Both previews are the working prototype: press Reply, write, close, skip or save. Illustrative data — no source is connected and nothing is posted.">
       <section className="scenario" aria-labelledby="scenario-title">
         <h2 className="t-h3" id="scenario-title">Scenario</h2>
         <div className="scenario-grid">

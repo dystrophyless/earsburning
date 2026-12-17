@@ -75,11 +75,6 @@ export function Signals({ requirements, max = 4 }: { requirements: Requirement[]
   );
 }
 
-/** A neutral monogram for the source platform; no third-party logos. */
-export function PlatformMark({ platform }: { platform: string }) {
-  const mark = platform === "Hacker News" ? "HN" : platform === "Stack Exchange" ? "SE" : platform === "Indie Hackers" ? "IH" : platform.charAt(0);
-  return <span className="platform-mark" aria-hidden="true">{mark}</span>;
-}
 
 const fitLabel: Record<Fit, string> = { supported: "Covered", unsupported: "Not covered", unknown: "Not known" };
 const fitIcon = { supported: "check", unsupported: "close", unknown: "help" } as const;
