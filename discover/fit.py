@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass, replace
+from heapq import merge
 from typing import Literal, TypedDict
 
 from . import scoring
@@ -9,13 +10,13 @@ from .fit_contract import FitCheckError, FitClient, HardRuleFinding, Requirement
 from .profile import LISTS
 
 
-EVALUATOR_VERSION = "3"
+EVALUATOR_VERSION = "4"
+_ATTACHED_QUERY = re.compile(r"""\?(?=\S)[^\s)\]>"'\x60]*""")
 # Apostrophes can occur in query values. Quotes that cannot occur in a URL,
 # angle brackets and whitespace separate tokens.
 _TEXT_TOKEN = re.compile(r'[^\s<>"`]+')
 _WRAPPED_DESTINATION = re.compile(r"(?:[^?#()]*\])?\(")
 _MARKDOWN_LINK = re.compile(r"\[[^\[\]]*\]\(")
-_QUERY_PAIR = re.compile(r"[?&][^?&#=]+=")
 _NEUTRAL_REASONS = {
     "no_requirements": "The post names no requirement to check against your product facts.",
     "not_checked": "Not checked against your product facts yet.",
@@ -78,26 +79,33 @@ def _token_spans(text):
                 yield start, end
 
 
-def _query_spans(text):
+def _url_query_spans(text):
     for start, end in _token_spans(text):
         fragment = text.find("#", start, end)
         if fragment != -1:
             end = fragment
         query = text.find("?", start, end)
-        if query <= start:
+        if query <= start or query + 1 == end:
             continue
-        prefix = text[start:query]
-        # Accept opaque or relative forms with an assignment even when their
-        # prefix has no obvious scheme, domain or path separator.
-        if any(marker in prefix for marker in "/.:[") or _QUERY_PAIR.search(text, query, end):
+        if any(marker in text[start:query] for marker in "/.:["):
+            # Closing prose delimiters may share a token with the URL.
+            end = _closing_parenthesis(text, query + 1, end)
+            bracket = text.find("]", query + 1, end)
+            if bracket != -1:
+                end = bracket
+            if text[end - 1] == "'":
+                end -= 1
             yield query, end
 
 
 def _surviving_characters(text):
     start = 0
-    for query_start, query_end in _query_spans(text):
+    # Scan the whole source for attached question marks. URL recognition can
+    # extend a removal through apostrophes or balanced parentheses in a value.
+    attached = (match.span() for match in _ATTACHED_QUERY.finditer(text))
+    for query_start, query_end in merge(attached, _url_query_spans(text)):
         yield from range(start, query_start)
-        start = query_end
+        start = max(start, query_end)
     yield from range(start, len(text))
 
 

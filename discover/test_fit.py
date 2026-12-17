@@ -77,7 +77,7 @@ class FitEvidenceTests(unittest.TestCase):
         facts = fit.confirmed_facts(profile)
         self.assertEqual(fit.evaluate(item, facts, check), fit.unscored("no_requirements"))
         self.assertEqual(seen, [(
-            "Need a tool like https://tools.test/path#plans",
+            "Need a tool like https://tools.test/path",
             "Looked at https://sample.test/info and www.second.test/",
             ("Product description: Schedule posts", "Limit: No video", "Plan: Plus: $25/month"),
         )])
@@ -126,6 +126,22 @@ class FitEvidenceTests(unittest.TestCase):
 
     def test_serialized_queries_across_url_and_markup_forms(self):
         cases = [
+            ("Markdown label containing whitespace and a hash",
+             "[issue #42](https://example.org/?token=PRIVATE)", "[issue #42](https://example.org/)"),
+            ("query-only Markdown destination", "[demo](?token=PRIVATE)", "[demo]()"),
+            ("nested Markdown", "[a [b] #3](https://x.org/?t=1)", "[a [b] #3](https://x.org/)"),
+            ("ordinary question followed by whitespace", "Why? Because", "Why? Because"),
+            ("question at end", "really?", "really?"),
+            ("question after URL", "https://x.org/? Why?", "https://x.org/? Why?"),
+            ("inside a word", "a?b=c", "a"),
+            ("URL in prose parentheses", "(see https://x.org/p?q=1)", "(see https://x.org/p)"),
+            ("URL in angle brackets", "<https://x.org/?a=1>", "<https://x.org/>"),
+            ("URL in double quotes", '"https://x.org/?a=1"', '"https://x.org/"'),
+            ("URL in single quotes", "'https://x.org/?a=1'", "'https://x.org/'"),
+            ("right bracket", "[see https://x.org/?a=1]", "[see https://x.org/]"),
+            ("code span", "\x60https://x.org/?a=1\x60", "\x60https://x.org/\x60"),
+            ("bare domain", "example.org/path?token=PRIVATE", "example.org/path"),
+            ("apostrophe in a URL query", "https://example.org/p?q=O'Reilly&token=PRIVATE", "https://example.org/p"),
             ("scheme-relative IP", "//192.0.2.1/path?token=PRIVATE", "//192.0.2.1/path"),
             ("punycode TLD", "example.xn--p1ai/path?token=PRIVATE", "example.xn--p1ai/path"),
             ("adjacent Markdown links",
@@ -136,9 +152,9 @@ class FitEvidenceTests(unittest.TestCase):
              "([docs](https://example.org/#plans)[demo](https://example.net/))"),
             ("query before another Markdown link",
              "[one](https://example.org/?token=PRIVATE#plans)[two](https://example.net/?key=PRIVATE)",
-             "[one](https://example.org/#plans)[two](https://example.net/)"),
+             "[one](https://example.org/)[two](https://example.net/)"),
             ("question in Markdown label", "[What?](https://example.org/?token=PRIVATE)",
-             "[What?](https://example.org/)"),
+             "[What](https://example.org/)"),
             ("uppercase scheme", "HTTPS://example.org/path?token=PRIVATE", "HTTPS://example.org/path"),
             ("port", "example.org:8443/path?token=PRIVATE", "example.org:8443/path"),
             ("userinfo", "https://sample-user@example.org/path?token=PRIVATE", "https://sample-user@example.org/path"),
@@ -150,10 +166,10 @@ class FitEvidenceTests(unittest.TestCase):
             ("trailing punctuation", "https://example.org/path?token=PRIVATE,", "https://example.org/path"),
             ("multiple tokens", "https://example.org/?token=PRIVATE //192.0.2.1/?token=PRIVATE",
              "https://example.org/ //192.0.2.1/"),
-            ("flag without assignment", "https://example.org/?PRIVATE#plans", "https://example.org/#plans"),
+            ("flag without assignment", "https://example.org/?PRIVATE#plans", "https://example.org/"),
             ("relative assignment", "preview?flag&token=PRIVATE", "preview"),
             ("fragment and prose", "Can it work? See https://example.org/#plans?view=all",
-             "Can it work? See https://example.org/#plans?view=all"),
+             "Can it work? See https://example.org/#plans"),
         ]
         model = {"requirements": [
             requirement(),
@@ -171,7 +187,7 @@ class FitEvidenceTests(unittest.TestCase):
         reason = "The post's budget is below the cheapest plan ($25/month)."
         for label, raw, cleaned in cases:
             with self.subTest(form=label):
-                item = {"title": f"Need scheduling {raw}", "excerpt": f"See {raw} under $10"}
+                item = {"title": f"Need scheduling {raw}", "excerpt": f"See {raw} under $10. Also see {raw}"}
                 profile = {"description": raw, "capabilities": [{"text": "scheduling"}],
                            "plans": [{"text": "Starter", "price": "$25/month"}]}
                 start = scoring.post_text(item).rindex("under $10")
@@ -179,7 +195,7 @@ class FitEvidenceTests(unittest.TestCase):
                 result = fit.evaluate(item, fit.confirmed_facts(profile), client, finding)
 
                 self.assertEqual(captured.pop(), {
-                    "title": f"Need scheduling {cleaned}", "excerpt": f"See {cleaned} under $10",
+                    "title": f"Need scheduling {cleaned}", "excerpt": f"See {cleaned} under $10. Also see {cleaned}",
                     "facts": [f"Product description: {cleaned}", "Capability: scheduling", "Plan: Starter: $25/month"],
                 })
                 self.assertEqual((result["percentage"], result["confirmed"], result["total"], result["reason"]),
