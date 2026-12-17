@@ -107,7 +107,8 @@ class AccountStoreTests(unittest.TestCase):
         self.assertEqual(got["items"][0]["id"], "hn:123")
         self.assertEqual((got["items"][0]["decision"], got["items"][0]["decided"]), ("ready", "t3"))
         self.assertEqual(store.history("p", "hn:123"),
-                         [dict(decision="watch", saved="t2"), dict(decision="ready", saved="t3")])
+                         [dict(decision="watch", saved="t2", reason=None),
+                          dict(decision="ready", saved="t3", reason=None)])
         self.assertEqual(self.rows("SELECT account, product FROM feeds"), [("owner", "p")])
         self.assertEqual(self.rows("SELECT account, COUNT(*) FROM decisions GROUP BY account"), [("owner", 2)])
         with self.assertRaises(KeyError):
