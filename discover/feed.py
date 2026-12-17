@@ -15,6 +15,11 @@ PASS_REASONS = ("not_request", "no_fit", "too_late", "advertising", "other")
 ACCOUNT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
+def excerpt(text, limit=500):
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -70,7 +75,8 @@ def collect(product, terms, fetch):
                                  platform="Hacker News", community="Ask HN",
                                  url="https://news.ycombinator.com/item?id=" + key,
                                  posted=datetime.fromtimestamp(hit["created_at_i"], timezone.utc).isoformat(),
-                                 intent=classify(text, term), matched_terms=[])
+                                 intent=classify(text, term), matched_terms=[],
+                                 excerpt=excerpt(body))
             elif rows[key]["intent"] == "uncertain":
                 rows[key]["intent"] = classify(text, term)
             if term not in rows[key]["matched_terms"]:
@@ -227,8 +233,9 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None):
-        """sources: callables (product, terms) -> items; default is Ask HN via fetch."""
+    def refresh(self, product, fetch=search, sources=None, scorer=None):
+        """sources: callables (product, terms) -> items; default is Ask HN via fetch.
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved."""
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
@@ -246,3 +253,8 @@ class Store:
                 db.execute("""UPDATE feeds SET state=?, checked=?, success=?, items=?
                     WHERE account=? AND product=? AND terms=?""",
                            ("ready" if items else "empty", stamp, stamp, json.dumps(items), *params))
+            if scorer is not None and items:
+                try:
+                    scorer(self, product, items)
+                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+                    pass  # Scoring is retried on the next refresh and must never fail a refresh.

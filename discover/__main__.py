@@ -8,7 +8,7 @@ from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 
-from . import feed, lemmy, pages, profile, reddit, social, stackexchange
+from . import feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -49,8 +49,9 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch):
+            model=None, fetch_page=pages.fetch, provider=None):
     options = options or {}
+    provider = provider or scoring.RuleProvider()
 
     class Feed(BaseHTTPRequestHandler):
         def send_json(self, status, obj=None, cookie=None):
@@ -148,7 +149,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if scoped is None:
                 return
             try:
-                result = scoped.feed(scoped.current() or product)
+                result = scoring.annotate(scoped.path, scoped.account, provider,
+                                          scoped.feed(scoped.current() or product))
             except KeyError:
                 return self.send_json(404, {"error": "No product yet"})
             self.send_json(200, result)
@@ -348,7 +350,10 @@ def main():
                 social.token_for(name)
     except ValueError as error:
         parser.error(str(error))
-    options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
+    provider = scoring.provider_from_env(os.environ)
+    options = dict(scorer=scoring.scorer(provider))
+    if names != ["hn"]:
+        options["sources"] = [SOURCES[n] for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -371,7 +376,7 @@ def main():
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
                   options=options, source_names=names, verifier=verifier,
-                  model=Model.from_env(os.environ))
+                  model=Model.from_env(os.environ), provider=provider)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
