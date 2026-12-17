@@ -8,6 +8,8 @@
 
 See the [reply and display check](replies.md) for the separate limits on showing a post, drafting and publishing from a paid product.
 
+The [Reddit API access review](reddit-api.md) (Issue #154) covers terms, permitted collection channels, monthly cost and the access recommendation for V1.
+
 ## What would disappear if Reddit went away?
 
 The [problem search](../problem-search/README.md) found 136 unique requests on Reddit. All 22 publishing requests used for the [two product screens](../publishing-alerts/README.md) came from that source. Losing it removes the evidence behind both shortlists (6 for Post Bridge and 3 for Repurpose.io, with one overlap). We have zero founder ratings and no measured replacement rate elsewhere. The 15 spending signals concerned the authors' own problems.
