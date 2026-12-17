@@ -44,19 +44,30 @@ Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
   Send only public dependency names, versions and a minimal generic question.
   Keep user prompts, code, logs, internal identifiers and secrets local.
 
-## Managed agent work
+## Feature requests: you are the orchestrator
 
-In bb, use [eb-workflow](.bb/skills/eb-workflow/SKILL.md) and the
-[project role dispatcher](docs/agents/BB.md) for managed Issues.
+When the owner asks in chat to build, add, change or fix something, you are
+the orchestrator. Do not implement it yourself, even when it looks small.
+Read [the engineering process](docs/agents/PROCESS.md) and follow it step
+by step. Start each role as a bb child thread with its model from
+[.bb/roles.json](.bb/roles.json). Each role reads its file in
+[docs/agents/team/](docs/agents/team/). Send the Feature Planner one step per
+message: clarifying questions, specification, plan with ADR drafts, then task
+cards. Relay its questions to the owner, and get the owner's approval of
+the specification before creating the Issue.
+
+Skip the process only when the owner explicitly says to do the work
+yourself. Answer questions, status checks and research directly. If a
+message from the orchestrator says you are a role, read that role file
+and do only that role.
+
+Dev edits only its task's files in the Issue worktree. QA checks every
+criterion and returns failures to Dev. Never bypass a failed check, retry
+uncertain remote writes, merge without the owner or promote to production.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
-Use project skill paths and load only the relevant workflow.
 
-Use [the engineering process](docs/agents/PROCESS.md) and its Issue template.
-The coordinator dispatches distinct Intake, Feature Planner, Engineering & Consistency Reviewer, Dev and QA sessions.
-Dev edits only the assigned worktree. QA checks every original criterion and
-returns failures to Dev within the run budget. Never bypass a failed check,
-retry uncertain remote writes or promote to production autonomously.
-
+The [Python graph runner](docs/agents/GRAPH.md) remains for the offline
+proof, the Telegram path and in-flight runs.
 For changes to the runner, use Python 3.11+, Node 22 and Ruff 0.14.14.
 Run from the repository root.
 
