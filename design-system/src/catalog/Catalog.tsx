@@ -279,6 +279,7 @@ function Components() {
         <div className="specimen-stack">
           <Notice tone="info" title="A draft is ready. Replace your text with it?" actions={<><Button size="sm" variant="primary">Replace my text</Button><Button size="sm">Keep my text</Button></>} />
           <Notice tone="info" title="Copied.">Paste it in the thread on Reddit. When it's posted, mark this post as replied.</Notice>
+          <Notice tone="error" title="Couldn't copy." actions={<Button size="sm">Select the text</Button>}>Your browser blocked copying. Select the text, copy it yourself and paste it in the thread. Your text is unchanged.</Notice>
           <Notice tone="neutral" icon="alert" title="1 source couldn't be checked.">Results from the other sources are complete.</Notice>
           <Notice tone="error" title="We couldn't complete the latest check.">Your last successful check was at 10:42.</Notice>
           <Notice tone="neutral" title="Closed: Buyer chose another tool">Nothing was posted.</Notice>
@@ -318,12 +319,12 @@ function DiscoverParts() {
     <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
       <Specimen title="Feed post" use="Source line, title, three lines of the post, one fit sentence with Details, then activity and Skip, Save, Comment. No score, no badges.">
         <div className="specimen-stack">
-          <FeedPost c={c[0]} product={p} draft={emptyDraft(key)} editorOpen={false} copied={false} onEditor={noop} actions={actions} />
+          <FeedPost c={c[0]} product={p} draft={emptyDraft(key)} editorOpen={false} copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
       <Specimen title="Feed post, comment open" use="Comment opens the editor right under the post with focus in the field. Hide or Escape keeps the draft; the button then reads Continue draft.">
         <div className="specimen-stack">
-          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "We built Product A for this — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copied={false} onEditor={noop} actions={actions} />
+          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "We built Product A for this — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
       <Specimen title="Requirements under Details" use="Each need with the product fact behind it. Not known never becomes covered.">

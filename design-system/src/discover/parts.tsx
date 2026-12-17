@@ -11,14 +11,18 @@ const join = (items: string[]) =>
  * The fit in one plain sentence: what the person needs and whether the
  * product covers it. Facts, never a score (design review, Pass 4).
  */
-export function fitSentence(reqs: Requirement[], productName: string) {
+/**
+ * The one deciding fact for the feed; the full list stays under Details.
+ * `changed` is the need the latest update is about, so the line can say "it".
+ */
+export function fitSentence(reqs: Requirement[], productName: string, changed?: string) {
   const of = (f: Fit) => reqs.filter((r) => r.fit === f).map((r) => r.need);
   const [yes, no, unknown] = [of("supported"), of("unsupported"), of("unknown")];
-  const parts: string[] = [];
-  if (no.length) parts.push(`${productName} doesn't cover ${join(no)}.`);
-  if (yes.length) parts.push(`${no.length ? "It covers" : `${productName} covers`} ${join(yes)}.`);
-  if (unknown.length) parts.push(`Not known yet: ${join(unknown)}.`);
-  return parts.join(" ");
+  if (no.length) return `${productName} doesn't cover ${no.length === 1 && no[0] === changed ? "it" : join(no)}.`;
+  const lead = changed && yes.includes(changed)
+    ? `${productName} covers it`
+    : `${productName} covers ${yes.length === reqs.length ? (reqs.length === 1 ? yes[0] : `all ${reqs.length} needs`) : `${yes.length} of ${reqs.length} needs`}`;
+  return unknown.length ? `${lead}. Not known yet: ${join(unknown)}.` : `${lead}.`;
 }
 
 /** Activity as a fact with a time; the burn-red dot only while people are still talking. */

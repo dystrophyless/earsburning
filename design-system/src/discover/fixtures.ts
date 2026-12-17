@@ -33,7 +33,8 @@ export interface Conversation {
   activity: Activity;
   activityFact: string;
   /** Why this conversation is in the queue now (UX7, UX10). */
-  reason: { kind: "new" | "changed" | "returned"; text: string };
+  /** What changed since the last look; `need` names the requirement it is about. */
+  reason: { kind: "new" | "changed" | "returned"; text: string; need?: string };
   requirements: Requirement[];
   replies: Replies;
   post: string[];
@@ -71,11 +72,14 @@ export const conversations: Conversation[] = [
     url: "https://www.reddit.com/r/socialmedia/comments/example1",
     activity: "active",
     activityFact: "New reply today",
-    reason: { kind: "changed", text: "The buyer confirmed a budget under $50 a month." },
+    reason: { kind: "changed", text: "The buyer confirmed a budget under $50 a month.", need: "budget under $50 a month" },
     requirements: [
       { need: "15 client accounts", fit: "supported", evidence: pricing("Pro plan connects up to 20 accounts") },
+      { need: "one calendar across all clients", fit: "supported", evidence: facts("One calendar shows every connected account") },
+      { need: "client approval before posting", fit: "supported", evidence: facts("Client approval links") },
+      { need: "no per-seat pricing", fit: "supported", evidence: pricing("Plans are priced per workspace, not per seat") },
       { need: "budget under $50 a month", fit: "supported", evidence: pricing("Pro plan is $39 a month") },
-      { need: "about 60 posts a week", fit: "unknown" },
+      { need: "a first comment on Instagram (nice to have)", fit: "unknown" },
     ],
     replies: { kind: "open" },
     post: [
@@ -96,11 +100,10 @@ export const conversations: Conversation[] = [
     url: "https://www.indiehackers.com/post/example3",
     activity: "active",
     activityFact: "3 new replies today",
-    reason: { kind: "returned", text: "Back for another look: the buyer now also needs an Instagram DM inbox." },
+    reason: { kind: "returned", text: "Back for another look: Instagram DMs are now required.", need: "an Instagram DM inbox" },
     requirements: [
-      { need: "Instagram posting", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
-      { need: "Instagram DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
-      { need: "two team members", fit: "supported", evidence: pricing("Starter includes 2 members") },
+      { need: "scheduling Instagram posts", fit: "supported", evidence: facts("Publishes to Instagram business accounts") },
+      { need: "an Instagram DM inbox", fit: "unsupported", evidence: facts("No direct-message inbox") },
     ],
     replies: { kind: "open" },
     post: [
@@ -208,7 +211,7 @@ export const conversations: Conversation[] = [
     reason: { kind: "new", text: "New request." },
     requirements: [{ need: "one account", fit: "supported", evidence: pricing("Starter connects 3 accounts") }],
     replies: { kind: "open" },
-    post: ["Solo consultant here. I want something simple that doesn't nag me with analytics."],
+    post: ["Solo consultant here with one account. I want something simple that doesn't nag me with analytics."],
     view: "done",
     outcome: { kind: "replied", at: "Mon 14:05" },
   },
