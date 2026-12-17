@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 from urllib.error import HTTPError
 
-from .reddit_fetch import MAX_BYTES, ROOT, NoRedirect, Pages, Unavailable, collect
+from discover.reddit_fetch import MAX_BYTES, ROOT, NoRedirect, Pages, Unavailable, collect
 
 URL = ROOT + "/r/SaaS/comments/1aa001/example/"
 POST = dict(id="reddit:1aa001", url=URL)
