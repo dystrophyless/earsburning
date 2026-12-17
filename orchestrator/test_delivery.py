@@ -192,6 +192,26 @@ class LocalGitTests(unittest.TestCase):
         return {"html_url": "https://example.invalid/pr/1", "base": {"ref": "main"},
                 "head": {"sha": self.git("-C", str(self.tree), "rev-parse", "HEAD")}}
 
+    def test_task_copy_holds_candidate_and_returns_only_its_changes(self):
+        (self.tree / "new.txt").write_bytes(b"candidate\n")
+        with self.item.isolate() as copy:
+            self.assertNotEqual(copy, self.tree)
+            self.assertEqual((copy / "example.txt").read_bytes(), b"after\r\n")
+            before = self.item.changes(copy)
+            (copy / "task.txt").write_bytes(b"task\n")
+            (copy / "example.txt").unlink()
+            from .tasks import delta
+            own = delta(before, self.item.changes(copy))
+        self.assertFalse(copy.exists())
+        self.assertEqual(own, {"task.txt": b"task\n", "example.txt": None})
+        self.assertFalse((self.tree / "task.txt").exists())
+        self.item.apply(own)
+        self.assertEqual((self.tree / "task.txt").read_bytes(), b"task\n")
+        self.assertFalse((self.tree / "example.txt").exists())
+        self.assertEqual((self.tree / "new.txt").read_bytes(), b"candidate\n")
+        with self.assertRaises(RuntimeError):
+            self.item.apply({"scripts/x.py": b"x"})
+
     def test_isolation_resume_and_partial_pr(self):
         self.assertEqual(self.item.prepare(), self.tree)
         (self.tree / "new.txt").write_bytes(b"created\n")
