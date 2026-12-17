@@ -3,18 +3,19 @@ import { fitOf, passesMinimum } from "./fit";
 import { useEffect, useRef, useState } from "react";
 import { Gauge } from "lucide-react";
 import { Button, IconButton } from "../ui";
-import type { Conversation, Product } from "./fixtures";
+import type { Conversation } from "./fixtures";
 import { PlatformLogo } from "./platforms";
 import { matchBand } from "./PostMetrics";
 
-type Source = Conversation["platform"];
-const sources: Source[] = ["Reddit", "Hacker News", "Threads", "Bluesky", "X"];
+type Source = string;
+/** The prototype's sources. The application passes the product's own list (API spellings are fine). */
+export const DEFAULT_SOURCES: Source[] = ["Reddit", "Hacker News", "Threads", "Bluesky", "X"];
 export interface Preferences { minimum: number; sources: Source[] }
 /** A new project starts at 70% (Good match); an explicit Any (0%) is kept once saved. */
 export const DEFAULT_MINIMUM = 70;
-export const defaults: Preferences = { minimum: DEFAULT_MINIMUM, sources };
+export const defaults: Preferences = { minimum: DEFAULT_MINIMUM, sources: DEFAULT_SOURCES };
 
-export function readPreferences(ns: string, id: string): Preferences {
+export function readPreferences(ns: string, id: string, sources: Source[] = DEFAULT_SOURCES): Preferences {
   try {
     const stored = localStorage.getItem(`discover-preferences:${ns}:${id}`);
     const saved = stored ? JSON.parse(stored) : { minimum: JSON.parse(localStorage.getItem("discover-minimum:" + ns) ?? "{}")[id] };
@@ -23,15 +24,19 @@ export function readPreferences(ns: string, id: string): Preferences {
       minimum: Number.isInteger(saved.minimum) && saved.minimum >= 0 && saved.minimum <= 100 ? saved.minimum : DEFAULT_MINIMUM,
       sources: selected.length ? selected : sources,
     };
-  } catch { return defaults; }
+  } catch { return { minimum: DEFAULT_MINIMUM, sources }; }
 }
 
 export function matches(c: Conversation, prefs: Preferences) {
-  return (prefs.sources as string[]).includes(platformName(c.platform)) && passesMinimum(fitOf(c.requirements), prefs.minimum);
+  const name = platformName(c.platform);
+  return prefs.sources.some((s) => platformName(s) === name) && passesMinimum(fitOf(c.requirements), prefs.minimum);
 }
 
-export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
-  product: Product; inbox: Conversation[]; value: Preferences;
+export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox, value, onSave, onClose }: {
+  productName: string;
+  /** Sources the product searches; the dialog lists these. */
+  sources?: Source[];
+  inbox: Conversation[]; value: Preferences;
   onSave: (next: Preferences) => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -52,7 +57,7 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
         onSave(next);
       }}>
         <header>
-          <div><h2 id="settings-title" className="t-h3">Feed preferences</h2><p className="t-meta">{product.name}</p></div>
+          <div><h2 id="settings-title" className="t-h3">Feed preferences</h2><p className="t-meta">{productName}</p></div>
           <IconButton icon="close" label="Close preferences" tooltipPlacement="bottom" onClick={() => dialog.current?.close()} />
         </header>
         <fieldset className="source-set">
@@ -67,7 +72,7 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
               <label key={source}>
                 <input type="checkbox" checked={selected.includes(source)} onChange={e =>
                   setSelected(e.target.checked ? sources.filter(s => s === source || selected.includes(s)) : selected.filter(s => s !== source))} />
-                <PlatformLogo platform={source} />{source}
+                <PlatformLogo platform={source} />{platformName(source)}
               </label>
             ))}
           </div>
