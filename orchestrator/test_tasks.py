@@ -265,7 +265,7 @@ class Workspace:
         return dict(pr_url="", dev_url="", sha="")
 
     def __call__(self, stage, context, usd, tokens, timeout, tree=None):
-        summary = "ok"
+        summary = "OK"
         if stage == "pm":
             summary = ("## Goal\nDrafts\n## Acceptance criteria\n" + "\n".join(f"- [ ] {c}" for c in CRITERIA)
                        + "\n## Out of scope\nNone\n## Constraints\nNone")

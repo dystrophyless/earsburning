@@ -8,7 +8,7 @@ Run `python -B -m orchestrator proof` from this checkout. Compare the result wit
 
 ## Lifecycle
 
-A fresh read-only reviewer compares the Issue, PM specification and validated plan before Dev. Rejection returns findings to the architect. Each revision needs a new review. The coordinator enforces routing and budget in Python. UI checks cover specified states. There is no separate designer stage.
+A fresh read-only reviewer compares the Issue, PM specification and validated plan before Dev. Up to five findings are classified by impact. Notes allow Dev to proceed. Only missing required behavior, incompatible contracts, security, data loss or unverifiable core behavior can block. The first block returns only blockers to the architect. The second review targets these blockers and regressions from their fixes. A second block or malformed report requires operator review. The coordinator enforces routing and budget in Python. UI checks cover specified states. There is no separate designer stage.
 
 ```mermaid
 flowchart TD
@@ -19,9 +19,9 @@ flowchart TD
     eng_review -->|revise within budget| pm
     eng_review -->|invalid task plan, within budget| eng_review
     eng_review -->|validated task plan| consistency_review
-    consistency_review -->|revise within budget| eng_review
-    consistency_review -->|no retries| escalate
-    consistency_review -->|pass| dev[Dev wave: up to 3 independent tasks in parallel]
+    consistency_review -->|first block and retries enabled| eng_review
+    consistency_review -->|second block or retries disabled| escalate
+    consistency_review -->|pass or notes| dev[Dev wave: up to 3 independent tasks in parallel]
     dev -->|tasks left| dev
     dev -->|all tasks done| qa[Checks and fresh QA with security review]
     qa -->|fail within budget: reopen failed tasks| dev
@@ -74,7 +74,7 @@ python -m orchestrator phone --tokens N --usd USD
 python -m orchestrator alert SANITIZED_EXPORT --tokens N --usd USD
 ```
 
-Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture, consistency review and QA. The timeout applies separately to each agent and verification command.
+Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. Architecture and QA share the configured retries. Consistency review has one separate correction when retries are enabled, zero otherwise. All calls count toward the same token and cost limits. The timeout applies separately to each agent and verification command.
 
 ## Recovery
 

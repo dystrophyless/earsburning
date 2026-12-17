@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 from pathlib import Path
@@ -8,6 +9,9 @@ from unittest.mock import patch
 from .checks import verify
 from .graph import Budget, Journal, run
 from .proof import Fixture, proof
+
+
+BLOCKER = dict(kind="incompatible_contract", ref="decision", impact="Missing contract", fix="Define return type")
 
 
 class GraphTests(unittest.TestCase):
@@ -107,7 +111,7 @@ class GraphTests(unittest.TestCase):
             if stage == "consistency_review":
                 seen.append(context["outputs"])
                 if len(seen) == 1:
-                    result.update(verdict="fail", summary="Missing contract")
+                    result.update(verdict="fail", summary=json.dumps([BLOCKER]))
             return result
 
         self.assertEqual(self.advance(review, max_steps=4)["stage"], "eng_review")
@@ -115,14 +119,32 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(self.advance(review, max_steps=2)["stage"], "dev")
         self.assertIn("pm", seen[0])
         self.assertIn("Updated plan", seen[1]["eng_review"])
-        self.assertNotIn("consistency_review", seen[1])
+        self.assertEqual(json.loads(seen[1]["consistency_review"]), [BLOCKER])
+        self.assertEqual(self.journal.load()["retries"], 0)
+        self.assertEqual(self.advance()["stage"], "await_dev")
+
+    def test_review_notes_and_blocker_limit(self):
+        for kind, target, attempts in (("note", "dev", 1), ("security", "escalate", 2)):
+            with self.subTest(kind=kind), closing(Journal(self.file.with_name(kind + ".db"))) as journal:
+                journal.start(self.fixture.read_issue(), Budget(100, 1, retries=8), "fixture")
+                def review(stage, context, *args):
+                    result = self.fixture(stage, context, *args)
+                    if stage == "consistency_review":
+                        result.update(verdict="fail", summary=json.dumps([dict(BLOCKER, kind=kind)]))
+                    return result
+                state = run(journal, self.fixture, review, self.fixture.checks, "fixture", max_steps=2 + attempts*2)
+                self.assertEqual(state["stage"], target)
+                rows = [e for e in journal.history() if e["stage"] == "consistency_review"]
+                self.assertEqual([e["attempt"] for e in rows], list(range(1, attempts+1)))
+                self.assertEqual(rows[-1]["review"], "pass_with_notes" if kind == "note" else "blocked")
+                self.assertFalse(self.fixture.path.exists())
 
     def test_review_budget_stops_before_dev(self):
         self.start(retries=0)
         def reject(stage, context, *args):
             result = self.fixture(stage, context, *args)
             if stage == "consistency_review":
-                result["verdict"] = "fail"
+                result.update(verdict="fail", summary=json.dumps([BLOCKER]))
             return result
         self.assertEqual(self.advance(reject)["stage"], "escalate")
         self.assertFalse(self.fixture.path.exists())

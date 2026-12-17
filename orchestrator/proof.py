@@ -55,6 +55,8 @@ class Fixture:
 
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         summary = "Simulated approval"
+        if stage == "consistency_review":
+            summary = "OK"
         if stage == "pm":
             summary = (f"## Goal\nSurface changes once\n## Acceptance criteria\n- [ ] {self.criterion}"
                        "\n## Out of scope\nIngestion\n## Constraints\nNo external calls")
