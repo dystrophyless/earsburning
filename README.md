@@ -40,11 +40,11 @@ flowchart LR
     Sources --> Store
 ```
 
-Features are delivered by a managed multi-agent graph. Every change starts from a labeled GitHub Issue and ends in one pull request.
+Features are delivered by [a multi-agent process](docs/agents/PROCESS.md). The chat session orchestrates role threads. Every change starts from a labeled GitHub Issue and ends in one pull request.
 
 ```mermaid
 flowchart LR
-    Intake --> PM["PM: specification, plan, tasks"]
+    Intake["Owner intent"] --> PM["Planner: questions, spec, plan, tasks"]
     PM --> Review["Engineering and consistency review"]
     Review --> Dev["Dev in an isolated worktree"]
     Dev --> QA["Checks and QA"]
