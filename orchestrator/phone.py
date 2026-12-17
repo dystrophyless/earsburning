@@ -362,6 +362,10 @@ def _ci_lines(checks):
     return lines + [f"CI {c['name']}: {c['status']}/{c['conclusion']}" for c in rows[:10]]
 
 
+def _token_count(tokens):
+    return f"{tokens:,}".replace(",", " ")
+
+
 def _report(number, result):
     web = f"https://github.com/{repository()}"
     lines = [f"{web}/issues/{number}"]
@@ -379,10 +383,10 @@ def _report(number, result):
     lines.extend(_ci_lines(result.get("ci")))
     tokens, cost = result.get("tokens"), result.get("cost_usd")
     if type(tokens) is int and tokens >= 0:
-        lines.append(f"Tokens: {tokens}")
+        lines.append(f"Tokens: {_token_count(tokens)}")
     if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
         label = "Budget estimate" if result.get("estimated") else "Cost"
-        lines.append(f"{label}: $" + format(cost, ".6f"))
+        lines.append(f"{label}: ${cost:.2f}")
     # Never forward free-form findings. Only permit fixed status strings or counts.
     summary = result.get("summary")
     if isinstance(summary, str) and re.fullmatch(
@@ -442,10 +446,11 @@ def budget_report(db, state_dir):
     for stage, label in _BUDGET_STAGES:
         if stage in sums:
             tokens, cost, partial = sums[stage]
-            lines.append(f"{label}: {tokens} tokens, ${cost:.6f}" + (", usage partly unknown" if partial else ""))
+            suffix = ", usage partly unknown" if partial else ""
+            lines.append(f"{label}: {_token_count(tokens)} tokens, ${cost:.2f}{suffix}")
     incomplete = any(entry[2] for entry in sums.values())
-    lines.append(f"Total: {total} tokens" + (" (incomplete)" if incomplete else ""))
-    lines.append(f"{'Budget estimate' if estimated else 'Cost'}: ${spent:.6f}")
+    lines.append(f"Total: {_token_count(total)} tokens" + (" (incomplete)" if incomplete else ""))
+    lines.append(f"{'Budget estimate' if estimated else 'Cost'}: ${spent:.2f}")
     return "\n".join(lines)
 
 
