@@ -54,7 +54,8 @@ def initial_state(budget, mode):
     state = dict(stage="intake", mode=mode, limits=asdict(budget), tokens=0, cost_usd=0,
                  retries=0, outputs={}, revision=0, pending=None, summary="Ready")
     if mode == "bb":
-        state.update(estimated=True, roles=bb.routes(), threads=[], rate=bb.planning_rate())
+        state.update(estimated=True, roles=bb.routes(), threads=[], rate=bb.planning_rate(),
+                     excluded=bb.excluded_providers())
     return state
 
 
@@ -89,7 +90,7 @@ class Journal:
             prior, events = intake
             if (prior["stage"] != "pm" or prior["pending"] or not events
                     or events[-1]["target"] != "pm" or prior["issue_hash"] != fingerprint(issue)
-                    or any(prior.get(k) != state.get(k) for k in ("mode", "limits", "roles", "rate"))
+                    or any(prior.get(k) != state.get(k) for k in ("mode", "limits", "roles", "rate", "excluded"))
                     or prior["tokens"] >= budget.tokens or budget.usd - prior["cost_usd"] < 0.0001):
                 raise ValueError("Invalid phone Intake handoff")
             state = prior.copy()
@@ -164,6 +165,7 @@ def verify_bb(state, stage, result):
                      thread=thread, route=chosen) if chosen in ("primary", "fallback") else None)
     if (not re.fullmatch(r"thr_[a-zA-Z0-9_-]+", thread)
             or thread in state["threads"] or actual != expected
+            or actual.get("provider") in state.get("excluded", ())
             or not result.get("estimated")):
         raise RuntimeError("Unverified bb role")
     state["threads"].append(thread)
@@ -218,7 +220,7 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
         futures = [pool.submit(one, task) for task in batch]
     state["pending"]["tasks"] = [task["id"] for task in batch]
-    outcomes, errors, executions = [], [], []
+    outcomes, errors, executions, classes = [], [], [], []
     # Charge and verify every task before deciding, so no spend or evidence is lost.
     for task, future in zip(batch, futures):
         try:
@@ -228,13 +230,15 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
             state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
             if state["mode"] == "bb":
                 executions.append(verify_bb(state, "dev", result))
+                classes.append(result.get("token_classes"))
             if isinstance(changes, Exception):
                 raise changes
             outcomes.append((task, result, changes))
         except Exception as exc:
             errors.append(exc)
     if state["mode"] == "bb":
-        state["pending"].update(execution=executions, estimated=True)
+        state["pending"].update(execution=executions, estimated=True, rate=state["rate"],
+                                token_classes=classes)
     if errors:
         error = errors[0]
         error.known_tokens = sum(getattr(e, "known_tokens", 0) for e in errors)
@@ -262,7 +266,8 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
 def step(state, delivery, agent, checks, issue, budget):
     stage = state["stage"]
     if state["mode"] == "bb":
-        if state["roles"] != bb.routes() or state["rate"] != bb.planning_rate():
+        if (state["roles"] != bb.routes() or state["rate"] != bb.planning_rate()
+                or state.get("excluded") != bb.excluded_providers()):
             return "escalate", "Routing or metering changed"
     if fingerprint(issue) != state["issue_hash"]:
         return "clarify", "Issue changed during review"
@@ -313,6 +318,8 @@ def step(state, delivery, agent, checks, issue, budget):
     if state["mode"] == "bb":
         state["pending"]["execution"] = verify_bb(state, stage, result)
         state["pending"]["estimated"] = True
+        state["pending"]["rate"] = state["rate"]
+        state["pending"]["token_classes"] = result.get("token_classes")
         state["pending"]["provider_model"] = result.get("provider_model")
     if readonly and before != delivery.snapshot():
         return "escalate", "Read-only role changed the workspace"
@@ -441,7 +448,8 @@ def finish_node(state, delivery, agent, checks, budget):
         known = getattr(exc, "known_tokens", 0)
         if state["mode"] == "bb" and type(known) is int and known > 0:
             state["tokens"] += known
-            state["cost_usd"] = round(state["cost_usd"] + known * state["rate"] / 1_000_000, 10)
+            # An exception carries no class breakdown, so charge the highest configured rate.
+            state["cost_usd"] = round(state["cost_usd"] + bb.price(known, None, state["rate"]), 10)
     event.update(target=target, ended=time.time(), reason=summary,
                  tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
     if stage == "qa":

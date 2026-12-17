@@ -34,10 +34,65 @@ def mode():
     return "bb"
 
 
+# Token classes and the variable that sets each class rate in USD per million tokens.
+# EB_BB_USD_PER_MTOK is the required flat rate. Class rates left unset default to it.
+RATE_ENV = {"input": "EB_BB_USD_PER_MTOK", "cache_read": "EB_BB_USD_PER_MTOK_CACHE_READ",
+            "cache_write": "EB_BB_USD_PER_MTOK_CACHE_WRITE", "output": "EB_BB_USD_PER_MTOK_OUTPUT"}
+
+
 def planning_rate():
-    rate = float(os.environ.get("EB_BB_USD_PER_MTOK", "0"))
-    require(math.isfinite(rate) and rate > 0, "Set a positive bb planning rate")
-    return rate
+    rates = {}
+    for name, key in RATE_ENV.items():
+        raw = os.environ.get(key, "").strip()
+        if name != "input" and not raw:
+            rates[name] = rates["input"]
+            continue
+        try:
+            rates[name] = float(raw or "0")
+        except ValueError:
+            rates[name] = 0.0
+        require(math.isfinite(rates[name]) and rates[name] > 0, f"Set a positive rate in {key}")
+    return rates
+
+
+def token_classes(total):
+    """Provider-neutral token counts from a bb usage total, or None without a usable breakdown.
+
+    Claude reports uncached input separately. Codex input includes cached tokens. Either way
+    the fresh input is the total minus output, cache reads and cache writes. Any other shape
+    is unknown, so its tokens are priced at the highest rate.
+    """
+    try:
+        parts = dict(cache_read=total["cacheReadInputTokens"], cache_write=total["cacheWriteInputTokens"],
+                     output=total["outputTokens"])
+        everything, reported = total["totalTokens"], total["inputTokens"]
+    except (KeyError, TypeError):
+        return None
+    if not all(type(v) is int and v >= 0 for v in (everything, reported, *parts.values())):
+        return None
+    fresh = everything - sum(parts.values())
+    if fresh < 0 or reported not in (fresh, fresh + parts["cache_read"]):
+        return None
+    return dict(input=fresh, **parts)
+
+
+def price(tokens, classes, rates):
+    """Estimated USD. Tokens without a known breakdown cost the highest configured rate."""
+    if classes is None:
+        return tokens * max(rates.values()) / 1_000_000
+    return sum(classes[name] * rates[name] for name in RATE_ENV) / 1_000_000
+
+
+def add_classes(first, second):
+    return None if first is None or second is None else {k: first[k] + second[k] for k in RATE_ENV}
+
+
+def excluded_providers():
+    """Providers the operator keeps out of this run, as sorted bb provider ids."""
+    ids = {**{key: key for key in POOL}, **{name: key for key, name in POOL.items()}}
+    names = [n.strip() for n in os.environ.get("EB_BB_EXCLUDE_PROVIDERS", "").split(",") if n.strip()]
+    require(all(n in ids for n in names), "Unknown provider in EB_BB_EXCLUDE_PROVIDERS")
+    return sorted({ids[n] for n in names})
 
 
 KEYS = {"provider", "model", "reasoning"}
@@ -95,19 +150,21 @@ def available(provider, call=None, now=None):
         return None  # missing or malformed pool data
 
 
-def choose(entry, call=None):
-    """Deterministic: the primary unless the pool reports its provider exhausted."""
+def choose(entry, call=None, excluded=()):
+    """Deterministic: the primary unless it is excluded or the pool reports its provider exhausted."""
     primary, fallback = candidates(entry)
-    if available(primary["provider"], call) is not False:
+    if primary["provider"] not in excluded and available(primary["provider"], call) is not False:
         return primary, "primary"
-    require(available(fallback["provider"], call) is not False, "No provider available")
+    require(fallback["provider"] not in excluded and available(fallback["provider"], call) is not False,
+            "No provider available")
     return fallback, "fallback"
 
 
 class ProviderLimit(RuntimeError):
-    def __init__(self, tokens):
+    def __init__(self, tokens, classes=None):
         super().__init__("Provider usage limit")
         self.tokens = tokens
+        self.classes = classes
         self.known_tokens = tokens
 
 
@@ -165,6 +222,11 @@ def usage(events):
     rows = [e["data"]["tokenUsage"]["total"]["totalTokens"] for e in events
             if e["type"] == "thread/tokenUsage/updated"]
     return rows[-1] if rows and type(rows[-1]) is int else 0
+
+
+def usage_classes(events):
+    rows = [e["data"]["tokenUsage"]["total"] for e in events if e["type"] == "thread/tokenUsage/updated"]
+    return token_classes(rows[-1]) if rows else None
 
 
 def limited(events):
@@ -292,11 +354,13 @@ def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None)
                 if (snap := (row.get("contextWindowUsage") or {}).get("snapshot")) and snap.get("model")}
     usage = collect("thread/tokenUsage/updated")
     require(usage, "No bb usage")
-    tokens = usage[-1]["tokenUsage"]["total"]["totalTokens"]
+    total = usage[-1]["tokenUsage"]["total"]
+    tokens = total["totalTokens"]
     require(type(tokens) is int and tokens > 0, "Invalid bb usage")
     try:
-        return checked_answer(collect("item/completed"), spec, stage, observed, session, tree,
-                              request["input"][0]["text"], child, route, options, tokens)
+        return dict(checked_answer(collect("item/completed"), spec, stage, observed, session, tree,
+                                   request["input"][0]["text"], child, route, options, tokens),
+                    token_classes=token_classes(total))
     except Exception as error:
         # The request and usage are bound even when its verdict cannot advance the graph.
         error.known_tokens = tokens
@@ -330,11 +394,12 @@ def checked_answer(items, spec, stage, observed, session, tree, prompt, child, r
 
 
 class BbAgent:
-    def __init__(self, worktree, *, command=command, rate=None):
+    def __init__(self, worktree, *, command=command, rate=None, excluded=None):
         self.tree = Path(worktree).resolve()
         self.call = command
         self.policy = routes()
         self.rate = planning_rate() if rate is None else rate
+        self.excluded = excluded_providers() if excluded is None else excluded
         self.seen = set()
 
     def at(self, worktree):
@@ -345,28 +410,33 @@ class BbAgent:
 
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         require(remaining_tokens > 0 and remaining_usd > 0, "No allowance")
-        require(math.isfinite(self.rate) and self.rate > 0, "Missing bb planning rate")
+        require(set(self.rate) == set(RATE_ENV) and all(
+            math.isfinite(v) and v > 0 for v in self.rate.values()), "Missing bb planning rate")
         deadline = time.monotonic() + timeout
-        spec, route = choose(self.policy[stage], self.call)
-        spent = 0
+        spec, route = choose(self.policy[stage], self.call, self.excluded)
+        spent, spent_usd, spent_classes = 0, 0.0, dict.fromkeys(RATE_ENV, 0)
         try:
             result = self.dispatch(stage, spec, route, context, deadline)
         except ProviderLimit as limit:
             # One deterministic switch: the primary hit its limit during the turn.
             spent = limit.tokens
-            if route != "primary" or spent >= remaining_tokens:
+            spent_usd = price(spent, limit.classes, self.rate)
+            spent_classes = limit.classes if spent else spent_classes
+            if route != "primary" or spent >= remaining_tokens or spent_usd >= remaining_usd:
                 raise  # the limit carries its measured tokens to the graph
             spec = candidates(self.policy[stage])[1]
             try:
-                require(available(spec["provider"], self.call) is not False, "No provider available")
+                require(spec["provider"] not in self.excluded
+                        and available(spec["provider"], self.call) is not False, "No provider available")
                 result = self.dispatch(stage, spec, "fallback", context, deadline)
             except Exception as error:
                 # The graph adds these measured tokens; the rest of the attempt stays unknown.
                 error.known_tokens = spent + getattr(error, "known_tokens", 0)
                 raise
-        result["tokens"] += spent
-        # bb reports token usage but no invoice. Reserve a configurable amount per token.
-        result.update(cost_usd=result["tokens"] * self.rate / 1_000_000, estimated=True)
+        # bb reports token usage but no invoice. Reserve a configurable amount per token class.
+        cost = spent_usd + price(result["tokens"], result["token_classes"], self.rate)
+        result.update(tokens=result["tokens"] + spent, cost_usd=cost, estimated=True,
+                      token_classes=add_classes(spent_classes, result["token_classes"]))
         return result
 
     def view(self, child, project):
@@ -476,7 +546,7 @@ class BbAgent:
             def check_limit():
                 events = self.call("thread", "log", child, "--all")
                 if limited(events):
-                    raise ProviderLimit(usage(events))
+                    raise ProviderLimit(usage(events), usage_classes(events))
 
             try:
                 self.wait(child, deadline, "--status", "idle")
