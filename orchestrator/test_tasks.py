@@ -155,6 +155,18 @@ class PlanTests(unittest.TestCase):
         data = json.loads(tasks.fit(passing, 12000))
         self.assertEqual((data["failed"], len(data["passed"])), ([], 250))
 
+    def test_fit_fallback_uses_numbers_for_long_criteria(self):
+        long = ['"' * 3100 + "a", '"' * 3100 + "b"]
+        rows = [dict(criterion=c, verdict="PASS", evidence="ok") for c in long]
+        data = json.loads(tasks.fit(rows, 12000, long))
+        self.assertEqual((data["failed"], data["passed"]), ([], [1, 2]))
+        names = [f"Check {i:03} " + "x" * 103 for i in range(100)]
+        names[-1] += "x" * 225
+        rows = [dict(criterion=c, verdict="FAIL", evidence="checked") for c in names]
+        text = tasks.fit(rows, 12000, names)
+        self.assertLessEqual(len(text), 12000)
+        self.assertEqual(len(json.loads(text)["failed"]), 100)
+
     def test_escaped_quote_does_not_leak_a_secret_tail(self):
         from orchestrator.graph import SECRET
         for text in ('{"password":"alpha\\"SYNTHETIC_TAIL"}', "{'token': 'a\\'SYNTHETIC_TAIL'}",

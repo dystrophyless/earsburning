@@ -282,7 +282,8 @@ def step(state, delivery, agent, checks, issue, budget):
             if report:
                 # Keep only the fields the QA contract defines, redacted and within the size cap.
                 summary = tasks.fit([dict(criterion=r["criterion"], verdict=r["verdict"],
-                                          evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000)
+                                          evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000,
+                                    state["plan"]["criteria"])
     if verdict == "pass" and stage == "pm":
         plan = helper("eb-groom-issue", "groom")({
             "number": issue["number"], "state": "OPEN",
@@ -313,7 +314,7 @@ def step(state, delivery, agent, checks, issue, budget):
         summary = tasks.fit([{
             "criterion": row["criterion"], "verdict": "PASS",
             "evidence": SECRET.sub("[redacted]", row["evidence"])[:2000]
-        } for row in report["checks"]], 12000)
+        } for row in report["checks"]], 12000, state["plan"]["criteria"])
     state["outputs"][stage] = summary
     if verdict == "pass":
         return NEXT[stage], f"{stage} passed"
