@@ -11,9 +11,11 @@ import re
 import sqlite3
 import subprocess
 import time
+import uuid
 
 
-from .delivery import REPO, check_origin, repository
+from . import graph
+from .delivery import REPO, check_origin, command, repository
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
@@ -154,17 +156,18 @@ def _agent_login():
     return login
 
 
-def _create_issue(goal, criterion, update_id):
+def _create_issue(goal, summary, update_id):
     login = _agent_login()
     repo = repository()
     check_origin(ROOT, repo)
     if _gh("user", "--jq", ".login") != login:
         raise PhoneError("Expected the AI workflow owner for this repository.")
     body = (
-        f"## Description\n\n{goal}\n\n## Acceptance criteria\n\n- [ ] {criterion}\n\n"
+        f"## Description\n\n{goal}\n\n## Intake\n\n{summary}\n\n"
+        "## Acceptance criteria\n\nPM defines the testable criteria in the specification.\n\n"
         f"<!-- phone-update-{update_id} -->"
     )
-    payload = dict(title=goal[:100], body=body, labels=["ai-agent", "phone-triggered"])
+    payload = dict(title=goal.splitlines()[0][:100].strip(), body=body, labels=["ai-agent", "phone-triggered"])
     raw = _gh(f"repos/{repo}/issues", "--method", "POST", "--input", "-",
               data=json.dumps(payload))
     try:
@@ -174,7 +177,7 @@ def _create_issue(goal, criterion, update_id):
                 and issue["html_url"] == f"https://github.com/{repo}/issues/{number}"
                 and issue["user"]["login"] == login
                 and set(payload["labels"]) <= {label["name"] for label in issue["labels"]}):
-            return number
+            return number, graph.fingerprint(dict(number=number, **payload))
     except (ValueError, KeyError, TypeError):
         pass
     raise PhoneError("Could not verify the created Issue and labels.")
@@ -186,25 +189,88 @@ def _request(message, owner, token):
             and sender.get("id") == owner and sender.get("is_bot") is False
             and "forward_origin" not in message and "via_bot" not in message):
         return None
-    text = message.get("text", "")
-    if "voice" in message:
-        text = _voice_task(token, message["voice"])
-        goal = re.sub(r"(?i)^/?(?:task|задача)\b[\s,.:;!?—–-]*", "", text)
-        parts = re.split(r"(?i)\b(?:pipe|проверка)\b|\|", goal, maxsplit=2)
-        if len(parts) == 1:
-            parts.append("Acceptance criteria are defined in the PM spec for this request.")
-        else:
-            punctuation = " ,.:;!?—–-"
-            parts[0] = parts[0].rstrip(punctuation)
-            parts[1] = parts[1].lstrip(punctuation)
-    elif not isinstance(text, str) or not text.startswith("/task "):
+    text = _voice_task(token, message["voice"]) if "voice" in message else message.get("text")
+    if not isinstance(text, str):
         return None
+    text = " ".join(text.split())
+    if not _public(text):
+        raise PhoneError("Send a short public request in plain text without private details.")
+    return text
+
+
+def _public(text):
+    return (not PRIVATE.search(text) and not graph.SECRET.search(text)
+            and bool(re.fullmatch(r"[\w ,.!?()'’+:;—–/|%-]{1,1500}", text))
+            and bool(re.search(r"\w", text)))
+
+
+class _Draft:
+    """Read-only graph input before there is a GitHub number."""
+
+    def __init__(self, messages):
+        self.data = dict(number=None, labels=[], title="Phone request before Issue creation",
+                         body=messages.copy())
+
+    def read_issue(self):
+        return self.data
+
+    def snapshot(self):
+        if command(ROOT, "git", "status", "--porcelain"):
+            raise PhoneError("Intake requires a clean checkout.")
+        return command(ROOT, "git", "rev-parse", "HEAD")
+
+
+def _intake(db, uid, scope, text, agent, budget, mode):
+    row = db.execute("SELECT data FROM conversation WHERE id=1").fetchone()
+    if row:
+        saved = json.loads(row[0])
+        state, events, messages = saved["state"], saved["events"], saved["messages"]
+        if (saved["scope"] != scope or state["mode"] != mode or state["pending"]
+                or graph.Budget(**state["limits"]) != budget):
+            raise PhoneError("Inspect the pending private Intake before continuing.")
     else:
-        parts = [part.strip() for part in text[6:].split("|")]
-    if (len(parts) != 2 or PRIVATE.search(text)
-            or not all(re.fullmatch(r"[\w ,.!?()'’+-]{4,240}", part) for part in parts)):
-        raise PhoneError("Use /task public goal | observable acceptance check. Plain text only.")
-    return parts
+        state, events, messages = graph.initial_state(budget, mode), [], []
+    messages.append({"owner": text})
+    draft = _Draft(messages)
+    event = dict(id=uuid.uuid4().hex, stage="intake", started=time.time(), attempt=len(events)+1)
+    state.update(stage="intake", pending=event, issue_hash=graph.fingerprint(draft.data), outputs={})
+    with db:
+        db.execute("UPDATE receipts SET status='intake' WHERE id=?", (uid,))
+        db.execute("INSERT OR REPLACE INTO conversation VALUES(1,?)",
+                   (json.dumps(dict(scope=scope, state=state, events=events, messages=messages)),))
+    graph.finish_node(state, draft, agent, None, budget)
+    events.append(event)
+    summary = " ".join(state["outputs"].get("intake", "").split())
+    stage = state["stage"]
+    reply = "Intake stopped. Inspect the private ledger before retrying."
+    if stage == "budget_exhausted" or (stage in ("pm", "clarify") and (
+            state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001)):
+        stage, reply = "budget_exhausted", "Intake exhausted the request budget. No Issue created."
+    elif not _public(summary):
+        stage = "escalate"
+    elif stage == "clarify":
+        if len(events) >= 3:
+            stage, reply = "limit", "Intake stopped after three rounds. Send a new request with more detail."
+        else:
+            messages.append({"intake": summary})
+            reply = summary
+    elif stage == "rejected":
+        reply = summary
+    elif stage == "pm":
+        state["outputs"]["intake"] = summary
+        event["summary"] = summary
+    with db:
+        db.execute("INSERT INTO intake_spend VALUES(?,?,?)", (uid, stage, json.dumps(event)))
+        db.execute("UPDATE receipts SET status=? WHERE id=?", (stage, uid))
+        if stage == "clarify":
+            db.execute("UPDATE conversation SET data=? WHERE id=1",
+                       (json.dumps(dict(scope=scope, state=state, events=events, messages=messages)),))
+        else:
+            db.execute("DELETE FROM conversation")
+    if stage != "pm":
+        return reply
+    request = "\n\n".join(m["owner"] for m in messages if "owner" in m)
+    return request, state, events
 
 
 def _report(number, result):
@@ -213,13 +279,8 @@ def _report(number, result):
     stage = result.get("stage")
     if isinstance(stage, str) and stage in STAGES:
         lines.append(stage)
-    if stage == "clarify":
-        lines.append("What behavior should change and how should QA verify it? "
-                     "Clarify on this Issue and ask the operator to review. "
-                     "Another /task creates a new Issue.")
-    if stage == "rejected":
-        lines.append("Request declined. Review scope on this Issue before proceeding. "
-                     "Only use /task for a separate change. It creates a new Issue.")
+    if stage in ("clarify", "rejected"):
+        lines.append("Review this Issue with the operator. A new message starts a separate request.")
     pr = result.get("pr_url")
     if isinstance(pr, str) and re.fullmatch(re.escape(web) + r"/pull/[1-9]\d*", pr):
         lines.append(pr)
@@ -240,7 +301,7 @@ def _report(number, result):
     return "\n".join(lines)
 
 
-def _handle(db, token, owner, update, run_issue):
+def _handle(db, token, owner, update, run_issue, agent, budget, mode):
     uid = update["update_id"]
     if type(uid) is not int or uid < 0:
         raise PhoneError("Invalid update ID.")
@@ -250,19 +311,25 @@ def _handle(db, token, owner, update, run_issue):
     if not claim.rowcount:
         return
     try:
-        request = _request(update.get("message", {}), owner, token)
+        text = _request(update.get("message", {}), owner, token)
+        if text is None:
+            return
+        scope = [owner, token.split(":")[0], repository()]
+        request = _intake(db, uid, scope, text, agent, budget, mode)
     except PhoneError as exc:
         _send(token, owner, str(exc))
         return
-    if request is None:
+    if isinstance(request, str):
+        _send(token, owner, request)
         return
+    goal, state, events = request
     with db:
         db.execute("UPDATE receipts SET status='creating' WHERE id=?", (uid,))
     try:
-        number = _create_issue(*request, uid)
+        number, state["issue_hash"] = _create_issue(goal, state["outputs"]["intake"], uid)
         with db:
             db.execute("UPDATE receipts SET issue=?, status='running' WHERE id=?", (number, uid))
-        result = run_issue(number)
+        result = run_issue(number, (state, events))
         report = _report(number, result)
     except Exception:
         _send(token, owner, "Task interrupted. Check the private receipt ledger before retrying.")
@@ -290,14 +357,17 @@ def _previews(db, token, owner, recheck):
                 db.execute("UPDATE receipts SET status='reported' WHERE id=?", (uid,))
 
 
-def poll(run_issue, state_dir: Path, *, recheck=None):
-    """Long-poll a dedicated bot. run_issue(number) returns a report dict."""
+def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
+    """Long-poll a dedicated bot. run_issue(number, intake) returns a report dict."""
     _agent_login()
     token, owner = _credentials()
     check_origin(ROOT, repository())
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     with closing(sqlite3.connect(state_dir / "phone.sqlite3")) as db:
+        db.execute("PRAGMA secure_delete=ON")
         db.execute("CREATE TABLE IF NOT EXISTS receipts (id INTEGER PRIMARY KEY, issue INTEGER, status TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS conversation (id INTEGER PRIMARY KEY, data TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS intake_spend (id INTEGER PRIMARY KEY, status TEXT, event TEXT)")
         offset = 0
         while True:
             if recheck and os.environ.get("EB_DEV_URL"):
@@ -307,7 +377,7 @@ def poll(run_issue, state_dir: Path, *, recheck=None):
             if not isinstance(updates, list):
                 raise PhoneError("Invalid Telegram batch.")
             for update in updates:
-                _handle(db, token, owner, update, run_issue)
+                _handle(db, token, owner, update, run_issue, agent, budget, mode)
                 offset = update["update_id"] + 1
 
 

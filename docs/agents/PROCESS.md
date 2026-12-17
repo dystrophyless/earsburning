@@ -10,7 +10,13 @@ Run `python -B -m orchestrator proof` from this checkout. Compare the result wit
 
 ```mermaid
 flowchart TD
-    Issue[Labeled Issue] --> intake
+    Phone[Owner text or voice] --> review[Phone Intake]
+    review -->|reject or round limit| stop
+    review -->|clarify| question[Ask owner in Telegram]
+    question -->|reply within three total rounds| review
+    review -->|pass| create[Create labeled Issue with request and summary]
+    create --> pm
+    Issue[Existing labeled Issue] --> intake
     intake -->|pass| pm
     intake -->|reject or clarify| stop[Return to owner]
     pm -->|complete checklist| eng_review
@@ -28,7 +34,7 @@ flowchart TD
     qa -->|no retries| escalate
 ```
 
-- Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Each role receives the original Issue and prior outputs in a fresh bb thread or headless process.
+- Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Phone Intake receives the private conversation before an Issue exists. On approval, the runner imports its trace and remaining budget and starts at PM. Existing Issues start at Intake as usual. Each role runs in a fresh bb thread or headless process.
 - The architect splits the plan into at most 12 small tasks in a `json tasks` block. Each task lists the files it owns, its dependencies, the criteria it covers and the minimal tests. [tasks.py](../../orchestrator/tasks.py) rejects shared files, cycles, uncovered criteria, unsafe paths and tasks too large for one context window, and sends an invalid plan back to the architect.
 - The plan check also rejects protected verification paths, private paths, linked directories and existing tests. The size estimate covers what a Dev receives: its files, the spec and Issue, its card and a capped QA report.
 - Each Dev node is one wave: up to three tasks whose dependencies are done and whose files do not overlap run in parallel. Each task works in its own temporary worktree that holds the current candidate, in a fresh session that sees only the PM spec and its own task card. The runner charges and verifies every task before deciding, rejects a task that changed or deleted a file it does not own, and copies only each task's own changes into the candidate. Files ignored by Git, such as `__pycache__`, are discarded with the temporary worktree and never reach the candidate, so they are neither checked nor applied. QA runs once on the whole change. A failure reopens only the tasks behind the failed criteria. A failed command, or a report that does not map cleanly to criteria, adds one fix task over the plan's files, or reopens every planned task when that fix task would not fit one context.
@@ -69,7 +75,7 @@ python -m orchestrator phone --tokens N --usd USD
 python -m orchestrator alert SANITIZED_EXPORT --tokens N --usd USD
 ```
 
-Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture and QA. The timeout applies separately to each agent and verification command.
+Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per request, including all phone Intake rounds before Issue creation. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture and QA. The timeout applies separately to each agent and verification command.
 
 ## Recovery
 

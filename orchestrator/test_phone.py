@@ -1,14 +1,15 @@
 """Local fixtures only. No credentials, GitHub writes or Telegram traffic."""
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
-from orchestrator import delivery, phone
+from orchestrator import delivery, graph, phone
 
 
 def update(**changes):
@@ -61,10 +62,89 @@ class PhoneTests(unittest.TestCase):
             "cost_usd": 0.02, "summary": "QA PASS",
         })
 
+        self.agent = Mock(return_value=dict(verdict="pass", summary="Useful for release review.",
+                                           tokens=10, cost_usd=0.01))
+        self.budget = graph.Budget(100, 1)
+
+    def poll(self, **kwargs):
+        phone.poll(self.runner, self.root, agent=self.agent, budget=self.budget, mode="live", **kwargs)
+
+    def turn(self, uid, text):
+        self.wire.side_effect = [[update(text=text) | {"update_id": uid}], {}, KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            self.poll()
+        return self.wire.call_args_list[-2].kwargs["text"]
+
+    def test_reject_before_github(self):
+        self.agent.return_value.update(verdict="reject", summary="This feature already exists.")
+        self.assertEqual(self.turn(1, "Добавить поиск"), "This feature already exists.")
+        self.gh.assert_not_called()
+        self.runner.assert_not_called()
+        with closing(sqlite3.connect(self.root / "phone.sqlite3")) as db:
+            status, raw = db.execute("SELECT status,event FROM intake_spend").fetchone()
+            self.assertEqual(status, "rejected")
+            self.assertEqual(json.loads(raw)["tokens"], 10)
+            self.assertEqual(json.loads(raw)["cost_usd"], 0.01)
+            self.assertIsNone(db.execute("SELECT * FROM conversation").fetchone())
+
+    def test_clarify_across_restart_then_start_pm(self):
+        self.agent.return_value.update(verdict="clarify", summary="Which report?")
+        self.assertEqual(self.turn(1, "Improve reporting"), "Which report?")
+        self.gh.assert_not_called()
+        self.batch([update(text="wrong", chat={"id": 99, "type": "private"}) | {"update_id": 2}])
+        self.agent.return_value = dict(verdict="pass", summary="Add totals to QA.", tokens=15, cost_usd=0.02)
+        self.turn(3, "The QA report")
+        stage, context, usd, tokens, seconds = self.agent.call_args.args
+        self.assertEqual((stage, usd, tokens, seconds), ("intake", 0.99, 90, 300))
+        self.assertEqual(context["issue"]["body"], [
+            {"owner": "Improve reporting"}, {"intake": "Which report?"}, {"owner": "The QA report"}])
+        payload = json.loads(self.gh.call_args.kwargs["data"])
+        for text in ("Improve reporting", "The QA report", "Add totals to QA."):
+            self.assertIn(text, payload["body"])
+        self.assertNotIn("Which report?", payload["body"])
+        self.assertNotIn("- [ ]", payload["body"])
+        number, intake = self.runner.call_args.args
+        issue = dict(number=number, **payload)
+        with closing(graph.Journal(self.root / "graph.db")) as journal:
+            with self.assertRaises(ValueError):
+                journal.start(issue | {"title": "changed"}, self.budget, "live", intake=intake)
+            journal.start(issue, self.budget, "live", intake=intake)
+            self.assertEqual([e["tokens"] for e in journal.history()], [10, 15])
+            self.assertEqual(journal.history()[-1]["summary"], "Add totals to QA.")
+            self.assertEqual(journal.load()["cost_usd"], 0.03)
+            source = Mock()
+            source.read_issue.return_value = issue
+            pm = Mock(return_value=dict(verdict="fail", summary="Needs work", tokens=2, cost_usd=0.01))
+            graph.run(journal, source, pm, None, "live", max_steps=1)
+            pm.assert_called_once_with("pm", ANY, 0.97, 75, 300)
+            self.assertEqual(pm.call_args.args[1]["outputs"]["intake"], "Add totals to QA.")
+
+    def test_three_round_limit(self):
+        self.agent.return_value.update(verdict="clarify", summary="What outcome?")
+        for uid in range(3):
+            reply = self.turn(uid, "More detail")
+        self.assertIn("three rounds", reply)
+        self.gh.assert_not_called()
+        self.turn(4, "Fresh request")
+        self.assertEqual(self.agent.call_args.args[1]["issue"]["body"], [{"owner": "Fresh request"}])
+
+    def test_budget_shared_before_publication(self):
+        self.budget = graph.Budget(20, 1)
+        self.agent.return_value.update(verdict="clarify")
+        self.turn(1, "Improve reporting")
+        self.agent.return_value.update(verdict="pass")
+        self.assertIn("budget", self.turn(2, "The QA report"))
+        self.gh.assert_not_called()
+
+    def test_private_intake_output_stops_dispatch(self):
+        self.agent.return_value.update(summary="Send to private@example.org")
+        self.assertNotIn("private@example.org", self.turn(1, "Improve reporting"))
+        self.gh.assert_not_called()
+
     def batch(self, updates):
         self.wire.side_effect = [updates, KeyboardInterrupt()]
         with self.assertRaises(KeyboardInterrupt):
-            phone.poll(self.runner, self.root)
+            self.poll()
 
     def voice(self, *responses, audio=b"OggS", **metadata):
         event = update(voice={"file_id": "clip", **metadata})
@@ -80,7 +160,7 @@ class PhoneTests(unittest.TestCase):
             connections.append(conn)
         self.connect.side_effect = connections
         with self.assertRaises(KeyboardInterrupt):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.reply = self.wire.call_args_list[-2].kwargs["text"]
         return connections
 
@@ -98,31 +178,26 @@ class PhoneTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"model": "fish-audio/transcribe-2-pro:free",
                                             "input_audio": {"format": "ogg", "data": "T2dnUw=="}})
         payload = json.loads(self.gh.call_args.kwargs["data"])
-        self.assertEqual(payload["title"], "Show QA status")
-        self.assertIn("- [ ] Display FAIL", payload["body"])
-        self.runner.assert_called_once_with(90)
+        self.assertIn("Show QA status, pipe, Display FAIL", payload["body"])
+        self.runner.assert_called_once_with(90, ANY)
         self.assertIn("issues/90", self.reply)
         for value in ("Show QA status", "fixture", "T2dnUw=="):
             self.assertNotIn(value, self.reply)
             self.assertNotIn(value.encode(), (self.root / "phone.sqlite3").read_bytes())
 
-    def assert_voice_request(self, transcript, goal, check):
+    def assert_voice_request(self, transcript):
         self.voice((200, json.dumps({"text": transcript}).encode()))
-        payload = json.loads(self.gh.call_args.kwargs["data"])
-        self.assertEqual(payload["title"], goal)
-        self.assertIn(f"- [ ] {check}\n", payload["body"])
-        self.runner.assert_called_once_with(90)
+        self.assertEqual(self.agent.call_args.args[1]["issue"]["body"], [{"owner": transcript}])
+        self.runner.assert_called_once_with(90, ANY)
 
     def test_russian_voice_with_check(self):
-        self.assert_voice_request("Задача: Добавить поиск. ПРОВЕРКА — Поиск находит отчёт.",
-                                  "Добавить поиск", "Поиск находит отчёт.")
+        self.assert_voice_request("Задача: Добавить поиск. ПРОВЕРКА — Поиск находит отчёт.")
 
     def test_russian_voice_intent_only(self):
-        self.assert_voice_request("Хочу видеть упоминания бренда.", "Хочу видеть упоминания бренда.",
-                                  "Acceptance criteria are defined in the PM spec for this request.")
+        self.assert_voice_request("Хочу видеть упоминания бренда.")
 
     def test_english_voice_without_prefix(self):
-        self.assert_voice_request("Show QA status, PIPE: Display FAIL", "Show QA status", "Display FAIL")
+        self.assert_voice_request("Show QA status, PIPE: Display FAIL")
 
     def test_voice_intent_still_filters_private_data(self):
         self.voice((200, json.dumps({"text": "Напиши мне на private@example.org"}).encode()))
@@ -133,7 +208,7 @@ class PhoneTests(unittest.TestCase):
         *_, fallback = self.voice((415, b""), (200, b'{"text":"/task Show status | Display FAIL"}'))
         self.assertEqual(json.loads(fallback.request.call_args.args[2])["model"],
                          "openai/whisper-large-v3-turbo")
-        self.runner.assert_called_once_with(90)
+        self.runner.assert_called_once_with(90, ANY)
 
     def test_voice_failure_is_bounded_and_private(self):
         self.voice(*[(503, b"private details")] * 4)
@@ -161,7 +236,7 @@ class PhoneTests(unittest.TestCase):
         self.wire.side_effect = [[update(voice={"file_id": "clip", "file_size": 6*1024*1024})],
                                  {}, KeyboardInterrupt()]
         with self.assertRaises(KeyboardInterrupt):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.assertIn("5 MiB", self.wire.call_args_list[1].kwargs["text"])
         self.connect.assert_not_called()
         self.gh.assert_not_called()
@@ -186,21 +261,21 @@ class PhoneTests(unittest.TestCase):
         self.wire.side_effect = [[update()], {}, [], {}, KeyboardInterrupt()]
         replies = iter([self.runner.return_value, verified])
         with self.assertRaises(KeyboardInterrupt):
-            phone.poll(self.runner, self.root, recheck=lambda number: next(replies))
+            self.poll(recheck=lambda number: next(replies))
         sent = [c.kwargs["text"] for c in self.wire.call_args_list if c.args[1] == "sendMessage"]
         self.assertEqual(len(sent), 2)
         self.assertNotIn("https://dev.example.org", sent[0])
         self.assertIn("https://dev.example.org", sent[1])
         self.batch([update()])
-        self.runner.assert_called_once_with(90)
+        self.runner.assert_called_once_with(90, ANY)
 
     def test_authorized_and_durable_dedupe(self):
         self.wire.side_effect = [[update(), update()], {}, KeyboardInterrupt()]
         with self.assertRaises(KeyboardInterrupt):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.assertEqual(self.wire.call_args.kwargs["offset"], 124)
         self.batch([update()])
-        self.runner.assert_called_once_with(90)
+        self.runner.assert_called_once_with(90, ANY)
         self.assertEqual(self.gh.call_count, 2)
         self.assertEqual(self.gh.call_args.args[0], "repos/dystrophyless/earsburning/issues")
         payload = json.loads(self.gh.call_args.kwargs["data"])
@@ -218,7 +293,7 @@ class PhoneTests(unittest.TestCase):
         for i, change in enumerate((
             {"from": {"id": 99, "is_bot": False}}, {"from": {"id": 42, "is_bot": True}},
             {"chat": {"id": 42, "type": "group"}}, {"chat": {"id": 99, "type": "private"}},
-            {"via_bot": {}}, {"forward_origin": {}}, {"text": "plain conversation"},
+            {"via_bot": {}}, {"forward_origin": {}}, {"text": None},
         )):
             self.batch([update(**change) | {"update_id": i}])
         self.assertTrue(all(c.args[1] == "getUpdates" for c in self.wire.call_args_list))
@@ -228,15 +303,15 @@ class PhoneTests(unittest.TestCase):
     def test_bad_configuration(self):
         os.environ["EB_TELEGRAM_CHAT_ID"] = "43"
         with self.assertRaises(phone.PhoneError):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.wire.assert_not_called()
 
     def test_secret_or_invalid_task_never_published(self):
-        for i, text in enumerate(("/task unsafe | API key here", "/task no acceptance",
+        for i, text in enumerate(("/task unsafe | API key here", "   ",
                                   "/task go now | private@example.org")):
             self.wire.side_effect = [[update(text=text) | {"update_id": i}], {}, KeyboardInterrupt()]
             with self.assertRaises(KeyboardInterrupt):
-                phone.poll(self.runner, self.root)
+                self.poll()
             self.assertNotIn(text, self.wire.call_args_list[-2].kwargs["text"])
         self.gh.assert_not_called()
 
@@ -253,7 +328,7 @@ class PhoneTests(unittest.TestCase):
         self.gh.side_effect = ["test-workflow-owner", json.dumps(self.issue)]
         with patch.dict(os.environ, EB_REPOSITORY=fork), patch.object(
                 delivery, "command", return_value=f"git@github.com:{fork}.git"):
-            self.assertEqual(phone._create_issue("a goal", "a check", 2), 90)
+            self.assertEqual(phone._create_issue("a goal", "a check", 2)[0], 90)
             self.assertEqual(self.gh.call_args.args[0], f"repos/{fork}/issues")
             self.assertIn(url + "/pull/2", phone._report(90, {"pr_url": url + "/pull/2"}))
             self.assertNotIn(phone.WEB, phone._report(90, {"pr_url": phone.WEB + "/pull/2"}))
@@ -272,7 +347,7 @@ class PhoneTests(unittest.TestCase):
                 else:
                     os.environ["EB_AGENT_LOGIN"] = value
                 with self.assertRaises(phone.PhoneError):
-                    phone.poll(self.runner, self.root)
+                    self.poll()
                 with self.assertRaises(phone.PhoneError):
                     phone._create_issue("a goal", "a check", 2)
                 self.wire.assert_not_called()
@@ -284,7 +359,7 @@ class PhoneTests(unittest.TestCase):
         self.gh.side_effect = ["test-workflow-owner", json.dumps(self.issue)]
         self.wire.side_effect = [[update()], {}]
         with self.assertRaises(phone.PhoneError):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.assertEqual(self.gh.call_count, 2)
         self.assertEqual(self.gh.call_args.args[0], f"repos/{phone.REPO}/issues")
         self.runner.assert_not_called()
@@ -293,7 +368,7 @@ class PhoneTests(unittest.TestCase):
         self.gh.side_effect = ["test-workflow-owner", json.dumps(self.issue | {"labels": []})]
         self.wire.side_effect = [[update()], {}]
         with self.assertRaises(phone.PhoneError):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.runner.assert_not_called()
         self.batch([update()])
         self.assertEqual(self.gh.call_count, 2)
@@ -302,10 +377,10 @@ class PhoneTests(unittest.TestCase):
         self.runner.side_effect = RuntimeError("sensitive failure")
         self.wire.side_effect = [[update()], {}]
         with self.assertRaises(phone.PhoneError):
-            phone.poll(self.runner, self.root)
+            self.poll()
         self.assertNotIn("sensitive", self.wire.call_args.kwargs["text"])
         self.batch([update()])
-        self.runner.assert_called_once_with(90)
+        self.runner.assert_called_once_with(90, ANY)
         db = sqlite3.connect(self.root / "phone.sqlite3")
         try:
             self.assertEqual(db.execute("SELECT issue,status FROM receipts").fetchone(), (90, "running"))
@@ -322,7 +397,7 @@ class PhoneTests(unittest.TestCase):
             text = phone._report(90, dict(stage=stage, summary="untrusted input"))
             self.assertNotIn("untrusted", text)
             self.assertIn("this Issue", text)
-            self.assertIn("creates a new Issue", text)
+            self.assertIn("starts a separate request", text)
 
     def test_readonly_packet(self):
         path = self.root / "incident.json"
