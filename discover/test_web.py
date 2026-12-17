@@ -65,7 +65,7 @@ class AppServingTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", csp)
 
     def test_every_client_route_returns_the_app_page(self):
-        self.assertEqual(ROUTES, {"/", "/login", "/signup", "/verify", "/feed", "/product", "/settings"})
+        self.assertEqual(ROUTES, {"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"})
         for path in sorted(ROUTES) + ["/feed?view=done", "/settings#theme"]:
             status, headers, body = self.get(path)
             self.assertEqual((status, body), (200, INDEX), path)
