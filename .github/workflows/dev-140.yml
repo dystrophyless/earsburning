@@ -45,4 +45,11 @@ jobs:
           umask 077
           trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
           curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          python - <<'PY'
+          import base64, json, os, pathlib
+          payload = pathlib.Path(os.environ["AWS_WEB_IDENTITY_TOKEN_FILE"]).read_text().split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "==="))
+          if claims["sub"] != "repo:dystrophyless@211993896/earsburning@1495246269:ref:refs/heads/issue-140/dev-oidc" or claims["sha"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("Unexpected OIDC repository, ref or commit")
+          PY
           python -B -m infra.dev.batch140
