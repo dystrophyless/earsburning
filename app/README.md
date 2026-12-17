@@ -36,7 +36,7 @@ cd app && npm run dev
 | --- | --- |
 | `/login`, `/signup` | Sign in and create an account |
 | `/verify` | The 6-digit code from the sign-up email, with a resend |
-| `/feed` | Posts from `/api/discover` in the design-system feed. Skip, Mark as replied and Move to Inbox save a decision through `/api/discover/decisions` |
+| `/feed` | Posts from `/api/discover` in the design-system feed, sorted by relevance or age, with feed preferences for the minimum match and the product's sources. Skip, Replied and Move to Inbox save a decision through `/api/discover/decisions` |
 | `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts arrive with #143 |
 | `/settings` | Account email, password change, light, dark or system theme, sign out |
 
@@ -72,6 +72,6 @@ npm run e2e        # needs the build and Playwright for Python
 
 `npm run e2e` starts the Discover server on a temporary database with a fake
 mailer and a fixed source, then drives Chrome through sign up, the emailed
-code, product setup and the feed. It copies a reply and opens the post, checks
+code, product setup, the feed and its preferences. It copies a reply and opens the post, checks
 that Skip and Replied survive a reload, then switches the theme, changes the
 password, signs out and signs in with the new password.

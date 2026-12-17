@@ -35,11 +35,7 @@ export function toConversation(item: FeedItem, feed: Feed, now = Date.now()): Co
     title: item.title,
     platform: item.platform,
     community: item.community,
-    // Sources do not keep authors or reactions; activity and reason are not shown by the post.
-    author: "",
-    activity: "active",
-    activityFact: "",
-    reason: { kind: "new", text: "" },
+    // Sources keep no author and no reactions or replies.
     metrics: { minutes: minutesSince(item.posted, now) },
     url: item.url,
     // Unset until the fit check (#145) runs: the badge reads "Not checked yet".
