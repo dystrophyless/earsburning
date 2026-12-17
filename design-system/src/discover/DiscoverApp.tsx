@@ -312,6 +312,6 @@ function FeedEmpty({ state, view, productName, lastChecked, onAction }: { state:
   if (view === "new" && state === "no-matches")
     return <EmptyState title="No suitable posts found in the sources checked." icon="search" actions={<Button onClick={outside("Product facts")}>Review product facts</Button>}>Example check of Reddit and Hacker News (Ask HN) at {lastChecked}.</EmptyState>;
   if (view === "new")
-    return <EmptyState title="You're caught up." mascot>No new posts for {productName}. Last checked {lastChecked}.</EmptyState>;
+    return <EmptyState title="You're caught up." icon="check">No new posts for {productName}. Last checked {lastChecked}.</EmptyState>;
   return <EmptyState title="Nothing done yet." icon="clock">Posts you reply to or skip appear here.</EmptyState>;
 }

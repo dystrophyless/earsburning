@@ -263,8 +263,8 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
 - **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
-- **App:** from 900 px a 232 px sidebar (`--sidebar`: logo, the account's product, Feed / Product / Settings, the account email at the foot) on `page` beside the page on `subtle`. Below 900 px a 56 px top bar (logo, product) and a bottom navigation bar with the same three destinations, icon over label, 56 px high above the safe area; the bar hides while the reply sheet is open. Pages are centred, 960 px at most (720 px for Product and Settings), with one h1. The feed has no detail panel: a post is read, judged and answered in place.
-- **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no mascot.
+- **App:** from 900 px a 232 px sidebar (`--sidebar`) on `page` beside the page on `subtle`. Top to bottom: the logo; a product switcher card (a 28 px initial tile, the product name and an up-down chevron) whose menu lists the products with a check on the current one, Add product and Product settings; Feed / Product / Settings, each with a 20 px line icon; and at the foot, above a divider, the profile (a round initial avatar, the name, a plan or email line and a ⋮ menu with Settings and Sign out). Below 900 px a 56 px top bar (logo, product switcher, profile avatar with the same menu) and a bottom navigation bar with the same three destinations, icon over label, 56 px high above the safe area; the bar hides while the reply sheet is open. Pages are centred, 960 px at most (720 px for Product and Settings), with one h1. The feed has no detail panel: a post is read, judged and answered in place.
+- **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no illustration.
 - **Breakpoints:** the feed is the same at every width. Below 600 px posts lose some padding and their actions take a row of their own. Multi-column card grids become one column below 900 px.
 - **Effective targets:** every interactive element has a 44 × 44 px target. Controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
 - **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
@@ -388,11 +388,7 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 - The minimum lockup height on screen is 20 px; below that, use the mark only.
 - Running text, headings, titles and the logo always write the name in lowercase, "earsburning", even at the start of a sentence.
 
-**Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
-- **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero, the follow-up example and the research section.
-- **Never use it:** in the header, reply editor, pricing, checkout, or working app screens and dialogs.
-- It never speaks sales copy. It has no speech bubbles with claims.
-- Use up to 252 px for follow-up and 400 px for the research illustration. The landing hero uses a 520 px composition on desktop and 280 px on mobile. Do not recolour it, except a one-colour silhouette for print.
+**No mascot.** The owner dropped the flame-detective mascot. Empty states, 404 and error pages use a muted 24 px line icon, a heading and one sentence; the brand appears only through the logo and the burn red.
 
 ## Do's and Don'ts
 
@@ -408,7 +404,7 @@ Don't:
 - Don't use pill-shaped buttons, gloss, gradients or glow.
 - Don't add a second typeface to the UI, and don't use bold for UI headings.
 - Don't borrow the category's language or look: "AI finds buyers", "never miss", "leads", relevance scores as big numbers, or flame emoji in the UI.
-- Don't show the mascot near a decision the user makes (posting, consent, settings).
+- Don't use a mascot or decorative illustrations.
 
 ## Motion
 
@@ -458,3 +454,5 @@ Don't:
 | 2026-12-18 | The app has a sidebar (Feed / Product / Settings) from 900 px and a bottom navigation bar below it; signed-out screens are one centred card | The owner decided to build the real application with sign-in, email-code sign-up and these three pages; this replaces the earlier "no sidebar" proposal for the app frame, not for the feed |
 | 2026-12-18 | "N% match" is the share of requirements the product facts confirm; any misfit caps the badge at Weak; the tooltip gives the main reason; unchecked posts say "Not checked yet" | Owner decision: the model extracts requirements, code compares them with saved facts, so the number is never invented |
 | 2026-12-18 | Reply stays a simple comment field with an AI draft: Cancel, Draft with AI, Copy & open post, then Replied | Owner decision: earsburning never posts; the founder pastes the reply on the platform |
+| 2026-12-18 | No mascot: empty states use a line icon | The owner dropped the mascot; it supersedes the 2026-12-16 mascot row |
+| 2026-12-18 | The sidebar follows the project-tool pattern: logo, product switcher, icon navigation, profile with a menu at the foot | The owner asked for a profile, product switching and the logo in the sidebar, with Bazzly's sidebar as the reference |

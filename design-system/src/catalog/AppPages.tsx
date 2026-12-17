@@ -3,6 +3,7 @@ import { Button, CodeField, Icon, PasswordField, TextField, ThemeSwitch } from "
 import { ChangePasswordForm, SettingsSection } from "../app/SettingsPage";
 import { FactsUnavailable } from "../app/ProductForm";
 import { PreviewScope } from "../app/scope";
+import { AppShell } from "../app/AppShell";
 import { demoScreens, demoStates, type DemoScreen, type DemoState } from "../app/AppDemo";
 import type { ThemeChoice } from "../theme";
 
@@ -57,8 +58,14 @@ export function AppAccountParts({ theme, onTheme, Specimen }: { theme: ThemeChoi
       <Specimen title="Facts not available" use="FactsUnavailable, passed to ProductForm as factsSlot while facts cannot be saved. The form then neither shows nor sends facts.">
         <div className="specimen-stack"><FactsUnavailable /></div>
       </Specimen>
-      <Specimen title="Navigation" use="AppShell: a 232 px sidebar from 900 px, a top bar and a bottom bar with the same three destinations below it. See App screens for both sizes.">
-        <ul className="specimen-items t-body">{(["feed", "product", "settings"] as const).map((n) => <li key={n} className="link-inline-icon"><Icon name={n} />{n[0].toUpperCase() + n.slice(1)}</li>)}</ul>
+      <Specimen title="Navigation" use="AppShell, as in tools that manage several projects: the logo, a product switcher card, Feed / Product / Settings with icons, and the profile with its menu at the foot. Below 900 px the logo, switcher and profile move to the top bar and the three destinations to a bottom bar. See App screens for both sizes.">
+        <div className="shell-specimen">
+          <AppShell current="feed" account={{ name: "Alex Founder", email: "founder@example.com", plan: "Trial · 7 days left" }}
+            products={[{ id: "a", name: "Your scheduling app" }, { id: "b", name: "Your support inbox" }]} feedCount={4}
+            onAddProduct={() => {}} onSignOut={() => {}} hrefs={{ feed: "#/app-parts", product: "#/app-parts", settings: "#/app-parts" }}>
+            <div className="page"><p className="t-body">Page content</p></div>
+          </AppShell>
+        </div>
       </Specimen>
     </PreviewScope>
   );

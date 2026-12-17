@@ -48,7 +48,7 @@ Never:
 - mark real posts as illustrative: set `illustrative` only on sample data;
 - promise or imply publishing from earsburning while no posting connection is approved;
 - add a second panel that repeats the post: read, judge and answer in place;
-- put the mascot near a decision (posting, consent, settings) or on working screens other than empty states;
+- use the mascot or any other illustration: the owner dropped it; empty states use a muted line icon;
 - suggest, copy or replace text without an explicit press; Enter never sends anything;
 - hide why an action is unavailable: keep it focusable and show the reason;
 - animate anything that is not feedback to the user's own action or loading.

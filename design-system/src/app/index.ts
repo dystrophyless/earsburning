@@ -1,4 +1,5 @@
-export { AppShell, PageHeader, defaultHrefs, type AppSection, type AppShellProps } from "./AppShell";
+export { AppShell, PageHeader, defaultHrefs, type AppSection, type AppShellProps, type ShellAccount, type ShellProduct } from "./AppShell";
+export { MenuButton, type MenuItem } from "./Menu";
 export { AuthLayout, SignInForm, SignUpForm, EmailCodeForm, type FormFailure, type SignInValues, type SignUpValues } from "./Auth";
 export { SettingsPage, SettingsSection, ChangePasswordForm, toFailure, type SettingsPageProps, type PasswordChange } from "./SettingsPage";
 export { ProductForm, FactsUnavailable, type ProductFormProps } from "./ProductForm";
