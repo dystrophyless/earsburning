@@ -267,3 +267,14 @@
   .fact-fields { grid-template-columns: minmax(0, 1fr); }
   .fact-fields .fact-source { grid-column: auto; }
 }
+
+/* Sticky bars must never cover the focused control (top bar, bottom tabs, Save bar). */
+.shell :is(input, textarea, select, button, a, [tabindex]) { scroll-margin-block: 88px 120px; }
+.shell-nav { gap: 6px; }
+@media (max-width: 680px) { .input { min-height: var(--target-min); } }
+.form-error-anchor:focus { outline: none; }
+.form-status-error { color: var(--error); font-weight: 500; }
+.link-button {
+  border: 0; padding: 0; background: none; font: inherit; color: var(--ink);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}

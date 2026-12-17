@@ -37,6 +37,7 @@ test("all confirmed is a strong match with a plain reason", () => {
   assert.equal(f.score, 100);
   assert.equal(f.band, "strong");
   assert.match(f.reason, /All 2 requirements/);
+  assert.equal(fitHint(f), "Strong match. Your product facts confirm all 2 requirements.");
 });
 
 test("band boundaries: 50 moderate, 70 good, 81 strong", () => {

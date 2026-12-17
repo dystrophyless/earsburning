@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Notice, PasswordField, ThemeSwitch } from "../ui";
 import type { ThemeChoice } from "../theme";
 import type { FormFailure } from "./Auth";
-import { FormError, useFocusFirstError } from "./form";
+import { FormError, toFailure, useFocusFirstError } from "./form";
 import { PageHeader } from "./AppShell";
 import { PASSWORD_MIN, validatePasswordChange, type Errors, type PasswordChangeField } from "./validate";
 
@@ -64,8 +64,8 @@ export function ChangePasswordForm({ onSubmit, minPasswordLength = PASSWORD_MIN 
     <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
       {state.kind === "failed" && <FormError title={state.failure.title}>{state.failure.text}</FormError>}
       {state.kind === "done" && <Notice tone="success" role="status">Password changed.</Notice>}
-      <PasswordField ref={field("current")} label="Current password" autoComplete="current-password" value={current} error={errors.current} onChange={edit("current", setCurrent)} />
-      <PasswordField ref={field("next")} label="New password" autoComplete="new-password" hint={`At least ${minPasswordLength} characters.`} value={next} error={errors.next} onChange={edit("next", setNext)} />
+      <PasswordField ref={field("current")} label="Current password" autoComplete="current-password" value={current} error={errors.current} readOnly={pending} onChange={edit("current", setCurrent)} />
+      <PasswordField ref={field("next")} label="New password" autoComplete="new-password" hint={`At least ${minPasswordLength} characters.`} value={next} error={errors.next} readOnly={pending} onChange={edit("next", setNext)} />
       <div className="form-actions">
         <Button type="submit" variant="primary" loading={pending}>{pending ? "Changing…" : "Change password"}</Button>
       </div>
@@ -115,10 +115,4 @@ export function SettingsPage({ email, theme, onThemeChange, onChangePassword, on
       </SettingsSection>
     </div>
   );
-}
-
-/** Turns a thrown value into a headline and a hint. Throw a FormFailure for full control. */
-export function toFailure(err: unknown, fallback: string): FormFailure {
-  if (err && typeof err === "object" && "title" in err && typeof (err as FormFailure).title === "string") return err as FormFailure;
-  return { title: fallback, text: err instanceof Error && err.message ? err.message : "Check your connection and try again." };
 }

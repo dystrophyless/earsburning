@@ -315,3 +315,8 @@
   color: var(--on-primary); background: var(--primary); box-shadow: var(--shadow-pop);
   font-size: var(--type-meta-size); line-height: var(--type-meta-line); font-weight: 400; white-space: normal;
 }
+/* The match badge is small; give touch a full-height hit area without moving layout. */
+.hint.match { position: relative; }
+@media (pointer: coarse), (max-width: 680px) {
+  .hint.match::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+}

@@ -107,6 +107,21 @@ export function validateProduct(p: ProductDraft): Record<string, string> {
   return out;
 }
 
+/**
+ * What `onSave` receives. `facts` is absent when the form does not edit
+ * facts (`factsSlot`), so a caller never mistakes "not sent" for "delete all".
+ */
+export interface ProductSave {
+  name: string;
+  phrases: string[];
+  facts?: ProductFact[];
+}
+
+export function productPayload(p: ProductDraft, withFacts: boolean): ProductSave {
+  const clean = normalizeProduct(p);
+  return withFacts ? clean : { name: clean.name, phrases: clean.phrases };
+}
+
 /** The saved shape: trimmed, without empty rows. */
 export function normalizeProduct(p: ProductDraft): ProductDraft {
   return {

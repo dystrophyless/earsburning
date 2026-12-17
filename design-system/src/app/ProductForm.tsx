@@ -1,11 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton, Notice, TextField, useFeedback } from "../ui";
 import type { FormFailure } from "./Auth";
-import { FormError } from "./form";
-import { toFailure } from "./SettingsPage";
+import { FormError, toFailure } from "./form";
 import {
-  factKinds, MAX_PHRASES, normalizeProduct, PHRASE_MAX, PRODUCT_NAME_MAX, validateProduct,
-  type FactKind, type ProductDraft, type ProductFact,
+  factKinds, MAX_PHRASES, normalizeProduct, PHRASE_MAX, PRODUCT_NAME_MAX, productPayload, validateProduct,
+  type FactKind, type ProductDraft, type ProductFact, type ProductSave,
 } from "./validate";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -15,8 +14,10 @@ const blank: ProductDraft = { name: "", phrases: [""], facts: [] };
 
 export interface ProductFormProps {
   initial?: ProductDraft;
-  /** Save the trimmed product. Resolve on success; throw (ideally a FormFailure) on failure. */
-  onSave: (product: ProductDraft) => Promise<void>;
+  /** Save the trimmed product. Resolve on success; throw (ideally a FormFailure) on failure. Without facts editing, `facts` is absent. */
+  onSave: (product: ProductSave) => Promise<void>;
+  /** Called when the form gains or loses unsaved changes, e.g. to warn before switching products. */
+  onDirtyChange?: (dirty: boolean) => void;
   maxPhrases?: number;
   /**
    * Replaces the facts section, e.g. a notice while facts cannot be saved
@@ -32,14 +33,18 @@ export interface ProductFormProps {
  * product facts with a source each. The fit check compares buyers'
  * requirements with these facts; a capability without a fact stays unknown.
  */
-export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES, factsSlot, savedAt: savedInitially }: ProductFormProps) {
+export function ProductForm({ initial = blank, onSave, onDirtyChange, maxPhrases = MAX_PHRASES, factsSlot, savedAt: savedInitially }: ProductFormProps) {
   const { announce } = useFeedback();
   const [draft, setDraft] = useState<ProductDraft>(() => ({ ...initial, phrases: initial.phrases.length ? initial.phrases : [""] }));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [state, setState] = useState<{ kind: "idle" | "pending" } | { kind: "saved"; at: string } | { kind: "failed"; failure: FormFailure }>(
     savedInitially ? { kind: "saved", at: savedInitially } : { kind: "idle" },
   );
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
+  const setDirty = (d: boolean) => { setDirtyState(d); onDirtyChange?.(d); };
+  const latest = useRef(draft);
+  latest.current = draft;
+  const errorBox = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const focusNext = useRef<string | null>(null);
   const uid = useId();
@@ -48,9 +53,15 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
 
   useEffect(() => {
     if (!focusNext.current) return;
-    form.current?.querySelector<HTMLElement>(`[data-key="${focusNext.current}"]`)?.focus();
+    focusField(focusNext.current);
     focusNext.current = null;
   });
+  /** Focus a field and make sure it is not hidden under the sticky bars. */
+  const focusField = (key: string) => {
+    const el = form.current?.querySelector<HTMLElement>(`[data-key="${key}"]`);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "center" });
+  };
 
   const update = (next: ProductDraft) => {
     setDraft(next);
@@ -66,7 +77,10 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
     update({ ...draft, phrases: draft.phrases.map((p, j) => (j === i ? value : p)) });
     clearError(`phrase-${i}`);
   };
+  const firstEmpty = draft.phrases.findIndex((p) => !p.trim());
   const addPhrase = () => {
+    // An empty row is waiting: use it instead of adding another.
+    if (firstEmpty >= 0) { focusField(`phrase-${firstEmpty}`); return; }
     if (draft.phrases.length >= maxPhrases) return;
     focusNext.current = `phrase-${draft.phrases.length}`;
     update({ ...draft, phrases: [...draft.phrases, ""] });
@@ -104,18 +118,26 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
     if (keys.length) {
       const order = ["name", ...draft.phrases.map((_, i) => `phrase-${i}`), "phrases", ...draft.facts.flatMap((f) => [`fact-${f.id}-text`, `fact-${f.id}-source`])];
       const first = order.find((k) => found[k]) ?? keys[0];
-      form.current?.querySelector<HTMLElement>(`[data-key="${first === "phrases" ? "phrase-0" : first}"]`)?.focus();
+      focusField(first === "phrases" ? "phrase-0" : first);
       announce(`${keys.length} ${keys.length === 1 ? "field needs" : "fields need"} attention.`);
       return;
     }
-    const clean = normalizeProduct(subject);
+    const payload = productPayload(draft, withFacts);
+    const sent = JSON.stringify(normalizeProduct(draft));
     setState({ kind: "pending" });
     try {
-      await onSave(clean);
+      await onSave(payload);
       const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       setState({ kind: "saved", at });
-      setDirty(false);
-      announce("Product saved.");
+      // Edits made while saving stay unsaved; only the version that was sent is confirmed.
+      if (JSON.stringify(normalizeProduct(latest.current)) === sent) {
+        const clean = normalizeProduct(latest.current);
+        setDraft({ ...clean, phrases: clean.phrases.length ? clean.phrases : [""] });
+        setDirty(false);
+        announce("Product saved.");
+      } else {
+        announce(`Saved the version from ${at}. Newer changes are not saved yet.`);
+      }
     } catch (err) {
       setState({ kind: "failed", failure: toFailure(err, "Couldn't save the product.") });
     }
@@ -124,11 +146,11 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
   const phraseCount = draft.phrases.filter((p) => p.trim()).length;
   return (
     <form ref={form} className="form product-form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
-      {state.kind === "failed" && <FormError title={state.failure.title}>{state.failure.text ?? "Your changes are still here."}</FormError>}
+      {state.kind === "failed" && <div ref={errorBox} tabIndex={-1} className="form-error-anchor"><FormError title={state.failure.title}>{state.failure.text ?? "Your changes are still here."}</FormError></div>}
 
       <section className="tray settings-section" aria-labelledby={`${uid}-about`}>
         <div className="tray-head settings-section-head">
-          <h2 className="t-title" id={`${uid}-about`}>Product</h2>
+          <h2 className="t-title" id={`${uid}-about`}>Product details</h2>
         </div>
         <div className="card settings-card">
           <TextField label="Name" data-key="name" maxLength={PRODUCT_NAME_MAX + 20} autoComplete="off"
@@ -157,10 +179,10 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
             ))}
           </ol>
           <div className="list-foot">
-            <Button size="sm" icon="add" data-key="add-phrase" unavailable={draft.phrases.length >= maxPhrases}
+            <Button size="sm" icon="add" data-key="add-phrase" unavailable={draft.phrases.length >= maxPhrases && firstEmpty < 0}
               aria-describedby={`${uid}-phrase-count`} onClick={addPhrase}>Add phrase</Button>
             <span className="t-meta tnum" id={`${uid}-phrase-count`}>
-              {phraseCount} of {maxPhrases}{draft.phrases.length >= maxPhrases ? " · remove one to add another" : ""}
+              {phraseCount} of {maxPhrases}{phraseCount >= maxPhrases ? " · remove one to add another" : ""}
             </span>
           </div>
         </div>
@@ -214,8 +236,13 @@ export function ProductForm({ initial = blank, onSave, maxPhrases = MAX_PHRASES,
       ) : factsSlot}
 
       <div className="form-actions form-actions-sticky">
-        <span className="t-meta" role="status">
-          {state.kind === "saved" && !dirty ? `Saved ${state.at}` : dirty ? "Unsaved changes" : ""}
+        <span className="t-meta form-status" role="status">
+          {state.kind === "failed" ? (
+            <>
+              <span className="form-status-error">Couldn't save. Try again.</span>{" "}
+              <button type="button" className="link-button hit" onClick={() => { errorBox.current?.focus({ preventScroll: true }); errorBox.current?.scrollIntoView({ block: "center" }); }}>See details</button>
+            </>
+          ) : state.kind === "saved" && !dirty ? `Saved ${state.at}` : dirty ? "Unsaved changes" : ""}
         </span>
         <Button type="submit" variant="primary" loading={pending}>{pending ? "Saving…" : "Save product"}</Button>
       </div>

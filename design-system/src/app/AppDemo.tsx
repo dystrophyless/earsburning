@@ -5,20 +5,22 @@
  * Every server call is simulated. Nothing leaves the browser.
  */
 import { useEffect, useState } from "react";
-import { EmptyState, FeedbackProvider } from "../ui";
+import { Button, FeedbackProvider, Notice } from "../ui";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme";
 import { AppShell, PageHeader, type AppSection } from "./AppShell";
 import { EmailCodeForm, SignInForm, SignUpForm } from "./Auth";
 import { LinkProvider } from "./link";
 import { FactsUnavailable, ProductForm } from "./ProductForm";
 import { SettingsPage } from "./SettingsPage";
-import type { ProductDraft } from "./validate";
+import type { ProductDraft, ProductSave } from "./validate";
+import { products as fixtureProducts } from "../discover/fixtures";
+import { DEMO_ACCOUNT } from "../discover/DiscoverApp";
+import type { ShellProduct } from "./AppShell";
 
 export const demoScreens = [
   { id: "sign-in", label: "Sign in" },
   { id: "sign-up", label: "Create account" },
   { id: "code", label: "Email code" },
-  { id: "feed", label: "Shell: Feed (empty)" },
   { id: "product", label: "Product" },
   { id: "product-no-facts", label: "Product, facts not available yet" },
   { id: "settings", label: "Settings" },
@@ -42,6 +44,16 @@ const sampleProduct: ProductDraft = {
   ],
 };
 
+const productData: Record<string, ProductDraft> = {
+  "product-a": sampleProduct,
+  "product-b": {
+    name: "Your support inbox",
+    phrases: ["shared inbox for a small team", "help desk without per-agent pricing"],
+    facts: [{ id: "b1", kind: "supported", text: "Shared inbox on all plans.", source: "Pricing page", checked: "2026-12-02" }],
+  },
+  "product-c": { name: "Your invoicing app", phrases: [], facts: [] },
+};
+
 const errors = {
   "sign-in": { title: "Email or password is wrong.", text: "Check both and try again." },
   "sign-up": { title: "This email already has an account.", text: "Sign in instead, or use another email." },
@@ -58,9 +70,16 @@ const read = () => {
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** In the demo, in-app links switch the screen inside the hash instead of leaving it. */
-const demoHref: Record<string, DemoScreen> = { "/sign-in": "sign-in", "/sign-up": "sign-up", "/feed": "feed", "/product": "product", "/settings": "settings" };
-const go = (screen: DemoScreen) => {
+const demoHref: Record<string, DemoScreen | "feed"> = { "/sign-in": "sign-in", "/sign-up": "sign-up", "/feed": "feed", "/product": "product", "/settings": "settings" };
+const go = (screen: DemoScreen | "feed") => {
   const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+  if (screen === "feed") {
+    // The feed is the Discover reference screen inside the same shell.
+    const d = new URLSearchParams({ product: q.get("product") ?? "product-a", view: "new" });
+    if (q.get("theme")) d.set("theme", q.get("theme")!);
+    location.hash = `#/app/discover?${d}`;
+    return;
+  }
   q.set("screen", screen);
   q.set("state", "idle");
   location.hash = `#/app/account?${q}`;
@@ -70,8 +89,30 @@ export function AppDemo() {
   const [{ screen, state }, setRoute] = useState(read);
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [signingOut, setSigningOut] = useState(false);
-  const [productId, setProductId] = useState("scheduler");
-  const products = [{ id: "scheduler", name: sampleProduct.name }, { id: "inbox", name: "Your support inbox" }];
+  const [list, setList] = useState<ShellProduct[]>(() => fixtureProducts.map((p) => ({ id: p.id, name: p.name })));
+  const [data, setData] = useState<Record<string, ProductDraft>>(() => ({ ...productData }));
+  const [productId, setProductIdState] = useState(() => new URLSearchParams(location.hash.split("?")[1] ?? "").get("product") ?? "product-a");
+  const [adding, setAdding] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<string | "add">();
+  const setProductId = (id: string) => {
+    setProductIdState(id);
+    const q = new URLSearchParams(location.hash.split("?")[1] ?? "");
+    q.set("product", id);
+    history.replaceState(history.state, "", `#/app/account?${q}`);
+  };
+  /** Switching away from unsaved edits asks first; nothing is lost silently. */
+  const requestSwitch = (target: string | "add") => {
+    if (dirty && screen.startsWith("product")) { setPendingSwitch(target); return; }
+    applySwitch(target);
+  };
+  const applySwitch = (target: string | "add") => {
+    setPendingSwitch(undefined);
+    setDirty(false);
+    if (target === "add") { setAdding(true); if (!screen.startsWith("product")) go("product"); return; }
+    setAdding(false);
+    setProductId(target);
+  };
   useEffect(() => {
     const on = () => setRoute(read());
     window.addEventListener("hashchange", on);
@@ -81,7 +122,15 @@ export function AppDemo() {
 
   const pending = state === "pending";
   const fail = state === "error";
-  const save = async () => { await wait(700); if (fail) throw { title: "Couldn't save the product.", text: "The server did not answer. Your changes are still here; try again." }; };
+  const save = async (saved: ProductSave) => {
+    await wait(700);
+    if (fail) throw { title: "Couldn't save the product.", text: "The server did not answer. Your changes are still here; try again." };
+    const id = adding ? `product-${Date.now().toString(36)}` : productId;
+    setData((d) => ({ ...d, [id]: { ...saved, facts: saved.facts ?? d[id]?.facts ?? [] } }));
+    setList((l) => (adding ? [...l, { id, name: saved.name }] : l.map((p) => (p.id === id ? { ...p, name: saved.name } : p))));
+    if (adding) { setAdding(false); setProductId(id); }
+  };
+  const current = list.find((p) => p.id === productId) ?? list[0];
   const section: AppSection = screen === "settings" ? "settings" : screen.startsWith("product") ? "product" : "feed";
 
   const body = (() => {
@@ -99,21 +148,22 @@ export function AppDemo() {
         <a href={href} {...p} onClick={(e) => { onClick?.(e); const target = demoHref[href]; if (target && !e.defaultPrevented) { e.preventDefault(); go(target); } }} />
       )}>
         {body ?? (
-          <AppShell current={section} account={{ name: "Alex Founder", email: "founder@example.com", plan: "Trial · 7 days left" }}
-            products={products} productId={productId} onProductChange={setProductId} onAddProduct={() => go("product")}
-            onSignOut={() => go("sign-in")} feedCount={screen === "feed" ? 0 : 4}>
-            {screen === "feed" && (
-              <div className="page">
-                <PageHeader title="Feed" lead="Posts that ask for a tool like yours, newest first." />
-                <div className="tray"><div className="card">
-                  <EmptyState title="No posts yet" icon="feed">The first check runs within 15 minutes after you save search phrases.</EmptyState>
-                </div></div>
-              </div>
-            )}
+          <AppShell current={section} account={DEMO_ACCOUNT}
+            products={list} productId={current.id} onProductChange={requestSwitch} onAddProduct={() => requestSwitch("add")}
+            onSignOut={() => go("sign-in")} feedCount={4}>
             {(screen === "product" || screen === "product-no-facts") && (
               <div className="page page-narrow">
-                <PageHeader title="Product" lead="What earsburning searches for and what it checks posts against." />
-                <ProductForm initial={sampleProduct} onSave={save} savedAt={fail ? undefined : "10:42"}
+                <PageHeader title={adding ? "New product" : "Product"} lead="What earsburning searches for and what it checks posts against." />
+                {pendingSwitch !== undefined && (
+                  <Notice tone="info" role="alert" title={`You have unsaved changes to ${adding ? "the new product" : current.name}.`} actions={
+                    <>
+                      <Button size="sm" variant="primary" onClick={() => setPendingSwitch(undefined)}>Keep editing</Button>
+                      <Button size="sm" onClick={() => applySwitch(pendingSwitch)}>Discard changes</Button>
+                    </>
+                  }>Save them first, or discard them to {pendingSwitch === "add" ? "add a product" : `open ${list.find((p) => p.id === pendingSwitch)?.name}`}.</Notice>
+                )}
+                <ProductForm key={adding ? "new" : current.id} initial={adding ? undefined : data[current.id]} onSave={save} onDirtyChange={setDirty}
+                  savedAt={fail || adding ? undefined : "10:42"}
                   factsSlot={screen === "product-no-facts" ? <FactsUnavailable /> : undefined} />
               </div>
             )}

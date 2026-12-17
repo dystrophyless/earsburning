@@ -1,15 +1,22 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, EmptyState, FeedbackProvider, Icon, IconButton, Skeleton, Tabs, useFeedback } from "../ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, EmptyState, FeedbackProvider, Icon, Skeleton, Tabs, useFeedback } from "../ui";
 import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
-import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
+import { conversations, coverage, products, sampleDraft, type Conversation, type View } from "./fixtures";
 import { ChoiceMenu } from "../ui/ChoiceMenu";
 import { defaults, DEFAULT_MINIMUM, FeedPreferences, matches, readPreferences, type Preferences } from "./FeedPreferences";
 import { day } from "./PostMetrics";
 import { fitOf, relevance } from "./fit";
 import { CoverageNotice } from "./parts";
-import { applyTheme, readTheme } from "../theme";
-import { go, useMedia, useRoute, type Route } from "./route";
+import { go, useRoute, type Route } from "./route";
+import { AppShell } from "../app/AppShell";
+
+/** The demo account shown in the shell; the account screens use the same one. */
+export const DEMO_ACCOUNT = { name: "Alex Founder", email: "founder@example.com", plan: "Trial · 7 days left" };
+const accountHref = (screen: string) => {
+  const theme = new URLSearchParams(location.hash.split("?")[1] ?? "").get("theme");
+  return `#/app/account?screen=${screen}${theme ? `&theme=${theme}` : ""}`;
+};
 import { useDrafts, usePlacements, type Placement } from "./store";
 
 const now = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -174,10 +181,12 @@ function Discover() {
   const showViews = state !== "setup" && state !== "no-source";
 
   return (
-    <div className="feed-app">
-      <a className="skip" href="#feed" onClick={(e) => { e.preventDefault(); document.getElementById("feed")?.focus(); }}>Skip to posts</a>
-      <TopBar product={product} onProduct={(id) => { resetView(); go(route, { product: id, view: "new", open: undefined }); }} />
-      <main className="feed" id="feed" tabIndex={-1}>
+    <AppShell current="feed" account={DEMO_ACCOUNT} onSignOut={() => { location.hash = accountHref("sign-in"); }}
+      products={products.map((p) => ({ id: p.id, name: p.name }))} productId={product.id}
+      onProductChange={(id) => { resetView(); go(route, { product: id, view: "new", open: undefined }); }}
+      feedCount={counts.new}
+      hrefs={{ feed: location.hash, product: accountHref("product"), settings: accountHref("settings") }}>
+      <div className="feed" id="feed" tabIndex={-1}>
         <header className="feed-head">
           <div className="feed-title">
             <h1 className="t-h3">Discover</h1>
@@ -262,43 +271,8 @@ function Discover() {
             <FeedEmpty state={state} view={route.view} productName={product.name} lastChecked={product.lastChecked} onAction={(t) => toast({ text: t })} />
           )}
         </div>
-      </main>
-    </div>
-  );
-}
-
-function TopBar({ product, onProduct }: { product: Product; onProduct: (id: string) => void }) {
-  const id = useId();
-  const systemDark = useMedia("(prefers-color-scheme: dark)");
-  const choice = readTheme();
-  const dark = choice === "dark" || (choice === "system" && systemDark);
-  const toggleTheme = () => {
-    const next = dark ? "light" : "dark";
-    const [path, query] = location.hash.split("?");
-    const params = new URLSearchParams(query);
-    if (params.has("theme")) {
-      params.set("theme", next);
-      history.replaceState(history.state, "", path + "?" + params);
-    }
-    applyTheme(next, window.self === window.top);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  };
-  return (
-    <header className="topbar">
-      <span className="logo" role="img" aria-label="earsburning" />
-      <nav className="topnav" aria-label="Sections">
-        <a href="#/app/discover" aria-current="page" className="topnav-item hit" onClick={(e) => e.preventDefault()}>Discover</a>
-      </nav>
-      <span className="product-pick">
-        <label htmlFor={id} className="visually-hidden">Product</label>
-        <select id={id} className="product-select" value={product.id} onChange={(e) => onProduct(e.target.value)}>
-          {products.map((p) => <option key={p.id} value={p.id}>{p.name}{p.setupComplete ? "" : " (setup incomplete)"}</option>)}
-        </select>
-        <Icon name="chevronDown" size={12} />
-      </span>
-      <IconButton icon={dark ? "themeLight" : "themeDark"} label={dark ? "Switch to light theme" : "Switch to dark theme"}
-        tooltipPlacement="bottom" onClick={toggleTheme} />
-    </header>
+      </div>
+    </AppShell>
   );
 }
 

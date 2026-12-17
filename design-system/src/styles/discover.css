@@ -281,6 +281,8 @@
   margin-top: var(--space-xs);
   color: var(--ink);
   font-size: var(--type-reading-size); line-height: var(--type-reading-line);
+  /* A long draft scrolls inside the notice so the user's own text stays visible. */
+  max-height: min(30dvh, 240px); overflow-y: auto; overscroll-behavior: contain;
 }
 .reply-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 .reply-note { min-width: 0; }

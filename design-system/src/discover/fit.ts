@@ -87,6 +87,8 @@ export function fitOf(requirements: Requirement[] | undefined): FitResult {
 export function fitHint(fit: FitResult): string {
   if (fit.kind === "unchecked") return "Not checked against your product facts yet.";
   if (fit.kind === "none") return "The post names no requirement to check against your product facts.";
+  // Everything confirmed: the reason already says so, a count would repeat it.
+  if (fit.confirmed === fit.total) return `${fit.label}. ${fit.total === 1 ? "Your product facts confirm the one requirement." : `Your product facts confirm all ${fit.total} requirements.`}`;
   const share = `${fit.confirmed} of ${fit.total} requirements confirmed.`;
   return `${fit.label}. ${fit.reason} ${share}${fit.capped ? " One requirement does not fit, so the match stays Weak." : ""}`;
 }

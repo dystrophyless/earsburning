@@ -1,6 +1,6 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Button, CodeField, PasswordField, TextField } from "../ui";
-import { FormError, useFocusFirstError } from "./form";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button, CodeField, PasswordField, TextField, useFeedback } from "../ui";
+import { FormError, toFailure, useFocusFirstError } from "./form";
 import { AppLink } from "./link";
 import { useLandmarks } from "./scope";
 import { CODE_LENGTH, codeError, PASSWORD_MIN, validateSignIn, validateSignUp, type Errors, type SignInField } from "./validate";
@@ -58,9 +58,9 @@ export function SignInForm({ onSubmit, pending, error, defaultEmail = "", signUp
     <AuthLayout title="Sign in to earsburning" footer={<>New here? <AppLink className="link hit" href={signUpHref}>Create an account</AppLink></>}>
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
-        <TextField ref={field("email")} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
+        <TextField ref={field("email")} readOnly={pending} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
           value={email} error={errors.email} onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }} />
-        <PasswordField ref={field("password")} label="Password" name="password" autoComplete="current-password"
+        <PasswordField ref={field("password")} readOnly={pending} label="Password" name="password" autoComplete="current-password"
           labelAction={forgotHref && <AppLink className="link hit t-meta" href={forgotHref}>Forgot password?</AppLink>}
           value={password} error={errors.password} onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }} />
         <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
@@ -100,9 +100,9 @@ export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signIn
       footer={<>Already have an account? <AppLink className="link hit" href={signInHref}>Sign in</AppLink></>}>
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
-        <TextField ref={field("email")} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
+        <TextField ref={field("email")} readOnly={pending} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
           value={email} error={errors.email} onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }} />
-        <PasswordField ref={field("password")} label="Password" name="new-password" autoComplete="new-password"
+        <PasswordField ref={field("password")} readOnly={pending} label="Password" name="new-password" autoComplete="new-password"
           hint={`At least ${minPasswordLength} characters.`}
           value={password} error={errors.password} onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }} />
         <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Sending the code…" : "Continue"}</Button>
@@ -131,6 +131,13 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, e
   const [attempt, setAttempt] = useState(0);
   const [wait, setWait] = useState(resendCooldown);
   const [sent, setSent] = useState(false);
+  const [resendFailure, setResendFailure] = useState<FormFailure>();
+  // A server error is about the old code; hide it once a new code is on its way, show the next one.
+  const [errorHidden, setErrorHidden] = useState(false);
+  useEffect(() => setErrorHidden(false), [error]);
+  const busy = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const { announce } = useFeedback();
   const statusId = useId();
   const field = useFocusFirstError({ code: fieldError }, attempt, ["code"]);
   useEffect(() => {
@@ -147,25 +154,39 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, e
     if (!problem) onSubmit(code);
   };
   const resend = async () => {
-    if (wait > 0 || resending) return;
+    if (wait > 0 || resending || busy.current) return;
+    busy.current = true;
     setSent(false);
-    await onResend();
-    setSent(true);
-    setWait(resendCooldown);
+    setResendFailure(undefined);
+    try {
+      await onResend();
+      setSent(true);
+      setWait(resendCooldown);
+      setCode("");
+      setFieldError(undefined);
+      setErrorHidden(true);
+      formRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      announce(`New code sent to ${email}.`);
+    } catch (err) {
+      setResendFailure(toFailure(err, "Couldn't send a new code."));
+    } finally {
+      busy.current = false;
+    }
   };
   return (
     <AuthLayout title="Check your email"
       lead={<p className="t-body">Enter the {length}-digit code we sent to <strong className="auth-email">{email}</strong>. <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink></p>}>
-      <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
-        {error && <FormError title={error.title}>{error.text}</FormError>}
-        <CodeField ref={field("code")} label="Code" name="code" length={length} value={code} error={fieldError}
+      <form ref={formRef} className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
+        {error && !errorHidden && <FormError title={error.title}>{error.text}</FormError>}
+        {resendFailure && <FormError title={resendFailure.title}>{resendFailure.text ?? "Try again in a moment."}</FormError>}
+        <CodeField ref={field("code")} readOnly={pending} label="Code" name="code" length={length} value={code} error={fieldError}
           onChange={(v) => { setCode(v); setFieldError(undefined); }} />
         <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Checking…" : "Confirm email"}</Button>
         <div className="auth-resend">
           <Button variant="ghost" size="sm" loading={resending} unavailable={wait > 0} aria-describedby={statusId} onClick={resend}>
             Send a new code
           </Button>
-          <span className="t-meta" id={statusId} role="status">
+          <span className="t-meta" id={statusId}>
             {wait > 0 ? `${sent ? "New code sent. " : ""}Available in ${wait} s` : "Didn't get it? Check spam, then send a new code."}
           </span>
         </div>
