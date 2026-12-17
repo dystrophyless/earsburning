@@ -203,7 +203,15 @@ def main():
                     page.reload()
                     expect(page.get_by_label("Name", exact=True)).to_have_value("Planner")
                     expect(page.get_by_label("Phrase 1", exact=True)).to_have_value("content calendar")
+                    expect(page.get_by_role("link", name="classic setup page")).to_have_attribute("href", "/classic")
                 step("the product survives a reload", product_reload)
+
+                def classic():
+                    page.goto(base + "/classic")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Discover")
+                    page.goto(base + "/product")
+                    expect(page.get_by_label("Name", exact=True)).to_have_value("Planner")
+                step("the classic page still opens for the product profile", classic)
 
                 def settings():
                     page.get_by_role("navigation").get_by_role("link", name="Settings").first.click()

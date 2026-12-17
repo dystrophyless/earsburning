@@ -37,7 +37,7 @@ cd app && npm run dev
 | `/login`, `/signup` | Sign in and create an account |
 | `/verify` | The 6-digit code from the sign-up email, with a resend |
 | `/feed` | Posts from `/api/discover` in the design-system feed, sorted by relevance or age, with feed preferences for the minimum match and the product's sources. Skip, Replied and Move to Inbox save a decision through `/api/discover/decisions` |
-| `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts arrive with #143 |
+| `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts come from the product profile, which is still on the classic page at `/classic` |
 | `/settings` | Account email, password change, light, dark or system theme, sign out |
 
 Signed-out visitors go to sign in, unverified accounts to the code step and
