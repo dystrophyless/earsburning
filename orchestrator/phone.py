@@ -257,7 +257,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     summary = " ".join(state["outputs"].get("intake", "").split())
     stage = state["stage"]
     catalog = project["catalog"]
-    match = re.fullmatch(r"WORK (\d+) (.+)", summary)
+    match = re.fullmatch(r"WORK (\d+)[.:]? (.+)", summary)
     reference = None
     if match and match[1] in catalog:
         reference = dict(catalog[match[1]], number=int(match[1]))
