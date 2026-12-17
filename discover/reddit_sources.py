@@ -20,7 +20,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from . import reddit, reddit_fetch, reddit_html
+from . import db as database, events, reddit, reddit_fetch, reddit_html
 from .reddit import Unavailable
 
 LOG = logging.getLogger("discover.reddit")
@@ -32,15 +32,16 @@ PAGE_LIMIT = 100
 MONID = "https://api.monid.ai"
 LISTING, LISTING_PRICE = "/reddit.subreddit_posts", 0.00035  # anyapi, a cheap route with post text
 SEARCH, SEARCH_PRICE = "/reddit/search", 0.0002  # litescrape, $0.00015 a call, titles only, one page
-DAILY_USD = 1.0
+DAILY_USD = 2.0
 GONE = ("[removed]", "[deleted]")
 MAX_BYTES = 8_000_000
 
 
 class SourceFailure(Unavailable):
-    def __init__(self, source, reason, message=""):
+    def __init__(self, source, reason, message="", *, billed=None):
         super().__init__(message or f"{source}: {reason}")
         self.source, self.reason = source, reason
+        self.billed = billed
 
 
 _KEYS = {}
@@ -78,12 +79,12 @@ class MonidClient:
 
     def __init__(self, key=None, opener=urlopen, sleep=time.sleep, clock=time.monotonic,
                  timeout=60, wait=90, poll=2.0, jitter=random.uniform):
-        self.key = key  # None: resolved on first use from MONID_API_KEY or MONID_SECRET_ID
+        self.key = key  # None: resolved from MONID_API_KEY or the rotating AWS secret cache
         self.opener, self.sleep, self.clock = opener, sleep, clock
         self.timeout, self.wait, self.poll, self.jitter = timeout, wait, poll, jitter
 
-    def _send(self, path, body=None):
-        headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json",
+    def _send(self, key, path, body=None):
+        headers = {"Authorization": "Bearer " + key, "Accept": "application/json",
                    "User-Agent": reddit.USER_AGENT}
         data = None
         if body is not None:
@@ -96,22 +97,24 @@ class MonidClient:
         except ValueError as error:
             raise SourceFailure("monid", "unreadable") from error
 
-    def _attempt(self, path, body=None):
+    def _attempt(self, key, path, body=None, *, retry=True):
         """One request with one retry on a server error, timeout or broken connection."""
         reason = "connection"
-        for attempt in range(2):
+        attempts = 2 if retry else 1
+        for attempt in range(attempts):
             try:
-                return self._send(path, body)
+                return self._send(key, path, body)
             except SourceFailure:
                 raise
             except HTTPError as error:
                 error.close()
                 if error.code == 429:
-                    raise SourceFailure("monid", "429") from error
+                    raise SourceFailure("monid", "429", billed=0 if body is not None else None) from error
                 if error.code == 402:
-                    raise SourceFailure("monid", "budget", "Monid wallet is empty") from error
+                    raise SourceFailure("monid", "budget", "Monid wallet is empty",
+                                        billed=0 if body is not None else None) from error
                 if error.code in (401, 403):
-                    raise SourceFailure("monid", "key") from error
+                    raise SourceFailure("monid", "key", billed=0 if body is not None else None) from error
                 if error.code == 408:
                     reason = "timeout"
                 elif error.code < 500:
@@ -125,41 +128,45 @@ class MonidClient:
             except (URLError, OSError) as error:
                 reason = "timeout" if isinstance(getattr(error, "reason", None), (TimeoutError, socket.timeout)) \
                     else "connection"
-            if attempt == 0:
+            if attempt + 1 < attempts:
                 self.sleep(1 + self.jitter(0, 1))
         raise SourceFailure("monid", reason)
 
-    def run(self, provider, endpoint, given, max_cost):
+    def run(self, provider, endpoint, given, max_cost, *, retry_post=True):
         """Run one endpoint with ``given`` (``{"body": ...}`` or ``{"queryParams": ...}``).
 
         Returns (output, cost in micro-dollars)."""
-        if self.key is None:
-            self.key = monid_key()
-        if not self.key:
-            raise SourceFailure("monid", "key", "no Monid key: set MONID_API_KEY or MONID_SECRET_ID")
-        data = self._attempt("/v1/run", {"provider": provider, "endpoint": endpoint, "maxCost": max_cost,
-                                         "input": given})
+        key = monid_key() if self.key is None else self.key
+        if not key:
+            raise SourceFailure("monid", "key", "no Monid key: set MONID_API_KEY or MONID_SECRET_ID", billed=0)
+        data = self._attempt(key, "/v1/run", {"provider": provider, "endpoint": endpoint, "maxCost": max_cost,
+                                              "input": given}, retry=retry_post)
         deadline = self.clock() + self.wait
         while isinstance(data, dict) and data.get("status") in ("RUNNING", "PENDING", "QUEUED") \
                 and isinstance(data.get("runId"), str) and re.fullmatch(r"[0-9A-Za-z]{1,64}", data["runId"]):
             if self.clock() >= deadline:
                 raise SourceFailure("monid", "timeout")
             self.sleep(self.poll)
-            data = self._attempt("/v1/runs/" + data["runId"])
+            data = self._attempt(key, "/v1/runs/" + data["runId"])
+        cost = data.get("cost") if isinstance(data, dict) else None
+        value = cost.get("value") if isinstance(cost, dict) else None
+        micro = _micro(value)
         if not isinstance(data, dict) or data.get("status") != "COMPLETED":
-            raise SourceFailure("monid", "connection", f"run ended as {data.get('status') if isinstance(data, dict) else '?'}")
+            raise SourceFailure("monid", "connection", "Monid run did not complete", billed=micro)
         upstream = data.get("providerResponse")
         code = upstream.get("httpStatus") if isinstance(upstream, dict) else None
         if isinstance(code, int) and code >= 400:
-            # A run can complete while the provider behind it refused or failed; nothing is charged then.
+            # A provider failure can report zero or a charge; use it when present.
             reason = {429: "429", 401: "key", 403: "key", 402: "budget", 408: "timeout"}.get(
                 code, "connection" if code >= 500 else "unreadable")
-            raise SourceFailure("monid", reason, f"provider answered {code}")
-        cost = data.get("cost") or {}
-        value = cost.get("value") if isinstance(cost, dict) else None
-        micro = round(value * 1_000_000) if isinstance(value, (int, float)) and not isinstance(value, bool) \
-            else round(max_cost * 1_000_000)
-        return data.get("output"), micro
+            raise SourceFailure("monid", reason, f"provider answered {code}", billed=0 if micro is None else micro)
+        return data.get("output"), round(max_cost * 1_000_000) if micro is None else micro
+
+
+def _micro(value):
+    if type(value) in (int, float) and 0 <= value <= 1_000_000:
+        return round(value * 1_000_000)
+    return None
 
 
 class Budget:
@@ -172,9 +179,12 @@ class Budget:
                 limit_usd = float(os.environ.get("MONID_DAILY_USD", DAILY_USD))
             except ValueError:
                 limit_usd = DAILY_USD
-        self.limit = round(limit_usd * 1_000_000)
+        limit = _micro(limit_usd)
+        self.limit = round(DAILY_USD * 1_000_000) if limit is None else limit
 
     def setup(self):
+        if getattr(self.db, "dialect", "sqlite") == "postgres":
+            self.db.execute("BEGIN IMMEDIATE")
         self.db.execute("CREATE TABLE IF NOT EXISTS collected_spend(day TEXT PRIMARY KEY, micro INTEGER)")
 
     def _day(self):
@@ -184,13 +194,55 @@ class Budget:
         row = self.db.execute("SELECT micro FROM collected_spend WHERE day=?", (self._day(),)).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
 
-    def allows(self, micro):
-        return self.spent() + micro <= self.limit
-
-    def add(self, micro):
+    def reserve(self, micro):
+        """Commit the maximum charge before a request starts, returning its UTC billing day."""
+        day = self._day()
         with self.db:
-            self.db.execute("INSERT INTO collected_spend VALUES(?,?) ON CONFLICT(day) DO UPDATE SET "
-                            "micro=collected_spend.micro+excluded.micro", (self._day(), int(micro)))
+            reserved = self.db.execute("""
+                INSERT INTO collected_spend(day, micro) SELECT ?, ? WHERE ? > 0 AND ? <= ?
+                ON CONFLICT(day) DO UPDATE SET micro=COALESCE(collected_spend.micro, 0)+excluded.micro
+                WHERE COALESCE(collected_spend.micro, 0) < ?
+                    AND COALESCE(collected_spend.micro, 0)+excluded.micro <= ?
+                RETURNING day
+                """, (day, micro, self.limit, micro, self.limit, self.limit, self.limit)).fetchone()
+        if reserved is None:
+            raise SourceFailure("monid", "budget", "daily Monid budget reached", billed=0)
+        return day
+
+    def settle(self, day, reserved, billed):
+        with self.db:
+            self.db.execute("UPDATE collected_spend SET micro=micro+? WHERE day=?", (billed - reserved, day))
+
+    def alert(self, source):
+        day = self._day()
+        with self.db:
+            # A prefixed key cannot collide with a UTC spending row. Its amount is zero.
+            claimed = self.db.execute("""
+                INSERT INTO collected_spend(day, micro) VALUES (?, 0)
+                ON CONFLICT(day) DO NOTHING RETURNING day
+                """, ("alert:" + day,)).fetchone()
+        if claimed is not None:
+            events.emit("monid_daily_budget_reached", source=source, day=day)
+
+
+def run_monid(client, budget, provider, endpoint, given, price):
+    if budget is None:
+        return client.run(provider, endpoint, given, price)[0]
+    reserved = round(price * 1_000_000)
+    day = budget.reserve(reserved)
+    try:
+        # An interrupted POST may already have been billed. Polling the same run can still retry.
+        if isinstance(client, MonidClient):
+            output, billed = client.run(provider, endpoint, given, price, retry_post=False)
+        else:
+            output, billed = client.run(provider, endpoint, given, price)
+    except SourceFailure as error:
+        if error.billed is not None:
+            budget.settle(day, reserved, error.billed)
+        raise
+    budget.settle(day, reserved, billed)
+    return output
+
 
 def _token(created):
     return f"before:{int(created)}" if created is not None else None
@@ -264,15 +316,19 @@ class MonidTransport:
         self.client, self.budget = client or MonidClient(), budget
 
     def _run(self, provider, endpoint, given, price):
-        if self.budget is not None and not self.budget.allows(round(price * 1_000_000)):
-            raise SourceFailure(self.name, "budget", "daily Monid budget reached")
         try:
-            output, micro = self.client.run(provider, endpoint, given, price)
+            return run_monid(self.client, self.budget, provider, endpoint, given, price)
         except SourceFailure as error:
+            if error.reason == "key":
+                events.emit("monid_key_rejected", source="reddit")
+            elif error.reason == "budget" and self.budget is not None:
+                try:
+                    self.budget.alert("reddit")
+                except database.Error as alert_error:
+                    LOG.warning("Monid budget event could not be recorded (%s)", type(alert_error).__name__)
             raise SourceFailure(self.name, error.reason) from error
-        if self.budget is not None:
-            self.budget.add(micro)
-        return output
+        except database.Error as error:
+            raise SourceFailure(self.name, "connection") from error
 
     def community(self, name, token=None):
         body = {"subreddit": name, "sort": "new", "limit": PAGE_LIMIT, "max_cost_usd": LISTING_PRICE}

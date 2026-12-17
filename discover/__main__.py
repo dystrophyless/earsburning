@@ -11,8 +11,8 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reply,
-               scoring, signals, social, social_schedule, stackexchange, status)
+from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect,
+               reddit_sources, reply, scoring, signals, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
@@ -27,7 +27,7 @@ from .work_queue import QueueUnavailable, WorkQueue
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_collect.FeedSource(".runs/discover.sqlite3"),
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
-           "threads": social.source("threads"), "x": social.source("x")}
+           **dict.fromkeys(social.PLATFORMS)}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
 ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/signals", "/product", "/settings"})
@@ -495,10 +495,6 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
     return Feed
 
 
-SECRET_IDS = {"threads": "THREADS_TOKEN_SECRET_ID", "x": "X_BEARER_SECRET_ID"}
-TOKEN_HOLDERS = {}
-
-
 def tagged(source, name):
     """Name a source so a failure keeps its previous posts and is recorded in source status."""
     if getattr(source, "per_account", False):
@@ -512,49 +508,25 @@ def tagged(source, name):
     return collect
 
 
-def load_token(platform, environ):
-    """Read the platform token from Secrets Manager when its secret ID is configured."""
-    secret_id = environ.get(SECRET_IDS[platform])
-    if not secret_id:
-        return
-    client = aws_secrets.Client(environ=environ)
-    if platform == "threads":
-        holder = social_schedule.ThreadsToken(
-            client, secret_id, window_days=float(environ.get("EB_THREADS_RENEW_DAYS") or 7)).load()
-    else:
-        value = client.get(secret_id).strip()
-        holder = lambda: value  # noqa: E731
-    TOKEN_HOLDERS[platform] = holder
-    social.PROVIDERS[platform] = holder
-
-
 def scheduled(platform, path, extra, environ):
-    prefix = "EB_X_" if platform == "x" else "EB_THREADS_"
+    prefix = f"EB_{platform.upper()}_"
     cap, interval = environ.get(prefix + "DAILY_CAP"), environ.get(prefix + "INTERVAL_SECONDS")
-    holder = TOKEN_HOLDERS.get(platform)
-    renewing = isinstance(holder, social_schedule.ThreadsToken)
     return social_schedule.Scheduler(
-        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None, extra=extra,
-        before_tick=holder.maybe_renew if renewing else None,
-        on_rejected=holder.reload if renewing else None).source()
+        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None,
+        extra=extra).source()
 
 
 def check_tokens(names, environ):
-    """Load each enabled social token; log source_secret_missing and raise ValueError on failure."""
-    for name in names:
-        if name in social.TOKENS:
-            try:
-                load_token(name, environ)
-                social.token_for(name)
-            except (ValueError, aws_secrets.SecretError) as error:
-                secret = environ.get(SECRET_IDS[name]) or social.TOKENS[name]
-                events.emit("source_secret_missing", source=name, secret=secret, reason=type(error).__name__)
-                raise ValueError(str(error)) from None
+    """Report an unreadable Monid key at startup while the other sources stay available."""
+    if any(name in (*social.PLATFORMS, "reddit") for name in names) and not reddit_sources.monid_key(environ):
+        secret = environ.get("MONID_SECRET_ID") or "MONID_API_KEY"
+        events.emit("source_secret_missing", source="monid", secret=secret, reason="missing")
+        events.emit("monid_key_rejected", source="monid", reason="missing")
 
 
 def collection_sources(names, path, environ, extra=()):
-    """Named sources for a long-running collector; Threads and X go through the shared schedule."""
-    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS
+    """Named sources for a long-running collector; the Monid platforms go through the shared schedule."""
+    return [scheduled(n, path, list(extra), environ) if n in social.PLATFORMS
             else tagged(reddit_collect.FeedSource(path), n) if n == "reddit" else tagged(SOURCES[n], n)
             for n in names]
 
@@ -624,15 +596,10 @@ def main():
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
-    try:
-        check_tokens(names, os.environ)
-    except ValueError as error:
-        parser.error(str(error))
+    check_tokens(names, os.environ)
     provider = scoring.provider_from_env(os.environ)
     fit_check = make_fit_check(args.fit_check, provider, os.environ)
     options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
-    if names != ["hn"]:
-        options["sources"] = [tagged(SOURCES[n], n) for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     if not database.is_postgres(args.db):
@@ -645,6 +612,13 @@ def main():
         store = Store(args.db, account=args.account)
     except ValueError as e:
         parser.error(str(e))
+    if names != ["hn"]:
+        if args.once:
+            options["sources"] = [tagged(social.source(n, args.db) if n in social.PLATFORMS else SOURCES[n], n)
+                                  for n in names]
+        else:
+            extra = [(args.account, args.product)] if args.product is not None else []
+            options["sources"] = collection_sources(names, args.db, os.environ, extra)
     if args.product is not None:
         if args.terms:
             store.configure(args.product, args.terms)
@@ -659,10 +633,6 @@ def main():
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
-    if any(n in social.TOKENS for n in names):
-        # The long-running service shares one budget and queue per platform across instances.
-        extra = [(args.account, args.product)] if args.product is not None else []
-        options["sources"] = collection_sources(names, args.db, os.environ, extra)
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
