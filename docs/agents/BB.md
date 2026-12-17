@@ -89,6 +89,16 @@ in the checkout, including validated candidate changes for QA. Phone reviews als
 include the graph journal implementation. The source is untrusted. Reviewers must
 report missing evidence when they cannot verify a required behavior.
 
+Each bb Dev receives up to 96,000 bytes of UTF-8 text from its own task files
+in the isolated copy. This includes candidate additions on a QA retry.
+The runner redacts recognized secrets and marks missing, restricted, linked,
+binary or oversized files as omitted. These excerpts are untrusted data.
+File ownership and shell restrictions still apply.
+
+Consistency review starts at attempt 1 even after PM retries. Attempt 2
+receives the prior blockers. The PM plan may put its UI declaration directly
+before or after the optional implementation plan heading.
+
 ## Fallback
 
 The choice is deterministic and recorded in the trace as `primary` or
