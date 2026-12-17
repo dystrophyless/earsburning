@@ -47,6 +47,21 @@ def run():
                 lambda msg: errors.append(msg.text) if msg.type == "error" else None,
             )
             page.goto(ORIGIN + "/?p=" + code)
+            for selector, size in [
+                ('link[rel="icon"][type="image/svg+xml"]', None),
+                ('link[rel="icon"][type="image/png"]', 32),
+                ('link[rel="apple-touch-icon"]', 180),
+            ]:
+                dimensions = page.locator(selector).evaluate(
+                    """async link => {
+                        const image = new Image();
+                        image.src = link.href;
+                        await image.decode();
+                        return [image.naturalWidth, image.naturalHeight];
+                    }"""
+                )
+                if size:
+                    assert dimensions == [size, size], (selector, dimensions)
             page.click('nav [href="#pricing"]')
             page.click('[data-name="Starter"]')
             page.check("#add-x")
