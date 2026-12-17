@@ -1,4 +1,4 @@
-"""Local JSON endpoint for one configured product."""
+"""Local Discover server: feed API, sign-in, product setup and the web page."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -25,12 +25,27 @@ STATIC = {
 CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
 
+def refresh_all(store, product, **options):
+    """Refresh the process product and every account that saved a product through setup."""
+    if product is not None:
+        store.refresh(product, **options)
+    if not isinstance(store, Store):
+        return
+    for account in Store.setup_accounts(store.path):
+        scoped = Store(store.path, account=account)
+        current = scoped.current()
+        if current is not None and (account, current) != (store.account, product):
+            scoped.refresh(current, **options)
+
+
 def poll(store, product, stop, interval, **options):
     while not stop.wait(interval):
-        store.refresh(product, **options)
+        refresh_all(store, product, **options)
 
 
-def handler(store, product, auth=None, secure=False):
+def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",)):
+    options = options or {}
+
     class Feed(BaseHTTPRequestHandler):
         def send_json(self, status, obj=None, cookie=None):
             body = b"" if obj is None else json.dumps(obj).encode()
@@ -112,16 +127,46 @@ def handler(store, product, auth=None, secure=False):
                 return self.send_json(200, {"email": found[0]})
             if self.path in STATIC or self.path.startswith("/web/"):
                 return self.static()
+            if self.path == "/api/discover/product":
+                return self.get_product()
             if self.path != "/api/discover":
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
             try:
-                result = scoped.feed(product)
+                result = scoped.feed(scoped.current() or product)
             except KeyError:
-                return self.send_error(404)
+                return self.send_json(404, {"error": "No product yet"})
             self.send_json(200, result)
+
+        def get_product(self):
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            current = scoped.current()
+            if current is None:
+                return self.send_json(404, {"error": "No product yet"})
+            terms = scoped.feed(current)["terms"]
+            self.send_json(200, {"product": current, "phrases": terms, "sources": list(source_names)})
+
+        def do_PUT(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if self.path != "/api/discover/product":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Send a JSON object with product and phrases"})
+            try:
+                name, terms = scoped.setup(data.get("product"), data.get("phrases"))
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            Thread(target=scoped.refresh, args=(name,), kwargs=options, daemon=True).start()
+            self.send_json(200, {"product": name, "phrases": terms, "sources": list(source_names)})
 
         def do_POST(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -140,7 +185,7 @@ def handler(store, product, auth=None, secure=False):
             if not isinstance(item, str) or not isinstance(decision, str):
                 return self.send_error(400)
             try:
-                result = scoped.decide(product, item, decision)
+                result = scoped.decide(scoped.current() or product, item, decision)
             except ValueError:
                 return self.send_error(400)
             except KeyError:
@@ -177,7 +222,7 @@ def handler(store, product, auth=None, secure=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("product")
+    parser.add_argument("product", nargs="?")
     parser.add_argument("terms", nargs="*")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8767)
@@ -202,27 +247,32 @@ def main():
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
     options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
+    if args.product is None and (args.once or not args.auth):
+        parser.error("Supply a product, or use --auth so each user sets one up on the page")
     args.db.parent.mkdir(parents=True, exist_ok=True)
     try:
         store = Store(args.db, account=args.account)
     except ValueError as e:
         parser.error(str(e))
-    if args.terms:
-        store.configure(args.product, args.terms)
-    try:
-        store.refresh(args.product, **options)
-    except KeyError:
-        parser.error("Supply search terms on the first run for this product")
+    if args.product is not None:
+        if args.terms:
+            store.configure(args.product, args.terms)
+        try:
+            store.refresh(args.product, **options)
+        except KeyError:
+            parser.error("Supply search terms on the first run for this product")
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
     auth = Auth(args.db) if args.auth else None
     stop = Event()
-    app = handler(store, args.product, auth=auth, secure=args.secure_cookies)
+    app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
+                  options=options, source_names=names)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
-        print(f"http://127.0.0.1:{server.server_port}/api/discover", flush=True)
+        Thread(target=refresh_all, args=(store, None), kwargs=options, daemon=True).start()
+        print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
