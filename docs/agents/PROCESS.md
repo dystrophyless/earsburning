@@ -16,7 +16,10 @@ flowchart TD
     pm -->|complete checklist| eng_review
     eng_review -->|revise within budget| pm
     eng_review -->|invalid task plan, within budget| eng_review
-    eng_review -->|pass with task plan| dev[Dev wave: up to 3 independent tasks in parallel]
+    eng_review -->|validated task plan| consistency_review
+    consistency_review -->|revise within budget| eng_review
+    consistency_review -->|no retries| escalate
+    consistency_review -->|pass| dev[Dev wave: up to 3 independent tasks in parallel]
     dev -->|tasks left| dev
     dev -->|all tasks done| qa[Checks and fresh QA with security review]
     qa -->|fail within budget: reopen failed tasks| dev
@@ -31,6 +34,7 @@ flowchart TD
 - Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Each role receives the original Issue and prior outputs in a fresh bb thread or headless process.
 - The architect splits the plan into at most 12 small tasks in a `json tasks` block. Each task lists the files it owns, its dependencies, the criteria it covers and the minimal tests. [tasks.py](../../orchestrator/tasks.py) rejects shared files, cycles, uncovered criteria, unsafe paths and tasks too large for one context window, and sends an invalid plan back to the architect.
 - The plan check also rejects protected verification paths, private paths, linked directories and existing tests. The size estimate covers what a Dev receives: its files, the spec and Issue, its card and a capped QA report.
+- A fresh read-only reviewer compares the Issue, PM specification and validated plan before Dev. Rejection returns findings to the architect. Each revision needs a new review. The coordinator enforces routing and budget in Python. UI checks cover specified states. There is no separate designer stage.
 - Each Dev node is one wave: up to three tasks whose dependencies are done and whose files do not overlap run in parallel. Each task works in its own temporary worktree that holds the current candidate, in a fresh session that sees only the PM spec and its own task card. The runner charges and verifies every task before deciding, rejects a task that changed or deleted a file it does not own, and copies only each task's own changes into the candidate. Files ignored by Git, such as `__pycache__`, are discarded with the temporary worktree and never reach the candidate, so they are neither checked nor applied. QA runs once on the whole change. A failure reopens only the tasks behind the failed criteria. A failed command, or a report that does not map cleanly to criteria, adds one fix task over the plan's files, or reopens every planned task when that fix task would not fit one context.
 - Dev alone can edit the candidate. It leaves the index untouched. QA reads the changes and checks each criterion. A command failure overrides a favorable opinion. A stale digest, missing evidence, invalid response or unknown spend stops delivery. Review [the role contracts](BACKEND.md).
 - An approved candidate passes a content scan. Delivery opens one partial PR and waits for external DEV automation. The operator confirms the required check and PR evidence, then follows the normal human review process. The runner has no production writer.
@@ -69,7 +73,7 @@ python -m orchestrator phone --tokens N --usd USD
 python -m orchestrator alert SANITIZED_EXPORT --tokens N --usd USD
 ```
 
-Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture and QA. The timeout applies separately to each agent and verification command.
+Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery. Start one listener per bot. Limits are per Issue. The graph checks cumulative usage at every handoff. The headless adapter sets a CLI spend limit. bb reports tokens and uses an explicit planning rate for cost estimates. Provider calls can overshoot before reporting usage. Require a provider-side cap before relying on an absolute financial limit. Missing usage halts the run. The default two retries are shared between architecture, consistency review and QA. The timeout applies separately to each agent and verification command.
 
 ## Recovery
 

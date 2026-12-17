@@ -65,14 +65,14 @@ class GraphTests(unittest.TestCase):
     def test_resume_and_stale_writer(self):
         self.start()
         stale = self.journal.load()
-        self.assertEqual(self.advance(max_steps=3)["stage"], "dev")
+        self.assertEqual(self.advance(max_steps=4)["stage"], "dev")
         with self.assertRaises(RuntimeError):
             self.journal.save(stale)
         self.journal.close()
         self.journal = Journal(self.file)
         self.addCleanup(self.journal.close)
         self.assertEqual(self.advance()["stage"], "await_dev")
-        self.assertEqual(len(self.journal.history()), 8)
+        self.assertEqual(len(self.journal.history()), 9)
 
     def test_pm_must_keep_original_checks(self):
         public_issue = dict(self.fixture.read_issue(), body=(
@@ -95,7 +95,37 @@ class GraphTests(unittest.TestCase):
     def test_retry_limit(self):
         self.start(retries=0)
         self.assertEqual(self.advance()["stage"], "escalate")
-        self.assertEqual(len(self.journal.history()), 5)
+        self.assertEqual(len(self.journal.history()), 6)
+
+    def test_review_blocks_dev_until_revised_plan_passes(self):
+        self.start()
+        seen = []
+        def review(stage, context, *args):
+            result = self.fixture(stage, context, *args)
+            if stage == "eng_review" and seen:
+                result["summary"] = "Updated plan " + result["summary"]
+            if stage == "consistency_review":
+                seen.append(context["outputs"])
+                if len(seen) == 1:
+                    result.update(verdict="fail", summary="Missing contract")
+            return result
+
+        self.assertEqual(self.advance(review, max_steps=4)["stage"], "eng_review")
+        self.assertFalse(self.fixture.path.exists())
+        self.assertEqual(self.advance(review, max_steps=2)["stage"], "dev")
+        self.assertIn("pm", seen[0])
+        self.assertIn("Updated plan", seen[1]["eng_review"])
+        self.assertNotIn("consistency_review", seen[1])
+
+    def test_review_budget_stops_before_dev(self):
+        self.start(retries=0)
+        def reject(stage, context, *args):
+            result = self.fixture(stage, context, *args)
+            if stage == "consistency_review":
+                result["verdict"] = "fail"
+            return result
+        self.assertEqual(self.advance(reject)["stage"], "escalate")
+        self.assertFalse(self.fixture.path.exists())
 
     def test_engineering_rework(self):
         self.start()
@@ -185,7 +215,7 @@ class GraphTests(unittest.TestCase):
                 pr_url="test", dev_url="verified fixture", sha="test")):
             self.assertEqual(self.advance()["stage"], "await_human")
         self.assertEqual(self.advance()["stage"], "await_human")
-        self.assertEqual(len(self.journal.history()), 8)
+        self.assertEqual(len(self.journal.history()), 9)
 
     def test_overrun_and_invalid_cost(self):
         self.start()

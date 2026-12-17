@@ -22,7 +22,7 @@ class Fixture:
                     body="## Description\nDuplicates\n## Acceptance criteria\n- [ ] " + self.criterion)
 
     def snapshot(self):
-        return hashlib.sha256(self.path.read_bytes()).hexdigest()
+        return hashlib.sha256(self.path.read_bytes()).hexdigest() if self.path.exists() else "absent"
 
     def changes(self, tree=None):
         path = (tree or self.path.parent) / self.path.name
@@ -86,7 +86,7 @@ def proof():
             state = run(journal, fixture, fixture, fixture.checks, "fixture")
             events = journal.history()
             if (state["stage"] != "await_dev" or [e["target"] for e in events] != [
-                    "pm", "eng_review", "dev", "qa", "dev", "qa", "deploy_dev", "await_dev"]):
+                    "pm", "eng_review", "consistency_review", "dev", "qa", "dev", "qa", "deploy_dev", "await_dev"]):
                 raise RuntimeError("Unexpected proof path")
             return {"mode": "offline fixture, scripted agents and delivery", "events": events}
         finally:
