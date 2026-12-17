@@ -146,6 +146,17 @@ class PlanTests(unittest.TestCase):
         self.assertLessEqual(len(text), 12000)
         self.assertTrue(all(r["evidence"] for r in json.loads(text)))
 
+    def test_fit_fallback_lists_only_failed_rows(self):
+        rows = [dict(criterion=f"Check {i:03}", verdict="PASS" if i else "FAIL", evidence="ok") for i in range(250)]
+        data = json.loads(tasks.fit(rows, 12000))
+        self.assertEqual(data["failed"], ["Check 000"])
+
+    def test_escaped_quote_does_not_leak_a_secret_tail(self):
+        from orchestrator.graph import SECRET
+        for text in ('{"password":"alpha\\"SYNTHETIC_TAIL"}', "{'token': 'a\\'SYNTHETIC_TAIL'}",
+                     '{"key": "unterminated SYNTHETIC_TAIL'):
+            self.assertNotIn("SYNTHETIC_TAIL", SECRET.sub("[redacted]", text), text)
+
     def test_plan_path_must_match_existing_case(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "phone.py").write_text("")
@@ -442,6 +453,18 @@ class BbWaveTests(unittest.TestCase):
                 stored = state.get("qa_report")
                 self.assertEqual(sorted(stored[0]) if stored else None, expect)
 
+
+    def test_passing_qa_output_stays_within_the_cap(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rows = [dict(criterion=c, verdict="PASS", evidence="\x01" * 3000) for c in CRITERIA]
+        workspace = Workspace(root, [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,))],
+                              qa=[json.dumps(rows)])
+        journal = Journal(root / "cap.db")
+        self.addCleanup(journal.close)
+        journal.start(workspace.read_issue(), Budget(1000, 5, retries=0), "fixture")
+        state = run(journal, workspace, workspace, workspace.checks, "fixture")
+        self.assertLessEqual(len(state["outputs"]["qa"]), 12000)
+        self.assertEqual(len(json.loads(state["outputs"]["qa"])), len(CRITERIA))
 
     def test_qa_output_is_sanitized_even_at_the_retry_limit(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
