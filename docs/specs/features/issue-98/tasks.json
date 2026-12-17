@@ -1,0 +1,35 @@
+[
+  {
+    "id": "product-facts-store",
+    "goal": "Precondition: coordinator has confirmed the #96/#97 field mapping in Constraints. Create discover/facts.py with FactStore(path) on the same SQLite file Store uses, without touching feeds/decisions. Table product_facts(seq INTEGER PRIMARY KEY AUTOINCREMENT, product, kind CHECK IN audience/task/capability/limit, name, value, source, dated, saved), all TEXT NOT NULL, index (product, kind, name, seq), append-only. KINDS=('audience','task','capability','limit'); CAPABILITY_VALUES=('supported','unsupported'). save(product, facts): facts is a non-empty list of dicts with keys kind,name,value,source,dated; validate the whole batch first: product and name non-empty after strip and <=80 chars; kind in KINDS; value non-empty <=500 chars and in CAPABILITY_VALUES for capability (so 'unknown' and 'maybe' are rejected); source non-empty after strip <=500 chars, never fetched; dated fully matches YYYY-MM-DD, parses with date.fromisoformat, not after today in UTC; no duplicate (kind,name); non-list/empty/non-dict input invalid. Any violation raises ValueError and writes nothing. Insert in list order in one BEGIN IMMEDIATE transaction with rollback, strings verbatim, return facts(product). facts(product): latest row per (kind,name) as {kind,name,value,source,dated} ordered by ascending seq (save order); unknown product gives []. capability(product,name): current capability or {kind:'capability',name,value:'unknown',source:None,dated:None}. history(product,kind,name): all rows in seq order with saved. Close every connection with contextlib.closing. Add a 'Product facts' section to discover/README.md covering these rules, save-order reload and the command python -B -m unittest discover.test_facts. Write new tests in discover/test_facts.py only, with temp files, labeled synthetic fixtures and fixed past dates.",
+    "files": [
+      "discover/facts.py",
+      "discover/test_facts.py",
+      "discover/README.md"
+    ],
+    "depends": [],
+    "criteria": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "tests": [
+      "Save a shuffled batch (limit, capability, audience, task); a new FactStore on the same temp file returns facts() equal to the input list in the same order",
+      "capability() returns unknown with None source/date for an unsaved name and for a product with no facts; saving capability value unknown or maybe raises ValueError with unchanged row count",
+      "Missing, empty, whitespace, non-string, malformed, 2026-02-30 and UTC-tomorrow source/date, plus one bad fact among valid ones, unknown kind, duplicate (kind,name) and empty product/name: each raises ValueError with facts() and row count unchanged",
+      "Resave same kind and name: reload shows new value, history has two rows; another product sees []; Store and FactStore on one file both work"
+    ]
+  }
+]
