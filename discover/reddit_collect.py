@@ -441,7 +441,7 @@ class Scheduler:
         while not stop.is_set():
             try:
                 wait = self.step()
-            except (*database.Error, OSError, ValueError, KeyError, TypeError) as error:
+            except Exception as error:  # noqa: BLE001 - one bad step must not end the scheduler
                 LOG.warning("reddit scheduler step failed reason=%s at=%s", type(error).__name__, int(self.clock()))
                 wait = self.idle
             stop.wait(wait)
@@ -496,11 +496,12 @@ def _status(db, path):
 
 def live_check(community, query, transports=None, clock=time.time):
     """One request per source and kind, with no database. Never raises."""
-    transports = transports or [PageTransport(), ArcticShiftTransport()]
+    makers = transports or [PageTransport, ArcticShiftTransport]
     lines = []
-    for transport in transports:
-        for page, call, argument in (("community", transport.community, community),
-                                     ("search", transport.search, query)):
+    for maker in makers:
+        for page, argument in (("community", community), ("search", query)):
+            transport = maker if hasattr(maker, "community") else maker()  # fresh per line: a real request each
+            call = getattr(transport, page)
             line = dict(source=transport.name, page=page, real_posts=0, posts=0, reason=None, newest_lag_hours=None)
             try:
                 raws, _ = call(argument, None)
