@@ -167,21 +167,22 @@
 .profile-avatar { border-radius: 50%; width: 32px; height: 32px; }
 .product-switch-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Profile at the foot of the sidebar */
+/* Profile at the foot of the sidebar: the whole row opens the account menu */
 .shell-profile {
-  position: relative;
   margin-top: auto;
-  display: flex; align-items: center; gap: var(--space-sm);
-  padding: var(--space-md) var(--space-xs) 0 var(--space-sm);
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--border);
-  min-width: 0;
 }
-.profile-text { flex: 1; display: grid; min-width: 0; }
+.shell-profile .menu-trigger {
+  min-height: 52px; gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--text);
+}
+.shell-profile .menu-trigger:hover, .shell-profile .menu-trigger[aria-expanded="true"] { background: var(--ghost-hover); color: var(--ink); }
+.shell-profile .menu-list { left: 0; right: 0; width: auto; max-width: none; }
+.profile-text { flex: 1; display: grid; min-width: 0; text-align: left; }
 .profile-name { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.profile-more { flex: none; position: static; }
-.profile-more .menu-trigger { width: var(--control-md); justify-content: center; padding: 0; }
-.profile-more .menu-list { left: 0; right: 0; width: auto; max-width: none; }
 .profile-compact .menu-trigger { width: var(--target-min); min-height: var(--target-min); justify-content: center; padding: 0; border-radius: 50%; }
 .profile-compact .menu-list { left: auto; right: 0; min-width: 220px; }
 

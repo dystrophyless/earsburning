@@ -137,16 +137,13 @@ export function AppShell({ current, account, products, productId, onProductChang
         {switcher(false)}
         <Nav className="shell-nav-wrap" aria-label={landmarks ? "Main" : undefined}>{links("side")}</Nav>
         {account && (
-          <div className="shell-profile">
+          <MenuButton label="Account menu" nameFromContent className="shell-profile" items={profileItems} up header={<ProfileHeader account={account} />}>
             <span className="profile-avatar" aria-hidden="true">{initial(display)}</span>
             <span className="profile-text">
-              <span className="profile-name">{display}</span>
+              <span className="profile-name">{display}<span className="visually-hidden">, account menu</span></span>
               <span className="profile-meta t-meta">{account.plan ?? (account.name ? account.email : "")}</span>
             </span>
-            <MenuButton label="Account menu" className="profile-more" items={profileItems} up header={<ProfileHeader account={account} />}>
-              <Icon name="more" />
-            </MenuButton>
-          </div>
+          </MenuButton>
         )}
       </aside>
       <Main className="shell-main" id={mainId} tabIndex={-1}>{children}</Main>
