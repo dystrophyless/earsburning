@@ -24,10 +24,11 @@ import hashlib
 import json
 import logging
 import re
-import sqlite3
 import time
 from urllib.request import Request, urlopen
 
+from . import db as database
+from .db import connect
 from .profile import ProfileStore
 
 LOG = logging.getLogger("discover.scoring")
@@ -199,8 +200,9 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
     logs post text, and the newest MAX_PER_REFRESH posts are tried per call.
     """
     done = failed = 0
-    with closing(sqlite3.connect(path)) as db:
-        setup(db)
+    with closing(connect(path)) as db:
+        if not database.once(path, "scores", setup):
+            setup(db)
         product = profile["product"]
         have = {tuple(r) for r in db.execute(
             "SELECT id, basis FROM post_scores WHERE account=? AND product=? AND provider=?",
@@ -219,7 +221,9 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
             LOG.info("scored provider=%s post=%s seconds=%.2f cost=%s", provider.name, item["id"],
                      clock() - started, cost)
             with db:
-                db.execute("INSERT OR REPLACE INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("""INSERT INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(account, product, id, basis, provider) DO UPDATE SET request=excluded.request,
+                    fit=excluded.fit, matched=excluded.matched, scored=excluded.scored""",
                            (account, product, item["id"], basis(item, profile), provider.name,
                             result.request, result.fit, json.dumps(result.matched),
                             datetime.now(timezone.utc).isoformat()))
@@ -302,8 +306,9 @@ def annotate(path, account, provider, feed):
             item["fit"] = dict(verdict=UNKNOWN, label=LABELS[UNKNOWN], fact=None, rank=None, hard_rule=False,
                                reason="Confirm your product profile to see how posts fit.")
         return feed
-    with closing(sqlite3.connect(path)) as db:
-        setup(db)
+    with closing(connect(path)) as db:
+        if not database.once(path, "scores", setup):
+            setup(db)
         rows = {(r[0], r[1]): (r[2], r[3], json.loads(r[4])) for r in db.execute(
             "SELECT id, basis, request, fit, matched FROM post_scores WHERE account=? AND product=? AND provider=?",
             (account, profile["product"], provider.name))}
