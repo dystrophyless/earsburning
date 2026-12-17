@@ -87,10 +87,12 @@ if any primary is pinned to a provider other than `claude-code`.
 
 ## Skill discovery
 
-bb lists the project skills in `.agents/skills` for Codex, Pi and ACP
-providers. Claude Code does not discover them automatically. The graph runs
-the two project validators directly, and a Claude session can read a skill
-file by path as [local skills](LOCAL_SKILLS.md) describes.
+Codex, Pi and ACP providers read the skills in `.agents/skills`. Claude Code
+reads `.claude/skills`, so the repository tracks a thin entry there for each
+project skill. The entry repeats the skill's name and description and points
+to the single copy in `.agents/skills`. `python scripts/setup-skills.py`
+rejects an entry that no longer matches its source, and
+`python scripts/setup-skills.py --write-claude` regenerates them.
 
 ## Scope of live checks
 
