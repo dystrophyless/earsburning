@@ -3,12 +3,13 @@
 import hashlib
 import json
 import logging
-import sqlite3
 from contextlib import closing
 from pathlib import Path
 from threading import Lock
 
+from . import db as database
 from . import fit, scoring
+from .db import connect
 from .profile import LISTS, ProfileStore
 
 
@@ -71,11 +72,11 @@ class FitCheck:
             item["match"] = self.neutral.copy()
         if self.client is not None:
             try:
-                with closing(sqlite3.connect(store.path)) as db:
+                with closing(connect(store.path)) as db:
                     for item, key in self._keys(store, feed, profile):
                         if summary := _lookup(db, key):
                             item["match"] = summary
-            except sqlite3.Error:
+            except database.Error:
                 LOG.warning("Fit check cache read failed")
         return feed
 
@@ -88,13 +89,14 @@ class FitCheck:
             pending = []
             seen = set()
             for store, product in targets:
-                scope = (Path(store.path).resolve(), store.account, product)
+                target = store.path if database.is_postgres(store.path) else Path(store.path).resolve()
+                scope = (target, store.account, product)
                 if scope in seen:
                     continue
                 seen.add(scope)
                 try:
                     pending.extend(self._misses(store, product, scope))
-                except sqlite3.Error:
+                except database.Error:
                     LOG.warning("Fit check cache read failed")
             # Never-attempted work comes first. Among retries, give the oldest failures a turn.
             pending.sort(key=lambda candidate: candidate[0])
@@ -105,10 +107,13 @@ class FitCheck:
                     failures[key] = self._generation
                     continue
                 try:
-                    with closing(sqlite3.connect(scope[0])) as db, db:
-                        db.execute("INSERT OR IGNORE INTO fit_matches VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                   (*key, json.dumps(summary)))
-                except sqlite3.Error:
+                    with closing(connect(scope[0])) as db, db:
+                        db.execute("""INSERT INTO fit_matches
+                            (account, product, post, post_digest, facts_digest, model, evaluator, summary)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
+                            DO NOTHING""", (*key, json.dumps(summary)))
+                except database.Error:
                     LOG.warning("Fit check cache write failed")
                     failures[key] = self._generation
                 else:
@@ -121,7 +126,7 @@ class FitCheck:
         previous = self._failures.get(scope, {})
         failures = self._failures[scope] = {}
         seen = set()
-        with closing(sqlite3.connect(store.path)) as db:
+        with closing(connect(store.path)) as db:
             for item, key in self._keys(store, feed, profile):
                 if item["id"] in seen:
                     continue

@@ -7,7 +7,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from discover import fit, scoring
+from discover import db as database
+from discover import fit, scoring, test_postgres
 from discover.__main__ import refresh_all
 from discover.feed import Store
 from discover.fit_cache import FitCheck
@@ -258,6 +259,35 @@ class FitRefreshTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             self.assertNotIn(SECRET, "\n".join(db.iterdump()))
 
+    def test_cache_errors_from_either_driver_defer_or_retry_without_leaking_details(self):
+        item = post("1", "Calendar")
+        for driver_error in database.Error:
+            with self.subTest(driver=driver_error.__module__):
+                original_call_count = len(self.client.calls)
+                error = driver_error(SECRET)
+                with (
+                    patch("discover.fit_cache.connect", side_effect=error),
+                    self.assertLogs("discover.fit_cache", "WARNING") as logs,
+                ):
+                    self.refresh(item)
+                    self.assertEqual(self.shown()[0]["match"]["state"], "not_checked")
+                self.assertEqual(len(self.client.calls), original_call_count)
+                self.assertEqual(len(logs.output), 2)
+                self.assertNotIn(SECRET, str(logs.output))
+
+                with (
+                    patch("discover.fit_cache.connect", side_effect=[database.connect(self.path), error]),
+                    self.assertLogs("discover.fit_cache", "WARNING") as logs,
+                ):
+                    self.refresh(item)
+                self.assertEqual(len(self.client.calls), original_call_count + 1)
+                self.assertIn("cache write failed", logs.output[0])
+                self.assertNotIn(SECRET, logs.output[0])
+                self.assertEqual(self.cache(), [])
+
+        self.refresh(item)
+        self.assertEqual(self.shown()[0]["match"]["state"], "no_requirements")
+
     def test_model_and_evaluator_namespace_successes(self):
         item = post("1", "Calendar")
         self.refresh(item)
@@ -269,3 +299,53 @@ class FitRefreshTests(unittest.TestCase):
             self.refresh(item)
         self.assertEqual(len(self.client.calls), 3)
         self.assertEqual(len(self.cache()), 3)
+
+
+@unittest.skipUnless(database.is_postgres(test_postgres.URL),
+                     "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+class PostgresFitRefreshTests(unittest.TestCase):
+    def setUp(self):
+        self.path = test_postgres.URL
+        if not database.ping(self.path):
+            self.skipTest("PostgreSQL test database unavailable")
+        test_postgres.PostgresStoreTests.setUp(self)
+        with closing(database.connect(self.path)) as db, db:
+            db.execute("DROP TABLE IF EXISTS fit_matches")
+        self.store = setup_store(self.path, "fit-cache")
+        self.provider = RequestProvider()
+        self.client = FakeClient(lambda *_: [support("Calendar")])
+        self.match = FitCheck(self.provider, self.client)
+
+    def refresh(self, item, **options):
+        self.store.refresh(PRODUCT, sources=[lambda *_: [item]], scorer=scoring.scorer(self.provider),
+                           fit_check=self.match, **options)
+
+    def shown(self):
+        item, = self.match.annotate(self.store, self.store.feed(PRODUCT))["items"]
+        return item["match"]
+
+    def test_refresh_persists_summaries_and_invalidates_changed_inputs(self):
+        item = post("1", "Need Calendar", "https://example.test/?budget=under$10")
+        self.refresh(item)
+        self.assertEqual((self.shown()["percentage"], self.shown()["total"]), (49, 2))
+
+        # A new coordinator on the same database must read the committed summary.
+        self.match = FitCheck(self.provider, self.client)
+        self.refresh(item)
+        self.assertEqual(len(self.client.calls), 1)
+        self.assertEqual(self.shown()["state"], "checked")
+
+        edited = {**item, "excerpt": "https://example.test/?budget=under$50"}
+        self.refresh(edited, match_targets=[])
+        self.assertEqual(self.shown()["state"], "not_checked")
+        self.refresh(edited)
+        self.assertEqual(self.client.calls[0], self.client.calls[1])
+        self.assertEqual(self.shown()["percentage"], 100)
+
+        profile_for(self.store, capabilities=[dict(text="Exports", source="founder")])
+        self.assertEqual(self.shown()["state"], "not_checked")
+        self.refresh(edited)
+        self.assertEqual(self.shown()["percentage"], 0)
+        self.assertEqual(len(self.client.calls), 3)
+        with closing(database.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM fit_matches").fetchone()[0], 3)
