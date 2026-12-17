@@ -150,11 +150,15 @@ class PlanTests(unittest.TestCase):
         rows = [dict(criterion=f"Check {i:03}", verdict="PASS" if i else "FAIL", evidence="ok") for i in range(250)]
         data = json.loads(tasks.fit(rows, 12000))
         self.assertEqual(data["failed"], ["Check 000"])
+        self.assertEqual(len(data["passed"]), 249)
+        passing = [dict(row, verdict="PASS") for row in rows]
+        data = json.loads(tasks.fit(passing, 12000))
+        self.assertEqual((data["failed"], len(data["passed"])), ([], 250))
 
     def test_escaped_quote_does_not_leak_a_secret_tail(self):
         from orchestrator.graph import SECRET
         for text in ('{"password":"alpha\\"SYNTHETIC_TAIL"}', "{'token': 'a\\'SYNTHETIC_TAIL'}",
-                     '{"key": "unterminated SYNTHETIC_TAIL'):
+                     '{"key": "unterminated SYNTHETIC_TAIL', 'password: "alpha\\\nSYNTHETIC_TAIL"'):
             self.assertNotIn("SYNTHETIC_TAIL", SECRET.sub("[redacted]", text), text)
 
     def test_plan_path_must_match_existing_case(self):
