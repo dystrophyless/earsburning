@@ -365,20 +365,24 @@ class Delivery:
         scan = b"\n".join([summary.encode(), *(data for data in files.values() if data)])
         command(self.root, "gitleaks", "stdin", "--redact", "--no-banner", data=scan)
         git = partial(command, self.tree, "git")
-        # Stage exactly the reviewed bytes, including on CRLF hosts. No broad git add.
+        # Stage exactly the reviewed files. No broad git add. --path applies the same
+        # deterministic clean and end-of-line conversion as git add for that path
+        # (core.autocrlf, .gitattributes), so a CRLF checkout still commits LF.
         for name, content in files.items():
             if content is None:
                 git("update-index", "--force-remove", "--", name)
             else:
                 mode = git("--literal-pathspecs", "ls-files", "--stage", "--", name)[:6] or "100644"
                 require(mode in ("100644", "100755"), "Invalid file mode")
-                blob = git("hash-object", "-w", "--stdin", data=content)
+                blob = git("hash-object", "-w", "--stdin", f"--path={name}", data=content)
                 git("update-index", "--add", "--cacheinfo", mode, blob, name)
         tree_id = git("write-tree")
         title = f"Implement reviewed agent task for #{self.issue}"
         git("commit", "-m", title)
         sha = git("rev-parse", "HEAD")
+        committed = git("diff-tree", "-r", "--no-renames", "--name-only", "-z", f"{sha}^", sha)
         require(git("rev-parse", f"{sha}^{{tree}}") == tree_id
+                and set(committed.split("\0")) - {""} == files.keys()
                 and git("branch", "--show-current") == self.branch,
                 "Commit differs from reviewed tree")
         check_origin(self.tree, self.repo)
