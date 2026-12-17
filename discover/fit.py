@@ -9,8 +9,13 @@ from .fit_contract import FitCheckError, FitClient, HardRuleFinding, Requirement
 from .profile import LISTS
 
 
-EVALUATOR_VERSION = "1"
-_URL = re.compile(r"""(?:\b(?:https?://|www\.)|(?<![\w/:])//(?=[\w.-]+\.[a-z]))[^\s<>"']+""", re.I)
+EVALUATOR_VERSION = "2"
+# Apostrophes can occur inside a query value and do not end the URL.
+_URL = re.compile(
+    r'(?:\bhttps?://|(?<![\w@./-])(?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\w.-]))'
+    r'[^\s<>"]*',
+    re.I,
+)
 _NEUTRAL_REASONS = {
     "no_requirements": "The post names no requirement to check against your product facts.",
     "not_checked": "Not checked against your product facts yet.",
