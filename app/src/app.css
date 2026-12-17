@@ -95,6 +95,7 @@
 }
 @media (width < 360px) {
   .signals-mentions .tab { flex-direction: column; gap: 0; min-height: var(--target-min); padding-inline: 0; }
+}
 
 /* Billing: plan summary, the pilot landing's pricing table (pilot/index.html) and invoices. */
 .billing [hidden] { display: none !important; }
