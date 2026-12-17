@@ -65,19 +65,62 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 
 `infra/pilot/app.tf` serves the earsburning app (sign-in, sign-up, onboarding, feed and its API) on earsburning.app next to the pilot landing. The HTTPS listener keeps `/`, `/index.html`, `/events/*` and `/healthz` on the pilot service (priority 5) and forwards every other path for the apex to the app target group (priority 10). The landing links Sign In to `/login` and Get Started to `/signup`. Until `app_release` is set, priority 10 still forwards to the pilot, so the first apply changes no routing.
 
-- **Service.** `earsburning-app` runs one Fargate task in the pilot cluster with two read-only containers: `proxy` (nginx on 8080, rewrites Host for the Discover server and serves the ALB health check) and `app` (`python -m discover --auth --secure-cookies` on 127.0.0.1:8767, sources Hacker News, Stack Exchange and Lemmy). Both images live in the immutable, scan-on-push ECR repository `earsburning-app` as `app-<release>` and `proxy-<release>`; Terraform pins their digests. The execution role pulls images, writes `/earsburning/app` logs and reads only the listed secrets. Tasks have no task role.
-- **Database.** A private, encrypted PostgreSQL 17 instance (`db.t4g.micro`, 20 GB gp3, single AZ) accepts 5432 only from the app security group. Backups are kept seven days, deletion protection is on and a final snapshot is taken on deletion. The app connects with `sslmode=verify-full` against the RDS CA bundle baked into the image. The password is a write-only value: it reaches RDS and the `earsburning-app-db` secret but never Terraform state or Git. ECS injects it as `PGPASSWORD`.
+- **Service.** `earsburning-app` runs one Fargate task with four read-only containers. Nginx proxies to Discover on loopback, PgBouncer pools database connections, and a worker runs collection from Hacker News, Stack Exchange and Lemmy. Terraform resolves all three image tags to immutable ECR digests. The execution role pulls images, writes `/earsburning/app` logs and reads the configured secrets.
+- **Database.** Private PostgreSQL 17 accepts 5432 from the app security group. The web app and worker use PgBouncer at `127.0.0.1:6432`. The pooler verifies the RDS hostname and certificate with the bundled Frankfurt trust chain and uses transaction pooling. ECS injects `PGPASSWORD` from `earsburning-app-db`. The one-off migration task uses the same secret and connects directly using verified TLS. Daily backups run at 20:00–20:30 UTC, outside Frankfurt's default maintenance block, and are retained for seven days. See the [RDS maintenance windows](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_UpgradeDBInstance.Maintenance.html) and [restore drill](backup-restore-drill.md).
+- **Collection.** Saving a product or profile and scheduled refreshes enqueue work. The worker acknowledges completed or superseded jobs. Source or database failures leave messages for redelivery, and SQS moves them to `earsburning-app-collection-dlq` after five receives. Monitor queue age, DLQ depth, worker logs and task memory after rollout. At-least-once delivery can repeat a collection. The queue role is scoped to the collection queue.
 - **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` with `model_id` to enable AI profile drafts during onboarding. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files.
 
 ### First release
 
 1. With the reviewed plan and a temporary operator session, generate a password locally without printing it, for example `export TF_VAR_db_password="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"`. Plan and apply with `app_release` empty. This creates the repository, log group, security groups, secret and database. Review that no pilot resource, domain record, certificate or table changes, apart from the added ALB egress rule.
-2. From the merged main revision, build `infra/app` images for linux/amd64, scan them (Trivy, HIGH and CRITICAL fail) and push both tags with the same release (the short commit SHA). Wait for the ECR scan.
-3. Plan with `-var app_release=<release>` and without `TF_VAR_db_password` (the version did not change). Apply. Wait for the target group to report healthy, then verify `/`, `/login`, `/signup`, `/healthz`, a disposable sign-up through onboarding to `/feed`, and that the account survives a forced new deployment.
+2. From the merged main revision, build the three images below for linux/amd64. Scan the images with Trivy (HIGH and CRITICAL fail), push the three tags, and check all ECR scans before continuing. Set `RELEASE` to the same short commit SHA for all three images and `REPO` to the `app_repository` Terraform output.
+3. Follow the migration gate below. After applying the approved service plan, wait for the target group to report healthy. Verify `/`, `/login`, `/signup`, `/healthz`, and a disposable sign-up through onboarding to `/feed`. Confirm that the worker refreshes the feed and that the account survives a forced new deployment.
+
+```sh
+docker build --platform linux/amd64 -f infra/app/Dockerfile -t "$REPO:app-$RELEASE" .
+docker build --platform linux/amd64 -f infra/app/Proxyfile -t "$REPO:proxy-$RELEASE" infra/app
+docker build --platform linux/amd64 -f infra/app/Pgbouncerfile -t "$REPO:pgbouncer-$RELEASE" infra/app
+```
+
+### Migration gate for every release
+
+Run the following in Bash with AWS CLI v2 and jq after the images pass scanning. Use the existing production Terraform backend, keep the deployed settings and add `app_release=$RELEASE`. Keep the password variable unset if its version is unchanged. Serialize releases so another operator cannot change the revision mid-deploy. Review the targeted plan before applying it. It registers the migrate revision and may reconcile its dependencies. Stop if the plan would change a running service, database or routing unexpectedly.
+
+```bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=eu-central-1
+CLUSTER=earsburning-pilot
+tf() { terraform -chdir=infra/pilot "$@"; }
+
+tf plan -var="app_release=$RELEASE" -target=aws_ecs_task_definition.app_migrate -out=migrate.tfplan
+# Apply after review.
+tf apply migrate.tfplan
+MIGRATE_ARN=$(tf output -raw app_migration_task_arn)
+NETWORK=$(tf output -json app_task_network)
+
+RUN=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
+  --task-definition "$MIGRATE_ARN" --network-configuration "$NETWORK" --output json)
+TASK=$(jq -er 'select((.failures | length) == 0 and (.tasks | length) == 1) | .tasks[0].taskArn' <<< "$RUN")
+aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK"
+RESULT=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --output json)
+jq -e '(.failures | length) == 0 and
+       ([.tasks[].containers[] | select(.name == "migrate") | .exitCode] == [0])' <<< "$RESULT"
+
+tf plan -var="app_release=$RELEASE" -out=app-deploy.tfplan
+# Apply only this reviewed plan, generated after the successful migration.
+tf apply app-deploy.tfplan
+aws ecs wait services-stable --cluster "$CLUSTER" --services earsburning-app
+EXPECTED=$(tf output -raw app_service_task_arn)
+ACTIVE=$(aws ecs describe-services --cluster "$CLUSTER" --services earsburning-app \
+  --query 'services[0].taskDefinition' --output text)
+test "$ACTIVE" = "$EXPECTED"
+```
+
+If registration, launch, wait or verification fails, stop before deployment. Inspect the stopped-task reason and the `ecs/migrate/<task-id>` stream in `/earsburning/app`. Resolve the failure before rerunning the gate. The runner applies SQL and records its number in the same transaction. Keep migrations append-only and compatible with the currently running revision during rollout. To correct a released schema change, add a new migration.
 
 ### Rollback and rotation
 
-For an app regression, apply the previous known-good `app_release`; the deployment circuit breaker also rolls back a replacement that never becomes healthy. To take the app off the domain while keeping data, apply with `app_release` empty: routing returns to the pilot and the service is removed, while the database and images remain. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so tasks read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189): about $29/month for the app before usage.
+For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
 
 ## Remaining project requirements
 

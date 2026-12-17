@@ -11,8 +11,9 @@ COPY app/ app/
 RUN cd app && npm run build
 
 FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS deps
-COPY discover/requirements-postgres.txt /tmp/
-RUN pip install --disable-pip-version-check --no-cache-dir --require-hashes -t /deps -r /tmp/requirements-postgres.txt
+COPY discover/requirements-postgres.txt discover/requirements-sqs.txt /tmp/
+RUN pip install --disable-pip-version-check --no-cache-dir --require-hashes -t /deps \
+    -r /tmp/requirements-postgres.txt -r /tmp/requirements-sqs.txt
 
 FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/opt/deps
