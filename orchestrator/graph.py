@@ -174,6 +174,23 @@ def verify_bb(state, stage, result):
 
 PM_STEPS = ("specification", "plan", "tasks")
 PM_PLAN = "\n## Implementation plan\n"
+PM_LIMIT = 12000
+
+
+def pm_overflow(state, budget, n):
+    if n <= PM_LIMIT:
+        return None
+    reason = f"PM output too long: {n} > {PM_LIMIT} characters"
+    if state["retries"] >= budget.retries:
+        return "escalate", reason + "; retry limit reached"
+    if state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001:
+        return "budget_exhausted", reason + "; no remaining allowance"
+    state["retries"] += 1
+    state["outputs"]["implementation_plan"] = (
+        f"{reason}. Keep acceptance criteria verbatim. Shorten the goal, plan and task goals. "
+        "Never truncate."
+    )
+    return "pm", reason
 
 
 def charge(state, stage, result, record):
@@ -452,6 +469,10 @@ def step(state, delivery, agent, checks, issue, budget):
     if result.get("fatal"):
         raise RuntimeError("Agent invocation failed")
     verdict = result["verdict"]
+    if stage == "pm" and verdict == "pass":
+        overflow = pm_overflow(state, budget, len(result["summary"]))
+        if overflow:
+            return overflow
     summary = SECRET.sub("[redacted]", result["summary"])[:12000]
     if stage == "qa":
         if delivery.snapshot() != state["digest"]:
@@ -468,8 +489,6 @@ def step(state, delivery, agent, checks, issue, budget):
                                           evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000,
                                     state["plan"]["criteria"])
     if verdict == "pass" and stage == "pm":
-        if len(result["summary"]) > 12000:
-            return "escalate", "PM specification exceeds the storage limit"
         try:
             if summary != result["summary"]:
                 return "escalate", "Sensitive planner output"
