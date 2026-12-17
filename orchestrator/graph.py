@@ -172,6 +172,105 @@ def verify_bb(state, stage, result):
     return actual
 
 
+PM_STEPS = ("specification", "plan", "tasks")
+PM_PLAN = "\n## Implementation plan\n"
+
+
+def charge(state, stage, result, record):
+    """Count one agent turn against the run budget and bind its verified bb route."""
+    validate(result)
+    state["tokens"] += result["tokens"]
+    state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
+    if state["mode"] == "bb":
+        record["execution"] = verify_bb(state, stage, result)
+        record["estimated"] = True
+        record["rate"] = state["rate"]
+        record["token_classes"] = result.get("token_classes")
+        record["provider_model"] = result.get("provider_model")
+
+
+def original_criteria(issue):
+    return [c.strip() for c in re.findall(r"(?m)^[ \t]*[-*] \[[ xX]\][ \t]+(.+)$", issue["body"])]
+
+
+def groom(issue, spec):
+    return helper("eb-groom-issue", "groom")({
+        "number": issue["number"], "state": "OPEN",
+        "labels": [{"name": label} for label in issue["labels"]],
+        "body": "## Description\n" + issue["title"] + "\n" + spec,
+    })
+
+
+def accept_spec(text, issue):
+    """The specification turn: four ordered sections and every original criterion verbatim."""
+    spec = text.replace("\r\n", "\n").split(PM_PLAN)[0].strip()
+    tasks.shared_sections(spec)
+    criteria = groom(issue, spec)["criteria"]
+    if any(c not in criteria for c in original_criteria(issue)):
+        raise LookupError("PM omitted an original criterion")
+    return spec
+
+
+def accept_plan(text):
+    """The plan turn: a UI declaration and a technical plan. Task cards come next."""
+    text = "\n" + text.replace("\r\n", "\n")
+    text = tasks.BLOCK.sub("", text.split(PM_PLAN, 1)[-1]).strip()
+    ui, _, body = text.partition("\n")
+    if ui.strip() not in ("UI: required", "UI: none") or not body.strip():
+        raise ValueError("Missing UI declaration or plan")
+    return ui.strip() + "\n" + body.strip()
+
+
+def accept_tasks(text):
+    """The task turn: only the task blocks. Card rules are checked by tasks.parse."""
+    return "\n".join("```json tasks\n" + found + "\n```" for found in tasks.BLOCK.findall(text))
+
+
+def pm_turns(state, agent, context, issue, budget):
+    """Write the specification, plan and task cards in three separate turns.
+
+    Each turn receives only the accepted output of the earlier turns and is validated before
+    the next one starts. A task repair keeps the accepted specification and plan.
+    Returns (stop, result, accepted): a graph decision, or the result for the common PM handling.
+    """
+    accepted = dict(state.pop("pm_accepted", None) or {})
+    records = state["pending"].setdefault("pm_steps", [])
+    total = dict(tokens=0, cost_usd=0)
+    for name in PM_STEPS:
+        if name in accepted:
+            continue
+        tokens, usd = budget.tokens - state["tokens"], budget.usd - state["cost_usd"]
+        if tokens <= 0 or usd < 0.0001:
+            return ("budget_exhausted", "No remaining allowance"), None, None
+        record = dict(step=name, started=time.time())
+        records.append(record)
+        result = agent("pm", dict(context, pm_step=name, accepted=dict(accepted)), usd, tokens, budget.seconds)
+        charge(state, "pm", result, record)
+        record.update(ended=time.time(), verdict=result["verdict"], tokens=result["tokens"],
+                      cost_usd=result["cost_usd"])
+        total["tokens"] += result["tokens"]
+        total["cost_usd"] = round(total["cost_usd"] + result["cost_usd"], 10)
+        if state["mode"] == "bb":
+            state["pending"].update(estimated=True, rate=state["rate"],
+                                    execution=[r["execution"] for r in records if "execution" in r])
+        if (result["verdict"] != "pass" or result.get("fatal") or state["tokens"] > budget.tokens
+                or state["cost_usd"] > budget.usd):
+            return None, result, None
+        text = result["summary"]
+        if SECRET.sub("[redacted]", text) != text:
+            return ("escalate", "Sensitive planner output"), None, None
+        try:
+            accepted[name] = (accept_spec(text, issue) if name == "specification" else
+                              accept_plan(text) if name == "plan" else accept_tasks(text))
+        except LookupError:
+            return ("clarify", "PM omitted an original criterion"), None, None
+        except ValueError:
+            return ("escalate", f"Malformed PM {name}"), None, None
+        record["accepted"] = True
+    summary = accepted["specification"] + PM_PLAN + accepted["plan"] + "\n" + accepted["tasks"]
+    return None, dict(total, verdict="pass", summary=summary), accepted
+
+
 def spec_chars(state, issue):
     return len(state["outputs"].get("pm", "")) + len(json.dumps(issue, ensure_ascii=False))
 
@@ -317,16 +416,13 @@ def step(state, delivery, agent, checks, issue, budget):
         context["outputs"]["consistency_review"] = state["review_blockers"]
     readonly = stage in ("pm", "consistency_review") or (state["mode"] == "bb" and stage not in ("dev", "qa"))
     before = delivery.snapshot() if readonly else None
-    result = agent(stage, context, usd, tokens, budget.seconds)
-    validate(result)
-    state["tokens"] += result["tokens"]
-    state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
-    if state["mode"] == "bb":
-        state["pending"]["execution"] = verify_bb(state, stage, result)
-        state["pending"]["estimated"] = True
-        state["pending"]["rate"] = state["rate"]
-        state["pending"]["token_classes"] = result.get("token_classes")
-        state["pending"]["provider_model"] = result.get("provider_model")
+    if stage == "pm":
+        stop, result, accepted = pm_turns(state, agent, context, issue, budget)
+        if stop:
+            return stop
+    else:
+        result = agent(stage, context, usd, tokens, budget.seconds)
+        charge(state, stage, result, state["pending"])
     if readonly and before != delivery.snapshot():
         return "escalate", "Read-only role changed the workspace"
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
@@ -359,13 +455,8 @@ def step(state, delivery, agent, checks, issue, budget):
             summary, ui, implementation = sdd.split(summary)
         except ValueError:
             return "escalate", "Malformed PM specification"
-        plan = helper("eb-groom-issue", "groom")({
-            "number": issue["number"], "state": "OPEN",
-            "labels": [{"name": label} for label in issue["labels"]],
-            "body": "## Description\n" + issue["title"] + "\n" + summary,
-        })
-        original = re.findall(r"(?m)^[ \t]*[-*] \[[ xX]\][ \t]+(.+)$", issue["body"])
-        if any(c.strip() not in plan["criteria"] for c in original):
+        plan = groom(issue, summary)
+        if any(c not in plan["criteria"] for c in original_criteria(issue)):
             return "clarify", "PM omitted an original criterion"
         state["plan"] = plan
         state["outputs"]["pm"] = summary
@@ -380,6 +471,8 @@ def step(state, delivery, agent, checks, issue, budget):
                     return "escalate", "Invalid task plan"
                 state["retries"] += 1
             state["plan_repaired"] = True
+            # Only the task turn is repeated. The accepted specification and plan stay fixed.
+            state["pm_accepted"] = {k: accepted[k] for k in ("specification", "plan")}
             rejected = tasks.BLOCK.findall(implementation)
             state["outputs"]["implementation_plan"] = "\n".join([
                 "Your task plan was rejected: " + str(exc)[:500],
