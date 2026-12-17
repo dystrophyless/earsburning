@@ -138,6 +138,34 @@ class BBTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Incorrect bb environment"):
             self.invoke()
 
+    def test_claude_tool_results_are_not_new_requests(self):
+        session = "12345678-1234-1234-1234-123456789abc"
+        folder = self.tree / ".claude" / "projects" / "test"
+        folder.mkdir(parents=True)
+        path = folder / (session + ".jsonl")
+
+        def row(role, content):
+            return dict(type=role, sessionId=session, cwd=str(self.tree),
+                        message=dict(content=content, model="test"))
+
+        prompt = row("user", "request")
+        call = row("assistant", [dict(type="tool_use", id="a", name="Read")])
+        result = row("user", [dict(type="tool_result", tool_use_id="a", content="file")])
+        answer = row("assistant", [dict(type="text", text="done")])
+
+        def check(*middle):
+            path.write_text("\n".join(map(json.dumps, (prompt, *middle, answer))), encoding="utf8")
+            with patch.object(Path, "home", return_value=self.tree):
+                return bb.claude_models(session, self.tree, "request", "done")
+
+        self.assertEqual(check(call, result), {"test"})
+        for invalid in [(result,), (call,), (call, result, result), (call, prompt),
+                        (call, result, call, result),
+                        (call, row("user", [dict(type="tool_result", tool_use_id="other")])),
+                        (call, row("user", result["message"]["content"] + [dict(type="text", text="extra")]))]:
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                check(*invalid)
+
     def test_windows_claude_evidence_without_snapshot(self):
         session = "12345678-1234-1234-1234-123456789abc"
         prompt = "Dispatch abc\r\nprivate demo"
