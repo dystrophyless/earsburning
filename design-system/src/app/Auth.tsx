@@ -10,7 +10,7 @@ export interface FormFailure { title: string; text?: string }
 
 /**
  * Centered card for signed-out screens: logo, one h1, the form. No sidebar,
- * no mascot near the decision.
+ * no illustration.
  */
 export function AuthLayout({ title, lead, children, footer }: { title: string; lead?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const Main = useLandmarks() ? "main" : "div";

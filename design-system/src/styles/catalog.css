@@ -78,3 +78,8 @@
   .specimen-row, .type-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
   .catalog-head .theme-toggle { margin-left: 0; }
 }
+
+/* A live AppShell inside the catalog: shown at desktop layout, clipped to a frame. */
+.shell-specimen { width: 100%; max-width: 760px; height: 520px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.shell-specimen .shell { min-height: 100%; height: 520px; }
+.shell-specimen .shell-side { height: 520px; position: static; }

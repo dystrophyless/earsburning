@@ -70,6 +70,8 @@ export function AppDemo() {
   const [{ screen, state }, setRoute] = useState(read);
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [signingOut, setSigningOut] = useState(false);
+  const [productId, setProductId] = useState("scheduler");
+  const products = [{ id: "scheduler", name: sampleProduct.name }, { id: "inbox", name: "Your support inbox" }];
   useEffect(() => {
     const on = () => setRoute(read());
     window.addEventListener("hashchange", on);
@@ -97,12 +99,14 @@ export function AppDemo() {
         <a href={href} {...p} onClick={(e) => { onClick?.(e); const target = demoHref[href]; if (target && !e.defaultPrevented) { e.preventDefault(); go(target); } }} />
       )}>
         {body ?? (
-          <AppShell current={section} account={{ email: "founder@example.com" }} productName={sampleProduct.name} feedCount={screen === "feed" ? 0 : 4}>
+          <AppShell current={section} account={{ name: "Alex Founder", email: "founder@example.com", plan: "Trial · 7 days left" }}
+            products={products} productId={productId} onProductChange={setProductId} onAddProduct={() => go("product")}
+            onSignOut={() => go("sign-in")} feedCount={screen === "feed" ? 0 : 4}>
             {screen === "feed" && (
               <div className="page">
                 <PageHeader title="Feed" lead="Posts that ask for a tool like yours, newest first." />
                 <div className="tray"><div className="card">
-                  <EmptyState title="No posts yet" mascot>The first check runs within 15 minutes after you save search phrases.</EmptyState>
+                  <EmptyState title="No posts yet" icon="feed">The first check runs within 15 minutes after you save search phrases.</EmptyState>
                 </div></div>
               </div>
             )}

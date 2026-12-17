@@ -251,7 +251,6 @@
   padding: var(--space-3xl) var(--space-xl);
   text-align: center;
 }
-.empty-mascot { width: 120px; height: auto; }
 .empty-icon { color: var(--text-muted); }
 .empty p { color: var(--text); }
 .empty .notice-actions { justify-content: center; }

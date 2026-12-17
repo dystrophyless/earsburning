@@ -283,13 +283,13 @@ function Components() {
         <div className="specimen-stack narrow"><Skeleton width="80%" height={14} /><Skeleton width="50%" /><Skeleton width="35%" /></div>
       </Specimen>
 
-      <Specimen title="Empty states" use="Five situations that must never look alike. The mascot appears only when nothing needs a decision.">
+      <Specimen title="Empty states" use="Five situations that must never look alike.">
         <div className="empty-grid">
           <Card><EmptyState headingLevel={3} title="Tell us what your product supports before we check requests." icon="settings" actions={<Button variant="primary">Complete setup</Button>} /></Card>
           <Card><EmptyState headingLevel={3} title="Your product is saved. Discovery isn't available from these sources yet." icon="lock" actions={<Button>View source availability</Button>} /></Card>
           <Card><EmptyState headingLevel={3} title="No suitable requests found in the sources checked." icon="search" actions={<Button>Review product facts</Button>} /></Card>
           <Card><EmptyState headingLevel={3} title="We couldn't complete the latest check." icon="alert">Your last successful check was at 10:42.</EmptyState></Card>
-          <Card><EmptyState headingLevel={3} title="You're caught up." mascot>You've reviewed every available conversation.</EmptyState></Card>
+          <Card><EmptyState headingLevel={3} title="You're caught up." icon="check">You've reviewed every available conversation.</EmptyState></Card>
         </div>
       </Specimen>
     </Page>

@@ -72,7 +72,7 @@ import { AppShell, SignInForm, LinkProvider } from "@ds";
 
 Run `npm ci` in `design-system/` as well: the icon packages resolve from its
 `node_modules`. Copy `public/brand/` to the application's `public/` for the
-logo and the empty-state mascot.
+logo.
 
 The entry (`src/index.ts`) exports the base components (`src/ui`), the
 application frame and account screens (`src/app`: `AppShell`, `PageHeader`,
@@ -85,6 +85,7 @@ the catalog are not exported.
 - Forms keep their own values and client-side checks. Pass the server state
   through `pending` and `error` (`{ title, text }`); `SettingsPage` and
   `ProductForm` take async callbacks and show the failure they throw.
+- `AppShell` takes `products`, `productId`, `onProductChange` and optional `onAddProduct` for the switcher, and `account` (`email`, optional `name` and `plan`) with `onSignOut` for the profile menu. `productName` still works for a single product.
 - Wrap the app in `<LinkProvider render={...}>` to route in-app links through
   the application's router; without it they are plain links.
 - `ProductForm` takes `factsSlot` to replace the facts section, e.g.

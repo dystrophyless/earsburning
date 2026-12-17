@@ -33,6 +33,7 @@ import {
   Mail01Icon,
   UserCircleIcon,
   GlobeIcon,
+  MoreVerticalIcon,
 } from "@hugeicons/core-free-icons";
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
@@ -70,6 +71,7 @@ export const icons = {
   mail: Mail01Icon,
   account: UserCircleIcon,
   globe: GlobeIcon,
+  more: MoreVerticalIcon,
 } as const;
 
 export type IconName = keyof typeof icons;
