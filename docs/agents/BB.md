@@ -50,6 +50,16 @@ python -m orchestrator bb-check  # confirm every model and level in this bb envi
 
 ## Enforcement
 
+The dispatcher looks up the checkout in the current project on the current host.
+It passes the registered environment ID for an existing checkout and a path for
+an unregistered folder. Ambiguous or unavailable matches stop dispatch. The
+child must report the expected checkout and, when selected, environment ID.
+
+When bb omits the model snapshot for Claude Code, the runner checks the local
+provider record under `~/.claude/projects` for the accepted session UUID.
+The checkout, single request, final answer and model must match. Missing or
+conflicting evidence stops the run. Keep these private records outside Git.
+
 Inside bb, the runner dispatches each stage to a new child thread with the
 pinned settings. It rejects the result and stops the run if any of the
 following is true:
