@@ -374,10 +374,19 @@ def step(state, delivery, agent, checks, issue, budget):
             state["tasks"] = tasks.parse(implementation, state["plan"]["criteria"], delivery.tree_path(),
                                          spec_chars(state, issue))
         except ValueError as exc:
-            if state["retries"] >= budget.retries:
-                return "escalate", "Invalid task plan"
-            state["retries"] += 1
-            state["outputs"]["implementation_plan"] = "Your task plan was rejected: " + str(exc)[:500]
+            # The first rejection is a format repair that keeps the PM retry budget.
+            if state.get("plan_repaired"):
+                if state["retries"] >= budget.retries:
+                    return "escalate", "Invalid task plan"
+                state["retries"] += 1
+            state["plan_repaired"] = True
+            rejected = tasks.BLOCK.findall(implementation)
+            state["outputs"]["implementation_plan"] = "\n".join([
+                "Your task plan was rejected: " + str(exc)[:500],
+                "Fix only this error and any other rule violations in the task block. Keep the spec, "
+                "the technical plan and the other tasks unchanged. Do not re-explore the codebase.",
+                *(["Rejected task block:", "```json tasks", rejected[0], "```"] if len(rejected) == 1 else []),
+            ])
             return "pm", "Invalid task plan"
         if not sdd.design_ready(delivery.tree_path(), issue, ui, state["tasks"]):
             return "clarify", "UI needs an approved design and UI: required"

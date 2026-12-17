@@ -15,6 +15,8 @@ from .delivery import EXISTING_TEST, PRIVATE, PROTECTED
 MAX_TASKS = 12
 MAX_FILES = 8
 MAX_PARALLEL = 3
+MAX_GOAL = 2000
+MAX_TEST = 500
 # Rough budget for one Dev context: owned files plus the spec, at ~4 bytes per token.
 CONTEXT_TOKENS = 120_000
 KEYS = {"id", "goal", "files", "depends", "criteria", "tests"}
@@ -85,7 +87,9 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_cha
         require(isinstance(tid, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", tid) and tid not in ids
                 and not tid.startswith("fix-"), "Task ids must be unique lowercase slugs not starting with fix-")
         ids.add(tid)
-        require(isinstance(task["goal"], str) and 0 < len(task["goal"].strip()) <= 2000, f"{tid}: invalid goal")
+        goal = task["goal"]
+        require(isinstance(goal, str) and goal.strip(), f"{tid}: goal must be a non-empty string")
+        require(len(goal) <= MAX_GOAL, f"{tid}: goal has {len(goal)} characters, max {MAX_GOAL}")
         files = task["files"]
         require(isinstance(files, list) and 1 <= len(files) <= MAX_FILES,
                 f"{tid}: expected 1 to {MAX_FILES} files")
@@ -95,8 +99,12 @@ def parse(summary: str, criteria: list[str], tree: Path | None = None, fixed_cha
             key = name.casefold()
             require(key not in owners, f"{name} is owned by {owners.get(key)} and {tid}")
             owners[key] = tid
-        require(isinstance(task["tests"], list) and task["tests"] and all(isinstance(t, str) and t.strip() and len(t) <= 500
-                                                        for t in task["tests"]), f"{tid}: invalid tests")
+        tests = task["tests"]
+        require(isinstance(tests, list) and tests, f"{tid}: tests must be a non-empty list")
+        for number, test in enumerate(tests, 1):
+            require(isinstance(test, str) and test.strip(), f"{tid}: test {number} must be a non-empty string")
+            require(len(test) <= MAX_TEST,
+                    f"{tid}: test {number} has {len(test)} characters, max {MAX_TEST}. Describe the test, not its code")
         require(isinstance(task["criteria"], list) and task["criteria"] and all(
             type(c) is int and 1 <= c <= len(criteria) for c in task["criteria"]),
             f"{tid}: criteria must be 1-based criterion numbers")
