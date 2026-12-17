@@ -298,6 +298,9 @@ def step(state, delivery, agent, checks, issue, budget):
         state["checks"] = [{"command": c["command"], "exit_code": c["exit_code"]}
                            for c in context["checks"]]
 
+    if state["mode"] == "bb" and stage in ("consistency_review", "qa") and isinstance(delivery, Delivery):
+        context["review_sources"] = {name: SECRET.sub("[redacted]", text)
+                                     for name, text in delivery.review_sources(state["tasks"]).items()}
     if stage in ("consistency_review", "pm") and state.get("review_blockers"):
         context["attempt"] += 1
         context["outputs"]["consistency_review"] = state["review_blockers"]
