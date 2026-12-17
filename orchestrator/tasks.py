@@ -161,9 +161,16 @@ def rows(qa_summary, criteria):
 def findings(report, criteria, task, limit=QA_CHARS):
     """The failed QA rows behind one task's criteria, each shortened to fit the Dev prompt."""
     mine = [r for r in report if r["verdict"] == "FAIL" and criteria.index(r["criterion"]) + 1 in task["criteria"]]
-    share = max(200, limit // max(1, len(mine)) - 200)
-    return json.dumps([dict(criterion=r["criterion"], evidence=r["evidence"][:share]) for r in mine],
-                      ensure_ascii=False)[:limit]
+    share = limit // max(1, len(mine))
+    out = []
+    for row in mine:
+        # Shorten the evidence, never the encoded JSON, so every finding stays and the text stays valid.
+        evidence = row["evidence"]
+        item = dict(criterion=row["criterion"], evidence=evidence)
+        while len(json.dumps(item, ensure_ascii=False)) > share and item["evidence"]:
+            item["evidence"] = evidence[:len(item["evidence"]) * 3 // 4]
+        out.append(item)
+    return json.dumps(out, ensure_ascii=False)
 
 
 def reopen(tasks, status, criteria, qa_summary, attempt, fits=lambda task: True):
