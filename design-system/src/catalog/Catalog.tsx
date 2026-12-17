@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ActivityBadge, Badge, Button, Card, EmptyState, FeedbackProvider, Icon, IconButton, Notice, Skeleton, Switch, Tabs,
+  ActivityBadge, Badge, Button, Card, EmptyState, FeedbackProvider, Icon, IconButton, Notice, Skeleton, Tabs,
   TextAreaField, Tray, TrayFoot, TrayHead, useFeedback,
 } from "../ui";
-import { emptyDraft, type Draft } from "../discover/composer";
+import { draftKey, emptyDraft } from "../discover/composer";
+import { FeedPost } from "../discover/FeedPost";
 import { conversations, products, queueStates, type Scenario } from "../discover/fixtures";
-import { ConversationRow, CoverageNotice, PostingFact, PostingIdentity, RequirementStrip, SubmissionResult } from "../discover/parts";
+import { ActivityLine, CoverageNotice, RequirementList } from "../discover/parts";
 import { resetDemo } from "../discover/store";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme";
 
@@ -70,7 +71,7 @@ function ThemeToggle({ value, onChange }: { value: ThemeChoice; onChange: (t: Th
     { id: "system", label: "System" },
   ];
   return (
-    <div className="tabs theme-toggle" role="group" aria-label="Theme">
+    <div className="segmented theme-toggle" role="group" aria-label="Theme">
       {options.map((o) => (
         <button key={o.id} type="button" className="tab hit" aria-pressed={o.id === value} onClick={() => onChange(o.id)}>
           {o.label}
@@ -206,7 +207,6 @@ function resolveColor(v: string) {
 
 function Components() {
   const { toast } = useFeedback();
-  const [sw, setSw] = useState(true);
   const [tab, setTab] = useState<"review" | "saved" | "history">("review");
   const [text, setText] = useState("Happy to help — I built Product A for this.");
   return (
@@ -235,7 +235,11 @@ function Components() {
         </Row>
       </Specimen>
 
-      <Specimen title="Badge" use="Activity is time, not a score: always a badge plus a time fact. Burn red only for Still active.">
+      <Specimen title="Badge" use="For the landing and settings. The Discover feed uses no badges: activity is a line of text with a red dot only while people are still talking.">
+        <Row label="Feed activity">
+          <ActivityLine activity="active" fact="New reply today" />
+          <ActivityLine activity="quiet" fact="Last reply 4 days ago" />
+        </Row>
         <Row label="Activity">
           <ActivityBadge activity="active" fact="New reply today" />
           <ActivityBadge activity="quiet" fact="Last reply 4 days ago" />
@@ -260,33 +264,28 @@ function Components() {
 
       <Specimen title="Text area" use="16/24, grows with the text, visible label, identity read before the field. Enter inserts a new line; it never posts.">
         <div className="specimen-stack">
-          <TextAreaField label="Your reply" context={<PostingIdentity account="u/founder" target="r/socialmedia" />} value={text} onChange={(e) => setText(e.target.value)} status="Draft saved · 10:42" limit={10000} rows={3} />
+          <TextAreaField label="Your comment" hint="You post it yourself in the thread on Reddit." value={text} onChange={(e) => setText(e.target.value)} status="Draft saved · 10:42" limit={10000} rows={3} />
           <TextAreaField label="Your reply" value="Check out our tool: https://example.com" readOnly={false} onChange={() => {}} error="The community doesn't allow links in replies. Your text is kept." rows={2} />
           <TextAreaField label="Your reply (locked while we check)" value="We built Product A for exactly this." readOnly rows={2} />
         </div>
       </Specimen>
 
-      <Specimen title="Switch" use="Per-platform posting switch: the emergency stop. Text status next to it, pending state while saving.">
-        <Switch checked={sw} onChange={setSw} label="Allow posting on Reddit" status={sw ? "On" : "Off"} />
-        <Switch checked={false} onChange={() => {}} busy label="Allow posting on Indie Hackers" status="Saving…" />
-      </Specimen>
-
-      <Specimen title="Tabs" use="Segmented control on the tray. Arrow keys move between tabs.">
-        <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "To review", count: 5 }, { id: "saved", label: "Saved", count: 1 }, { id: "history", label: "History" }]} />
+      <Specimen title="Tabs" use="Plain text views with an ink underline. Arrow keys move between tabs.">
+        <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "saved", label: "Saved", count: 1 }, { id: "history", label: "Done", count: 2 }]} />
         <p className="t-meta" id="demo-panel" role="tabpanel" aria-labelledby={`demo-tab-${tab}`}>Showing {tab}.</p>
       </Specimen>
 
       <Specimen title="Notice" use="Persistent, in place. Errors keep the user's text and say so.">
         <div className="specimen-stack">
           <Notice tone="info" title="A draft is ready. Replace your text with it?" actions={<><Button size="sm" variant="primary">Replace my text</Button><Button size="sm">Keep my text</Button></>} />
-          <Notice tone="success" title="Posted as u/founder">To r/socialmedia · 10:44</Notice>
+          <Notice tone="info" title="Copied.">Paste it in the thread on Reddit. When it's posted, mark this post as replied.</Notice>
           <Notice tone="neutral" icon="alert" title="1 source couldn't be checked.">Results from the other sources are complete.</Notice>
           <Notice tone="error" title="We couldn't complete the latest check.">Your last successful check was at 10:42.</Notice>
           <Notice tone="neutral" title="Closed: Buyer chose another tool">Nothing was posted.</Notice>
         </div>
       </Specimen>
 
-      <Specimen title="Toast" use="Only for reversible actions (Save, Close) with Undo. Results that matter stay on the conversation.">
+      <Specimen title="Toast" use="Only for reversible moves (Skip, Save, Mark as replied) with Undo.">
         <Button onClick={() => toast({ text: "Saved for later.", action: { label: "Undo", run: () => {} } })}>Show toast</Button>
       </Specimen>
 
@@ -311,43 +310,29 @@ function Components() {
 
 function DiscoverParts() {
   const c = conversations;
-  const base: Draft = { ...emptyDraft("k"), text: "Reply" };
   const p = products[0];
+  const noop = () => {};
+  const actions = { edit: noop, suggest: noop, stop: noop, accept: noop, keep: noop, copyAndOpen: noop, markReplied: noop, skip: noop, save: noop, unsave: noop, restore: noop };
+  const key = draftKey("product-a", "c1", "you");
   return (
-    <Page title="Discover parts" intro="Components specific to reviewing a conversation. Activity, fit and posting are three separate facts.">
-      <Specimen title="Conversation row" use="Flat rows, not cards. Selected row: soft fill and an ink edge. Title, source and time, then activity and a fit summary.">
-        <ul className="rows specimen-rows">
-          <ConversationRow c={c[0]} href="#/discover-parts" selected />
-          <ConversationRow c={c[1]} href="#/discover-parts" />
-          <ConversationRow c={{ ...c[7], outcome: { kind: "closed", reason: "Buyer chose another tool on day 2" } }} href="#/discover-parts" />
-        </ul>
-      </Specimen>
-      <Specimen title="Requirement strip" use="What the buyer needs and whether your product facts support it. Unknown never becomes supported. Evidence opens in place.">
-        <RequirementStrip requirements={c[1].requirements} productName={p.name} />
-      </Specimen>
-      <Specimen title="Posting fact" use="Whether EarsBurning can post here, with the reason when it can't. Independent of activity.">
+    <Page title="Discover parts" intro="The feed post and its pieces. Source and essence first, details on request, the editor under the post.">
+      <Specimen title="Feed post" use="Source line, title, three lines of the post, one fit sentence with Details, then activity and Skip, Save, Comment. No score, no badges.">
         <div className="specimen-stack">
-          <PostingFact availability={{ kind: "available" }} account="u/founder" target="r/socialmedia · original discussion" />
-          <PostingFact availability={{ kind: "posting-off", reason: "Posting on Indie Hackers is turned off for Product A." }} target="" />
-          <PostingFact availability={{ kind: "view-only", reason: "Replies are closed on this discussion. You can still read it." }} target="" />
-          <PostingFact availability={{ kind: "availability-unknown", reason: "We couldn't confirm that this question still accepts answers." }} target="" />
+          <FeedPost c={c[0]} product={p} draft={emptyDraft(key)} editorOpen={false} copied={false} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
-      <Specimen title="Posting identity" use="Account and destination, read before the field and repeated next to Post reply.">
-        <PostingIdentity account="u/founder" target="r/socialmedia · original discussion" />
+      <Specimen title="Feed post, comment open" use="Comment opens the editor right under the post with focus in the field. Hide or Escape keeps the draft; the button then reads Continue draft.">
+        <div className="specimen-stack">
+          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "We built Product A for this — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copied={false} onEditor={noop} actions={actions} />
+        </div>
       </Specimen>
-      <Specimen title="Source coverage" use="Zero results during an outage must not look like a quiet day.">
+      <Specimen title="Requirements under Details" use="Each need with the product fact behind it. Not known never becomes covered.">
+        <div className="specimen-stack"><RequirementList requirements={c[1].requirements} /></div>
+      </Specimen>
+      <Specimen title="Source coverage" use="Zero posts during an outage must not look like a quiet day.">
         <div className="specimen-stack">
           <CoverageNotice kind="partial" lastSuccess="10:42" sources={[{ source: "Reddit", state: "Checked", when: "Today 10:42" }, { source: "Stack Exchange", state: "Couldn't check", when: "Last success yesterday 16:20" }]} />
           <CoverageNotice kind="outage" lastSuccess="10:42" sources={[{ source: "Reddit", state: "Couldn't check", when: "Last success 10:42" }]} />
-        </div>
-      </Specimen>
-      <Specimen title="Submission result" use="Durable on the conversation, never only a toast. Unknown blocks a repeat send until checked.">
-        <div className="specimen-stack">
-          <SubmissionResult draft={{ ...base, status: "posted", posted: { url: "https://example.com", at: "10:44", account: "u/founder", target: "r/socialmedia" } }} onCheck={() => {}} discussionUrl="https://example.com" />
-          <SubmissionResult draft={{ ...base, status: "unknown" }} onCheck={() => {}} discussionUrl="https://example.com" />
-          <SubmissionResult draft={{ ...base, status: "checking" }} onCheck={() => {}} discussionUrl="https://example.com" />
-          <SubmissionResult draft={{ ...base, status: "rejected", message: { tone: "error", text: "The community rejected the reply because it contains a link. Your reply is still here." } }} onCheck={() => {}} discussionUrl="https://example.com" />
         </div>
       </Specimen>
     </Page>
@@ -357,27 +342,21 @@ function DiscoverParts() {
 /* ── Screens ────────────────────────────────────────────────── */
 
 const scenarioOptions: { key: keyof Scenario; label: string; options: { id: string; label: string }[] }[] = [
-  { key: "queue", label: "Queue", options: queueStates },
-  { key: "seed", label: "Composer on the first conversation", options: [
-    { id: "none", label: "Empty" }, { id: "typed", label: "Typed text" }, { id: "consent", label: "Draft waiting for consent" },
-    { id: "rejected", label: "Post rejected" }, { id: "unknown", label: "Post result unknown" }, { id: "posted", label: "Posted" },
-  ] },
-  { key: "post", label: "When you press Post reply", options: [{ id: "success", label: "It posts" }, { id: "reject", label: "It's rejected" }, { id: "unknown", label: "No answer (unknown)" }] },
-  { key: "generate", label: "When you press Generate reply", options: [{ id: "success", label: "A draft arrives" }, { id: "fail", label: "It fails" }, { id: "withheld", label: "Withheld: unsupported claims" }] },
-  { key: "check", label: "When you press Check again", options: [{ id: "found", label: "The reply exists" }, { id: "absent", label: "It wasn't posted" }] },
+  { key: "queue", label: "Feed", options: queueStates },
+  { key: "seed", label: "Draft on the first post", options: [{ id: "none", label: "Empty" }, { id: "typed", label: "Typed text" }, { id: "consent", label: "Suggestion waiting for consent" }] },
+  { key: "generate", label: "When you press Suggest a draft", options: [{ id: "success", label: "A draft arrives" }, { id: "fail", label: "It fails" }, { id: "withheld", label: "Withheld: unsupported claims" }] },
 ];
 
 function Screens({ theme }: { theme: ThemeChoice }) {
-  const [s, setS] = useState<Scenario>({ queue: "ready", seed: "none", post: "success", generate: "success", check: "found" });
+  const [s, setS] = useState<Scenario>({ queue: "ready", seed: "none", generate: "success" });
   const [nonce, setNonce] = useState(0);
   const src = (ns: string) => {
-    const q = new URLSearchParams({ product: "product-a", tab: "review", ns: `${ns}-${nonce}`, ...s, theme });
-    if (ns === "mobile") q.delete("c");
+    const q = new URLSearchParams({ product: "product-a", view: "new", ns: `${ns}-${nonce}`, ...s, theme });
     return `#/app/discover?${q.toString()}`;
   };
   const full = `${location.pathname}${src("full").replace(/ns=full-\d+&?/, "")}`;
   return (
-    <Page title="Discover screens" intro="The key scenario on desktop and on a phone. Both previews are the working prototype; choose a state, then use them. Illustrative data — no source is connected.">
+    <Page title="Discover screens" intro="One feed of found posts on desktop and on a phone. Both previews are the working prototype: press Comment, write, hide, skip or save. Illustrative data — no source is connected and nothing is posted.">
       <section className="scenario" aria-labelledby="scenario-title">
         <h2 className="t-h3" id="scenario-title">Scenario</h2>
         <div className="scenario-grid">

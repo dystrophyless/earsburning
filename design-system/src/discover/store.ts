@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emptyDraft, reduceDrafts, restore, type ComposerEvent, type Draft, type Drafts } from "./composer";
-import type { Conversation, Tab } from "./fixtures";
+import type { Outcome, View } from "./fixtures";
 
 /*
  * Prototype persistence in localStorage. The real application keeps drafts
@@ -43,8 +43,8 @@ export function useDrafts(ns: string) {
 }
 
 export interface Placement {
-  tab: Tab;
-  outcome?: Conversation["outcome"];
+  view: View;
+  outcome?: Outcome;
 }
 
 export function usePlacements(ns: string) {

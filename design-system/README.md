@@ -1,11 +1,14 @@
 # EarsBurning design system
 
 The living version of [DESIGN.md](../DESIGN.md): tokens, React components, an
-interactive catalog and the reference screens for the Discover scenario.
-The future application builds its screens from these parts.
+interactive catalog and the reference screens for the Discover scenario:
+one feed of found posts in which Comment opens an editor under the post.
+The feed is a proposal the owner has not approved yet. The future
+application builds its screens from these parts.
 
 Everything here is a local prototype. It has no backend, never contacts a
-source and never posts anything. The data is illustrative.
+source and never posts anything: the founder copies the comment and posts it
+in the thread. The data is illustrative.
 
 ## Run it on localhost
 
@@ -22,27 +25,26 @@ Open <http://127.0.0.1:5180/>. The catalog has four pages:
 | --- | --- |
 | Foundations | Colour, type, shape, space and motion tokens in the current theme |
 | Components | Base components with the variants and states Discover uses |
-| Discover parts | Conversation row, requirement strip, posting facts, coverage and submission results |
-| Discover screens | The working prototype on desktop and phone side by side, with a scenario panel |
+| Discover parts | The feed post closed and with the editor open, the requirements under Details, coverage notices |
+| Discover screens | The working feed on desktop and phone side by side, with a scenario panel |
 
 Use the theme switch in the header for light, dark or the system setting.
-In **Discover screens**, choose a queue state and the outcome of Post reply,
-Generate reply and Check again, then use the previews. **Open full screen**
-opens the same prototype at the browser's size; resize the window to see the
-1200 px and 900 px layouts. **Reset the prototype** clears saved drafts and moves.
+In **Discover screens**, choose a feed state, a starting draft and the
+outcome of Suggest a draft, then use the previews: press Comment, write,
+Hide, Skip, Save, Copy and open thread, Mark as replied. **Open full screen**
+opens the same prototype at the browser's size. **Reset the prototype**
+clears saved drafts and moves.
 
 The full-screen address is `#/app/discover?…`. Its parameters:
 
 | Parameter | Values |
 | --- | --- |
 | `product` | `product-a`, `product-b`, `product-c` (setup incomplete) |
-| `tab` | `review`, `saved`, `history` |
-| `c` | conversation id, for example `c1` (fits), `c3` (Still active, Not supported, posting off), `c4` (long multilingual post, view only), `c6` (posting not confirmed) |
+| `view` | `new`, `saved`, `done` |
+| `open` | a post whose editor starts open: `c1` (fits), `c3` (Still active, Instagram DM inbox not covered), `c4` (long multilingual post), `c6` (replies not confirmed) |
 | `queue` | `ready`, `partial`, `loading`, `caught-up`, `setup`, `no-source`, `no-matches`, `outage` |
-| `post` | `success`, `reject`, `unknown` |
 | `generate` | `success`, `fail`, `withheld` |
-| `check` | `found`, `absent` |
-| `seed` | composer on `c1`: `none`, `typed`, `consent`, `rejected`, `unknown`, `posted` |
+| `seed` | draft on `c1`: `none`, `typed`, `consent` |
 | `theme` | `light`, `dark` |
 
 ## Checks
@@ -54,11 +56,15 @@ npm run verify    # browser check in Google Chrome (needs Python and Playwright)
 ```
 
 `npm run verify` serves the build on a random local port and checks the
-catalog and the Discover screens at 320, 390, 768, 899, 900, 1199, 1200 and
-1440 px in both themes: no horizontal overflow, no console errors, no axe-core
-WCAG 2.2 AA violations, 44 px effective targets, the keyboard path, list-to-detail
-restoration on a phone, a shrunken viewport with the editor focused, the
-composer flows and reduced motion.
+catalog and the feed at 320, 390, 768, 899, 900, 1199, 1200 and 1440 px in
+both themes: no horizontal overflow, no console errors, no axe-core WCAG 2.2
+AA violations, 44 px effective targets and no posting promise or score. On a
+phone and on desktop it runs the comment flow: the editor opens under the
+post with focus in the field, Escape keeps the draft, the feed position and
+returns focus, a suggestion asks before replacing text and never reaches
+another post, Copy and open copies and opens the thread, Skip, Save and Mark
+as replied undo, and drafts survive reload. It also checks the keyboard path,
+a shrunken viewport with the editor focused and reduced motion.
 
 ## Layout
 
@@ -67,7 +73,8 @@ src/styles/tokens.css    tokens: DESIGN.md values, then light and dark semantics
 src/styles/*.css         base, components, Discover workspace, catalog chrome
 src/ui/                  base components
 src/discover/composer.ts reply composer state machine (pure, tested)
-src/discover/            Discover components, screens, fixtures, routing, storage
+src/discover/            feed, feed post, fixtures, routing, storage
+research/                UX study behind the feed
 src/catalog/             catalog pages
 tests/                   Node tests
 verify.py                browser check

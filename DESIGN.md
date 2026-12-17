@@ -263,11 +263,8 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
 - **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
-- **App:** a sidebar of 232 px, then an inset page with an 8 px gap, a 12 px radius and a 1 px border. Inside: a list (up to 380 px) and its detail.
-- **Breakpoints:**
-  - 1200 px and up: persistent sidebar, list up to 380 px and the detail.
-  - 900–1199 px: a compact header with a navigation drawer; list (260–320 px) and detail stay side by side.
-  - Below 900 px: the list and the detail are separate screens. Opening a conversation moves focus to its title; Back restores the tab, the scroll position and focus on the opened row. Multi-column card grids become one column.
+- **App (Discover, proposed, not yet approved by the owner):** a 56 px top bar (logo, modules, product) over one centred feed column, 720 px at most, on `subtle`. There is no sidebar and no detail panel: a post is read, judged and answered in place.
+- **Breakpoints:** the feed is the same at every width. Below 900 px the planned modules leave the top bar; below 600 px posts lose some padding and their actions take a row of their own. Multi-column card grids become one column below 900 px.
 - **Effective targets:** every interactive element has a 44 × 44 px target. Controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
 - **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
 
@@ -319,8 +316,8 @@ Icon-only buttons are square and carry a tooltip.
 - **Tray foot:** actions, plus a quiet note such as "Draft kept on this card if you leave".
 
 **Discover card:**
-- Shows the original post (marked "Paraphrase of a public post" on the landing) and a reply composer labelled "Posting as u/…".
-- Generate reply and Post reply act only on press (D7).
+- On the landing: shows the original post (marked "Paraphrase of a public post") and a reply composer labelled "Posting as u/…"; Generate reply and Post reply act only on press (D7).
+- In the app prototype: the feed post in "Discover feed (proposed, #56)" replaces it; nothing posts from EarsBurning until a posting connection is approved.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
@@ -328,10 +325,11 @@ Icon-only buttons are square and carry a tooltip.
 
 **Fields:** 36 px high with a 1 px border; errors show a red ring and the message below.
 
-**Text area:** 15/24 text that grows with the content and shows a character count.
+**Text area:** `reading` 16/24 text that grows with the content.
 
 **Other controls:**
-- **Segmented control:** a raised white segment on the tray.
+- **Tabs:** plain text views with a 2 px ink underline on the current one and a count, for example New 5 · Saved 1 · Done 2.
+- **Segmented control:** a raised white segment on the tray, for small toggles only.
 - **Switch:** 32×20; the on state is ink.
 - **Checkbox:** 16 px, 5 px radius.
 - **Tooltip:** a dark label that opens after a short wait, or at once on keyboard focus; it can show a key hint.
@@ -340,21 +338,20 @@ Icon-only buttons are square and carry a tooltip.
 - empty;
 - loading (skeleton with a sheen);
 - consent before a draft replaces text;
-- post failed with the text kept;
-- posted (toast);
-- posting not allowed on a platform (read only, with "Open on X").
+- a failure that keeps the user's text and says so;
+- a read-only variant when the thread no longer accepts replies.
 
-**Posting switches:** one per platform in Settings, which together act as a kill switch. The switch is also reachable from a conversation's "Posting turned off" explanation, and it shows a pending state until the change is confirmed.
-
-**Application components (Discover).** Live in `design-system/`; see its catalog for every state.
-- **Conversation row:** a flat row, never a card: title (two lines at most), source and time, the activity badge, a Changed badge when relevant and a fit summary. The selected row has a soft fill and a 2 px ink edge.
-- **Detail order:** why it is here (New, or Changed since you last looked with the reason) → three separate facts — Activity, Fit with the product, Posting → the original post → the reply. Activity never implies fit; fit never implies posting.
-- **Requirement strip:** each need with Supported, Not supported or Unknown, in neutral ink, and an Evidence disclosure with the product fact, its source and date. Unknown never becomes supported.
-- **Posting identity:** "Posting as u/… to …" above the field and as the description of Post reply.
-- **Submission result:** stays on the conversation. Posted (green, View reply), rejected (rose, text kept), unknown (blue alert: "We couldn't confirm whether your reply was posted. Don't send it again while we check." with Check again). Unknown blocks Post reply and survives reload.
+**Discover feed (proposed, #56).** Live in `design-system/`; its catalog shows every state, and `design-system/research/discover-feed.md` records why.
+- **Feed post:** a white card. In order: community · platform · author · age, with an open-in-new-tab icon; the title; the first three lines of the post at reading size with Show more; one plain fit sentence ("Product A covers 15 client accounts and budget under $50 a month. Not known yet: about 60 posts a week.") with Details; then a foot with activity on the left and Skip, Save and Comment on the right. An update the founder hasn't seen starts the fit sentence in `info` blue ("Update: the buyer confirmed a budget…").
+- **No scores, no badge rows.** Activity is a line of text; only Still active carries the static burn-red dot and `brand-text`. No match percentage, classification chip or vote count.
+- **Details** opens under the fit sentence: each need with Covered, Not covered or Not known, the product fact, its source and date, and whether the thread still accepts replies.
+- **Comment** opens the editor directly under that post and moves focus into the field; the next post moves down. Only one editor is open at a time. Hide, Escape or the toggled button close it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue draft, and the foot says Draft saved.
+- **Suggest a draft** is separate from Comment and acts only on press. A suggestion never replaces typed text without "Replace my text" / "Keep my text", and a late suggestion only reaches the post that asked for it.
+- **No publishing promise.** EarsBurning does not post. The editor says "You post it yourself in the thread on X. EarsBurning doesn't post for you." and offers Copy and open thread, then Mark as replied. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
+- **Views:** New, Saved and Done. Skip, Save and Mark as replied move a post with a toast and Undo, and focus moves to the next post's title. Done keeps replied, skipped and closed posts with Move back to New.
+- **Closed threads** show "Replies closed" instead of Comment.
 - **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
-- **Queue views:** To review, Saved and History. Save and Close move a conversation with a toast and Undo; Posted and Closed stay in History with their reason.
-- **Toasts** are only for reversible moves. Anything a user may need later stays on the conversation.
+- **Toasts** are only for reversible moves.
 
 Amber belongs to Going quiet only; system notices use neutral, blue, green or rose.
 
@@ -446,5 +443,6 @@ Don't:
 | 2026-12-17 | `closed-tint` is #E6E6E6 | At #F0F0F0 it equalled the tray, so a Closed badge on a tray had no visible edge; the landing already used #E6E6E6 |
 | 2026-12-17 | App posts and the composer use `reading` 16/24 | Careful reading and no zoom on mobile focus (DS1, UX31) |
 | 2026-12-17 | Loading keeps a static label; no breathing | It contradicted the no-pulse rule (DS5, UX32) |
-| 2026-12-17 | Compact header and drawer below 1200 px; list and detail are separate screens below 900 px | The sidebar left too little room for the detail; phones need list-to-detail navigation (A1, A2, UX29) |
-| 2026-12-17 | Activity, fit and posting are separate labelled facts; amber is reserved for Going quiet | Prevents a lively thread from looking suitable or postable (UX9) and keeps colour meaning stable |
+| 2026-12-17 | Proposed, not yet approved: Discover is one feed; Comment opens the editor under the post; no sidebar, detail panel, active-row stripe or badge rows | The owner rejected the three-column list and detail prototype; see `design-system/research/discover-feed.md` |
+| 2026-12-17 | Proposed: no publishing from EarsBurning; Copy and open thread, then Mark as replied | No source or posting connection is cleared; the UI must not promise one |
+| 2026-12-17 | Amber is reserved for Going quiet | Keeps colour meaning stable for system notices |

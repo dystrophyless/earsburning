@@ -12,7 +12,7 @@ import sys
 import threading
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
@@ -105,47 +105,52 @@ def sweep(browser, base):
     for theme in THEMES:
         for width in WIDTHS:
             ctx, page, errors = new_page(browser, width, theme)
-            wide, split = width >= 1200, width >= 900
             for name, query in (
-                ("list", "product=product-a&tab=review"),
-                ("c1", "product=product-a&tab=review&c=c1&seed=consent"),
-                ("c3", "product=product-a&tab=review&c=c3"),
-                ("c4 multilingual", "product=product-a&tab=review&c=c4&queue=partial"),
-                ("unknown", "product=product-a&tab=review&c=c1&seed=unknown&ns=u"),
+                ("feed", "product=product-a&view=new"),
+                ("c1 open consent", "product=product-a&view=new&open=c1&seed=consent&ns=s1"),
+                ("c3 open", "product=product-a&view=new&open=c3&ns=s2"),
+                ("partial", "product=product-a&view=new&queue=partial"),
+                ("saved", "product=product-a&view=saved"),
+                ("done", "product=product-a&view=done"),
             ):
                 page.goto(app(base, query))
-                page.wait_for_selector(".inset")
+                page.wait_for_selector(".feed")
                 label = f"{theme} {width} {name}"
+                if name == "partial":
+                    page.locator('article[data-id="c4"]').get_by_role("button", name="Show more").click()
+                    page.locator('article[data-id="c4"]').get_by_role("button", name="Details").click()
                 page_checks(page, label)
-                check(page.locator(".sidebar").count() == (1 if wide else 0), f"{label}: sidebar visibility")
-                check(page.locator(".compact-header").count() == (0 if wide else 1), f"{label}: compact header")
-                if name != "list":
-                    check(page.locator(".queue").count() == (1 if split else 0), f"{label}: list pane")
-                    post_overflow = page.evaluate("(() => { const p = document.querySelector('.post-text'); return p ? p.scrollWidth - p.clientWidth : 0 })()")
-                    check(post_overflow <= 0, f"{label}: post text overflows")
+                check(page.locator(".topnav").is_visible() == (width >= 900), f"{label}: module nav visibility")
+                check(page.locator(".post-details:not([hidden]) ~ .post-details:not([hidden])").count() == 0, f"{label}: one details panel per post")
+                over = page.evaluate("Math.max(0, ...[...document.querySelectorAll('.post')].map(p => p.scrollWidth - p.clientWidth))")
+                check(over <= 0, f"{label}: a post overflows by {over}px")
+            text = page.evaluate("document.body.innerText")
+            check(not re.search(r"Post reply|Posting as|Posted as|% match", text), f"{theme} {width}: promises posting or shows a score")
             check(not errors, f"{theme} {width}: console {errors[:3]}")
             ctx.close()
 
 
 def empty_states(browser, base):
-    print("Queue states")
+    print("Feed states")
+    expected = {
+        "loading": "Checking your sources",
+        "caught-up": "You're caught up.",
+        "setup": "Tell us what your product supports",
+        "no-source": "No source is available yet.",
+        "no-matches": "No suitable posts found",
+        "outage": "We couldn't complete the latest check.",
+        "partial": "1 source couldn't be checked.",
+    }
     for theme in THEMES:
         for width in (390, 1440):
             ctx, page, errors = new_page(browser, width, theme)
-            expected = {
-                "loading": "Checking your sources",
-                "caught-up": "You're caught up.",
-                "setup": "Tell us what your product supports",
-                "no-source": "Discovery isn't available",
-                "no-matches": "No suitable requests found",
-                "outage": "We couldn't complete the latest check.",
-                "partial": "1 source couldn't be checked.",
-            }
             for state, text in expected.items():
-                page.goto(app(base, f"product=product-a&tab=review&queue={state}"))
-                page.wait_for_selector(".inset")
+                page.goto(app(base, f"product=product-a&view=new&queue={state}"))
+                page.wait_for_selector(".feed")
                 check(page.get_by_text(text).first.is_visible(), f"{theme} {width} {state}: '{text}' visible")
-                page_checks(page, f"{theme} {width} queue {state}")
+                page_checks(page, f"{theme} {width} feed {state}")
+            page.goto(app(base, "product=product-c&view=new"))
+            check(page.get_by_text("Tell us what your product supports").first.is_visible(), "product without setup shows setup")
             check(not errors, f"{theme} {width} states: console {errors[:3]}")
             ctx.close()
 
@@ -163,166 +168,150 @@ def catalog(browser, base):
             ctx.close()
 
 
-def composer_flows(browser, base):
-    print("Composer flows")
-    ctx, page, errors = new_page(browser, 1440)
-    page.goto(app(base, "product=product-a&tab=review&c=c2&ns=flow"))
-    box = page.get_by_label("Your reply")
-    box.fill("Our flat price covers every channel.")
+def post(page, pid):
+    return page.locator(f'article[data-id="{pid}"]')
+
+
+def comment_flow(browser, base, width):
+    print(f"Comment flow at {width}px")
+    ctx, page, errors = new_page(browser, width, height=800)
+    ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base.rstrip("/"))
+    page.goto(app(base, f"product=product-a&view=new&ns=flow{width}"))
+    c2 = post(page, "c2")
+    c2.scroll_into_view_if_needed()
+    c2.get_by_role("button", name="Comment").click()
+    page.wait_for_timeout(400)
+    box = c2.get_by_label("Your comment")
+    check(box.evaluate("e => e === document.activeElement"), "Comment moves focus into the field")
+    check(c2.evaluate("a => a.querySelector('.post-foot').compareDocumentPosition(a.querySelector('.post-editor')) & 4"), "editor opens under the post")
+    check(page.locator(".post-editor").count() == 1, "only one editor is open")
+    box.type("Our flat price covers every channel.")
     box.press("Enter")
-    page.wait_for_timeout(300)
-    check(page.locator(".notice-success").count() == 0, "Enter must never post")
-    check(box.input_value().endswith("\n"), "Enter inserts a new line")
-    page.wait_for_timeout(500)
-    check("Draft saved" in page.locator(".field-meta").inner_text(), "draft saved status")
+    check(box.input_value().endswith("\n"), "Enter inserts a new line and sends nothing")
+    page.wait_for_timeout(800)
+    check("Draft saved" in c2.inner_text(), "draft saved status")
 
-    # Generate after typing asks before replacing text.
-    page.get_by_role("button", name="Generate reply").click()
-    page.get_by_text("A draft is ready. Replace your text with it?").wait_for()
-    check(box.input_value().startswith("Our flat price"), "typed text kept while asking")
-    page.get_by_role("button", name="Keep my text").click()
-    check(box.input_value().startswith("Our flat price"), "keep my text")
+    # Hide keeps the draft and the feed position, and returns focus to the button.
+    toggle = c2.get_by_role("button", name="Hide").first
+    toggle.scroll_into_view_if_needed()
+    before = toggle.evaluate("b => b.getBoundingClientRect().top")
+    box.evaluate("e => e.focus({ preventScroll: true })")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    check(page.locator(".post-editor").count() == 0, "Escape collapses the editor")
+    focused = page.evaluate("document.activeElement.textContent")
+    check(focused == "Continue draft", f"focus returns to Continue draft, got '{focused}'")
+    after = page.evaluate("document.activeElement.getBoundingClientRect().top")
+    check(abs(after - min(max(before, 96), 800 - 96)) <= 4, f"feed position kept ({before} -> {after})")
+    check("Draft saved" in c2.inner_text(), "collapsed post shows the saved draft")
 
-    # Drafts survive navigation between conversations.
-    page.locator('.conversation-row[data-id="c1"]').click()
-    page.locator('.conversation-row[data-id="c2"]').click()
-    check(page.get_by_label("Your reply").input_value().startswith("Our flat price"), "draft survives navigation")
+    # Suggest after typing asks before replacing.
+    c2.get_by_role("button", name="Continue draft").click()
+    check(c2.get_by_label("Your comment").input_value().startswith("Our flat price"), "draft kept after collapsing")
+    c2.get_by_role("button", name="Suggest a draft").click()
+    c2.get_by_text("A suggested draft is ready.").wait_for()
+    c2.get_by_role("button", name="Keep my text").click()
+    check(c2.get_by_label("Your comment").input_value().startswith("Our flat price"), "keep my text")
 
-    # A late generated draft reaches only the conversation that asked for it.
-    page.locator('.conversation-row[data-id="c1"]').click()
-    page.get_by_role("button", name="Generate reply").click()
-    page.locator('.conversation-row[data-id="c6"]').click()
+    # A late suggestion lands only in its own post.
+    c1 = post(page, "c1")
+    c1.get_by_role("button", name="Comment").click()
+    c1.get_by_role("button", name="Suggest a draft").click()
+    c2.get_by_role("button", name="Continue draft").click()
     page.wait_for_timeout(1800)
-    check(page.get_by_label("Your reply").input_value() == "", "late draft must not land in another conversation")
-    page.locator('.conversation-row[data-id="c1"]').click()
-    check("Product A" in page.get_by_label("Your reply").input_value(), "late draft lands in its own conversation")
+    check(c2.get_by_label("Your comment").input_value().startswith("Our flat price"), "late suggestion stays out of another post")
+    c1.get_by_role("button", name=re.compile("Continue draft|Comment")).click()
+    check("Product A" in c1.get_by_label("Your comment").input_value(), "late suggestion lands in its own post")
 
-    # Posting: identity before the field, announced result, durable record.
-    page.locator('.conversation-row[data-id="c2"]').click()
-    post = page.get_by_role("button", name="Post reply")
-    described = post.get_attribute("aria-describedby") or ""
-    check(any("identity" in i for i in described.split()), "Post reply is described by the posting identity")
-    post.click()
-    page.get_by_text("Posted as u/founder").first.wait_for()
-    live = page.get_by_test_id("live").inner_text()
-    check("Posted as u/founder" in live, f"posting result announced, got '{live}'")
-    page.reload()
-    page.get_by_text("Posted as u/founder").first.wait_for()
-    check(page.get_by_role("tab", name=re.compile("History")).count() == 1, "history tab exists")
-    check(not errors, f"composer: console {errors[:3]}")
-    ctx.close()
-
-    # Unknown result blocks a repeat send and survives reload.
-    ctx, page, errors = new_page(browser, 1440)
-    page.goto(app(base, "product=product-a&tab=review&c=c2&ns=unk&post=unknown&check=found"))
-    page.get_by_label("Your reply").fill("Reply")
-    page.get_by_role("button", name="Post reply").click()
-    page.get_by_text("We couldn't confirm whether your reply was posted.").wait_for()
-    check(page.get_by_role("button", name="Post reply").get_attribute("aria-disabled") == "true", "repeat send blocked while unknown")
-    page.get_by_role("button", name="Post reply").click(force=True)
-    page.reload()
-    page.get_by_text("We couldn't confirm whether your reply was posted.").wait_for()
-    check(page.get_by_role("alert").count() >= 1, "unknown result is announced as an alert")
-    page.get_by_role("button", name="Check again").click()
-    page.get_by_text("Posted as u/founder").first.wait_for()
-    check(not errors, f"unknown: console {errors[:3]}")
-    ctx.close()
-
-    # Rejected keeps text; Save and Close move with undo.
-    ctx, page, errors = new_page(browser, 1440)
-    page.goto(app(base, "product=product-a&tab=review&c=c2&ns=rej&post=reject"))
-    page.get_by_label("Your reply").fill("Reply with https://example.com")
-    page.get_by_role("button", name="Post reply").click()
-    page.get_by_text("Your reply is still here.").wait_for()
-    check(page.get_by_label("Your reply").input_value().startswith("Reply with"), "rejected keeps text")
-    page.get_by_role("button", name="Save", exact=True).click()
-    page.get_by_text("Saved for later.").wait_for()
-    check(page.get_by_role("tab", name=re.compile("Saved")).inner_text().strip().endswith("2"), "saved count increases")
+    # Copy and open: copies the text and opens the thread; nothing is posted.
+    page.evaluate("window.open = (u) => { window.__opened = u; return null; }")
+    c1.get_by_role("button", name="Copy and open thread").click()
+    c1.get_by_text("Copied.").wait_for()
+    check(page.evaluate("window.__opened").endswith("example1"), "Copy and open opens the thread")
+    clip = page.evaluate("navigator.clipboard.readText()")
+    check("Product A" in clip, "Copy and open copies the draft")
+    try:
+        expect(page.get_by_test_id("live")).to_contain_text("Copied", timeout=2000)
+        announced = True
+    except AssertionError:
+        announced = False
+    check(announced, "copy is announced")
+    c1.get_by_role("button", name="Mark as replied").click()
+    page.get_by_text("Marked as replied.").wait_for()
+    check(post(page, "c1").count() == 0, "replied post leaves New")
     page.get_by_role("button", name="Undo").click()
     page.wait_for_timeout(200)
-    check(page.get_by_role("tab", name=re.compile("Saved")).inner_text().strip().endswith("1"), "undo restores")
-    check(not errors, f"rejected: console {errors[:3]}")
+    check(post(page, "c1").count() == 1, "undo brings it back")
+
+    # Skip and Save move posts with undo and keep keyboard users in the feed.
+    post(page, "c6").get_by_role("button", name="Skip").click()
+    check(post(page, "c6").count() == 0, "skip removes the post from New")
+    page.get_by_role("button", name="Undo").click()
+    page.wait_for_timeout(200)
+    check(post(page, "c6").count() == 1, "skip undo")
+    post(page, "c2").get_by_role("button", name="Save", exact=True).click()
+    page.wait_for_timeout(100)
+    check(page.evaluate("document.activeElement.tagName") == "H2", "focus moves to the next post")
+    page.get_by_role("tab", name=re.compile("Saved")).click()
+    check(post(page, "c2").count() == 1, "saved post is in Saved")
+    check(post(page, "c5").locator(".post-closed").count() == 1 and post(page, "c5").get_by_role("button", name="Comment").count() == 0, "closed thread offers no Comment")
+
+    page.reload()
+    page.wait_for_selector(".feed")
+    post(page, "c2").get_by_role("button", name="Continue draft").click()
+    check(post(page, "c2").get_by_label("Your comment").input_value().startswith("Our flat price"), "draft survives reload")
+    check(not errors, f"flow {width}: console {errors[:3]}")
     ctx.close()
 
 
 def keyboard_and_mobile(browser, base):
-    print("Keyboard and mobile")
+    print("Keyboard and phone")
     ctx, page, errors = new_page(browser, 1440)
-    page.goto(app(base, "product=product-a&tab=review&c=c1&ns=kb"))
+    page.goto(app(base, "product=product-a&view=new&ns=kb"))
     page.keyboard.press("Tab")
     check(page.evaluate("document.activeElement.className") == "skip", "first Tab reaches the skip link")
     page.keyboard.press("Enter")
-    check(page.evaluate("document.activeElement.id") == "workspace", "skip link moves focus to the workspace")
-    page.locator('.conversation-row[data-id="c1"]').focus()
-    page.keyboard.press("ArrowDown")
-    check(page.evaluate("document.activeElement.dataset.id") == "c3", "ArrowDown moves between rows")
-    page.keyboard.press("Enter")
-    page.wait_for_function("location.hash.includes('c=c3')")
-    page.get_by_role("tab", name=re.compile("To review")).focus()
+    check(page.evaluate("document.activeElement.id") == "feed", "skip link moves focus to the feed")
+    page.get_by_role("tab", name=re.compile("New")).focus()
     page.keyboard.press("ArrowRight")
-    check(page.get_by_role("tab", name=re.compile("Saved")).get_attribute("aria-selected") == "true", "arrow keys switch tabs")
-    page.goto(app(base, "product=product-a&tab=review&c=c1&ns=kb"))
-    ev = page.get_by_role("button", name=re.compile("Evidence for 15 client accounts"))
-    ev.focus()
+    check(page.get_by_role("tab", name=re.compile("Saved")).get_attribute("aria-selected") == "true", "arrow keys switch views")
+    page.goto(app(base, "product=product-a&view=new&ns=kb"))
+    details = post(page, "c1").get_by_role("button", name="Details")
+    details.focus()
     page.keyboard.press("Enter")
-    check(ev.get_attribute("aria-expanded") == "true", "evidence opens by keyboard")
+    check(details.get_attribute("aria-expanded") == "true", "details open by keyboard")
     sheet = page.evaluate("[...document.styleSheets].flatMap(s => [...s.cssRules]).map(r => r.cssText).join('\\n')")
     check(".link:visited" in sheet and "--link-visited" in sheet, "visited links are styled")
     check("::selection" in sheet, "text selection is styled")
     ctx.close()
 
-    # Drawer: opens as a dialog, Escape closes and returns focus.
-    ctx, page, errors = new_page(browser, 1024)
-    page.goto(app(base, "product=product-a&tab=review&c=c1"))
-    menu = page.get_by_role("button", name="Open navigation")
-    menu.click()
-    check(page.locator("dialog.drawer[open]").count() == 1, "drawer opens")
-    page.keyboard.press("Escape")
-    check(page.locator("dialog.drawer[open]").count() == 0, "Escape closes the drawer")
-    check(page.evaluate("document.activeElement.getAttribute('aria-label')") == "Open navigation", "focus returns to the menu button")
-    ctx.close()
-
-    # Phone: list to detail and back restores tab, scroll and focus.
-    ctx, page, errors = new_page(browser, 390, height=640)
-    page.goto(app(base, "product=product-a&tab=review&ns=mob"))
-    row = page.locator('.conversation-row[data-id="c6"]')
-    row.scroll_into_view_if_needed()
-    before = page.evaluate("scrollY")
-    row.click()
-    page.wait_for_function("location.hash.includes('c=c6')")
-    check(page.evaluate("document.activeElement.tagName") == "H2", "detail title receives focus")
-    page.get_by_role("button", name="Discover", exact=True).click()
-    page.wait_for_function("!location.hash.includes('c=')")
-    page.wait_for_timeout(150)
-    check(abs(page.evaluate("scrollY") - before) <= 4, "scroll position restored")
-    check(page.evaluate("document.activeElement.dataset.id") == "c6", "focus returns to the opened row")
-
-    # Software keyboard: the editor and Post reply stay reachable.
-    page.goto(app(base, "product=product-a&tab=review&c=c1&ns=kbd"))
-    box = page.get_by_label("Your reply")
-    box.focus()
+    # Software keyboard: the field and Copy and open stay reachable.
+    ctx, page, errors = new_page(browser, 390, height=844)
+    page.goto(app(base, "product=product-a&view=new&ns=kbd"))
+    post(page, "c1").get_by_role("button", name="Comment").click()
+    box = post(page, "c1").get_by_label("Your comment")
+    box.type("Hi")
     page.set_viewport_size({"width": 390, "height": 360})
-    page.wait_for_timeout(300)
+    page.wait_for_timeout(400)
     top = box.evaluate("e => e.getBoundingClientRect().top")
-    check(0 <= top < 360, f"editor visible with a reduced viewport (top {top})")
-    btn = page.get_by_role("button", name="Post reply")
+    check(0 <= top < 360, f"field visible with a reduced viewport (top {top})")
+    btn = post(page, "c1").get_by_role("button", name="Copy and open thread")
     btn.scroll_into_view_if_needed()
     hit = btn.evaluate("b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); }")
-    check(hit, "Post reply is not covered when the viewport shrinks")
-    check(not errors, f"mobile: console {errors[:3]}")
+    check(hit, "Copy and open is not covered when the viewport shrinks")
+    check(not errors, f"phone: console {errors[:3]}")
     ctx.close()
 
 
 def reduced_motion(browser, base):
     print("Reduced motion")
     ctx, page, errors = new_page(browser, 1440, reduced="reduce")
-    page.goto(app(base, "product=product-a&tab=review&queue=loading"))
+    page.goto(app(base, "product=product-a&view=new&queue=loading"))
     page.wait_for_selector(".skeleton")
     names = page.evaluate("[...document.querySelectorAll('.skeleton, .spinner')].map(e => getComputedStyle(e).animationName)")
     check(names and all(n == "none" for n in names), f"no animation under reduced motion {set(names)}")
-    page.goto(app(base, "product=product-a&tab=review&c=c2&ns=rm"))
-    page.get_by_label("Your reply").fill("x")
-    t = page.get_by_role("button", name="Post reply").evaluate("b => getComputedStyle(b).transitionDuration")
+    page.goto(app(base, "product=product-a&view=new&ns=rm"))
+    t = post(page, "c1").get_by_role("button", name="Comment").evaluate("b => getComputedStyle(b).transitionDuration")
     check(t in ("0s", "0s, 0s"), f"no transitions under reduced motion ({t})")
     ctx.close()
 
@@ -333,8 +322,10 @@ def main():
     server, base = serve()
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
-        for step in (sweep, empty_states, catalog, composer_flows, keyboard_and_mobile, reduced_motion):
+        for step in (sweep, empty_states, catalog, keyboard_and_mobile, reduced_motion):
             step(browser, base)
+        for width in (390, 1440):
+            comment_flow(browser, base, width)
         browser.close()
     server.shutdown()
     if failures:
