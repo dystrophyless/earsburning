@@ -10,6 +10,7 @@ import time
 import unittest
 
 from . import tasks
+from .backend import build_prompt
 from .graph import Budget, Journal, run
 
 CRITERIA = ["Users can save a draft.", "Drafts survive a restart."]
@@ -17,7 +18,7 @@ CRITERIA = ["Users can save a draft.", "Drafts survive a restart."]
 
 def card(tid, files, depends=(), criteria=(1,)):
     return dict(id=tid, goal=f"Deliver {tid}", files=list(files), depends=list(depends),
-                criteria=list(criteria), tests=[])
+                criteria=list(criteria), tests=[f"Verify {tid}"])
 
 
 def block(*cards):
@@ -32,6 +33,9 @@ class PlanTests(unittest.TestCase):
     def test_rejections(self):
         cases = {
             "no block": "Plan without tasks",
+            "no technical plan": block(card("a", ["a.py"], criteria=(1, 2)))[5:],
+            "no tests": block(dict(card("a", ["a.py"], criteria=(1, 2)), tests=[])),
+            "no criteria": block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], criteria=())),
             "two blocks": block(card("a", ["a.py"], criteria=(1, 2))) * 2,
             "shared file": block(card("a", ["x.py"]), card("b", ["X.py"], criteria=(2,))),
             "cycle": block(card("a", ["a.py"], ["b"]), card("b", ["b.py"], ["a"], [2])),
@@ -284,6 +288,7 @@ class Workspace:
             with self.lock:
                 self.running -= 1
         if stage == "qa":
+            self.qa_context = context
             summary = self.qa.pop(0) if self.qa else json.dumps(
                 [dict(criterion=c, verdict="PASS", evidence="tested") for c in CRITERIA])
             if summary.startswith("FAIL:"):
@@ -311,6 +316,28 @@ class GraphWaveTests(unittest.TestCase):
                          [["a", "b"], ["c"]])
         for context in workspace.contexts:
             self.assertEqual(set(context["outputs"]), {"pm"})
+            self.assertEqual(context["issue"], {"number": 7, "title": "Drafts"})
+            prompt = build_prompt("dev", context)
+            n, = context["task"]["criteria"]
+            self.assertIn(f"{n}. {CRITERIA[n-1]}", prompt)
+            self.assertNotIn(CRITERIA[2-n], prompt)
+            for heading in ("Goal", "Constraints", "Out of scope"):
+                self.assertIn("## " + heading, prompt)
+        self.assertEqual(state["technical_plan"], "Plan")
+        self.assertEqual(state["tasks"], plan)
+        for criterion in CRITERIA:
+            self.assertIn(criterion, workspace.qa_context["outputs"]["pm"])
+
+    def test_missing_shared_section_blocks_dev(self):
+        with self.assertRaises(ValueError):
+            tasks.shared_sections("## Goal\nDrafts\n## Acceptance criteria\n- [ ] Save")
+
+    def test_unmapped_fix_gets_whole_spec(self):
+        workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], qa=["FAIL:broken"])
+        _, state = self.start(workspace)
+        fix = workspace.contexts[-1]
+        self.assertEqual(fix["task"]["id"], "fix-1")
+        self.assertEqual(fix["outputs"]["pm"], state["outputs"]["pm"])
 
     def test_task_writing_another_file_escalates(self):
         workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], stray="stray.py")
@@ -339,6 +366,7 @@ class GraphWaveTests(unittest.TestCase):
         self.assertEqual([e.get("tasks") for e in journal.history() if e["stage"] == "dev"],
                          [["a", "b"], ["b"]])
         retry = workspace.contexts[-1]
+        self.assertNotIn(CRITERIA[0], build_prompt("dev", retry))
         self.assertEqual(json.loads(retry["outputs"]["qa"]), [dict(criterion=2, evidence="lost on restart")])
 
     def test_invalid_plan_returns_to_architect(self):
@@ -383,6 +411,11 @@ class BbWaveTests(unittest.TestCase):
                 else:
                     self.assertEqual(state["stage"], "qa")
                     self.assertEqual(len(dev["execution"]), 2)
+                    for context in workspace.contexts:
+                        self.assertNotIn("body", context["issue"])
+                        prompt = build_prompt("dev", context)
+                        for n, criterion in enumerate(CRITERIA, 1):
+                            self.assertEqual(criterion in prompt, n in context["task"]["criteria"])
 
     def test_wave_charges_every_result_before_failing(self):
         import os

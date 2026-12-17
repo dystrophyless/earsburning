@@ -155,9 +155,16 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
     if share_tokens <= 0 or share_usd < 0.0001:
         return "budget_exhausted", "No remaining allowance for the next wave"
+    pm = state["outputs"]["pm"]
+    shared = tasks.shared_sections(pm)
+    criteria = state["plan"]["criteria"]
+    reference = {key: issue[key] for key in ("number", "title")}
+
     def inputs(task):
-        """The spec plus only the QA findings this task must fix."""
-        spec = {"pm": state["outputs"]["pm"]}
+        """Use original criterion numbers across task cards, PM text and QA findings."""
+        assigned = "\n".join(f"{n}. {criteria[n - 1]}" for n in task["criteria"])
+        spec = {"pm": pm if task["id"].startswith("fix-") else
+                f"{shared}\n## Assigned acceptance criteria\n{assigned}"}
         report = state.get("qa_report")
         if report and not task["id"].startswith("fix-"):
             spec["qa"] = tasks.findings(report, state["plan"]["criteria"], task)
@@ -166,7 +173,7 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
         return spec
 
     def one(task):
-        context = dict(issue=issue, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
+        context = dict(issue=reference, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
         with delivery.isolate() as copy:
             before = delivery.changes(copy)
             result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
@@ -285,6 +292,12 @@ def step(state, delivery, agent, checks, issue, budget):
                                           evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000,
                                     state["plan"]["criteria"])
     if verdict == "pass" and stage == "pm":
+        if len(result["summary"]) > 12000:
+            return "escalate", "PM specification exceeds the storage limit"
+        try:
+            tasks.shared_sections(summary)
+        except ValueError:
+            return "escalate", "Malformed PM specification"
         plan = helper("eb-groom-issue", "groom")({
             "number": issue["number"], "state": "OPEN",
             "labels": [{"name": label} for label in issue["labels"]],
@@ -296,7 +309,9 @@ def step(state, delivery, agent, checks, issue, budget):
         state["plan"] = plan
     if verdict == "pass" and stage == "eng_review":
         try:
-            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path(),
+            if len(result["summary"]) > 12000:
+                raise ValueError("Technical plan and tasks exceed the storage limit")
+            state["tasks"] = tasks.parse(summary, state["plan"]["criteria"], delivery.tree_path(),
                                          spec_chars(state, issue))
         except ValueError as exc:
             if state["retries"] >= budget.retries:
@@ -304,6 +319,7 @@ def step(state, delivery, agent, checks, issue, budget):
             state["retries"] += 1
             state["outputs"]["eng_review"] = "Your task plan was rejected: " + str(exc)[:500]
             return "eng_review", "Invalid task plan"
+        state["technical_plan"] = tasks.BLOCK.sub("", summary).strip()
         state["task_status"] = {task["id"]: "pending" for task in state["tasks"]}
         state["outputs"].pop("dev", None)
     if verdict == "pass" and stage == "qa":
