@@ -13,6 +13,8 @@ class Host:
     def __init__(self, tree):
         self.tree = tree
         self.calls = []
+        self.environments = [dict(id="env_test", projectId="proj_test", hostId="host_local",
+                                  path=str(tree), status="ready")]
         self.child = "thr_test"
         self.children = []
         self.follow = False  # mirror the spawn arguments, for fallback scenarios
@@ -40,6 +42,14 @@ class Host:
 
     def __call__(self, *args, **kwargs):
         self.calls.append(args)
+        if args[:2] == ("environment", "list"):
+            return self.environments
+        if args[:2] == ("environment", "create"):
+            self.created = dict(id="env_test", projectId="proj_test", hostId="host_local",
+                                path=str(self.tree), status="ready", environmentProviderId="project-checkout")
+            return dict(self.created, path=None, status="creating")
+        if args[:2] == ("environment", "show"):
+            return self.created
         if args[:2] == ("provider", "models"):
             return self.catalog.get(args[2], [])
         if args[:3] == ("pool", "account", "list"):
@@ -106,6 +116,116 @@ class BBTests(unittest.TestCase):
                             ("--permission-mode", "accept-edits")]:
             self.assertEqual(spawn[spawn.index(name) + 1], value)
         self.assertNotIn("private demo", str(self.host.calls))
+
+    def test_registered_worktree_uses_id_even_from_another_checkout(self):
+        self.host.environments.append(dict(self.host.environments[0], id="env_parent",
+                                           path=str(self.tree.parent)))
+        with patch.dict(os.environ, BB_ENVIRONMENT_ID="env_parent"):
+            self.invoke()
+        spawn = next(args for args in self.host.calls if args[1] == "spawn")
+        self.assertEqual(spawn[spawn.index("--environment") + 1], "env_test")
+
+    def test_unregistered_worktree_is_registered_before_dispatch(self):
+        self.host.environments[0]["path"] = str(self.tree.parent)
+        self.host.environments.append(dict(self.host.environments[0], id="env_remote",
+                                           hostId="host_other", path=str(self.tree)))
+        self.invoke()
+        create, = [args for args in self.host.calls if args[:2] == ("environment", "create")]
+        self.assertEqual(create[create.index("--machine") + 1], "host_local")
+        self.assertEqual(create[create.index("--provider") + 1], "project-checkout")
+        self.assertEqual(json.loads(create[create.index("--inputs") + 1]), {"path": str(self.tree)})
+        spawn = next(args for args in self.host.calls if args[1] == "spawn")
+        self.assertEqual(spawn[spawn.index("--environment") + 1], "env_test")
+
+    def test_registration_drift_stops_before_prompt(self):
+        self.host.environments[0]["path"] = str(self.tree.parent)
+        for field, value in (("status", "error"), ("hostId", "other"), ("projectId", "other"),
+                             ("path", str(self.tree.parent)), ("id", "env_other"),
+                             ("environmentProviderId", "git-worktree")):
+            def drift(*args, **kwargs):
+                row = self.host(*args, **kwargs)
+                if args[:2] == ("environment", "show"):
+                    return dict(row, **{field: value})
+                return row
+
+            self.agent.call = drift
+            with self.subTest(field=field), self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertFalse(self.host.children)
+
+    def test_ambiguous_checkout_stops_before_spawn(self):
+        self.host.environments.append(dict(self.host.environments[0], id="env_duplicate"))
+        with self.assertRaises(RuntimeError):
+            self.invoke()
+        self.assertFalse(self.host.children)
+
+    def test_child_environment_must_match_registered_id(self):
+        self.host.show["thread"]["environmentId"] = "env_other"
+        with self.assertRaisesRegex(RuntimeError, "Incorrect bb environment"):
+            self.invoke()
+
+    def test_claude_tool_results_are_not_new_requests(self):
+        session = "12345678-1234-1234-1234-123456789abc"
+        folder = self.tree / ".claude" / "projects" / "test"
+        folder.mkdir(parents=True)
+        path = folder / (session + ".jsonl")
+
+        def row(role, content):
+            return dict(type=role, sessionId=session, cwd=str(self.tree),
+                        message=dict(content=content, model="test"))
+
+        prompt = row("user", "request")
+        call = row("assistant", [dict(type="tool_use", id="a", name="Read")])
+        result = row("user", [dict(type="tool_result", tool_use_id="a", content="file")])
+        answer = row("assistant", [dict(type="text", text="done")])
+
+        def check(*middle):
+            path.write_text("\n".join(map(json.dumps, (prompt, *middle, answer))), encoding="utf8")
+            with patch.object(Path, "home", return_value=self.tree):
+                return bb.claude_models(session, self.tree, "request", "done")
+
+        self.assertEqual(check(call, result), {"test"})
+        for invalid in [(result,), (call,), (call, result, result), (call, prompt),
+                        (call, result, call, result),
+                        (call, row("user", [dict(type="tool_result", tool_use_id="other")])),
+                        (call, row("user", result["message"]["content"] + [dict(type="text", text="extra")]))]:
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                check(*invalid)
+
+    def test_windows_claude_evidence_without_snapshot(self):
+        session = "12345678-1234-1234-1234-123456789abc"
+        prompt = "Dispatch abc\r\nprivate demo"
+        events = self.host("thread", "log", "thr_test")
+        for event in events:
+            event["data"]["providerThreadId"] = session
+        events[0]["data"]["input"] = [{"text": prompt}]
+        events[3]["data"]["contextWindowUsage"] = {"estimated": True}
+        answer = events[2]["data"]["item"]["text"]
+        spec = bb.candidates(bb.routes()["pm"])[0]
+        folder = self.tree / ".claude" / "projects" / "test"
+        folder.mkdir(parents=True)
+        path = folder / (session + ".jsonl")
+
+        def replay():
+            with patch.object(Path, "home", return_value=self.tree):
+                return bb.outcome(events, "thr_test", spec, "pm", "Dispatch abc", tree=self.tree)
+
+        with self.assertRaises(RuntimeError):
+            replay()
+        for field in ("prompt", "answer", "session", "tree", "model", None):
+            with self.subTest(field=field):
+                base = dict(sessionId="wrong" if field == "session" else session,
+                            cwd=str(self.tree.parent if field == "tree" else self.tree))
+                user = dict(base, type="user", message=dict(content="old" if field == "prompt" else prompt))
+                text = dict(type="text", text="old" if field == "answer" else answer)
+                model = "other" if field == "model" else spec["model"]
+                reply = dict(base, type="assistant", message=dict(model=model, content=[text]))
+                path.write_text(json.dumps(user) + "\n" + json.dumps(reply), encoding="utf-8")
+                if field:
+                    with self.assertRaises(RuntimeError):
+                        replay()
+                else:
+                    self.assertEqual(replay()["verdict"], "pass")
 
     def test_policy_drift_before_dispatch(self):
         path = self.tree / "roles.json"
@@ -217,8 +337,18 @@ class BBTests(unittest.TestCase):
             self.assertEqual(bb.mode(), "live")
 
     def test_roles(self):
-        self.assertEqual(set(bb.routes()), {"intake", "pm", "eng_review", "dev", "qa", "incident"})
+        self.assertEqual(set(bb.routes()), {"intake", "pm", "consistency_review", "dev", "qa", "incident"})
         self.assertNotEqual(bb.routes()["dev"]["model"], bb.routes()["qa"]["model"])
+
+    def test_requested_primary_roles(self):
+        policy = bb.routes()
+        for role, model, effort in (
+            ("pm", "claude-opus-5-5", "medium"),
+            ("consistency_review", "gpt-6.3-astra", "medium"),
+            ("dev", "gpt-6.2-sol", "high"),
+            ("qa", "gpt-6.3-astra", "medium"),
+        ):
+            self.assertEqual((policy[role]["model"], policy[role]["reasoning"]), (model, effort))
 
     def test_live_mode_uses_pinned_role_models(self):
         from .backend import ClaudeCli
@@ -394,7 +524,7 @@ class FallbackTests(unittest.TestCase):
             elif change == "shared_model":
                 policy["dev"]["fallback"]["model"] = policy["qa"]["fallback"]["model"]
             elif change == "plan_reviewer_shares_model":
-                policy["pm"]["fallback"]["model"] = policy["eng_review"]["model"]
+                policy["pm"]["fallback"]["model"] = policy["consistency_review"]["model"]
             else:
                 del policy["intake"]["fallback"]
             path.write_text(json.dumps(policy))

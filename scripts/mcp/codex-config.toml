@@ -1,14 +1,17 @@
 [mcp_servers.serena]
+enabled = false
 command = "python"
 args = ["scripts/project_mcp.py","serve","serena"]
 startup_timeout_sec = 90
 
 [mcp_servers.semble]
+enabled = false
 command = "python"
 args = ["scripts/project_mcp.py","serve","semble"]
 startup_timeout_sec = 90
 
 [mcp_servers.context7]
+enabled = false
 command = "python"
 args = ["scripts/project_mcp.py","serve","context7"]
 startup_timeout_sec = 90

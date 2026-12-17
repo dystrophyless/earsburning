@@ -1,0 +1,348 @@
+"""Local Discover server: feed API, sign-in, product setup and the web page."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+import re
+from pathlib import Path
+from http.cookies import CookieError, SimpleCookie
+from threading import Event, Thread
+
+from . import feed, lemmy, reddit, social, stackexchange
+from .auth import SESSION_SECONDS, Auth, Locked
+from .feed import ACCOUNT_RE, Store
+from .mailer import MailError, ResendMailer
+from .verify import TooMany, Verifier
+
+COOKIE = "eb_session"
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
+           "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
+           "threads": social.source("threads"), "x": social.source("x")}
+WEB = Path(__file__).resolve().parent / "web"
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/web/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/web/app.css": ("app.css", "text/css; charset=utf-8"),
+}
+CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+
+
+def refresh_all(store, product, **options):
+    """Refresh the process product and every account that saved a product through setup."""
+    if product is not None:
+        store.refresh(product, **options)
+    if not isinstance(store, Store):
+        return
+    for account in Store.setup_accounts(store.path):
+        scoped = Store(store.path, account=account)
+        current = scoped.current()
+        if current is not None and (account, current) != (store.account, product):
+            scoped.refresh(current, **options)
+
+
+def poll(store, product, stop, interval, **options):
+    while not stop.wait(interval):
+        refresh_all(store, product, **options)
+
+
+def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None):
+    options = options or {}
+
+    class Feed(BaseHTTPRequestHandler):
+        def send_json(self, status, obj=None, cookie=None):
+            body = b"" if obj is None else json.dumps(obj).encode()
+            self.send_response(status)
+            if obj is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if cookie is not None:
+                attrs = "; HttpOnly; SameSite=Strict; Path=/" + ("; Secure" if secure else "")
+                if cookie:
+                    attrs += f"; Max-Age={SESSION_SECONDS}"
+                else:
+                    attrs += "; Max-Age=0"
+                self.send_header("Set-Cookie", f"{COOKIE}={cookie}{attrs}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def static(self):
+            if self.path not in STATIC:
+                return self.send_error(404)
+            name, kind = STATIC[self.path]
+            try:
+                body = (WEB / name).read_bytes()
+            except OSError:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def read_json(self):
+            kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if kind != "application/json":
+                return None
+            length = (self.headers.get("Content-Length") or "").strip()
+            if not (length.isascii() and length.isdigit()) or int(length) > 4096:
+                return None
+            raw = self.rfile.read(int(length))
+            if len(raw) != int(length):
+                return None
+            try:
+                data = json.loads(raw)
+            except (ValueError, RecursionError):
+                return None
+            return data if isinstance(data, dict) else None
+
+        def token(self):
+            try:
+                jar = SimpleCookie(self.headers.get("Cookie") or "")
+            except CookieError:
+                return None
+            morsel = jar.get(COOKIE)
+            return morsel.value if morsel else None
+
+        def account_store(self):
+            """Store for this request, or None after sending 401."""
+            if auth is None:
+                return store
+            found = auth.lookup(self.token())
+            if found is None:
+                self.send_json(401, {"error": "Sign in required"})
+                return None
+            if verifier is not None and verifier.pending(found[0]):
+                self.send_json(403, {"error": "verify"})
+                return None
+            return Store(auth.path, account=found[1])
+
+        def do_GET(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if auth is not None and self.path == "/api/auth/me":
+                found = auth.lookup(self.token())
+                if found is None:
+                    return self.send_json(401, {"error": "Sign in required"})
+                if verifier is None:
+                    return self.send_json(200, {"email": found[0]})
+                return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
+            if self.path in STATIC or self.path.startswith("/web/"):
+                return self.static()
+            if self.path == "/api/discover/product":
+                return self.get_product()
+            if self.path != "/api/discover":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            try:
+                result = scoped.feed(scoped.current() or product)
+            except KeyError:
+                return self.send_json(404, {"error": "No product yet"})
+            self.send_json(200, result)
+
+        def get_product(self):
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            current = scoped.current()
+            if current is None:
+                return self.send_json(404, {"error": "No product yet"})
+            terms = scoped.feed(current)["terms"]
+            self.send_json(200, {"product": current, "phrases": terms, "sources": list(source_names)})
+
+        def do_PUT(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if self.path != "/api/discover/product":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Send a JSON object with product and phrases"})
+            try:
+                name, terms = scoped.setup(data.get("product"), data.get("phrases"))
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            Thread(target=scoped.refresh, args=(name,), kwargs=options, daemon=True).start()
+            self.send_json(200, {"product": name, "phrases": terms, "sources": list(source_names)})
+
+        def do_POST(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if auth is not None and self.path.startswith("/api/auth/"):
+                return self.auth_post()
+            if self.path != "/api/discover/decisions":
+                return self.send_error(404)
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            data = self.read_json()
+            if data is None:
+                return self.send_error(400)
+            item, decision = data.get("item"), data.get("decision")
+            if not isinstance(item, str) or not isinstance(decision, str):
+                return self.send_error(400)
+            try:
+                result = scoped.decide(scoped.current() or product, item, decision)
+            except ValueError:
+                return self.send_error(400)
+            except KeyError:
+                return self.send_error(404)
+            self.send_json(200, result)
+
+        def auth_post(self):
+            if self.path == "/api/auth/logout":
+                auth.logout(self.token())
+                return self.send_json(204, cookie="")
+            if verifier is not None and self.path in ("/api/auth/verify", "/api/auth/resend"):
+                return self.verify_post()
+            if self.path not in ("/api/auth/signup", "/api/auth/login"):
+                return self.send_error(404)
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Invalid request"})
+            email, password = data.get("email"), data.get("password")
+            if self.path == "/api/auth/signup":
+                try:
+                    email, token = auth.signup(email, password)
+                except ValueError:
+                    return self.send_json(400, {"error": "Invalid email or password"})
+                except KeyError:
+                    return self.send_json(409, {"error": "Email already registered"})
+                if verifier is None:
+                    return self.send_json(201, {"email": email}, cookie=token)
+                try:
+                    verifier.start(email)
+                except MailError:
+                    self.log_message("verification email failed for a new account")
+                return self.send_json(201, {"email": email, "verified": False}, cookie=token)
+            try:
+                result = auth.login(email, password)
+            except Locked:
+                return self.send_json(429, {"error": "Too many attempts, try again later"})
+            if result is None:
+                return self.send_json(401, {"error": "Wrong email or password"})
+            return self.send_json(200, {"email": result[0]}, cookie=result[1])
+
+        def verify_post(self):
+            found = auth.lookup(self.token())
+            if found is None:
+                return self.send_json(401, {"error": "Sign in required"})
+            email = found[0]
+            if self.path == "/api/auth/resend":
+                try:
+                    verifier.resend(email)
+                except TooMany:
+                    return self.send_json(429, {"error": "Wait a minute before asking for another code"})
+                except MailError:
+                    return self.send_json(502, {"error": "Could not send the code, try again later"})
+                return self.send_json(204)
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Invalid request"})
+            try:
+                outcome = verifier.check(email, data.get("code"))
+            except TooMany:
+                return self.send_json(429, {"error": "Too many attempts, ask for a new code"})
+            if outcome == "expired":
+                return self.send_json(400, {"error": "Code expired, ask for a new code"})
+            if outcome == "wrong":
+                return self.send_json(400, {"error": "Wrong code"})
+            return self.send_json(200, {"email": email, "verified": True})
+    return Feed
+
+
+def make_verifier(path, environ, error):
+    """Build the Resend verifier from the environment, or call error() when it is incomplete."""
+    key, sender = environ.get("RESEND_API_KEY"), environ.get("EB_MAIL_FROM")
+    if not key or not sender:
+        error("--verify-email needs the RESEND_API_KEY and EB_MAIL_FROM environment variables")
+    return Verifier(path, ResendMailer(key, sender))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("product", nargs="?")
+    parser.add_argument("terms", nargs="*")
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
+    parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
+    parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
+    parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
+                        help="comma-separated Stack Exchange sites")
+    parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
+    parser.add_argument("--auth", action="store_true", help="require sign-in; account comes from the session")
+    parser.add_argument("--verify-email", action="store_true",
+                        help="send a one-time code through Resend before a new account can use Discover")
+    parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
+    args = parser.parse_args()
+    if args.verify_email and not args.auth:
+        parser.error("--verify-email requires --auth")
+    if args.verify_email and (not os.environ.get("RESEND_API_KEY") or not os.environ.get("EB_MAIL_FROM")):
+        parser.error("--verify-email needs the RESEND_API_KEY and EB_MAIL_FROM environment variables")
+    if not ACCOUNT_RE.fullmatch(args.account):
+        parser.error("Invalid account")
+    sites = tuple(s.strip() for s in args.se_sites.split(",") if s.strip())
+    if not sites or any(not re.fullmatch(r"[a-z0-9.-]{1,64}", s) for s in sites):
+        parser.error("--se-sites takes comma-separated site names such as softwarerecs")
+    if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", args.lemmy_instance):
+        parser.error("--lemmy-instance takes a host name such as lemmy.world")
+    SOURCES.update(stackexchange=stackexchange.source(sites), lemmy=lemmy.source(args.lemmy_instance))
+    names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
+    if not names or any(n not in SOURCES for n in names):
+        parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
+    try:
+        for name in names:
+            if name in social.TOKENS:
+                social.token_for(name)
+    except ValueError as error:
+        parser.error(str(error))
+    options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
+    if args.product is None and (args.once or not args.auth):
+        parser.error("Supply a product, or use --auth so each user sets one up on the page")
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        store = Store(args.db, account=args.account)
+    except ValueError as e:
+        parser.error(str(e))
+    if args.product is not None:
+        if args.terms:
+            store.configure(args.product, args.terms)
+        try:
+            store.refresh(args.product, **options)
+        except KeyError:
+            parser.error("Supply search terms on the first run for this product")
+    if args.once:
+        print(json.dumps(store.feed(args.product)))
+        return
+    auth = Auth(args.db) if args.auth else None
+    verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
+    stop = Event()
+    app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
+                  options=options, source_names=names, verifier=verifier)
+    with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
+        worker.start()
+        Thread(target=refresh_all, args=(store, None), kwargs=options, daemon=True).start()
+        print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+
+
+if __name__ == "__main__":
+    main()

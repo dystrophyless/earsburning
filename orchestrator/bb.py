@@ -18,7 +18,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "8ab0239965bf759be9aa571ed8cba2d9fa8e6db0a9e0c64034f8a02fd765e59c"
+POLICY_SHA256 = "19b5a7f190de34f94f1e0d6eee0664bb781f3dbcbaee215b1825f6a4d97683d2"
 
 
 def require(condition, message):
@@ -34,10 +34,65 @@ def mode():
     return "bb"
 
 
+# Token classes and the variable that sets each class rate in USD per million tokens.
+# EB_BB_USD_PER_MTOK is the required flat rate. Class rates left unset default to it.
+RATE_ENV = {"input": "EB_BB_USD_PER_MTOK", "cache_read": "EB_BB_USD_PER_MTOK_CACHE_READ",
+            "cache_write": "EB_BB_USD_PER_MTOK_CACHE_WRITE", "output": "EB_BB_USD_PER_MTOK_OUTPUT"}
+
+
 def planning_rate():
-    rate = float(os.environ.get("EB_BB_USD_PER_MTOK", "0"))
-    require(math.isfinite(rate) and rate > 0, "Set a positive bb planning rate")
-    return rate
+    rates = {}
+    for name, key in RATE_ENV.items():
+        raw = os.environ.get(key, "").strip()
+        if name != "input" and not raw:
+            rates[name] = rates["input"]
+            continue
+        try:
+            rates[name] = float(raw or "0")
+        except ValueError:
+            rates[name] = 0.0
+        require(math.isfinite(rates[name]) and rates[name] > 0, f"Set a positive rate in {key}")
+    return rates
+
+
+def token_classes(total):
+    """Provider-neutral token counts from a bb usage total, or None without a usable breakdown.
+
+    Claude reports uncached input separately. Codex input includes cached tokens. Either way
+    the fresh input is the total minus output, cache reads and cache writes. Any other shape
+    is unknown, so its tokens are priced at the highest rate.
+    """
+    try:
+        parts = dict(cache_read=total["cacheReadInputTokens"], cache_write=total["cacheWriteInputTokens"],
+                     output=total["outputTokens"])
+        everything, reported = total["totalTokens"], total["inputTokens"]
+    except (KeyError, TypeError):
+        return None
+    if not all(type(v) is int and v >= 0 for v in (everything, reported, *parts.values())):
+        return None
+    fresh = everything - sum(parts.values())
+    if fresh < 0 or reported not in (fresh, fresh + parts["cache_read"]):
+        return None
+    return dict(input=fresh, **parts)
+
+
+def price(tokens, classes, rates):
+    """Estimated USD. Tokens without a known breakdown cost the highest configured rate."""
+    if classes is None:
+        return tokens * max(rates.values()) / 1_000_000
+    return sum(classes[name] * rates[name] for name in RATE_ENV) / 1_000_000
+
+
+def add_classes(first, second):
+    return None if first is None or second is None else {k: first[k] + second[k] for k in RATE_ENV}
+
+
+def excluded_providers():
+    """Providers the operator keeps out of this run, as sorted bb provider ids."""
+    ids = {**{key: key for key in POOL}, **{name: key for key, name in POOL.items()}}
+    names = [n.strip() for n in os.environ.get("EB_BB_EXCLUDE_PROVIDERS", "").split(",") if n.strip()]
+    require(all(n in ids for n in names), "Unknown provider in EB_BB_EXCLUDE_PROVIDERS")
+    return sorted({ids[n] for n in names})
 
 
 KEYS = {"provider", "model", "reasoning"}
@@ -65,7 +120,7 @@ def routes():
                 and all(map(_valid, candidates(entry)))
                 and entry["fallback"]["provider"] != entry["provider"], "Invalid role settings")
     # An author and its reviewer never share a model, on any route.
-    for author, reviewer in (("dev", "qa"), ("pm", "eng_review")):
+    for author, reviewer in (("dev", "qa"), ("pm", "consistency_review")):
         first, second = ({spec["model"] for spec in candidates(policy[role])} for role in (author, reviewer))
         require(not first & second, f"{author} and {reviewer} share a model")
     return policy
@@ -95,20 +150,39 @@ def available(provider, call=None, now=None):
         return None  # missing or malformed pool data
 
 
-def choose(entry, call=None):
-    """Deterministic: the primary unless the pool reports its provider exhausted."""
+def choose(entry, call=None, excluded=()):
+    """Deterministic: the primary unless it is excluded or the pool reports its provider exhausted."""
     primary, fallback = candidates(entry)
-    if available(primary["provider"], call) is not False:
+    if primary["provider"] not in excluded and available(primary["provider"], call) is not False:
         return primary, "primary"
-    require(available(fallback["provider"], call) is not False, "No provider available")
+    require(fallback["provider"] not in excluded and available(fallback["provider"], call) is not False,
+            "No provider available")
     return fallback, "fallback"
 
 
+def failed_usage(error):
+    """Keep each measured turn separate when only some have class counts."""
+    if hasattr(error, "failed_usage"):
+        return error.failed_usage
+    tokens = getattr(error, "known_tokens", 0)
+    if type(tokens) is not int or tokens <= 0:
+        return []
+    return [dict(tokens=tokens, token_classes=getattr(error, "known_classes", None))]
+
+
+def combine_failures(error, attempts):
+    usage = [turn for attempt in attempts for turn in failed_usage(attempt)]
+    error.failed_usage = usage
+    error.known_tokens = sum(turn["tokens"] for turn in usage)
+
+
 class ProviderLimit(RuntimeError):
-    def __init__(self, tokens):
+    def __init__(self, tokens, classes=None):
         super().__init__("Provider usage limit")
         self.tokens = tokens
+        self.classes = classes
         self.known_tokens = tokens
+        self.known_classes = classes
 
 
 def live_routes():
@@ -131,7 +205,7 @@ def command(*args, prompt=None, timeout=30):
         require(entry.is_file(), "Missing bb entry point")
         prefix = ["node", str(entry)]
     env = {k: v for k, v in os.environ.items()
-           if not k.upper().startswith(("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_"))}
+           if not k.upper().startswith(("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_"))}
     proc = subprocess.run([*prefix, *args, "--json"], input=prompt or "", capture_output=True,
                           text=True, encoding="utf8", timeout=timeout, env=env)
     require(proc.returncode == 0, f"bb {args[0]} {args[1]} failed")
@@ -167,12 +241,110 @@ def usage(events):
     return rows[-1] if rows and type(rows[-1]) is int else 0
 
 
+def usage_classes(events):
+    rows = [e["data"]["tokenUsage"]["total"] for e in events if e["type"] == "thread/tokenUsage/updated"]
+    return token_classes(rows[-1]) if rows else None
+
+
 def limited(events):
     return any(e["type"] == "provider/error"
                and (e["data"].get("errorInfo") or {}).get("category") == "rate-limit" for e in events)
 
 
-def outcome(events, child, spec, stage, dispatch, route="primary"):
+def claude_models(session, tree, prompt, answer):
+    """Recover missing model evidence from the exact local Claude Code session."""
+    require(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session),
+            "Invalid Claude session")
+    projects = Path.home() / ".claude" / "projects"
+    files = list(projects.glob(f"*/{session}.jsonl"))
+    require(len(files) == 1 and not files[0].is_symlink(), "Missing or ambiguous Claude evidence")
+    models = set()
+    calls = set()
+    pending = set()
+    started = False
+    last = None
+    with files[0].open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            if row["type"] not in ("user", "assistant"):
+                continue
+            require(row["sessionId"] == session and Path(row["cwd"]).resolve() == tree,
+                    "Unrelated Claude session")
+            message = row["message"]
+            content = message["content"]
+            if row["type"] == "user" and not started:
+                require(content == prompt, "Unrelated Claude request")
+                started = True
+            elif row["type"] == "user":
+                # Claude records tool outputs as user rows within the same turn.
+                last = None
+                require(isinstance(content, list) and content, "Unexpected Claude input")
+                for part in content:
+                    require(part["type"] == "tool_result" and part.get("tool_use_id") in pending,
+                            "Unmatched Claude tool result")
+                    pending.remove(part["tool_use_id"])
+            else:
+                require(started, "Missing Claude request")
+                models.add(message["model"])
+                for part in content:
+                    if part["type"] == "tool_use":
+                        key = part.get("id")
+                        require(isinstance(key, str) and key and key not in calls, "Invalid Claude tool ID")
+                        calls.add(key)
+                        pending.add(key)
+                last = "".join(part["text"] for part in content if part["type"] == "text")
+    require(not pending and last == answer, "Incomplete or unrelated Claude answer")
+    return models
+
+
+def codex_models(session, tree, prompt, answer, effort):
+    """Bind a local Codex rollout to the single completed dispatch."""
+    require(re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session),
+            "Invalid Codex session")
+    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    files = list(root.glob(f"*/*/*/rollout-*-{session}.jsonl"))
+    require(len(files) == 1 and not files[0].is_symlink()
+            and files[0].resolve().is_relative_to(root.resolve()), "Missing or ambiguous Codex evidence")
+    turn = model = None
+    meta = requested = answered = complete = False
+    with files[0].open(encoding="utf-8") as stream:
+        for line in stream:
+            row = json.loads(line)
+            kind, data = row["type"], row["payload"]
+            if kind == "session_meta":
+                require(not meta and data["id"] == session and Path(data["cwd"]).resolve() == tree,
+                        "Unrelated Codex session")
+                meta = True
+            elif kind == "event_msg" and data["type"] == "task_started":
+                require(meta and not turn and data["turn_id"], "Unexpected Codex turn")
+                turn = data["turn_id"]
+            elif kind == "turn_context":
+                require(turn and data["turn_id"] == turn and not model and data["model"]
+                        and data["effort"] == effort and Path(data["cwd"]).resolve() == tree,
+                        "Unrelated Codex context")
+                model = data["model"]
+            elif kind == "response_item" and data["type"] == "message":
+                if data["role"] == "user":
+                    require(not requested, "Unexpected Codex follow-up")
+                    # bb can prepend project instructions before the dispatch.
+                    if [part.get("text") for part in data["content"]] == [prompt]:
+                        require(model, "Missing Codex context")
+                        requested = True
+                elif data["role"] == "assistant":
+                    require(requested and not answered, "Unexpected Codex response")
+                    if data.get("phase") == "final_answer":
+                        require([part.get("text") for part in data["content"]] == [answer],
+                                "Unrelated Codex response")
+                        answered = True
+            elif kind == "event_msg" and data["type"] == "task_complete":
+                require(answered and not complete and data["turn_id"] == turn
+                        and data["last_agent_message"] == answer, "Unrelated Codex completion")
+                complete = True
+    require(complete, "Incomplete Codex evidence")
+    return {model}
+
+
+def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None):
     require(all(row["threadId"] == child for row in events), "Mixed thread evidence")
 
     def collect(kind):
@@ -188,7 +360,8 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
     accepted = collect("turn/input/accepted")
     require(len(accepted) == 1 and request["requestId"]
             and accepted[0]["clientRequestId"] == request["requestId"]
-            and len(request["input"]) == 1 and request["input"][0]["text"].startswith(dispatch + "\n"),
+            and len(request["input"]) == 1
+            and request["input"][0]["text"].startswith((dispatch + "\n", dispatch + "\r\n")),
             "Unrelated bb request")
     session = accepted[0]["providerThreadId"]
     require(session and all(d["providerThreadId"] == session for kind in
@@ -196,16 +369,40 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
             for d in collect(kind)), "Mixed provider sessions")
     observed = {snap["model"] for row in collect("thread/contextWindowUsage/updated")
                 if (snap := (row.get("contextWindowUsage") or {}).get("snapshot")) and snap.get("model")}
-    # The provider reports the model it ran but not the reasoning level; bb options back the latter.
-    require(observed == {spec["model"]}, "Missing or mismatched provider model")
     usage = collect("thread/tokenUsage/updated")
     require(usage, "No bb usage")
-    tokens = usage[-1]["tokenUsage"]["total"]["totalTokens"]
+    total = usage[-1]["tokenUsage"]["total"]
+    tokens = total["totalTokens"]
     require(type(tokens) is int and tokens > 0, "Invalid bb usage")
-    messages = [d["item"]["text"] for d in collect("item/completed")
+    try:
+        return dict(checked_answer(collect("item/completed"), spec, stage, observed, session, tree,
+                                   request["input"][0]["text"], child, route, options, tokens),
+                    token_classes=token_classes(total))
+    except Exception as error:
+        # The request and usage are bound even when its verdict cannot advance the graph.
+        error.known_tokens = tokens
+        error.known_classes = token_classes(total)
+        raise
+
+
+def checked_answer(items, spec, stage, observed, session, tree, prompt, child, route, options, tokens):
+    messages = [d["item"]["text"] for d in items
                 if d["item"]["type"] == "agentMessage"]
     require(messages, "Missing bb verdict")
-    result = json.loads(messages[-1])
+    if not observed and spec["provider"] == "claude-code" and tree is not None:
+        observed = claude_models(session, tree, prompt, messages[-1])
+    if not observed and spec["provider"] == "codex" and tree is not None:
+        observed = codex_models(session, tree, prompt, messages[-1], spec["reasoning"])
+    require(observed == {spec["model"]}, "Missing or mismatched provider model")
+    text = messages[-1]
+    # bb may combine PM progress and the final answer into a single message.
+    # Only strip prose before the first object. Parse the entire suffix.
+    if stage == "pm":
+        prefix, brace, rest = text.partition("{")
+        if (brace and prefix.lstrip()[:1].isalpha() and prefix.rstrip(" \t").endswith("\n")
+                and not any(marker in prefix for marker in ("[", "]", "}", "```"))):
+            text = brace + rest
+    result = json.loads(text)
     require(isinstance(result, dict) and set(result) == {"verdict", "summary"}
             and result["verdict"] in ALLOWED_VERDICTS[stage], "Invalid role verdict")
     summary = result["summary"]
@@ -223,11 +420,12 @@ def outcome(events, child, spec, stage, dispatch, route="primary"):
 
 
 class BbAgent:
-    def __init__(self, worktree, *, command=command, rate=None):
+    def __init__(self, worktree, *, command=command, rate=None, excluded=None):
         self.tree = Path(worktree).resolve()
         self.call = command
         self.policy = routes()
         self.rate = planning_rate() if rate is None else rate
+        self.excluded = excluded_providers() if excluded is None else excluded
         self.seen = set()
 
     def at(self, worktree):
@@ -238,28 +436,33 @@ class BbAgent:
 
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         require(remaining_tokens > 0 and remaining_usd > 0, "No allowance")
-        require(math.isfinite(self.rate) and self.rate > 0, "Missing bb planning rate")
+        require(set(self.rate) == set(RATE_ENV) and all(
+            math.isfinite(v) and v > 0 for v in self.rate.values()), "Missing bb planning rate")
         deadline = time.monotonic() + timeout
-        spec, route = choose(self.policy[stage], self.call)
-        spent = 0
+        spec, route = choose(self.policy[stage], self.call, self.excluded)
+        spent, spent_usd, spent_classes = 0, 0.0, dict.fromkeys(RATE_ENV, 0)
         try:
             result = self.dispatch(stage, spec, route, context, deadline)
         except ProviderLimit as limit:
             # One deterministic switch: the primary hit its limit during the turn.
             spent = limit.tokens
-            if route != "primary" or spent >= remaining_tokens:
+            spent_usd = price(spent, limit.classes, self.rate)
+            spent_classes = limit.classes if spent else spent_classes
+            if route != "primary" or spent >= remaining_tokens or spent_usd >= remaining_usd:
                 raise  # the limit carries its measured tokens to the graph
             spec = candidates(self.policy[stage])[1]
             try:
-                require(available(spec["provider"], self.call) is not False, "No provider available")
+                require(spec["provider"] not in self.excluded
+                        and available(spec["provider"], self.call) is not False, "No provider available")
                 result = self.dispatch(stage, spec, "fallback", context, deadline)
             except Exception as error:
                 # The graph adds these measured tokens; the rest of the attempt stays unknown.
-                error.known_tokens = spent + getattr(error, "known_tokens", 0)
+                combine_failures(error, [limit, error])
                 raise
-        result["tokens"] += spent
-        # bb reports token usage but no invoice. Reserve a configurable amount per token.
-        result.update(cost_usd=result["tokens"] * self.rate / 1_000_000, estimated=True)
+        # bb reports token usage but no invoice. Reserve a configurable amount per token class.
+        cost = spent_usd + price(result["tokens"], result["token_classes"], self.rate)
+        result.update(tokens=result["tokens"] + spent, cost_usd=cost, estimated=True,
+                      token_classes=add_classes(spent_classes, result["token_classes"]))
         return result
 
     def view(self, child, project):
@@ -269,8 +472,59 @@ class BbAgent:
                 and thread["parentThreadId"] == os.environ["BB_THREAD_ID"], "Unrelated thread")
         return view
 
-    def verify(self, view, spec, final):
+    def register_checkout(self, project, host, deadline):
+        """Register the existing Git worktree once, then poll only its returned ID."""
+        def remaining():
+            left = deadline - time.monotonic()
+            require(left > 0, "Checkout registration timed out")
+            return min(left, 30)
+
+        row = self.call("environment", "create", "--project", project, "--machine", host,
+                        "--provider", "project-checkout", "--inputs", json.dumps({"path": str(self.tree)}),
+                        timeout=remaining())
+        environment = row["id"]
+        require(re.fullmatch(r"env_[a-zA-Z0-9_-]+", environment), "Invalid bb environment")
+        while True:
+            require(row["id"] == environment and row["projectId"] == project and row["hostId"] == host
+                    and row["environmentProviderId"] == "project-checkout", "Unexpected bb checkout")
+            if row["status"] == "ready":
+                require(row.get("path") and Path(row["path"]).resolve() == self.tree,
+                        "Unexpected registered checkout path")
+                return environment
+            require(row["status"] in ("creating", "provisioning"), "Checkout registration failed")
+            time.sleep(min(0.5, remaining()))
+            row = self.call("environment", "show", environment, timeout=remaining())
+
+    def environment_id(self, project, deadline=None):
+        """Resolve an exact environment. Only a dispatch with a deadline may register one."""
+        rows = []
+        while True:
+            page = self.call("environment", "list", "--project", project,
+                             "--limit", "200", "--offset", str(len(rows)))
+            require(isinstance(page, list), "Invalid bb environment list")
+            rows.extend(page)
+            if len(page) < 200:
+                break
+            require(len({r["id"] for r in rows}) == len(rows), "Repeated bb environments")
+        local = [r for r in rows if r["projectId"] == project]
+        current = [r for r in local if r["id"] == os.environ["BB_ENVIRONMENT_ID"]]
+        require(len(current) == 1 and current[0]["hostId"], "Unknown bb host")
+        matches = [r for r in local if r["hostId"] == current[0]["hostId"]
+                   and r.get("path") and Path(r["path"]).resolve() == self.tree]
+        if not matches:
+            if deadline is None:
+                return None
+            return self.register_checkout(project, current[0]["hostId"], deadline)
+        require(len(matches) == 1 and matches[0]["status"] == "ready",
+                "Ambiguous or unavailable bb checkout")
+        environment = matches[0]["id"]
+        require(re.fullmatch(r"env_[a-zA-Z0-9_-]+", environment), "Invalid bb environment")
+        return environment
+
+    def verify(self, view, spec, final, environment=None):
         thread = view["thread"]
+        require(environment is None or thread["environmentId"] == environment,
+                "Incorrect bb environment")
         require(thread["providerId"] == spec["provider"]
                 and Path(view["environment"]["path"]).resolve() == self.tree,
                 "Incorrect bb provider or checkout")
@@ -290,20 +544,21 @@ class BbAgent:
         dispatch = "Dispatch " + secrets.token_hex(16)
         prompt = "\n".join([
             dispatch,
-            "Managed EarsBurning role. Do not delegate or change Git, GitHub or external state.",
+            "Managed earsburning role. Do not delegate or change Git, GitHub or external state.",
             "Use only project files. No shell. Do not introduce yourself or send progress.",
             ROLE_PROMPTS[stage], _COMMON_RULES, build_prompt(stage, context),
             'Your complete final reply must be a JSON object with only "verdict" and "summary".',
             "Encode Markdown as a JSON string. No fences. QA may use a JSON array for its summary.",
         ])
         project = os.environ["BB_PROJECT_ID"]
+        environment = self.environment_id(project, deadline)
         left = int(deadline - time.monotonic())
         require(left > 0, "Role timeout")
-        launch = self.call("thread", "spawn", "--project", project, "--environment", str(self.tree),
+        launch = self.call("thread", "spawn", "--project", project, "--environment", environment,
                            "--parent-self", "--parent-notifications", "off",
                            "--provider", spec["provider"], "--model", spec["model"],
                            "--reasoning-level", spec["reasoning"], "--service-tier", "default",
-                           "--permission-mode", "accept-edits", "--title", f"EarsBurning {stage}",
+                           "--permission-mode", "accept-edits", "--title", f"earsburning {stage}",
                            "--prompt-file", "-", prompt=prompt, timeout=min(left, 45))
         child = launch["id"]
         require(re.fullmatch(r"thr_[a-zA-Z0-9_-]+", child) and child not in self.seen
@@ -313,11 +568,11 @@ class BbAgent:
         try:
             view = self.view(child, project)
             owned = True
-            self.verify(view, spec, final=False)
+            self.verify(view, spec, final=False, environment=environment)
             def check_limit():
                 events = self.call("thread", "log", child, "--all")
                 if limited(events):
-                    raise ProviderLimit(usage(events))
+                    raise ProviderLimit(usage(events), usage_classes(events))
 
             try:
                 self.wait(child, deadline, "--status", "idle")
@@ -328,9 +583,9 @@ class BbAgent:
             view = self.view(child, project)
             if view["thread"].get("failedTurn") or view["thread"]["status"] != "idle":
                 check_limit()  # an idle thread can still carry a failed turn
-            self.verify(view, spec, final=True)
+            self.verify(view, spec, final=True, environment=environment)
             events = self.call("thread", "log", child, "--all")
-            return outcome(events, child, spec, stage, dispatch, route)
+            return outcome(events, child, spec, stage, dispatch, route, tree=self.tree)
         except BaseException:
             if owned:
                 try:

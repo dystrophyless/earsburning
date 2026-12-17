@@ -18,9 +18,9 @@ export function renderAll(): PrerenderedPage[] {
     {
       file: "index.html",
       page: "landing",
-      title: "EarsBurning — Find conversations where people ask for a tool like yours",
+      title: "earsburning — Find conversations where people ask for a tool like yours",
       description:
-        "Try the EarsBurning Discover demo. Find a public request, check what your product covers, draft a reply and see which conversations are worth revisiting.",
+        "Try the earsburning Discover demo. Find a public request, check what your product covers, draft a reply and see which conversations are worth revisiting.",
       html: renderToString(<Landing />),
     },
   ];
@@ -28,16 +28,16 @@ export function renderAll(): PrerenderedPage[] {
     pages.push({
       file: `reserve/${slug}.html`,
       page: "summary",
-      title: `Discover ${TIERS[slug].name} — EarsBurning`,
+      title: `Discover ${TIERS[slug].name} — earsburning`,
       html: renderToString(<OrderSummary slug={slug} />),
     });
     pages.push({
       file: `reserved/${slug}.html`,
       page: "reveal",
-      title: "Not open yet — EarsBurning",
+      title: "Not open yet — earsburning",
       html: renderToString(<Reveal slug={slug} />),
     });
   }
-  pages.push({ file: "error.html", page: "error", title: "Page couldn’t open — EarsBurning", html: renderToString(<CheckoutError />) });
+  pages.push({ file: "error.html", page: "error", title: "Page couldn’t open — earsburning", html: renderToString(<CheckoutError />) });
   return pages;
 }

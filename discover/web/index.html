@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discover</title>
+  <link rel="stylesheet" href="/web/app.css">
+  <script src="/web/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>Discover</h1>
+    <span id="who" class="muted"></span>
+    <button id="signout" type="button" hidden>Sign out</button>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
+
+    <section id="auth" hidden>
+      <form id="auth-form" class="panel" novalidate>
+        <h2 id="auth-title">Sign in</h2>
+        <label>Email <input id="email" name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <p id="auth-error" class="error" role="alert"></p>
+        <button id="auth-submit" type="submit">Sign in</button>
+        <button id="auth-toggle" type="button" class="link">Create an account</button>
+      </form>
+    </section>
+
+    <section id="verify" hidden>
+      <form id="verify-form" class="panel" novalidate>
+        <h2>Check your email</h2>
+        <p id="verify-note" class="muted">We sent a 6-digit code to your email address. It expires in 10 minutes.</p>
+        <label>Code <input id="verify-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+        <p id="verify-error" class="error" role="alert"></p>
+        <button id="verify-submit" type="submit">Verify</button>
+        <button id="verify-resend" type="button" class="link">Send a new code</button>
+      </form>
+    </section>
+
+    <section id="setup" hidden>
+      <form id="setup-form" class="panel" novalidate>
+        <h2>Set up your search</h2>
+        <p class="muted">Name your product and list the phrases people use when they need it. Discover searches public discussions for them.</p>
+        <label>Product name <input id="setup-product" name="product" maxlength="80" required></label>
+        <label>Search phrases, one per line (1 to 10)
+          <textarea id="setup-phrases" name="phrases" rows="6" required></textarea>
+        </label>
+        <p id="setup-sources" class="muted"></p>
+        <p id="setup-error" class="error" role="alert"></p>
+        <button id="setup-submit" type="submit">Save and search</button>
+        <button id="setup-cancel" type="button" class="link" hidden>Cancel</button>
+      </form>
+    </section>
+
+    <section id="feed" hidden>
+      <p class="feed-head"><span id="feed-meta" class="muted"></span>
+        <button id="edit-search" type="button" class="link" hidden>Edit search</button></p>
+      <ul id="cards" class="cards"></ul>
+    </section>
+  </main>
+</body>
+</html>

@@ -12,8 +12,10 @@ from scripts import project_mcp as mcp
 
 class ProjectMcpTests(unittest.TestCase):
     def test_local_configs_have_the_same_three_stdio_launchers(self):
-        claude = json.loads((mcp.ROOT / ".mcp.json").read_bytes())["mcpServers"]
+        claude = json.loads((mcp.SOURCE / "claude-config.json").read_bytes())["mcpServers"]
         codex = tomllib.loads((mcp.SOURCE / "codex-config.toml").read_text())["mcp_servers"]
+        for server in codex.values():
+            self.assertIs(server["enabled"], False)
         for settings in (claude, codex):
             self.assertEqual(set(settings), {"serena", "semble", "context7"})
             for name, server in settings.items():

@@ -1,10 +1,10 @@
-# EarsBurning · Product research synthesis
+# earsburning · Product research synthesis
 
 15 December 2026 · [Issue #27](https://github.com/dystrophyless/earsburning/issues/27) · Pre-product · Desk synthesis of existing studies
 
 **Narrow, then propose one test. Stop the $19 bundle of Discover, Monitor and Showcase.** Eleven studies found real and recurring friction in how small teams find buyers. Paid monitoring exists at small scale. RedShip showed $675 MRR and Mention Drop $121 MRR with four subscriptions on TrustMRR. Among interviewees, all 15 core participants reported zero current dedicated search spend, and the one past subscription was cancelled. Both self-reported sales came from requests the founders found by hand. On Ask HN, ordinary search found 8 eligible pairs in 2 threads and the Discover ranking found 1 pair in 1 thread. The four-platform feed gave 0 and 1. An exposed walkthrough suggests a prompt with supplied facts can make most static fit decisions. Bazzly, the product with the strongest revenue here, sells discovery together with delegated posting. Its revenue by feature is unknown.
 
-One hypothesis survives. Founders who already answer tool requests by hand may value a queue that checks mandatory product fit and notices when a thread changes. The proposed five-founder concierge pilot could test it. If it fails the proposed stopping rule, stop EarsBurning as a paid discovery product.
+One hypothesis survives. Founders who already answer tool requests by hand may value a queue that checks mandatory product fit and notices when a thread changes. The proposed five-founder concierge pilot could test it. If it fails the proposed stopping rule, stop earsburning as a paid discovery product.
 
 This document adds no new data. It recombines published counts and keeps their units and overlaps visible. No study, outreach, sale or application work took place for this synthesis.
 
@@ -33,11 +33,11 @@ A pain counts as recurring here when at least two independent source types repor
 | Pain | Where it recurs | What limits it |
 |---|---|---|
 | **Noise that still needs manual review** | 3/15 core interviewees describe it (S5J cancelled paid alerts, V6C disabled free alerts, G9U saw mostly promotion) in the [interviews](cusdev-synthesis.md#top-three-validated-pains). Of 309 HN screen IDs, 285 showed no apparent need in the [frequency test](hn/README.md). All 63 newly displayed discussions failed in the [four-platform comparison](discover/README.md). Four vendors drew noise complaints in the [cross-vendor sample](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/README.md), only one dated 2026. Two Bazzly users reported irrelevant matches in the [experience ledger](https://github.com/dystrophyless/earsburning/blob/ec0317b87789af4de096a344db418c4ca2498fbd/docs/product/bazzly/README.md#counting-complaints-by-experience). An Octolens buyer found complaints from people with no purchase interest in the [direct screen](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/direct.md). | This is the strongest cross-source pain. Active founders already handle it with free alerts and their own judgment. No source attaches a price to fixing it. |
-| **A relevant topic hides a product mismatch** | 5/15 core interviewees (C7V, M5F, D7G, D7M, J3N) skipped or lost a buyer over a missing capability or wrong buyer role. A VPS request filled every hosting product's top five in the [Ask HN comparison](discover/README.md#why-the-filter-lost). The native upload request split Post Bridge and Repurpose.io in the [publishing screen](publishing-alerts/README.md). Two Octolens buyers reported regional mismatch. | An exposed walkthrough using the same product facts agreed with the reference on 19/22 and 21/22 requests in the [Kill the Prompt walkthrough](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/README.md). The assessor had seen the reference. This suggests the fit check is feasible without EarsBurning. It does not measure independent model performance. |
+| **A relevant topic hides a product mismatch** | 5/15 core interviewees (C7V, M5F, D7G, D7M, J3N) skipped or lost a buyer over a missing capability or wrong buyer role. A VPS request filled every hosting product's top five in the [Ask HN comparison](discover/README.md#why-the-filter-lost). The native upload request split Post Bridge and Repurpose.io in the [publishing screen](publishing-alerts/README.md). Two Octolens buyers reported regional mismatch. | An exposed walkthrough using the same product facts agreed with the reference on 19/22 and 21/22 requests in the [Kill the Prompt walkthrough](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/README.md). The assessor had seen the reference. This suggests the fit check is feasible without earsburning. It does not measure independent model performance. |
 | **Threads change after the first look** | C7V notices requests late. D7M found the buyer had already chosen. In 48 Show HN launches, 9 of 16 possible obstacles appeared after hour 24 and only 1/6 launches with a first-day candidate had a later one in the [launch recheck](hn/README.md#fallback-check--seven-days-after-a-launch). An Octolens buyer lost about eight bookmarked conversations after changing a keyword in the [follow-up](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/coverage.md). | The synthetic [six-branch replay](https://github.com/dystrophyless/earsburning/blob/afd326da711140164485171cdfd1db90f7606881/docs/product/kill-the-prompt/replay.md) is a specification check. A single day-one answer cannot cover both later branches. In the same specification, a sheet or scheduled assistant given the full history reaches the same actions. No live parity, delivery or timeliness was tested. |
 | **Cost, credits and contract terms** | 66/100 Hootsuite complaints concern billing or cancellation (49/100 under regrouping) in the [Hootsuite study](https://github.com/dystrophyless/earsburning/blob/700e00e920ca0c76406a5ccfc3f8cb733cbc01a7/docs/product/market-pain/README.md). 51/102 cross-vendor complaints concern terms (27) or billing (24). Two Bazzly users and two prospects on X objected to price. One Octolens buyer reported using 70% of credits in four days and another found the allowance too small after reworking keywords. | These describe how a subscription should behave. They give no reason to buy one. |
 | **Replies cannot be tied to payment** | 3/15 core interviewees (F7X, N7G, P3N) could not link a reply to a payment. Bazzly's dashboard reach is an estimate of search traffic in the [workflow study](https://github.com/dystrophyless/earsburning/blob/7c36c7b6b60ad7c6de75ffc2681685f6afd8312d/docs/product/bazzly-workflow/workflow.md). | A discovery tool cannot see the founder's payments. Treat it as a measurement limit for any test. |
-| **Coverage gaps and lost access** | Four vendors drew missed-coverage complaints. SubSignal shut down after losing Reddit API access, per its own notice in the [access check](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/access.md). Reddit commercial terms, Threads app review and Bluesky access remain unresolved in the [source review](https://github.com/dystrophyless/earsburning/blob/faece25407b3aecc440b855019244875862674f1/docs/product/source-access/README.md). | This is a supply risk for EarsBurning itself as much as a customer pain. |
+| **Coverage gaps and lost access** | Four vendors drew missed-coverage complaints. SubSignal shut down after losing Reddit API access, per its own notice in the [access check](https://github.com/dystrophyless/earsburning/blob/87591fc16cf049322418dd3a258099413a11c07e/docs/product/competitor-pain/access.md). Reddit commercial terms, Threads app review and Bluesky access remain unresolved in the [source review](https://github.com/dystrophyless/earsburning/blob/faece25407b3aecc440b855019244875862674f1/docs/product/source-access/README.md). | This is a supply risk for earsburning itself as much as a customer pain. |
 | **Testimonial consent and display** | 3/15 core interviewees (B4X, S5J, J3N) hold destination-specific permission. Three Testimonial.to reviewers wanted more display control, all G2 invitations. Two five-star EmbedSocial reviews mention removal after deletion. | Only 4/15 core interviewees described a quote on their own site. Demand for a paid widget is unsupported. |
 
 ## Evidence against the product
@@ -65,9 +65,9 @@ Counterexamples exist. A Syften user found its alerts useful without noise. An O
 | Suite buyers | Hootsuite and Sprout Social contracts. Sprout lists listening as an add-on to $199 per seat. | Large budgets exist for scheduling suites with listening attached. | Anything about solo founders. Complaints there are mostly about contracts, billing and publishing. |
 | Small monitoring and prospecting tools | Xquik $3,007 MRR and 87 subscriptions, list price from $20. RedShip $675 MRR, entry price $29. Mention Drop $121 MRR and 4 subscriptions, entry price $29. ReddLeads $42 lifetime with an expired feed. SubSignal closed. | Some buyers pay recurring fees for monitoring or prospecting at $20–$29 entry prices. | Who the buyers are, which plans they hold and whether they resemble the interview segment. |
 | Interviewees | No current dedicated spend reported by 15/15 core. S5J paid for a monitoring tool and cancelled it. | This sample does not pay for discovery tools today. | Whether a better result would change that, or how other founders behave. |
-| Reddit requesters | 15/136 requests showed openness to paying, 5 of them in the 22 Post Bridge requests, per the [problem search](problem-search/README.md). | Some end buyers of the founders' products have budgets. | Any demand for EarsBurning. |
+| Reddit requesters | 15/136 requests showed openness to paying, 5 of them in the 22 Post Bridge requests, per the [problem search](problem-search/README.md). | Some end buyers of the founders' products have budgets. | Any demand for earsburning. |
 
-Paid monitoring and prospecting exist, mostly at small scale outside Bazzly and the suites. Their buyers and plan mix are unknown. Within the interviews, the only past payment for alerts was cancelled. No study found a commitment to pay EarsBurning.
+Paid monitoring and prospecting exist, mostly at small scale outside Bazzly and the suites. Their buyers and plan mix are unknown. Within the interviews, the only past payment for alerts was cancelled. No study found a commitment to pay earsburning.
 
 ## Free substitutes
 
@@ -84,7 +84,7 @@ Paid monitoring and prospecting exist, mostly at small scale outside Bazzly and 
 | Google Alerts | Web mentions at a chosen frequency | Documented. One user found two critical threads through a misspelling. |
 | Senja free tier, a static quote or manual upload | Collects and places approved testimonials | An EmbedSocial reviewer switched to manual uploads because volume was low. |
 
-The exposed walkthrough suggests a prompt can make most static fit decisions. The synthetic replay shows that a scheduled assistant with a ledger could follow the same reopening rules, given the same source access. Neither was tested live. EarsBurning would need measured gains, meaning more answerable threads or less review time at equal attention. No study has measured either against these substitutes.
+The exposed walkthrough suggests a prompt can make most static fit decisions. The synthetic replay shows that a scheduled assistant with a ledger could follow the same reopening rules, given the same source access. Neither was tested live. earsburning would need measured gains, meaning more answerable threads or less review time at equal attention. No study has measured either against these substitutes.
 
 ## Who has the problem
 
@@ -96,7 +96,7 @@ Segments A–D use the 21 accounts in the [log](cusdev-log.md). They overlap. G9
 | B. Channel abandoned or declined | V6C stopped alerts for directories. D7M passed on a request. G9U found mostly promotion (also in C). | Counterevidence. Exclude. |
 | C. Referral and direct outreach | B4X, G9U (also in B), H6A and M7S get customers without public threads. M7S is at capacity. | Exclude. |
 | D. Adjacent and unclear products | H4P, J9G and M2U (mobile and extension) plus E8H, U8T and X8B. H4P's custom bot already suffices. | Exclude. |
-| E. Teams buying delegated distribution, outside interviews | Bazzly customers paying about $200 per project | They pay for execution that EarsBurning excludes. Out of scope. |
+| E. Teams buying delegated distribution, outside interviews | Bazzly customers paying about $200 per project | They pay for execution that earsburning excludes. Out of scope. |
 | F. Suite buyers, outside interviews | Hootsuite and Sprout reviewers | Different jobs and budgets. Exclude. |
 | G. Publishers with their own evidence, outside interviews | Agencies or marketers maintaining testimonial placements, as proposed in the [pricing brief](pricing-strategy.md#a-separate-buyer-for-social-proof) | Untested separate market. Defer. |
 
@@ -114,7 +114,7 @@ Category also matters. Of 22 scheduling and cross-posting requests on Reddit, 21
 | Monitoring plus testimonials | EmbedSocial, Testimonial.to | $80 per month annual, $600 per year | They already bundle the three jobs. EmbedSocial drew 40 broad use reports with 2 rated 1–3. |
 | Testimonials | Senja, StoryProof | Free tier, $29 and up | Free allowances cover occasional quotes. |
 
-Bazzly remains the strongest direct competitor. Any EarsBurning claim has to rest on what it refuses to do (posting, voting, direct messages) and on stateful fit for founders who reply in their own name. No evidence yet shows founders will pay for that distinction.
+Bazzly remains the strongest direct competitor. Any earsburning claim has to rest on what it refuses to do (posting, voting, direct messages) and on stateful fit for founders who reply in their own name. No evidence yet shows founders will pay for that distinction.
 
 ## Priorities for Discover, Monitor and Showcase
 
@@ -132,7 +132,7 @@ Bazzly remains the strongest direct competitor. Any EarsBurning claim has to res
 | Narrow to a manual Discover pilot for segment A | **Propose, time-boxed** | The only hypothesis with unrefuted pains and an identifiable segment |
 | Pivot to delegated distribution | **Reject** | The largest revenue in this market sits here. The offer relies on provider accounts and votes. [Reddit](https://support.reddithelp.com/hc/en-us/articles/360043066412-Disrupting-Communities) prohibits vote manipulation and [X](https://help.x.com/en/rules-and-policies/x-automation) restricts automated replies. It also breaks the human-control rule set in [office hours](office-hours.md). |
 | Pivot to standalone Showcase | **Defer** | A separate buyer is plausible and untested. Interviews give no demand. |
-| Stop EarsBurning | **If the test fails** | See the stopping rule |
+| Stop earsburning | **If the test fails** | See the stopping rule |
 
 **Minimum scope for the pilot.** One product per founder. Sources are those the founder can already access and whose rules permit review, plus links the founder supplies from private groups where group rules allow. Cards and the ledger live in a shared sheet. A person applies the Discover rules and records operator minutes. Excluded are application code, scrapers, paid APIs, posting, voting, direct messages, widgets, messenger delivery and billing infrastructure. A payment link is enough for an optional continuation.
 
@@ -228,12 +228,12 @@ If the proposed pilot runs as specified, it could add the concierge method indep
 | 100 Hootsuite and 8 Bazzly reports | Reviews and experience reports | Separate samples | Never add to other complaint totals |
 | Bazzly MRR | TrustMRR snapshots | $48,940 and 245 subscriptions, $49,139 and 246, $49,537 and 247 at different times | Use one dated snapshot. Infer no growth. |
 | Bazzly delivery data | Matches, comments, projects | 227,592 matches, 7,521 live comments, 1,235 projects, 247 subscriptions describe different populations | Never divide one by another across populations |
-| 15 paid signals | Reddit requests | Concern the requesters' own tasks | Never read as demand for EarsBurning |
+| 15 paid signals | Reddit requests | Concern the requesters' own tasks | Never read as demand for earsburning |
 
 ## Limitations
 
 - Most coding came from one assessor, often an AI, with no independent second pass. Several walkthroughs saw the reference labels in advance.
-- No founder has rated any EarsBurning output. The #14 reference decisions are one person's predictions.
+- No founder has rated any earsburning output. The #14 reference decisions are one person's predictions.
 - Interview counts are self-reports from a purposive sample recruited through founder and student networks. Recall estimates cover 30 days from memory. Time spent was never quantified.
 - Public samples are English, purposive and snapshot-based. Indexes, rankings and reviews change. Invitations shape review samples.
 - Commercial figures come from TrustMRR and vendor pages. They cannot separate revenue by feature and can differ by up to 30% according to TrustMRR.

@@ -22,7 +22,7 @@ class Fixture:
                     body="## Description\nDuplicates\n## Acceptance criteria\n- [ ] " + self.criterion)
 
     def snapshot(self):
-        return hashlib.sha256(self.path.read_bytes()).hexdigest()
+        return hashlib.sha256(self.path.read_bytes()).hexdigest() if self.path.exists() else "absent"
 
     def changes(self, tree=None):
         path = (tree or self.path.parent) / self.path.name
@@ -55,13 +55,14 @@ class Fixture:
 
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         summary = "Simulated approval"
+        if stage == "consistency_review":
+            summary = "OK"
         if stage == "pm":
             summary = (f"## Goal\nSurface changes once\n## Acceptance criteria\n- [ ] {self.criterion}"
                        "\n## Out of scope\nIngestion\n## Constraints\nNo external calls")
-        if stage == "eng_review":
             task = dict(id="decision", goal="Compare revisions strictly", files=[self.path.name],
                         depends=[], criteria=[1], tests=["repeated revision does not reopen"])
-            summary = "Plan: change decision.py\n```json tasks\n" + json.dumps([task]) + "\n```"
+            summary += "\n## Implementation plan\nUI: none\nPlan: change decision.py\n```json tasks\n" + json.dumps([task]) + "\n```"
         if stage == "dev":
             operator = ">" if "qa" in context["outputs"] else ">="
             self.path.write_text(f"def reopen(old, new): return new {operator} old\n", encoding="utf8")
@@ -86,7 +87,7 @@ def proof():
             state = run(journal, fixture, fixture, fixture.checks, "fixture")
             events = journal.history()
             if (state["stage"] != "await_dev" or [e["target"] for e in events] != [
-                    "pm", "eng_review", "dev", "qa", "dev", "qa", "deploy_dev", "await_dev"]):
+                    "pm", "consistency_review", "dev", "qa", "dev", "qa", "deploy_dev", "await_dev"]):
                 raise RuntimeError("Unexpected proof path")
             return {"mode": "offline fixture, scripted agents and delivery", "events": events}
         finally:

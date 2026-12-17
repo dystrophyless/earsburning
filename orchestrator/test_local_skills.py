@@ -22,10 +22,7 @@ class LocalSkillsTests(unittest.TestCase):
             shutil.copyfile(root / "scripts" / file, scripts / file)
         lock = json.loads((scripts / "skills-lock.json").read_text(encoding="utf8"))
         source = root / ".agents" / "skills"
-        for name in lock["superpowers"]["sha256"]:
-            dst = self.skills / name
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source / name, dst)
+        self.assertNotIn("superpowers", lock)
         for name in ("eb-groom-issue", "eb-qa-evidence"):
             shutil.copytree(source / name, self.skills / name)
         shutil.copytree(root / ".claude" / "skills", self.checkout / ".claude" / "skills",
@@ -42,7 +39,7 @@ class LocalSkillsTests(unittest.TestCase):
     def test_claude_entries_point_at_tracked_skills(self):
         entries = self.checkout / ".claude" / "skills"
         names = sorted(path.parent.name for path in entries.glob("*/SKILL.md"))
-        self.assertEqual(len(names), 8)
+        self.assertEqual(names, ["eb-groom-issue", "eb-qa-evidence"])
         for name in names:
             text = (entries / name / "SKILL.md").read_text(encoding="utf8")
             self.assertIn(f"name: {name}\n", text)
@@ -70,16 +67,16 @@ class LocalSkillsTests(unittest.TestCase):
         self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.checkout / ".runs").exists())
 
-    def test_damaged_reference_rejected(self):
-        doc = self.skills / "requesting-code-review/code-reviewer.md"
-        doc.write_text("changed", encoding="utf8")
+    def test_missing_checker_rejected(self):
+        doc = self.skills / "eb-qa-evidence/scripts/check.py"
+        doc.unlink()
         result = self.invoke()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(doc.name, result.stderr)
 
     def test_no_global_fallback(self):
-        doc = self.skills / "test-driven-development/SKILL.md"
-        copy = self.home / ".agents/skills/test-driven-development/SKILL.md"
+        doc = self.skills / "eb-groom-issue/SKILL.md"
+        copy = self.home / ".agents/skills/eb-groom-issue/SKILL.md"
         copy.parent.mkdir(parents=True)
         shutil.move(doc, copy)
         self.assertNotEqual(self.invoke().returncode, 0)

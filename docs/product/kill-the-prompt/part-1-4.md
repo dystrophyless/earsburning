@@ -1,4 +1,4 @@
-# Part 1.4 · Can a founder replace EarsBurning?
+# Part 1.4 · Can a founder replace earsburning?
 
 14 December 2026 · [Issue #11](https://github.com/dystrophyless/earsburning/issues/11) · [Course brief, §1.4](https://docs.google.com/document/d/15BBybKpFJLNZxXO5Jfj5l6Fv41heDvmPOfD63oCYa0U/edit) · [Prompt and protocol](protocol.md)
 
