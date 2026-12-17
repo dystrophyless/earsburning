@@ -154,7 +154,7 @@ resource "aws_db_instance" "app" {
   tags                       = local.app_tags
 }
 
-# Execution role: pull images, write logs, read the database and optional secrets. No task role.
+# Execution role: pull images, write logs, read the database and optional secrets. The task role is in observability.tf.
 resource "aws_iam_role" "app_exec" {
   name               = "${local.app_name}-exec"
   assume_role_policy = local.trust_ecs
@@ -203,8 +203,9 @@ resource "aws_ecs_task_definition" "app" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
-  memory                   = "512"
+  memory                   = "1024" # 512 for app and proxy, the rest for the ADOT sidecar (#195)
   execution_role_arn       = aws_iam_role.app_exec.arn
+  task_role_arn            = aws_iam_role.app_task.arn # observability.tf (#195)
   volume { name = "proxy-tmp" }
   container_definitions = jsonencode([
     {
@@ -214,6 +215,7 @@ resource "aws_ecs_task_definition" "app" {
       readonlyRootFilesystem = true
       command                = concat(["--sources", "hn,stackexchange,lemmy"], local.verify ? ["--verify-email"] : [])
       environment = concat(
+        local.app_otel_env, # observability.tf (#195)
         [{ name = "EB_DATABASE_URL", value = "postgresql://discover@${aws_db_instance.app.address}:5432/discover?sslmode=verify-full&sslrootcert=/etc/ssl/rds-ca.pem" }],
         local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
         local.model ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
@@ -238,7 +240,8 @@ resource "aws_ecs_task_definition" "app" {
       mountPoints            = [{ sourceVolume = "proxy-tmp", containerPath = "/tmp" }]
       dependsOn              = [{ containerName = "app", condition = "START" }]
       logConfiguration       = local.app_logging
-    }
+    },
+    local.app_adot # observability.tf (#195)
   ])
   tags = local.app_tags
 }
