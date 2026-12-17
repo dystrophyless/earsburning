@@ -39,9 +39,19 @@ sales, willingness to pay and the cost of reliable coverage remain unknown.
 | V1-1 Account and product | Sign up with email, password and a one-time email code. Save one product per account with a name, up to ten search phrases and dated product facts: audience, task, supported and unsupported capabilities, limits, each with a source. | A second account cannot read or edit the product, facts, feed or decisions. A capability without a saved fact stays unknown. | Sign-up, email code, product and phrases work in the page. Facts are stored per product (`discover.facts`) but have no page form yet. |
 | V1-2 Feed | Search every enabled source for the phrases and show one feed. Each card shows title as plain text, source, community, posted time, matched phrases and a link to the original. Refresh in the background every 15 minutes. | The same thread found by two phrases yields one card. Newest posts come first. | Implemented for Hacker News, Stack Exchange, Lemmy, Reddit, Threads and X. Threads and X need operator tokens; Reddit may refuse anonymous requests. |
 | V1-3 Request or not | Label each card as a request, promotion, support question, completed choice or uncertain. Keep non-requests out of the main list with a visible reason. | A thank-you naming the brand is never a request. A resolved request shows the reason. | Keyword labels for request, promotion and uncertain exist. Remaining labels and reasons: [#100](https://github.com/dystrophyless/earsburning/issues/100). |
-| V1-4 Fit check | For each request, list what the buyer requires and compare each item with the saved facts: fits, does not fit or unknown. Show an overall label Fits, Partial or No fit, with the fact and source behind each verdict. Any known mismatch means No fit. Missing evidence means unknown, never fits. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves it unknown. A paid-only integration shows No fit. No percentage score. | Not built: [#101](https://github.com/dystrophyless/earsburning/issues/101). |
+| V1-4 Fit check | For each request, list what the buyer requires and compare each item with the saved facts: fits, does not fit or unknown. Show an overall label Fits, Partial or No fit, with the fact and source behind each verdict. Any known mismatch means No fit. Missing evidence means unknown, never fits. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves it unknown. A paid-only integration shows No fit. No percentage score. | Not built: [#101](https://github.com/dystrophyless/earsburning/issues/101), split into [#143](https://github.com/dystrophyless/earsburning/issues/143), [#144](https://github.com/dystrophyless/earsburning/issues/144) and [#145](https://github.com/dystrophyless/earsburning/issues/145). |
 | V1-5 Decisions | Save pass, watch or ready per card and keep them across refreshes and reloads. | Reload preserves the decision. Another account cannot see it. | Done. |
 | V1-6 Honest source state | Distinguish waiting, empty, stale, unavailable and removed sources. A failed refresh keeps the last result, shows its time and never reads as "no new posts". Removed posts disappear. | A failed refresh after a success shows stale results with the last success time and keeps decisions. | Stale and unavailable states exist in the feed. Remaining: [#103](https://github.com/dystrophyless/earsburning/issues/103). |
+
+**How the fit check works.** A model reads only the title and excerpt of a
+request and returns the buyer's requirements, each with a quote from the post.
+Rules then compare every requirement with the saved facts, so the model never
+decides a fit and never invents product claims. A requirement without a
+supporting quote is dropped. Results are cached per post text, so an unchanged
+post is sent once. Without the model, its key or the server flag, Discover
+works as before and the fit check shows unknown. The default model is Claude
+Opus 5.5 at about $0.005-0.01 per new request post; Claude Haiku 5.5 would cost
+under $0.001 and can be chosen by configuration after a labeled comparison.
 
 **End-to-end demonstration** ([#107](https://github.com/dystrophyless/earsburning/issues/107), expectations to be updated to this scope).
 Sign up and confirm the email code. Save the scheduler product with its
@@ -149,7 +159,7 @@ positioning and price. D11 leaves the other modules' tests independent.
 
 ## Decisions still needed
 
-- **Owner and engineering** choose how the fit check reads requirements (rules or a model), what post text may be sent to a model and the monthly cost ceiling for paid sources such as X.
+- **Owner and engineering** set a monthly cost ceiling for paid sources such as X and for model calls. The fit check approach was decided on 18 December 2026: model extraction with rule-based verdicts.
 - **Owner and engineering** define retention and deletion for stored posts and an acceptable refresh delay per source.
 - **Owner and product** freeze the comparison, recruitment window, price after failure and revision time limit before inviting anyone.
 - **Product** decide which pilot promises to keep after measuring coverage. Test Monitor with its own audience and Showcase with destination-specific consent and withdrawal before expanding scope.
