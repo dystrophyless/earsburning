@@ -262,22 +262,25 @@ class ClaudeCli:
         command: Sequence[str] = ("claude",),
         model: str = DEFAULT_MODEL,
         effort: str = DEFAULT_EFFORT,
+        roles: dict | None = None,
     ) -> None:
         self.worktree = Path(worktree)
         self.command = tuple(command)
         self.model = model
         self.effort = effort
+        self.roles = roles
 
     def build_argv(self, stage: str, remaining_usd: float) -> list[str]:
         if not math.isfinite(remaining_usd) or remaining_usd < 0.0001:
             raise ValueError("Budget below minimum CLI precision")
         tools = ",".join(STAGE_TOOLS[stage])
+        spec = self.roles[stage] if self.roles else dict(model=self.model, reasoning=self.effort)
         argv = [
             *self.command,
             "-p",
             "--output-format", "json",
-            "--model", self.model,
-            "--effort", self.effort,
+            "--model", spec["model"],
+            "--effort", spec["reasoning"],
             "--no-session-persistence",
             "--restricted",
             "--strict-mcp-config",
