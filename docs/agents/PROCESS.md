@@ -85,6 +85,7 @@ python -m orchestrator start ISSUE --tokens N --usd USD --seconds SECONDS --retr
 python -m orchestrator trace ISSUE
 python -m orchestrator resume ISSUE
 python -m orchestrator retire ISSUE PENDING_NODE_ID
+python -m orchestrator recover ISSUE
 python -m orchestrator phone --tokens N --usd USD
 python -m orchestrator alert SANITIZED_EXPORT --tokens N --usd USD
 ```
@@ -96,7 +97,8 @@ Use [phone setup](PHONE.md) for authorization, alert inputs and receipt recovery
 1. Read the trace and confirm the worker is stopped. Inspect the Issue, worktree, local history, remote branch, PR, deployment status and any phone receipt privately. Never publish the database.
 2. At a completed boundary use `resume`. At `await_dev` it only rechecks the recorded PR head and deployment. An empty preview is pending. A verified preview stops at `await_human`.
 3. If a node is pending, reconcile external actions and charges before retiring the exact pending ID. Retirement records unknown usage and a terminal escalation. Never replay a possibly completed write. Finish unresolved work manually on the same branch and PR. If a push succeeded before PR creation, verify the remote SHA and existing PRs before opening the single missing PR.
-4. Escalations, clarification, rejection and exhausted budgets require operator review. Preserve the original ledger. Do not delete it to reset limits. A second start on the same Issue is refused.
+4. For the legacy PM escalation recorded as `PM specification exceeds the storage limit`, run `python -m orchestrator recover ISSUE`. Recovery refuses pending work, exhausted retries, an exhausted budget and any other escalation. It preserves recorded charges and journal history. After recovery succeeds, run `python -m orchestrator resume ISSUE`.
+5. Escalations, clarification, rejection and exhausted budgets require operator review. Preserve the original ledger. Do not delete it to reset limits. A second start on the same Issue is refused.
 
 ## Scope of evidence
 
