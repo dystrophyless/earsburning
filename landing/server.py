@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""EarsBurning smoke-test landing server (#31).
+"""earsburning smoke-test landing server (#31).
 
 Zero-dependency Python 3 server for the React landing page and its two-step
 fake checkout (landing-plan.md D14.1, D14.6-D14.8, DR42, DR44, DR45). It serves
@@ -372,7 +372,7 @@ def _origin_key(value: str) -> tuple[str, str, int] | None:
 # ---------------------------------------------------------------- handler
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "EarsBurning"
+    server_version = "earsburning"
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
@@ -637,7 +637,7 @@ def main() -> None:
         sys.exit(f"Build missing: run `npm run build` in {ROOT} first.")
     init_log()
     httpd = Server((HOST, PORT), Handler)
-    print(f"EarsBurning landing on http://{HOST}:{PORT}/  (event log: {LOG_PATH}, operations log: {OPS_PATH})")
+    print(f"earsburning landing on http://{HOST}:{PORT}/  (event log: {LOG_PATH}, operations log: {OPS_PATH})")
     if _compromised:
         print("WARNING: measurement is halted; measured actions are refused. See the operations log, "
               "then run `python landing/server.py --repair` after checking the log.")

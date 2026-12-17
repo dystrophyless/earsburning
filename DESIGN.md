@@ -1,6 +1,6 @@
 ---
 # gstack: design-md-format=spec
-name: EarsBurning
+name: earsburning
 description: A quiet, careful reader's tool in the affectUI Classic manner — gray trays, white cards, Inter, matte keys — with one burn-red signal that means "this conversation is still warm".
 colors:
   brand: "#FF360B"
@@ -177,13 +177,13 @@ components:
     textColor: "{colors.text}"
 ---
 
-# EarsBurning
+# earsburning
 
 ## Overview
 
 **Creative North Star:** A careful reader's desk — quiet gray trays, white cards, plain Inter, and one burn-red signal that only ever means "people are still talking". It fits users who want to answer a real person in their own words, not an automation dashboard.
 
-**Product context:** EarsBurning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); EarsBurning looks deliberately calmer than all of them. The landing and the future app share this one system.
+**Product context:** earsburning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); earsburning looks deliberately calmer than all of them. The landing and the future app share this one system.
 
 **Mode per surface:**
 - Landing: Persuade. An illustrated introduction and one interactive conversation. The landing stays light for all system preferences.
@@ -347,7 +347,7 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 **Clear space and minimum size:**
 - Keep clear space of at least the mark's width around the lockup.
 - The minimum lockup height on screen is 20 px; below that, use the mark only.
-- Running text writes "EarsBurning". The logo is always lowercase.
+- Running text, headings, titles and the logo always write the name in lowercase, "earsburning", even at the start of a sentence.
 
 **Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
 - **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero, the follow-up example and the research section.

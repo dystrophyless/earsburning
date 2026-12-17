@@ -205,9 +205,9 @@ two environment variables and refuses to start if either is missing:
 | Variable | Meaning |
 | --- | --- |
 | `RESEND_API_KEY` | Resend API key with permission to send email |
-| `EB_MAIL_FROM` | Sender, for example `EarsBurning <noreply@earsburning.app>` |
+| `EB_MAIL_FROM` | Sender, for example `earsburning <noreply@earsburning.app>` |
 
-    RESEND_API_KEY=... EB_MAIL_FROM="EarsBurning <noreply@earsburning.app>" \
+    RESEND_API_KEY=... EB_MAIL_FROM="earsburning <noreply@earsburning.app>" \
       python -m discover --auth --verify-email --secure-cookies
 
 Keep the key in the environment or a secret store, never in the repository.

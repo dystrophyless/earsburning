@@ -1,6 +1,6 @@
-# EarsBurning
+# earsburning
 
-EarsBurning explores how small software teams find public requests for a product like theirs. The Discover hypothesis is that a founder can decide whether to join a discussion faster when the evidence, mandatory fit and original source are together. A founder controls whether and how to respond.
+earsburning explores how small software teams find public requests for a product like theirs. The Discover hypothesis is that a founder can decide whether to join a discussion faster when the evidence, mandatory fit and original source are together. A founder controls whether and how to respond.
 
 Start with [research synthesis](product/research-synthesis.md), [interview findings](product/cusdev-synthesis.md) and [CEO decisions](product/ceo-review.md). The 15 core interviews establish past behavior. They do not establish willingness to pay. The Starter/Pro pilot measures intent. Keep invitations, clicks, interviews, active users and revenue distinct. Check [V1 requirements work](https://github.com/dystrophyless/earsburning/issues/58) before assuming a feature is in scope.
 

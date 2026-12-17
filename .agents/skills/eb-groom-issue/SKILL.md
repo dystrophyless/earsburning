@@ -1,6 +1,6 @@
 ---
 name: eb-groom-issue
-description: Groom a labeled EarsBurning GitHub Issue before architecture review and export a stable acceptance checklist for independent QA.
+description: Groom a labeled earsburning GitHub Issue before architecture review and export a stable acceptance checklist for independent QA.
 ---
 
 # Groom an Issue

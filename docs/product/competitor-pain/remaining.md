@@ -6,7 +6,7 @@
 
 ## Decision and remaining gaps
 
-Stop this round with the [existing single-product result](expanded.md). EmbedSocial has 40 broad reports, including 13 with a consequence and two low scores. Even if all 17 unseen G2 cards qualified, the total from those sources would reach 57. The [102 complaints across vendors](README.md) answer a different question. Neither sample establishes willingness to pay for EarsBurning.
+Stop this round with the [existing single-product result](expanded.md). EmbedSocial has 40 broad reports, including 13 with a consequence and two low scores. Even if all 17 unseen G2 cards qualified, the total from those sources would reach 57. The [102 complaints across vendors](README.md) answer a different question. Neither sample establishes willingness to pay for earsburning.
 
 For Showcase, compare a static card against an embedded widget on load time and ease of replacement. For Discover and Monitor, [test whether saved conversations survive filter changes](coverage.md) against a spreadsheet. These are proposed tests. The additional cards provide no evidence about lead generation or response speed.
 
