@@ -5,9 +5,11 @@ from html import unescape
 from http.client import HTTPException
 import json
 import re
-import sqlite3
 from urllib.parse import urlencode
 from urllib.request import urlopen
+
+from . import db as database
+from .db import connect
 
 
 DECISIONS = ("pass", "watch", "ready", "replied")
@@ -89,7 +91,9 @@ class Store:
         if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
             raise ValueError("Invalid account")
         self.path, self.account = path, account
-        db = sqlite3.connect(path, isolation_level=None)
+        if database.once(path, "feed", self._create_postgres):
+            return
+        db = connect(path, isolation_level=None)
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -100,6 +104,21 @@ class Store:
                 raise
         finally:
             db.close()
+
+    @staticmethod
+    def _create_postgres(db):
+        """The current schema in one step; PostgreSQL databases never had the older SQLite layouts."""
+        db.execute("""CREATE TABLE IF NOT EXISTS feeds (
+            account TEXT NOT NULL, product TEXT NOT NULL, terms TEXT NOT NULL,
+            state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
+            PRIMARY KEY(account, product))""")
+        db.execute("CREATE TABLE IF NOT EXISTS setups (account TEXT PRIMARY KEY, product TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
+            product TEXT NOT NULL, item TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
+            saved TEXT NOT NULL, reason TEXT)""")
+        db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(account, product, item, seq)")
 
     @staticmethod
     def _migrate(db):
@@ -141,7 +160,7 @@ class Store:
         db.execute("CREATE INDEX decisions_item ON decisions(account, product, item, seq)")
 
     def products(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return [r[0] for r in db.execute(
                 "SELECT product FROM feeds WHERE account=? ORDER BY product", (self.account,))]
 
@@ -149,7 +168,7 @@ class Store:
         terms = list(dict.fromkeys(" ".join(q.split()) for q in terms if q.strip()))
         if not product.strip() or not 1 <= len(terms) <= 8 or any(len(q) > 80 for q in terms):
             raise ValueError("Supply a product and 1 to 8 short search phrases")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(connect(self.path)) as db, db:
             db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
@@ -158,12 +177,12 @@ class Store:
     @staticmethod
     def setup_accounts(path):
         """Accounts that saved a product through setup."""
-        with closing(sqlite3.connect(path)) as db:
+        with closing(connect(path)) as db:
             return [r[0] for r in db.execute("SELECT account FROM setups ORDER BY account")]
 
     def current(self):
         """The product this account saved through setup, or None."""
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT product FROM setups WHERE account=?", (self.account,)).fetchone()
         return row and row[0]
 
@@ -179,7 +198,7 @@ class Store:
         if any(not 1 <= len(q) <= 100 for q in terms):
             raise ValueError("Each search phrase must have 1 to 100 characters")
         product, terms = product.strip(), list(dict.fromkeys(terms))
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(connect(self.path)) as db, db:
             db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
@@ -189,7 +208,7 @@ class Store:
         return product, terms
 
     def feed(self, product):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE account=? AND product=?",
                              (self.account, product)).fetchone()
             latest = {item: (decision, saved, reason) for item, decision, saved, reason in db.execute(
@@ -210,7 +229,7 @@ class Store:
             raise ValueError("Unknown decision")
         if reason is not None and (decision != "pass" or reason not in PASS_REASONS):
             raise ValueError("Unknown reason")
-        db = sqlite3.connect(self.path, isolation_level=None)
+        db = connect(self.path, isolation_level=None)
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -239,7 +258,7 @@ class Store:
         return found
 
     def history(self, product, item):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return [dict(decision=d, saved=s, reason=r) for d, s, r in db.execute(
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
@@ -254,18 +273,18 @@ class Store:
             items = sorted((i for source in sources for i in source(product, terms)),
                            key=lambda item: item["posted"], reverse=True)
         except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
         else:
             stamp = now()
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET state=?, checked=?, success=?, items=?
                     WHERE account=? AND product=? AND terms=?""",
                            ("ready" if items else "empty", stamp, stamp, json.dumps(items), *params))
             if scorer is not None and items:
                 try:
                     scorer(self, product, items)
-                except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+                except (OSError, *database.Error, ValueError, KeyError, TypeError):
                     pass  # Scoring is retried on the next refresh and must never fail a refresh.

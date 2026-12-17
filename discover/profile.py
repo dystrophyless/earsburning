@@ -7,12 +7,13 @@ never stored, so nothing unconfirmed can be read back or used.
 
 import json
 import re
-import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from threading import Lock
 from urllib.parse import urlsplit
 
+from . import db as database
+from .db import connect
 from .facts import FactStore
 from .model import ModelError
 from .pages import PageError
@@ -182,16 +183,21 @@ class ProfileStore:
     def __init__(self, path, account):
         self.path, self.account = path, account
         self.facts = FactStore(path)
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS profiles (
-                account TEXT PRIMARY KEY, product TEXT NOT NULL, url TEXT NOT NULL,
-                description TEXT NOT NULL, version INTEGER NOT NULL, confirmed TEXT NOT NULL)""")
+        if not database.once(path, "profiles", self._create):
+            with closing(connect(path)) as db, db:
+                self._create(db)
+
+    @staticmethod
+    def _create(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS profiles (
+            account TEXT PRIMARY KEY, product TEXT NOT NULL, url TEXT NOT NULL,
+            description TEXT NOT NULL, version INTEGER NOT NULL, confirmed TEXT NOT NULL)""")
 
     def _key(self, version):
         return f"profile:{self.account}:{version}"
 
     def _row(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return db.execute("SELECT product, url, description, version, confirmed FROM profiles WHERE account=?",
                               (self.account,)).fetchone()
 
@@ -241,7 +247,7 @@ class ProfileStore:
             row = self._row()
             version = (row[3] if row else 0) + 1
             self.facts.save(self._key(version), facts)
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(connect(self.path)) as db, db:
                 db.execute("""INSERT INTO profiles(account, product, url, description, version, confirmed)
                     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET product=excluded.product,
                     url=excluded.url, description=excluded.description, version=excluded.version,
