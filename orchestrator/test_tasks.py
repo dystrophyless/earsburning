@@ -122,6 +122,16 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(json.loads(text), [dict(criterion=CRITERIA[1], evidence="lost on restart")])
         self.assertEqual(json.loads(tasks.findings(report, CRITERIA, card("api", ["api.py"]))), [])
 
+    def test_findings_keep_every_row_and_valid_json(self):
+        criteria = ["one", "two", "three"]
+        report = [dict(criterion=c, verdict="FAIL", evidence='"a"\n' * 950) for c in criteria[:2]]
+        report.append(dict(criterion="three", verdict="FAIL", evidence="MARKER"))
+        text = tasks.findings(report, criteria, card("t", ["t.py"], criteria=(1, 2, 3)))
+        rows = json.loads(text)
+        self.assertEqual([r["criterion"] for r in rows], criteria)
+        self.assertEqual(rows[2]["evidence"], "MARKER")
+        self.assertLessEqual(len(text), tasks.QA_CHARS + 2)
+
     def test_malformed_dependency_is_a_plan_error(self):
         with self.assertRaises(ValueError):
             tasks.parse(block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], [["a"]])), CRITERIA)
@@ -390,3 +400,21 @@ class BbWaveTests(unittest.TestCase):
         (root / "a.py").write_bytes(b"x" * (tasks.CONTEXT_TOKENS * 4 + 4))
         state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=1)
         self.assertEqual(state["summary"], "A task outgrew one context window")
+
+
+    def test_stored_report_drops_extra_fields_and_needs_a_failed_row(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        extra = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="ok", debug="password=synthetic-example"),
+                 dict(criterion=CRITERIA[1], verdict="FAIL", evidence="lost")]
+        all_pass = [dict(criterion=c, verdict="PASS", evidence="blocker noted") for c in CRITERIA]
+        for name, report, expect in (("extra", extra, ["criterion", "evidence", "verdict"]), ("pass", all_pass, None)):
+            with self.subTest(name):
+                workspace = Workspace(root, [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,))],
+                                      qa=["FAIL:" + json.dumps(report)])
+                journal = Journal(root / f"{name}.db")
+                self.addCleanup(journal.close)
+                journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
+                state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=5)
+                self.assertNotIn("synthetic-example", json.dumps(state))
+                stored = state.get("qa_report")
+                self.assertEqual(sorted(stored[0]) if stored else None, expect)
