@@ -19,7 +19,7 @@ python -m discover --auth --sources hn,stackexchange,lemmy
 ```
 
 Open <http://127.0.0.1:8767/>. The server hands out `app/dist` for `/`,
-`/login`, `/signup`, `/verify`, `/feed`, `/product` and `/settings`. Add
+`/login`, `/signup`, `/verify`, `/onboarding`, `/feed`, `/product` and `/settings`. Add
 `--verify-email` with the Resend variables from the Discover README to require
 the emailed code.
 
@@ -34,14 +34,18 @@ cd app && npm run dev
 
 | Path | Screen |
 | --- | --- |
-| `/login`, `/signup` | Sign in and create an account |
+| `/login`, `/signup` | Sign in and create an account. On production the landing page links here with Sign in and Get started |
 | `/verify` | The 6-digit code from the sign-up email, with a resend |
+| `/onboarding` | First run, step 1: product name and a website or description. `POST /api/discover/profile/draft` drafts the profile when a model is configured. Step 2: review what the product does, search phrases, communities, audience and alternatives, then save through `PUT /api/discover/profile`, which also creates the product and starts collecting posts |
 | `/feed` | Posts from `/api/discover` in the design-system feed, sorted by relevance or age, with feed preferences for the minimum match and the product's sources. Skip, Replied and Move to Inbox save a decision through `/api/discover/decisions` |
 | `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts come from the product profile, which is still on the classic page at `/classic` |
 | `/settings` | Account email, password change, light, dark or system theme, sign out |
 
-Signed-out visitors go to sign in, unverified accounts to the code step and
-signed-in visitors from the auth pages to the feed. A lost session anywhere
+Signed-out visitors go to sign in and unverified accounts to the code step.
+A signed-in account without a product goes to onboarding from every page,
+including the feed, product and settings. Once it has a product, `/`, the
+auth pages and onboarding lead to the feed, the home page. A failed product
+load shows a retry instead of onboarding. A lost session anywhere
 returns to sign in. Feed decisions: Inbox shows new and watched posts, Done
 shows skipped (`pass`) and replied (`replied`) ones. Reply drafts stay in this
 browser. AI drafts and match scores are not connected yet: Draft explains that,

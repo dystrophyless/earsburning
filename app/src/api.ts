@@ -43,6 +43,48 @@ export interface Me {
   verified?: boolean;
 }
 
+/** Where a profile item came from; the server accepts only these two. */
+export type ProfileSource = "product page" | "founder";
+
+export interface ProfileItem {
+  text: string;
+  source: ProfileSource;
+}
+
+export interface ProfileDetails {
+  product: string;
+  url: string;
+  description: string;
+}
+
+/** POST /api/discover/profile/draft: a model draft, or null when no model is configured or it failed. */
+export interface ProfileDraftResult {
+  page: boolean;
+  page_failed: boolean;
+  model: boolean;
+  model_failed?: boolean;
+  draft: Partial<Record<ProfileList, ProfileItem[]>> | null;
+}
+
+export type ProfileList = "capabilities" | "limits" | "plans" | "audience" | "competitors" | "phrases" | "communities";
+
+export interface ProfileSave extends ProfileDetails {
+  confirmed: true;
+  capabilities: ProfileItem[];
+  limits: ProfileItem[];
+  plans: ProfileItem[];
+  audience: ProfileItem[];
+  competitors: ProfileItem[];
+  phrases: ProfileItem[];
+  communities: ProfileItem[];
+}
+
+export interface ProfileSaved {
+  profile: (ProfileDetails & { confirmed: string } & Record<ProfileList, ProfileItem[]>) | null;
+  model: boolean;
+  sources: string[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -93,5 +135,7 @@ export const api = {
   product: () => call<Product>("GET", "/api/discover/product"),
   saveProduct: (product: string, phrases: string[]) => call<Product>("PUT", "/api/discover/product", { product, phrases }),
   feed: () => call<Feed>("GET", "/api/discover"),
+  draftProfile: (details: ProfileDetails) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
+  saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
   decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
 };
