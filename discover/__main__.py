@@ -15,6 +15,14 @@ from .feed import ACCOUNT_RE, Store
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source()}
+WEB = Path(__file__).resolve().parent / "web"
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/web/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/web/app.css": ("app.css", "text/css; charset=utf-8"),
+}
+CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
 
 def poll(store, product, stop, interval, **options):
@@ -38,6 +46,24 @@ def handler(store, product, auth=None, secure=False):
                 else:
                     attrs += "; Max-Age=0"
                 self.send_header("Set-Cookie", f"{COOKIE}={cookie}{attrs}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def static(self):
+            if self.path not in STATIC:
+                return self.send_error(404)
+            name, kind = STATIC[self.path]
+            try:
+                body = (WEB / name).read_bytes()
+            except OSError:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -84,6 +110,8 @@ def handler(store, product, auth=None, secure=False):
                 if found is None:
                     return self.send_json(401, {"error": "Sign in required"})
                 return self.send_json(200, {"email": found[0]})
+            if self.path in STATIC or self.path.startswith("/web/"):
+                return self.static()
             if self.path != "/api/discover":
                 return self.send_error(404)
             scoped = self.account_store()
