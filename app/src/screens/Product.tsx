@@ -2,7 +2,6 @@ import { FactsUnavailable, Notice, PageHeader, ProductForm, Skeleton, useFeedbac
 import { navigate } from "../router";
 import { useProduct } from "../product";
 
-const FACTS_ISSUE = "https://github.com/dystrophyless/earsburning/issues/143";
 
 export function ProductScreen() {
   const { product, error: loadError, save } = useProduct();
@@ -21,8 +20,9 @@ export function ProductScreen() {
           initial={product ? { name: product.product, phrases: product.phrases, facts: [] } : undefined}
           factsSlot={
             <FactsUnavailable>
-              Facts about your product let the fit check confirm what buyers ask for. Entering them here
-              comes with <a className="link" href={FACTS_ISSUE} target="_blank" rel="noreferrer">Issue #143 (new tab)</a>.
+              Facts about your product let the fit check confirm what buyers ask for. They come from the
+              product profile, which is not in the app yet: set it up on
+              the <a className="link" href="/classic">classic setup page</a>.
             </FactsUnavailable>
           }
           onSave={async (draft) => {
