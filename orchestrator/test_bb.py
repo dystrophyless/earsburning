@@ -24,6 +24,8 @@ class Host:
             ("client/turn/requested", {"execution": self.options, "requestId": "q", "input": []}),
             ("turn/input/accepted", {"clientRequestId": "q"}),
             ("item/completed", {"item": {"type": "agentMessage", "text": answer}}),
+            ("thread/contextWindowUsage/updated",
+             {"contextWindowUsage": {"snapshot": {"model": "claude-opus-5-5"}}}),
             ("thread/tokenUsage/updated", {"tokenUsage": {"total": {"totalTokens": 24}}}),
             ("turn/completed", {"status": "completed"}),
         ]
@@ -183,3 +185,20 @@ class BBTests(unittest.TestCase):
     def test_roles(self):
         self.assertEqual(set(bb.routes()), {"intake", "pm", "eng_review", "dev", "qa", "incident"})
         self.assertNotEqual(bb.routes()["dev"]["model"], bb.routes()["qa"]["model"])
+
+    def test_live_mode_uses_pinned_role_models(self):
+        from .backend import ClaudeCli
+        roles = bb.live_routes()
+        cli = ClaudeCli(self.tree, roles=roles)
+        for stage in ("dev", "qa"):
+            argv = cli.build_argv(stage, 1.0)
+            self.assertEqual(argv[argv.index("--model") + 1], roles[stage]["model"])
+            self.assertEqual(argv[argv.index("--effort") + 1], roles[stage]["reasoning"])
+        dev, qa = (cli.build_argv(s, 1.0) for s in ("dev", "qa"))
+        self.assertNotEqual(dev[dev.index("--model") + 1], qa[qa.index("--model") + 1])
+
+    def test_live_mode_refuses_non_claude_roles(self):
+        policy = bb.routes()
+        policy["qa"] = dict(policy["qa"], provider="codex")
+        with patch.object(bb, "routes", return_value=policy), self.assertRaises(RuntimeError):
+            bb.live_routes()
