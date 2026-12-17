@@ -1,5 +1,15 @@
 # Local editor and indexing metadata
 /.serena/
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars*
+*.sqlite3*
+.runtime/
+*.auto.tf
+*.zip
+crash*.log
+.env*
 
 # Local gstack checkout and generated Codex skills
 /.claude/skills/gstack/

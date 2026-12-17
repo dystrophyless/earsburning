@@ -1,0 +1,10 @@
+version: 0.2
+phases:
+  build:
+    commands:
+      - set -eu
+      - docker build --pull -t "$REPO:$RELEASE" .
+      - docker run --rm --entrypoint python "$REPO:$RELEASE" -c "import cloud, public_app, pilot, boto3, waitress"
+      - docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$REPO:$RELEASE"
+      - aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%/*}"
+      - docker push "$REPO:$RELEASE"
