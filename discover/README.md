@@ -32,6 +32,23 @@ The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
 can fall out of the window. The demo does not track replies.
 
+## Reddit source
+
+    python -m discover scheduler "scheduling tool" --sources hn,reddit
+
+`--sources` takes a comma-separated subset of `hn` and `reddit`; the default
+is `hn`. `discover/reddit.py` reads the public `search.json` listing without
+OAuth (latest 25 link posts per phrase from the past month) and returns items
+with platform `reddit`, community `r/<subreddit>`, the canonical post link and
+an `excerpt` of up to 280 characters with `u/` mentions masked. Author names
+are not stored. Removed or deleted posts are skipped; a post matched by several
+phrases appears once. Requests send a descriptive User-Agent, a 10 s timeout,
+at least 2 s between requests and up to 3 retries with exponential backoff and
+jitter on 429, 5xx or network errors. Any other error, or exhausted retries,
+fails the refresh, so the feed becomes unavailable or stale and keeps the last
+snapshot. Any callable `source(product, terms) -> items` can replace it via
+`Store.refresh(product, sources=[...])`. Offline tests: `discover/test_reddit.py`.
+
 ## Decisions
 
 Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`

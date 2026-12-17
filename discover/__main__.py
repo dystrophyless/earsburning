@@ -5,12 +5,15 @@ import json
 from pathlib import Path
 from threading import Event, Thread
 
+from . import feed, reddit
 from .feed import Store
 
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect}
 
-def poll(store, product, stop, interval):
+
+def poll(store, product, stop, interval, **options):
     while not stop.wait(interval):
-        store.refresh(product)
+        store.refresh(product, **options)
 
 
 def handler(store, product):
@@ -76,13 +79,18 @@ def main():
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
+    parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
     args = parser.parse_args()
+    names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
+    if not names or any(n not in SOURCES for n in names):
+        parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
+    options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
     args.db.parent.mkdir(parents=True, exist_ok=True)
     store = Store(args.db)
     if args.terms:
         store.configure(args.product, args.terms)
     try:
-        store.refresh(args.product)
+        store.refresh(args.product, **options)
     except KeyError:
         parser.error("Supply search terms on the first run for this product")
     if args.once:
@@ -90,7 +98,7 @@ def main():
         return
     stop = Event()
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler(store, args.product)) as server:
-        worker = Thread(target=poll, args=(store, args.product, stop, 900), daemon=True)
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
         worker.start()
         print(f"http://127.0.0.1:{server.server_port}/api/discover", flush=True)
         try:

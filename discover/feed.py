@@ -149,11 +149,14 @@ class Store:
                 "SELECT decision, saved FROM decisions WHERE product=? AND item=? ORDER BY seq",
                 (product, item))]
 
-    def refresh(self, product, fetch=search):
+    def refresh(self, product, fetch=search, sources=None):
+        """sources: callables (product, terms) -> items; default is Ask HN via fetch."""
         terms = self.feed(product)["terms"]
         params = (product, json.dumps(terms))
+        sources = sources or [lambda p, t: collect(p, t, fetch)]
         try:
-            items = collect(product, terms, fetch)
+            items = sorted((i for source in sources for i in source(product, terms)),
+                           key=lambda item: item["posted"], reverse=True)
         except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
