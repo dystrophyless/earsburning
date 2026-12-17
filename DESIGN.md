@@ -43,7 +43,7 @@ colors:
   cooling: "#A35400"
   cooling-tint: "#FDEEDD"
   closed: "#525252"
-  closed-tint: "#F0F0F0"
+  closed-tint: "#E6E6E6"
   info: "#1F5FCC"
   info-tint: "#E8F0FD"
   success: "#1B7A46"
@@ -60,6 +60,13 @@ colors:
   success-tint-dark: "#15301F"
   error-dark: "#FF8FAE"
   error-tint-dark: "#3A1A24"
+  field-border: "#858585"
+  field-border-dark: "#78787D"
+  focus-dark: "#6FA8FF"
+  link-visited: "#6A4C9C"
+  link-visited-dark: "#C2A9F0"
+  selection: "#CFE0FB"
+  selection-dark: "#2C4A7A"
 typography:
   display:
     fontFamily: Inter
@@ -89,6 +96,11 @@ typography:
     fontWeight: 400
     fontSize: 0.9375rem
     lineHeight: 1.6
+  reading:
+    fontFamily: Inter
+    fontWeight: 400
+    fontSize: 1rem
+    lineHeight: 1.5
   body:
     fontFamily: Inter
     fontWeight: 400
@@ -170,7 +182,7 @@ components:
     rounded: "{rounded.card}"
   input:
     backgroundColor: "{colors.surface}"
-    borderColor: "{colors.border}"
+    borderColor: "{colors.field-border}"
     rounded: "{rounded.md}"
     height: 36px
   nav-link:
@@ -223,17 +235,26 @@ components:
 | `text-muted` on `tray` | 4.68 | meta text on the tray |
 | `text-muted` on white | 5.33 | meta text |
 | amber, green and blue text on their tints | 4.76 to 5.13 | badges and notices |
+| `field-border` on white and on `tray` | 3.69 and 3.24 | edges of editable fields |
+| `field-border-dark` on dark surfaces | 3.57 to 4.26 | edges of editable fields |
+| `focus` / `focus-dark` on every working surface | 3 or more | keyboard focus ring |
+
+`design-system/tests/contrast.test.mjs` recomputes these pairs for both themes and fails below 4.5:1 for text or 3:1 for field edges and focus.
 
 Never set small red text in `brand`; use `brand-text`. Never put white text on `brand` below 18 px (contrast 3.63).
 
-**Focus:** the ring is `focus` at 70% opacity, 2 px, offset 2 px from the page colour. It shows for keyboard focus only.
+**Focus:** the ring is solid `focus` (`focus-dark` in dark theme), 2 px, offset 2 px. It shows for keyboard focus only. The earlier 70% opacity fell to about 3:1 on the tray and 2:1 in dark theme.
+
+**Field edges:** an editable field uses `field-border`, not the decorative `border` (1.26:1 on white). Dividers and card edges keep `border`.
+
+**Links and selection:** links to other people's sources show a visited state in `link-visited`; selected text uses `selection`. Placeholders never carry information, because `placeholder` is below 4.5:1.
 
 ## Typography
 
 - **Font:** Inter, the variable OFL font affectUI also uses. Self-host it as WOFF2 with Latin and Latin Extended subsets (OFL allows subsetting). Turn on `cv11` and `ss01` for the single-storey a and open digits, and `tnum` for counts and times.
 - **Weights:** 400 for text, 500 for headings and labels, 700 only inside the logo wordmark, which is outlines.
 - **Display** is used once per page, for the landing hero. Use up to 64 px on desktop, 40 px below 900 px and 34 px below 360 px.
-- **Posts** (other people's words) use the `post` style, 15/24, which is larger than body text so they read as content, not chrome.
+- **Posts** (other people's words) use the `post` style, 15/24, on the landing. In the application, original posts and the reply composer use `reading`, 16/24, so careful reading and mobile editing (no zoom on focus) work.
 - **Mono:** none in the UI. If code ever has to be shown, use JetBrains Mono (OFL); never the system mono, which differs per OS.
 
 Why Inter, although it is on the overused list: the owner asked for affectUI's look, and Inter is what makes it. Identity comes from the logo, the burn red and the tray/card structure, not from the typeface.
@@ -243,7 +264,11 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
 - **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
 - **App:** a sidebar of 232 px, then an inset page with an 8 px gap, a 12 px radius and a 1 px border. Inside: a list (up to 380 px) and its detail.
-- **Breakpoint at 900 px:** the sidebar hides, list and detail stack, and multi-column card grids become one column.
+- **Breakpoints:**
+  - 1200 px and up: persistent sidebar, list up to 380 px and the detail.
+  - 900–1199 px: a compact header with a navigation drawer; list (260–320 px) and detail stay side by side.
+  - Below 900 px: the list and the detail are separate screens. Opening a conversation moves focus to its title; Back restores the tab, the scroll position and focus on the opened row. Multi-column card grids become one column.
+- **Effective targets:** every interactive element has a 44 × 44 px target. Controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
 - **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
 
 ## Elevation & Depth
@@ -283,8 +308,8 @@ States:
 - **Hover:** changes the fill.
 - **Pressed:** moves the button 1 px down.
 - **Focus:** the keyboard ring.
-- **Loading:** a 14 px spinner, and the label breathes at 55–100% opacity; the label stays readable.
-- **Disabled:** 45% opacity and the not-allowed cursor.
+- **Loading:** a 14 px spinner and a static label such as "Posting…". The label never fades or pulses.
+- **Disabled:** 45% opacity and the not-allowed cursor. When the user needs to know why, the button stays focusable (`aria-disabled`) and a visible reason next to it is linked with `aria-describedby`.
 
 Icon-only buttons are square and carry a tooltip.
 
@@ -319,7 +344,19 @@ Icon-only buttons are square and carry a tooltip.
 - posted (toast);
 - posting not allowed on a platform (read only, with "Open on X").
 
-**Posting switches:** one per platform in Settings, which together act as a kill switch.
+**Posting switches:** one per platform in Settings, which together act as a kill switch. The switch is also reachable from a conversation's "Posting turned off" explanation, and it shows a pending state until the change is confirmed.
+
+**Application components (Discover).** Live in `design-system/`; see its catalog for every state.
+- **Conversation row:** a flat row, never a card: title (two lines at most), source and time, the activity badge, a Changed badge when relevant and a fit summary. The selected row has a soft fill and a 2 px ink edge.
+- **Detail order:** why it is here (New, or Changed since you last looked with the reason) → three separate facts — Activity, Fit with the product, Posting → the original post → the reply. Activity never implies fit; fit never implies posting.
+- **Requirement strip:** each need with Supported, Not supported or Unknown, in neutral ink, and an Evidence disclosure with the product fact, its source and date. Unknown never becomes supported.
+- **Posting identity:** "Posting as u/… to …" above the field and as the description of Post reply.
+- **Submission result:** stays on the conversation. Posted (green, View reply), rejected (rose, text kept), unknown (blue alert: "We couldn't confirm whether your reply was posted. Don't send it again while we check." with Check again). Unknown blocks Post reply and survives reload.
+- **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
+- **Queue views:** To review, Saved and History. Save and Close move a conversation with a toast and Undo; Posted and Closed stay in History with their reason.
+- **Toasts** are only for reversible moves. Anything a user may need later stays on the conversation.
+
+Amber belongs to Going quiet only; system notices use neutral, blue, green or rose.
 
 **Planned functions** (Monitor, Showcase):
 - They appear with a gray "Planned · stage N" badge and a "Mockup of a planned function" note.
@@ -404,3 +441,10 @@ Don't:
 | 2026-12-16 | Red is not used for primary buttons; error uses rose, not red | Red means warm; a red "Post reply" would push posting (D13) and collide with error |
 | 2026-12-16 | The Warm dot no longer pulses; it is static red | The owner does not like the pulse |
 | 2026-12-16 | Badges read Still active, Going quiet and Closed, each with a time fact; Warm, Cooling and Closed stay as token names | "Warm" alone is not understandable to a visitor (DR8, DR27) |
+| 2026-12-17 | The living system is `design-system/`: tokens, components, a catalog and Discover reference screens; tests fail when tokens drift from this file | One source for the future app; screens are built from components, not re-invented (#56) |
+| 2026-12-17 | Added `field-border`, `focus-dark`, `link-visited`, `selection`; the focus ring is solid | Field edges, dark focus and visited links failed WCAG 1.4.11 or were missing (DS2, DS3, DS7) |
+| 2026-12-17 | `closed-tint` is #E6E6E6 | At #F0F0F0 it equalled the tray, so a Closed badge on a tray had no visible edge; the landing already used #E6E6E6 |
+| 2026-12-17 | App posts and the composer use `reading` 16/24 | Careful reading and no zoom on mobile focus (DS1, UX31) |
+| 2026-12-17 | Loading keeps a static label; no breathing | It contradicted the no-pulse rule (DS5, UX32) |
+| 2026-12-17 | Compact header and drawer below 1200 px; list and detail are separate screens below 900 px | The sidebar left too little room for the detail; phones need list-to-detail navigation (A1, A2, UX29) |
+| 2026-12-17 | Activity, fit and posting are separate labelled facts; amber is reserved for Going quiet | Prevents a lively thread from looking suitable or postable (UX9) and keeps colour meaning stable |
