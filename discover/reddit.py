@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 from .feed import classify
 
-USER_AGENT = "EarsBurning-Discover/0.1 (public post search; +https://github.com/dystrophyless/earsburning)"
+USER_AGENT = "earsburning-Discover/0.1 (public post search; +https://github.com/dystrophyless/earsburning)"
 BASE = "https://www.reddit.com/search.json?"
 EXCERPT = 280
 

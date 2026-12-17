@@ -1,8 +1,8 @@
-# Would one prompt replace EarsBurning?
+# Would one prompt replace earsburning?
 
 14 December 2026 · [Issue #11](https://github.com/dystrophyless/earsburning/issues/11) · [Frozen protocol](https://github.com/dystrophyless/earsburning/commit/7c86449d8cb73075595d377ff40d920e9fc306f4) · [Paste-ready prompt](protocol.md)
 
-**Hold the $19 bundle.** A founder can give a prompt the product facts and ask for a shortlist. Nothing in the static decision rules requires EarsBurning. A completed answer cannot observe a later change or remove a withdrawn quote. A person with alerts and a sheet can make the same decisions as the proposed service. We have no evidence that outsourcing those steps is worth a subscription.
+**Hold the $19 bundle.** A founder can give a prompt the product facts and ask for a shortlist. Nothing in the static decision rules requires earsburning. A completed answer cannot observe a later change or remove a withdrawn quote. A person with alerts and a sheet can make the same decisions as the proposed service. We have no evidence that outsourcing those steps is worth a subscription.
 
 ## What we actually tested
 

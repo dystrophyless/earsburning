@@ -2,7 +2,7 @@
 
 15 December 2026 · [Issue #21](https://github.com/dystrophyless/earsburning/issues/21) · [Review decisions](sprout.csv) · [Page order and IDs](sprout-views.csv) · [Earlier Trustpilot ledger](screen.csv)
 
-**121 distinct review records with a concrete complaint and a displayed score from 1 through 3. Seven explicitly concern public listening.** This reaches the numerical target for one adjacent competitor. [Sprout sells listening as an add-on](competitors.md). Bazzly remains the chosen Track A comparator. Counting Sprout toward Part 1.4 depends on acceptance of that choice and the eligibility criterion. Revenue alone does not establish a user count. This study provides no payment commitments to EarsBurning.
+**121 distinct review records with a concrete complaint and a displayed score from 1 through 3. Seven explicitly concern public listening.** This reaches the numerical target for one adjacent competitor. [Sprout sells listening as an add-on](competitors.md). Bazzly remains the chosen Track A comparator. Counting Sprout toward Part 1.4 depends on acceptance of that choice and the eligibility criterion. Revenue alone does not establish a user count. This study provides no payment commitments to earsburning.
 
 | Source | Positions | Distinct cards | In rating range and retained | Explicit listening |
 |---|---:|---:|---:|---:|

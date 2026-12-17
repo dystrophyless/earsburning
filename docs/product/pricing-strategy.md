@@ -1,4 +1,4 @@
-# EarsBurning · Pricing and Social Proof decision brief
+# earsburning · Pricing and Social Proof decision brief
 
 13 December 2026 · [Issue #5](https://github.com/dystrophyless/earsburning/issues/5) · [PR #6](https://github.com/dystrophyless/earsburning/pull/6) · **Pricing hypotheses**
 

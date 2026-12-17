@@ -1,4 +1,4 @@
-"""Issue-scoped delivery for the EarsBurning agent engineering account."""
+"""Issue-scoped delivery for the earsburning agent engineering account."""
 
 import base64
 import hashlib

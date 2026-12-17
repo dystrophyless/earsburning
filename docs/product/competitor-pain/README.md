@@ -52,7 +52,7 @@ Screening reached 100 eligible accounts on Sprout Social page 3. Finishing that 
 
 **Sensitivity to sales contacts.** Excluding all A rows leaves 93. As a separate post hoc check we coded the two remaining listed Sprout pages (last 29 ledger rows). Excluding sales across all 219 positions gives **110 complaints** including 35 on terms, 27 on billing and the same 11 monitoring reports. Do not add these cohorts together. Extra pages increase dependence on one vendor. Neither cohort measures paying customers or unique people.
 
-## Decision for EarsBurning
+## Decision for earsburning
 
 1. Compare a founder's saved searches and a simple sheet with repeated AI searches. Include ReddLeads only if a usable feed becomes available. [SubSignal has closed](access.md). Give all methods the same product facts and review time. Have founders judge shuffled results, including withheld cards. Record known prior discoveries and unknown verdicts.
 2. Test a narrow intervention first. Show why the name matches, which required capability is missing and what changed since the last decision. Measure unique conversations the founder would answer, review minutes and missed cases. If a saved search plus a sheet ties, drop the paid monitoring hypothesis for that segment.
