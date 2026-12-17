@@ -10,6 +10,15 @@ variable "alert_email" {
   type      = string
   sensitive = true
 }
+# Enabling Threads or X is configuration only: change this list and apply. Same image.
+variable "sources" {
+  type    = string
+  default = "hn"
+}
+variable "x_daily_cap" {
+  type    = number
+  default = 200
+}
 data "aws_caller_identity" "current" {}
 data "aws_lb" "pilot" { name = local.pilot }
 data "aws_lb_listener" "https" {
@@ -127,6 +136,59 @@ resource "aws_iam_role_policy" "exec" {
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.dev.arn}:*" }
   ] })
 }
+# Values are set out of band (see docs/agents/DEV_CONTRACT.md); Terraform never holds them.
+resource "aws_secretsmanager_secret" "threads" {
+  name = "earsburning/dev/threads-token"
+}
+resource "aws_secretsmanager_secret" "x" {
+  name = "earsburning/dev/x-bearer"
+}
+resource "aws_iam_role" "task" {
+  name               = "${local.name}-task"
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] })
+}
+resource "aws_iam_role_policy" "task" {
+  name = "social-secrets"
+  role = aws_iam_role.task.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.threads.arn, aws_secretsmanager_secret.x.arn] },
+    { Effect = "Allow", Action = "secretsmanager:PutSecretValue", Resource = aws_secretsmanager_secret.threads.arn }
+  ] })
+}
+resource "aws_sns_topic" "alarms" { name = "${local.name}-alarms" }
+resource "aws_sns_topic_subscription" "alarms" {
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+# One metric filter and alarm per structured event in discover/events.py ALARMED.
+locals {
+  alarmed = ["threads_token_renewal_failed", "threads_credential_rejected", "x_credential_rejected", "x_daily_cap_reached", "source_secret_missing"]
+}
+resource "aws_cloudwatch_log_metric_filter" "event" {
+  for_each       = toset(local.alarmed)
+  name           = "${local.name}-${each.key}"
+  log_group_name = aws_cloudwatch_log_group.dev.name
+  pattern        = "{ $.eb_event = \"${each.key}\" }"
+  metric_transformation {
+    name      = each.key
+    namespace = "earsburning/dev"
+    value     = "1"
+  }
+}
+resource "aws_cloudwatch_metric_alarm" "event" {
+  for_each            = toset(local.alarmed)
+  alarm_name          = "${local.name}-${each.key}"
+  namespace           = "earsburning/dev"
+  metric_name         = each.key
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
 resource "aws_ecs_task_definition" "dev" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
@@ -134,9 +196,17 @@ resource "aws_ecs_task_definition" "dev" {
   cpu                      = "256"
   memory                   = "512"
   execution_role_arn       = aws_iam_role.exec.arn
+  task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([for name in ["web", "proxy"] : {
     name         = name, essential = true, image = "${aws_ecr_repository.dev.repository_url}:${name}",
     portMappings = name == "proxy" ? [{ containerPort = 8080, protocol = "tcp" }] : [],
+    environment = name == "web" ? [
+      { name = "EB_SOURCES", value = var.sources },
+      { name = "EB_X_DAILY_CAP", value = tostring(var.x_daily_cap) },
+      { name = "AWS_REGION", value = local.region },
+      { name = "THREADS_TOKEN_SECRET_ID", value = aws_secretsmanager_secret.threads.arn },
+      { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn }
+    ] : [],
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group = aws_cloudwatch_log_group.dev.name, awslogs-region = local.region, awslogs-stream-prefix = "dev"
     } }

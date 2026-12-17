@@ -27,6 +27,13 @@ resource "aws_vpc_security_group_egress_rule" "forward" {
   from_port                    = 8766
   to_port                      = 8766
 }
+resource "aws_vpc_security_group_egress_rule" "forward_app" {
+  security_group_id            = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.app.id
+  ip_protocol                  = "tcp"
+  from_port                    = 8080
+  to_port                      = 8080
+}
 resource "aws_vpc_security_group_ingress_rule" "proxy" {
   security_group_id            = aws_security_group.web.id
   referenced_security_group_id = aws_security_group.alb.id
@@ -66,10 +73,10 @@ resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.pilot.arn
   port              = 80
   protocol          = "HTTP"
+  # Keep the requested host so app, api and obs upgrade in place; www then redirects to the apex.
   default_action {
     type = "redirect"
     redirect {
-      host        = local.domain
       port        = "443"
       protocol    = "HTTPS"
       status_code = "HTTP_301"
@@ -115,6 +122,8 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-Res-2021-06"
   certificate_arn   = aws_acm_certificate_validation.pilot[0].certificate_arn
+  # HSTS on every host, including ALB redirects and fixed responses (#194).
+  routing_http_response_strict_transport_security_header_value = "max-age=31536000"
   default_action {
     type = "fixed-response"
     fixed_response {
@@ -140,6 +149,23 @@ resource "aws_lb_listener_rule" "www" {
     }
   }
 }
+# The landing and its pilot endpoints stay on the pilot service (#189).
+resource "aws_lb_listener_rule" "landing" {
+  count        = var.enable_https ? 1 : 0
+  listener_arn = aws_lb_listener.https[0].arn
+  priority     = 5
+  condition {
+    host_header { values = [local.domain] }
+  }
+  condition {
+    path_pattern { values = ["/", "/index.html", "/events/*", "/healthz"] }
+  }
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web.arn
+  }
+}
+# Every other path goes to the earsburning app once a release exists (app.tf).
 resource "aws_lb_listener_rule" "web" {
   count        = var.enable_https ? 1 : 0
   listener_arn = aws_lb_listener.https[0].arn
@@ -149,7 +175,7 @@ resource "aws_lb_listener_rule" "web" {
   }
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.web.arn
+    target_group_arn = local.app_on ? aws_lb_target_group.app.arn : aws_lb_target_group.web.arn
   }
 }
 output "load_balancer" { value = aws_lb.pilot.dns_name }

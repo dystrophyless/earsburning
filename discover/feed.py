@@ -9,7 +9,7 @@ import threading
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from . import db as database
+from . import db as database, events, status
 from .db import connect
 
 
@@ -91,6 +91,7 @@ _LOCKS, _LOCKS_GUARD = {}, threading.Lock()
 
 
 def _refresh_lock(path, account, product):
+    """One lock per (database, account, product); a single process only."""
     key = (str(path), account, product)
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(key, threading.Lock())
@@ -273,32 +274,63 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
+    def _kept(self, product, failed):
+        """Previous items of failed named sources, so one failing source keeps its posts in the feed."""
+        with closing(connect(self.path)) as db:
+            row = db.execute("SELECT items FROM feeds WHERE account=? AND product=?",
+                             (self.account, product)).fetchone()
+        previous = json.loads(row[0]) if row else []
+        kept = []
+        for source, error in failed:
+            prefix = getattr(source, "prefix", None)
+            events.emit("source_failed", source=prefix or "unnamed", reason=type(error).__name__)
+            if prefix:
+                status.record(self.path, prefix, type(error).__name__)
+                kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
+        return kept
+
     def _read(self, source, product, terms):
         if getattr(source, "per_account", False):
             return source(product, terms, account=self.account)
         return source(product, terms)
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None):
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
         scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        retry_errors: propagate a source failure after saving the feed status for queue redelivery.
         Sources marked per_account receive account=. Refreshes of one (database, account, product)
         run one at a time, so a later refresh reads only after the earlier one wrote.
-        The lock covers a single process only."""
+        The lock covers a single process only.
+        """
         with _refresh_lock(self.path, self.account, product):
-            self._refresh(product, fetch, sources, scorer)
+            self._refresh(product, fetch, sources, scorer, retry_errors)
 
-    def _refresh(self, product, fetch, sources, scorer):
+    def _refresh(self, product, fetch, sources, scorer, retry_errors):
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
-        try:
-            items = sorted((i for source in sources for i in self._read(source, product, terms)),
-                           key=lambda item: item["posted"], reverse=True)
-        except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
+        results, failed = [], []
+        for source in sources:
+            try:
+                results.append(list(self._read(source, product, terms)))
+            except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError) as error:
+                failed.append((source, error))
+        # Only named sources are isolated; an unnamed failure keeps the whole previous snapshot.
+        errors = [error for _, error in failed]
+        if any(getattr(source, "prefix", None) is None for source, _ in failed):
+            failed = [(source, None) for source in sources]
+        if len(failed) < len(sources):
+            items = [i for found in results for i in found]
+            if failed:
+                items += self._kept(product, failed)
+            items.sort(key=lambda item: item["posted"], reverse=True)
+        if len(failed) == len(sources):
             with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
+            if retry_errors:
+                raise errors[0]
         else:
             stamp = now()
             with closing(connect(self.path)) as db, db:

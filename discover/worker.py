@@ -1,0 +1,85 @@
+"""Consume Discover collection jobs. SQS retries messages left unacknowledged."""
+import json
+import logging
+import os
+import signal
+from functools import partial
+from threading import Event, Thread
+
+from . import migrate, scoring
+from .__main__ import SOURCES, check_tokens, collection_sources
+from .feed import Store
+from .work_queue import WorkQueue
+
+
+LOG = logging.getLogger(__name__)
+
+
+def collect(path, options, account, product):
+    store = Store(path, account=account)
+    current = store.current()
+    if current is not None and current != product:
+        return  # The account has moved on to a different product.
+    if product in store.products():
+        store.refresh(product, retry_errors=True, **options)
+
+
+def consume_one(queue, refresh):
+    message = queue.receive()
+    if message is None:
+        return
+    receipt = message["ReceiptHandle"]
+    finished = Event()
+
+    def extend_visibility():
+        while not finished.wait(120):
+            try:
+                queue.extend(receipt)
+            except Exception as error:
+                LOG.warning("Could not extend collection visibility (%s)", type(error).__name__)
+
+    heartbeat = Thread(target=extend_visibility, daemon=True)
+    heartbeat.start()
+    try:
+        job = json.loads(message["Body"])
+        if job["version"] != 1 or not isinstance(job["product"], str):
+            raise ValueError("Invalid collection message")
+        refresh(job["account"], job["product"])
+    except Exception as error:
+        LOG.warning("Collection job %s failed (%s)", message.get("MessageId"), type(error).__name__)
+        return
+    finally:
+        finished.set()
+        heartbeat.join()
+    queue.delete(receipt)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO)
+    path = os.environ["EB_DATABASE_URL"]
+    migrate.require_current(path)
+    queue = WorkQueue.connect(os.environ["QUEUE_URL"])
+    names = os.environ["EB_COLLECTION_SOURCES"].split(",")
+    unknown = [name for name in names if name not in SOURCES]
+    if unknown:
+        raise SystemExit("Unknown collection sources: " + ",".join(unknown))
+    try:
+        check_tokens(names, os.environ)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    # Threads and X share one daily budget and phrase queue with every other collector.
+    options = {"sources": collection_sources(names, path, os.environ),
+               "scorer": scoring.scorer(scoring.provider_from_env(os.environ))}
+    stop = Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    refresh = partial(collect, path, options)
+    while not stop.is_set():
+        try:
+            consume_one(queue, refresh)
+        except Exception as error:
+            LOG.warning("SQS receive or delete failed (%s)", type(error).__name__)
+            stop.wait(5)
+
+
+if __name__ == "__main__":
+    main()
