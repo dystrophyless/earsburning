@@ -1,0 +1,225 @@
+"""Issue-scoped delivery for the EarsBurning agent engineering account."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+from functools import partial
+
+
+REPO = "dystrophyless/earsburning"
+REMOTE = f"git@github.com:{REPO}.git"
+SSH = ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes")
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def trusted_identity():
+    login = os.environ.get("EB_AGENT_LOGIN", "")
+    ident = os.environ.get("EB_AGENT_IDENT", "")
+    require(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", login),
+            "Missing or invalid EB_AGENT_LOGIN")
+    require(re.fullmatch(r"[^<>\s][^<>\r\n]* <[^<>\s@]+@[^<>\s@]+>", ident),
+            "Missing or invalid EB_AGENT_IDENT")
+    return login, ident
+
+
+def command(cwd, *args, data=None, accepted=(0,)):
+    # Do not echo command output, Issue text or scanner findings on failure.
+    blocked = ("GIT_", "BB_", "EB_", "ANTHROPIC_", "OPENAI_", "CLAUDE_")
+    if args[0] != "gh":
+        blocked += ("GH_", "GITHUB_")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(blocked)}
+    env.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1",
+               GIT_SSH_COMMAND=" ".join(SSH), GIT_TERMINAL_PROMPT="0")
+    process = subprocess.run(args, cwd=cwd, env=env, input=data or b"",
+                             capture_output=True, timeout=120)
+    require(process.returncode in accepted, f"{args[0]} failed during delivery")
+    output = process.stderr if args[0] == "ssh" else process.stdout
+    return output.decode("utf-8").rstrip("\r\n")
+
+
+class Delivery:
+    def __init__(self, root: Path, issue: int):
+        if type(issue) is not int or issue <= 0:
+            raise ValueError("Invalid Issue number")
+        self.root = root.resolve()
+        self.issue = issue
+        self.branch = f"issue-{issue}/agent-delivery"
+        self.tree = self.root / ".worktrees" / f"issue-{issue}"
+        self.marker = self.root / ".runs" / f"delivery-{issue}.json"
+
+    def _api(self, path, *args, data=None):
+        return json.loads(command(self.root, "gh", "api", f"repos/{REPO}/{path}",
+                                  *args, data=data))
+
+    def read_issue(self) -> dict:
+        login, _ = trusted_identity()
+        require(command(self.root, "gh", "api", "user", "--jq", ".login") == login,
+                "Wrong GitHub login")
+        row = self._api(f"issues/{self.issue}")
+        labels = [label["name"] for label in row["labels"]]
+        require(row["number"] == self.issue and row["state"] == "open"
+                and "pull_request" not in row and row["user"]["login"] == login
+                and {"ai-agent", "skills"}.intersection(labels),
+                "Expected an open, owner-created, labeled agent engineering Issue")
+        body = row["body"] or ""
+        sections = re.split(r"(?m)^#{1,6}[ \t]+(.+?)[ \t]*\r?$", body)
+        fields = {k.lower(): v.strip() for k, v in zip(sections[1::2], sections[2::2])}
+        for name in ("description", "acceptance criteria"):
+            require(fields.get(name) not in (None, "", "_No response_"),
+                    f"Missing Issue {name}")
+        return dict(number=self.issue, title=row["title"], body=body, labels=labels)
+
+    def _identity(self, cwd):
+        login, ident = trusted_identity()
+        for flags in ((), ("--push",)):
+            require(command(cwd, "git", "remote", "get-url", *flags, "--all", "origin")
+                    == REMOTE, "Unexpected origin")
+        require(command(cwd, *SSH, "-T", "git@github.com", accepted=(1,))
+                .startswith(f"Hi {login}! You've successfully authenticated,"),
+                "Wrong transport account")
+        for role in ("AUTHOR", "COMMITTER"):
+            require(command(cwd, "git", "var", f"GIT_{role}_IDENT").rsplit(" ", 2)[0] == ident,
+                    "Wrong commit identity")
+
+    def _pulls(self):
+        pages = self._api("pulls?state=all&per_page=100", "--paginate", "--slurp")
+        return [pr for page in pages for pr in page
+                if pr["head"]["ref"].startswith(f"issue-{self.issue}/")]
+
+    def _check_tree(self):
+        require(self.tree.resolve() == self.tree and self.marker.resolve() == self.marker,
+                "Unexpected worktree or marker link")
+        state = json.loads(self.marker.read_text(encoding="utf-8"))
+        git = partial(command, self.tree, "git")
+        require(Path(git("rev-parse", "--show-toplevel")).resolve() == self.tree
+                and git("branch", "--show-current") == self.branch
+                and git("rev-parse", "HEAD") == state["base"]
+                and not git("diff", "--cached", "--name-only"),
+                "Unexpected branch, commit or staged changes")
+        return state
+
+    def prepare(self) -> Path:
+        issue = self.read_issue()
+        self._identity(self.root)
+        fingerprint = hashlib.sha256(json.dumps(issue, sort_keys=True).encode()).hexdigest()
+        if self.marker.exists():
+            require(self._check_tree()["issue"] == fingerprint, "Issue changed during run")
+            return self.tree
+        require(not self.tree.exists() and self.tree.resolve() == self.tree
+                and self.marker.resolve() == self.marker, "Unmanaged worktree")
+        prefix = f"issue-{self.issue}/"
+        git = partial(command, self.root, "git")
+        require(not git("branch", "--list", prefix + "*")
+                and not git("ls-remote", "--heads", "origin", f"refs/heads/{prefix}*")
+                and not self._pulls(), "Continue the existing Issue branch or PR manually")
+        git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
+        base = git("rev-parse", "refs/remotes/origin/main")
+        git("worktree", "add", "-b", self.branch, str(self.tree), base)
+        self.marker.parent.mkdir(parents=True, exist_ok=True)
+        with self.marker.open("x", encoding="utf-8") as stream:
+            json.dump(dict(base=base, issue=fingerprint), stream)
+        self._check_tree()
+        return self.tree
+
+    def _changes(self):
+        self._check_tree()
+        changed = command(self.tree, "git", "diff", "--name-only", "--no-renames", "-z")
+        new = command(self.tree, "git", "ls-files", "--others", "--exclude-standard", "-z")
+        files = {}
+        size = 0
+        for name in sorted(set((changed + new).split("\0")) - {""}):
+            path = self.tree / name
+            require(path.resolve() == path and path.is_relative_to(self.tree)
+                    and ".." not in path.parts
+                    and not re.search(r"(?i)(^|/)(\.env(?!\.example$)|\.git/|\.ssh/|\.runs/|"
+                                      r"credentials|secrets?\.|id_(rsa|ed25519))|\.(pem|key|pfx|p12)$",
+                                      name), "Refusing private or linked paths")
+            if not path.exists():
+                files[name] = None
+                continue
+            info = path.stat()
+            size += info.st_size
+            require(stat.S_ISREG(info.st_mode) and size <= 4_000_000, "Expected small text changes")
+            content = path.read_bytes()
+            require(b"\0" not in content, "Binary changes require manual review")
+            content.decode("utf-8")
+            files[name] = content
+        return files
+
+    @staticmethod
+    def _digest(files):
+        hashes = {name: hashlib.sha256(data).hexdigest() if data is not None else None
+                  for name, data in files.items()}
+        return hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest()
+
+    def snapshot(self) -> str:
+        return self._digest(self._changes())
+
+    def _preview(self, sha):
+        url = os.environ.get("EB_DEV_URL", "")
+        if not url or not re.fullmatch(r"https://dev\.[a-z0-9.-]+/?", url):
+            return ""
+        rows = self._api("deployments?environment=dev&per_page=1")
+        if rows and rows[0]["sha"] == sha and rows[0]["environment"] == "dev":
+            statuses = self._api(f"deployments/{int(rows[0]['id'])}/statuses?per_page=1")
+            if statuses and statuses[0]["state"] == "success" and statuses[0]["environment_url"] == url:
+                return url
+        return ""
+
+    def recheck(self, pr_url: str, sha: str) -> str:
+        match = re.fullmatch(rf"https://github\.com/{REPO}/pull/([1-9][0-9]*)", pr_url)
+        require(match and re.fullmatch("[a-f0-9]{40}", sha), "Invalid delivery reference")
+        self.read_issue()
+        preview = self._preview(sha)
+        pr = self._api(f"pulls/{match[1]}")
+        require(pr["state"] == "open" and pr["head"]["sha"] == sha
+                and pr["head"]["repo"]["full_name"] == REPO
+                and pr["head"]["ref"] == self.branch and pr["base"]["ref"] == "main"
+                and self._api(f"git/ref/heads/{self.branch}")["object"]["sha"] == sha,
+                "PR or branch no longer matches QA")
+        return preview
+
+    def publish(self, summary: str, expected_digest: str) -> dict:
+        self.prepare()
+        self._identity(self.tree)
+        files = self._changes()
+        require(files and self._digest(files) == expected_digest, "Review no longer matches changes")
+        require(summary.strip() and len(summary) <= 2000 and not re.search(r"#\d+", summary),
+                "Provide a short, sanitized test summary without Issue references")
+        require(not self._pulls(), "Existing Issue PR")
+        scan = b"\n".join([summary.encode(), *(data for data in files.values() if data)])
+        command(self.root, "gitleaks", "stdin", "--redact", "--no-banner", data=scan)
+        git = partial(command, self.tree, "git")
+        # Stage exactly the reviewed bytes, including on CRLF hosts. No broad git add.
+        for name, content in files.items():
+            if content is None:
+                git("update-index", "--force-remove", "--", name)
+            else:
+                mode = git("--literal-pathspecs", "ls-files", "--stage", "--", name)[:6] or "100644"
+                require(mode in ("100644", "100755"), "Invalid file mode")
+                blob = git("hash-object", "-w", "--stdin", data=content)
+                git("update-index", "--add", "--cacheinfo", mode, blob, name)
+        tree_id = git("write-tree")
+        title = f"Implement reviewed agent task for #{self.issue}"
+        git("commit", "-m", title)
+        sha = git("rev-parse", "HEAD")
+        require(git("rev-parse", f"{sha}^{{tree}}") == tree_id
+                and git("branch", "--show-current") == self.branch,
+                "Commit differs from reviewed tree")
+        git("push", "origin", f"{sha}:refs/heads/{self.branch}")
+        body = (f"Refs #{self.issue}\n\nVerification on {sha}\n\n{summary}\n\n"
+                "Pending DEV evidence and human review.")
+        payload = dict(title=title, head=self.branch, base="main", body=body)
+        pr = self._api("pulls", "--input", "-", data=json.dumps(payload).encode())
+        require(pr["head"]["sha"] == sha and pr["base"]["ref"] == "main",
+                "Unexpected PR head or base")
+        preview = self.recheck(pr["html_url"], sha) if os.environ.get("EB_DEV_URL") else ""
+        return dict(pr_url=pr["html_url"], dev_url=preview, summary=summary, sha=sha)

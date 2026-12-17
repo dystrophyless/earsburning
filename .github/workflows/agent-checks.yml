@@ -1,0 +1,30 @@
+name: Agent checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run --spec ruff==0.14.14 ruff check orchestrator .agents/skills/eb-*/scripts
+      - run: python3.12 -B -m unittest discover -s orchestrator -t .
+      - run: node --test .github/scripts/issue-workflow.test.mjs
+      - run: python3.12 -B -m orchestrator proof
+      - name: Exercise the isolated verifier without publishing an image
+        run: |
+          docker build -t eb-verifier:ci - < orchestrator/Verifier.Dockerfile
+          export EB_CHECK_IMAGE="$(docker image inspect eb-verifier:ci --format '{{.Id}}')"
+          python3.12 -B - <<'PY'
+          import os, pathlib, sys
+          from orchestrator.checks import verify
+          results = verify(pathlib.Path.cwd(), os.environ["EB_CHECK_IMAGE"], 120)
+          print(results)
+          sys.exit(any(c["exit_code"] for c in results))
+          PY
