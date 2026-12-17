@@ -126,13 +126,14 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     onEditor(false);
   };
   const gen = canGenerate(draft, { kind: "available" });
+  const replyTarget = c.author ? `Reply to ${c.author}` : `Reply on ${c.community}`;
 
   return (
     <article ref={articleRef} className={`post${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
       <div className="post-head">
         <p className="post-source t-meta">
-          <span><Hint text={c.illustrative ? `Illustrative post on ${c.platform}.` : `Posted on ${platformName(c.platform)}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? c.author : c.community}</span>
-          {c.community !== c.platform && <span>{c.author}</span>}
+          <span><Hint text={c.illustrative ? `Illustrative post on ${c.platform}.` : `Posted on ${platformName(c.platform)}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? (c.author ?? platformName(c.platform)) : c.community}</span>
+          {c.community !== c.platform && c.author && <span>{c.author}</span>}
           <span>{ageLabel(c.metrics.minutes)}</span>
         </p>
         <Match c={c} />
@@ -185,14 +186,14 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
       </div>
 
       {editorOpen && (
-        <section className="post-editor" id={`${uid}-editor`} aria-label={`Reply to ${c.author}: ${c.title}`}
+        <section className="post-editor" id={`${uid}-editor`} aria-label={`${replyTarget}: ${c.title}`}
           onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
           <div className="sheet-head">
             <p className="sheet-title">{c.title}</p>
             <Match c={c} />
           </div>
           <label className="reply-to" htmlFor={`${uid}-text`}>
-            Reply to <span className="reply-author">{c.author}</span>
+            {c.author ? <>Reply to <span className="reply-author">{c.author}</span></> : <>Reply on <span className="reply-author">{c.community}</span></>}
           </label>
           {c.replies.kind === "unknown" && <Notice tone="neutral" icon="alert">{c.replies.reason} Check the thread before you reply.</Notice>}
           {draft.status === "consent" && draft.pending !== undefined && (

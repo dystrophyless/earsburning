@@ -216,7 +216,7 @@ function Discover() {
                   Feed preferences{customized && <Icon name="check" />}
                 </Button>
               </div>
-              {editingPreferences && <FeedPreferences key={preferenceKey} product={product} inbox={inView("new")}
+              {editingPreferences && <FeedPreferences key={preferenceKey} productName={product.name} inbox={inView("new")}
                 value={preferences} onClose={() => setEditingPreferences(false)} onSave={next => {
                   setSaved(prev => ({ ...prev, [preferenceKey]: next }));
                   if (route.view === "new") resetView();

@@ -9,6 +9,7 @@ export { applyTheme, readTheme, type ThemeChoice } from "./theme";
 export { FeedPost, type FeedPostHandle, type PostActions, type CopyResult } from "./discover/FeedPost";
 export { Match, PostMetrics, ageLabel, matchBand } from "./discover/PostMetrics";
 export { PlatformLogo, platformName } from "./discover/platforms";
+export { FeedPreferences, readPreferences, matches, DEFAULT_MINIMUM, DEFAULT_SOURCES, type Preferences } from "./discover/FeedPreferences";
 export { fitOf, fitHint, passesMinimum, relevance, reasonFor, WEAK_CAP, type FitResult, type MatchBand } from "./discover/fit";
 export * from "./discover/composer";
 export type { Conversation, Replies, Outcome, View } from "./discover/fixtures";

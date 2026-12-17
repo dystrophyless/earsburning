@@ -24,7 +24,8 @@ export interface Conversation {
   /** Display name or API spelling ("reddit", "x", "stackexchange"); see platformName. */
   platform: "Reddit" | "Hacker News" | "Threads" | "Bluesky" | "X" | (string & {});
   community: string;
-  author: string;
+  /** Unset when the source does not report an author. */
+  author?: string;
   metrics: {
     /** Age of the post in minutes. */
     minutes: number;
@@ -36,11 +37,11 @@ export interface Conversation {
   /** Sample data: hints say so. Real posts leave it unset. */
   illustrative?: boolean;
   url: string;
-  activity: Activity;
-  activityFact: string;
+  activity?: Activity;
+  activityFact?: string;
   /** Why this conversation is in the queue now (UX7, UX10). */
   /** What changed since the last look; `need` names the requirement it is about. */
-  reason: { kind: "new" | "changed" | "returned"; text: string; need?: string };
+  reason?: { kind: "new" | "changed" | "returned"; text: string; need?: string };
   /** What the buyer requires, checked against product facts. Unset until the fit check runs. */
   requirements?: Requirement[];
   /** Set when the buyer called an uncovered need a deal-breaker. */
