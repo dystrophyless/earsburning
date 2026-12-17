@@ -61,6 +61,24 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 - Chrome against the public ALB confirmed Pro with X at $68/month without page errors. A separate QA invitation confirmed Starter with X at $48/month. Invalid pricing returned 400 and a mismatched origin returned 403. A repeated confirmation counted once. CloudWatch received pilot_latency via ADOT. The private report had zero qualified participants.
 - Local checks covered five unit and integration tests, 12 monthly price combinations, four viewport widths, Chrome with Waitress, Ruff, Terraform validation and five repository workflow tests. Gitleaks checked the Git history and staged changes.
 
+## earsburning app on production (#189)
+
+`infra/pilot/app.tf` serves the earsburning app (sign-in, sign-up, onboarding, feed and its API) on earsburning.app next to the pilot landing. The HTTPS listener keeps `/`, `/index.html`, `/events/*` and `/healthz` on the pilot service (priority 5) and forwards every other path for the apex to the app target group (priority 10). The landing links Sign In to `/login` and Get Started to `/signup`. Until `app_release` is set, priority 10 still forwards to the pilot, so the first apply changes no routing.
+
+- **Service.** `earsburning-app` runs one Fargate task in the pilot cluster with two read-only containers: `proxy` (nginx on 8080, rewrites Host for the Discover server and serves the ALB health check) and `app` (`python -m discover --auth --secure-cookies` on 127.0.0.1:8767, sources Hacker News, Stack Exchange and Lemmy). Both images live in the immutable, scan-on-push ECR repository `earsburning-app` as `app-<release>` and `proxy-<release>`; Terraform pins their digests. The execution role pulls images, writes `/earsburning/app` logs and reads only the listed secrets. Tasks have no task role.
+- **Database.** A private, encrypted PostgreSQL 17 instance (`db.t4g.micro`, 20 GB gp3, single AZ) accepts 5432 only from the app security group. Backups are kept seven days, deletion protection is on and a final snapshot is taken on deletion. The app connects with `sslmode=verify-full` against the RDS CA bundle baked into the image. The password is a write-only value: it reaches RDS and the `earsburning-app-db` secret but never Terraform state or Git. ECS injects it as `PGPASSWORD`.
+- **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` with `model_id` to enable AI profile drafts during onboarding. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files.
+
+### First release
+
+1. With the reviewed plan and a temporary operator session, generate a password locally without printing it, for example `export TF_VAR_db_password="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"`. Plan and apply with `app_release` empty. This creates the repository, log group, security groups, secret and database. Review that no pilot resource, domain record, certificate or table changes, apart from the added ALB egress rule.
+2. From the merged main revision, build `infra/app` images for linux/amd64, scan them (Trivy, HIGH and CRITICAL fail) and push both tags with the same release (the short commit SHA). Wait for the ECR scan.
+3. Plan with `-var app_release=<release>` and without `TF_VAR_db_password` (the version did not change). Apply. Wait for the target group to report healthy, then verify `/`, `/login`, `/signup`, `/healthz`, a disposable sign-up through onboarding to `/feed`, and that the account survives a forced new deployment.
+
+### Rollback and rotation
+
+For an app regression, apply the previous known-good `app_release`; the deployment circuit breaker also rolls back a replacement that never becomes healthy. To take the app off the domain while keeping data, apply with `app_release` empty: routing returns to the pilot and the service is removed, while the database and images remain. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so tasks read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189): about $29/month for the app before usage.
+
 ## Remaining project requirements
 
 See the [public TLS proof](tls-proof.md), [incident runbooks](RUNBOOKS.md) and [monthly cost estimate](finops.md) for the running pilot.
