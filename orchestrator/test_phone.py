@@ -96,6 +96,17 @@ class PhoneTests(unittest.TestCase):
         self.assertIn(phone.WEB + "/issues/51", self.turn(1, "Покажи, на каком этапе работа"))
         self.gh.assert_not_called()
 
+    def test_punctuated_reference_preserves_question_and_link(self):
+        self.project.return_value["catalog"] = {
+            "51": dict(kind="issue", state="open", title="Telegram notifications")}
+        for uid, mark in enumerate((".", ":"), 1):
+            with self.subTest(mark=mark):
+                self.agent.return_value.update(verdict="clarify", summary=f"WORK 51{mark} Что добавить?")
+                self.assertEqual(self.turn(uid, "Покажи расходы"),
+                                 f"Что добавить?\nissue (open) {phone.WEB}/issues/51")
+        self.gh.assert_not_called()
+        self.runner.assert_not_called()
+
     def test_exact_generated_title_prevents_automatic_pass(self):
         query = "Добавь уведомления о ходе выполнения задачи. " * 4
         self.project.return_value["catalog"] = {
@@ -104,7 +115,10 @@ class PhoneTests(unittest.TestCase):
         self.gh.assert_not_called()
 
     def test_unverified_reference_never_publishes(self):
-        for uid, summary in enumerate(("WORK 1 Missing", "WORK invalid", "WORK 99 Missing")):
+        self.project.return_value["catalog"] = {
+            "51": dict(kind="issue", state="open", title="Telegram notifications")}
+        for uid, summary in enumerate(("WORK 1 Missing", "WORK invalid", "WORK 99. Missing",
+                                       "WORK 51.", "WORK 51.2 Invalid", "WORK 51: user@example.com")):
             self.agent.return_value.update(summary=summary)
             self.assertIn("stopped", self.turn(uid, "Add voice messages"))
         self.gh.assert_not_called()
