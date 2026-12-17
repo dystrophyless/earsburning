@@ -5,7 +5,7 @@ import sqlite3
 import unittest
 from urllib.error import HTTPError, URLError
 
-from . import reddit, reddit_sources as rs
+from discover import reddit, reddit_sources as rs
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LISTING = (FIXTURES / "arctic_shift_listing.json").read_bytes()
@@ -61,7 +61,7 @@ def pages_transport(*script):
 
 
 def reddit_fetch_pages(opener):
-    from . import reddit_fetch
+    from discover import reddit_fetch
     return reddit_fetch.Pages(opener=opener, sleep=lambda s: None)
 
 
