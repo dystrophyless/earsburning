@@ -51,8 +51,11 @@ python -m orchestrator bb-check  # confirm every model and level in this bb envi
 ## Enforcement
 
 The dispatcher looks up the checkout in the current project on the current host.
-It passes the registered environment ID for an existing checkout and a path for
-an unregistered folder. Ambiguous or unavailable matches stop dispatch. The
+For an unregistered worktree it registers the existing folder with the
+`project-checkout` provider and waits for the returned ID to become ready.
+It checks the host, project and path before passing the ID to the role.
+The registration is user-held. Retire unused registrations in bb after the run.
+Ambiguous or unavailable matches stop dispatch. The
 child must report the expected checkout and, when selected, environment ID.
 
 When bb omits the model snapshot for Claude Code, the runner checks the local
