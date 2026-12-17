@@ -161,10 +161,11 @@ def rows(qa_summary, criteria):
     return data if sorted(r["criterion"] for r in data) == sorted(criteria) else None
 
 
-def fit(items, limit):
+def fit(items, limit, criteria=None):
     """JSON for rows with an "evidence" field, shortening evidence evenly to stay within limit.
 
-    If even empty evidence does not fit, list only the row keys so the text stays within limit.
+    If even empty evidence does not fit, list the failed and passed row keys instead. When the
+    keys are long criterion texts, criteria turns them into short 1-based criterion numbers.
     """
     full = [item["evidence"] for item in items]
     keep = max((len(e) for e in full), default=0)
@@ -176,11 +177,12 @@ def fit(items, limit):
         if keep == 0:
             break
         keep = keep * 3 // 4 if keep > 8 else 0
-    # Rows without a verdict are findings, so all of them failed.
-    failed = [item["criterion"] for item in items if item.get("verdict", "FAIL") == "FAIL"]
-    passed = [item["criterion"] for item in items if item.get("verdict") == "PASS"]
-    note = "Too many rows to quote evidence. Fix every failed criterion."
-    for record in ({"failed": failed, "passed": passed, "note": note}, {"failed": failed, "note": note}):
+    note = "Evidence omitted to fit the size limit. Fix every failed criterion."
+    keys = [lambda key: key] + ([lambda key: criteria.index(key) + 1] if criteria else [])
+    for name in keys:
+        # Rows without a verdict are findings, so all of them failed.
+        record = {"failed": [name(i["criterion"]) for i in items if i.get("verdict", "FAIL") == "FAIL"],
+                  "passed": [name(i["criterion"]) for i in items if i.get("verdict") == "PASS"], "note": note}
         text = json.dumps(record, ensure_ascii=False)
         if len(text) <= limit:
             return text
