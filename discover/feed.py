@@ -120,6 +120,7 @@ class Store:
             decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
             saved TEXT NOT NULL, reason TEXT)""")
         db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(account, product, item, seq)")
+        fit_cache.setup(db)
 
     @staticmethod
     def _migrate(db):
