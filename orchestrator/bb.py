@@ -17,7 +17,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "79c0490b06cb42c349ff12633012abba2fc38c65d417ee83d64f7d05b1895903"
+POLICY_SHA256 = "0e206b96f186323887322c5e95dc9895d9f0966dc6870cbb14cfec1a2a9f135b"
 
 
 def require(condition, message):
@@ -63,8 +63,10 @@ def routes():
         require(isinstance(entry, dict) and set(entry) == KEYS | {"fallback"}
                 and all(map(_valid, candidates(entry)))
                 and entry["fallback"]["provider"] != entry["provider"], "Invalid role settings")
-    dev, qa = ({spec["model"] for spec in candidates(policy[role])} for role in ("dev", "qa"))
-    require(not dev & qa, "Dev and QA share a model")
+    # An author and its reviewer never share a model, on any route.
+    for author, reviewer in (("dev", "qa"), ("pm", "eng_review")):
+        first, second = ({spec["model"] for spec in candidates(policy[role])} for role in (author, reviewer))
+        require(not first & second, f"{author} and {reviewer} share a model")
     return policy
 
 
@@ -115,7 +117,6 @@ def live_routes():
         claude = [spec for spec in candidates(entry) if spec["provider"] == "claude-code"]
         require(claude, "Live mode needs a claude-code setting for every role")
         chosen[role] = claude[0]
-    require(chosen["dev"]["model"] != chosen["qa"]["model"], "Dev and QA share a model")
     return chosen
 
 

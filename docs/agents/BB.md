@@ -26,15 +26,17 @@ each runs on its primary or its fallback.
 | Role | Primary | Fallback | Reasoning |
 | --- | --- | --- | --- |
 | Intake | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
-| PM | Claude Opus 5.5 | GPT-6.3 Astra | medium |
-| Architect (`eng_review`) | GPT-6.3 Astra | Claude Opus 5.5 | high |
+| PM | Claude Opus 5.5 | GPT-6.2 Astra | medium |
+| Architect (`eng_review`) | GPT-6.3 Astra | Claude Sonnet 5.5 | high |
 | Dev | GPT-6.2 Sol | Claude Sonnet 5.5 | medium |
 | QA | GPT-6.3 Astra | Claude Opus 5.5 | medium |
 | Incident | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
 
 Intake judges whether a request is worth building, so it uses a mid-tier
-model. A provider other than the PM's reviews the plan. GPT writes the code,
-and a different GPT model reviews it.
+model. On the primary route, a provider other than the PM's reviews the plan.
+GPT writes the code, and a different GPT model reviews it. The policy check
+keeps the PM and the Architect, and Dev and QA, on different models on every
+route, including fallbacks and runs outside bb.
 
 QA does not run the tests. The runner runs the tests, Ruff and the secret scan
 with no model involved, and a failed command fails the candidate whatever the

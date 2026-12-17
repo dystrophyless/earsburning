@@ -387,12 +387,14 @@ class FallbackTests(unittest.TestCase):
 
     def test_policy_requires_cross_provider_fallback_and_separate_dev_qa(self):
         path = self.tree / "roles.json"
-        for change in ("same_provider", "shared_model", "missing"):
+        for change in ("same_provider", "shared_model", "plan_reviewer_shares_model", "missing"):
             policy = bb.routes()
             if change == "same_provider":
                 policy["pm"]["fallback"]["provider"] = policy["pm"]["provider"]
             elif change == "shared_model":
                 policy["dev"]["fallback"]["model"] = policy["qa"]["fallback"]["model"]
+            elif change == "plan_reviewer_shares_model":
+                policy["pm"]["fallback"]["model"] = policy["eng_review"]["model"]
             else:
                 del policy["intake"]["fallback"]
             path.write_text(json.dumps(policy))
