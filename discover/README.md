@@ -32,6 +32,20 @@ The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
 can fall out of the window. The demo does not track replies.
 
+## Screen
+
+Open http://127.0.0.1:8767/ for the feed page. It is plain HTML, CSS and
+JavaScript from `discover/web` with no build step and no external assets.
+The page calls `/api/auth/me`: on 401 it shows sign-in and sign-up, otherwise
+the feed with a sign-out button. If the server has no sign-in routes, the feed
+opens directly. Cards show the title as plain text, platform, community,
+posted time, an "Open original" link and Pass, Watch and Ready buttons that
+call the decision API. Loading, pending, empty, stale (last success shown,
+actions disabled), unavailable and session-ended states have distinct
+messages. Only `/`, `/web/index.html`, `/web/app.js` and `/web/app.css` are
+served, with `X-Content-Type-Options: nosniff` and a `default-src 'self'`
+Content-Security-Policy; any other `/web/` path returns 404.
+
 ## Decisions
 
 Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
@@ -76,7 +90,7 @@ changes nothing.
 
 Run offline tests from the repository root:
 
-    python -B -m unittest discover.test_feed discover.test_decisions discover.test_decisions_http discover.test_accounts discover.test_accounts_http
+    python -B -m unittest discover.test_feed discover.test_decisions discover.test_decisions_http discover.test_accounts discover.test_accounts_http discover.test_web
 
 On 17 Dec 2026 at 12:22 UTC, `python -B -m discover smoke67 CRM "project management" --once`
 returned 12 distinct threads. The classifier marked [one request candidate](https://news.ycombinator.com/item?id=50930585),
