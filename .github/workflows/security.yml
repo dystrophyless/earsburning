@@ -1,0 +1,197 @@
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  trivy:
+    name: Trivy (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [app, standing]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and scan the runtime image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker build --file "infra/$IMAGE/Dockerfile" --tag "eb-$IMAGE:ci" .
+          docker save --output "$RUNNER_TEMP/image.tar" "eb-$IMAGE:ci"
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+            aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08 \
+            image --input /image.tar --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+
+  gitleaks:
+    name: Gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan full Git history
+        run: |
+          archive=gitleaks_8.24.3_linux_x64.tar.gz
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --log-opts="--all HEAD" --redact=100 --exit-code 1 .
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan Python and TypeScript
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            semgrep/semgrep:1.144.0@sha256:10301f060aacf84078f9704fb1ba3a321df4ac46b009fd29c1c66880d1db8e77 \
+            semgrep scan --config p/python --config p/typescript --error --strict --metrics=off --timeout 30 \
+            --include '*.py' --include '*.pyi' --include '*.ts' --include '*.tsx' --include '*.mts' --include '*.cts'
+
+  infra-changes:
+    name: Detect infrastructure changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.paths.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare the PR merge commit to its base
+        id: paths
+        run: |
+          changed_paths=$(git diff --name-only HEAD^1 HEAD -- infra/)
+          if [[ -n "$changed_paths" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  terraform:
+    name: Terraform validate (${{ matrix.root }})
+    needs: infra-changes
+    if: needs.infra-changes.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [pilot, standing]
+    defaults:
+      run:
+        working-directory: infra/${{ matrix.root }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - name: Build the pilot source bundle
+        if: matrix.root == 'pilot'
+        working-directory: .
+        run: python3.12 -B pilot/bundle.py
+      - name: Check formatting and validate without the backend
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate -no-color
+
+  terraform-plan:
+    name: Terraform plan (${{ matrix.root }})
+    needs: terraform
+    if: >-
+      vars.TF_PLAN_ROLE_ARN != '' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Configure required reviewers and scope the IAM trust to this environment.
+    environment: terraform-plan
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - root: pilot
+            bucket: TF_PLAN_PILOT_STATE_BUCKET
+            inputs: TF_PLAN_PILOT_VARS
+          - root: standing
+            bucket: TF_PLAN_STANDING_STATE_BUCKET
+            inputs: TF_PLAN_STANDING_VARS
+    defaults:
+      run:
+        working-directory: infra/${{ matrix.root }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - name: Build the pilot source bundle
+        if: matrix.root == 'pilot'
+        working-directory: .
+        run: python3.12 -B pilot/bundle.py
+      - name: Preview changes with read-only OIDC credentials
+        env:
+          AWS_ROLE_ARN: ${{ vars.TF_PLAN_ROLE_ARN }}
+          AWS_DEFAULT_REGION: eu-central-1
+          STATE_BUCKET: ${{ vars[matrix.bucket] }}
+          PLAN_VARS: ${{ secrets[matrix.inputs] }}
+          ROOT: ${{ matrix.root }}
+        run: |
+          if [[ -z "$STATE_BUCKET" ]]; then
+            echo "::error::Configure the Terraform state bucket for $ROOT."
+            exit 1
+          fi
+          umask 077
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/plan-oidc"
+          plan="$RUNNER_TEMP/preview.tfplan"
+          inputs="$RUNNER_TEMP/preview.tfvars.json"
+          trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE" "$plan" "$inputs"' EXIT
+          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          PLAN_VARS=${PLAN_VARS:-'{}'}
+          printf '%s\n' "$PLAN_VARS" > "$inputs"
+          unset PLAN_VARS
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
+          status=0
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode \
+            -var-file="$inputs" -out="$plan" >/dev/null || status=$?
+          {
+            echo "### Terraform plan for $ROOT"
+            if [[ "$status" == 0 ]]; then
+              echo "No changes."
+            elif [[ "$status" == 2 ]]; then
+              terraform show -json "$plan" | jq -r '
+                [.resource_changes[]?.change.actions[]] |
+                "Create: \(map(select(. == "create")) | length) · Update: \(map(select(. == "update")) | length) · Delete: \(map(select(. == "delete")) | length)"'
+            else
+              echo "Plan failed. See the job log for diagnostics."
+              exit "$status"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
