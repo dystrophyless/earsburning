@@ -6,7 +6,7 @@ description: Audit a QA report against a groomed EarsBurning Issue and the exact
 # Check independent QA evidence
 
 1. Use a fresh reviewer. Read the approved Issue and its checklist from `eb-groom-issue`. For a PR, obtain the full 40-character SHA independently from its head and verify a clean checkout. Before commit, the managed graph supplies the reviewed worktree's 64-character SHA-256 digest instead. Compare the Issue with the checklist before testing.
-2. Exercise each criterion, including negative paths, and check security and scope. Record commands actually run and their exit codes. Preserve sanitized observations or artifact references for each criterion. A missing live test keeps its criterion open. Mark it FAIL for full acceptance and explain the gap.
+2. Exercise each criterion, including negative paths, and check security and scope. Record commands actually run and their exit codes. Preserve sanitized observations or artifact references for each criterion. A missing live test keeps its criterion open. Mark it FAIL for full acceptance and explain the gap. Judge only the criteria and the spec's scope. Record deferred or out-of-scope observations as follow-ups, not failures.
 3. Save a private UTF-8 JSON report in this shape. Copy criterion text exactly. Replace the example values with observations.
 
    ```json
