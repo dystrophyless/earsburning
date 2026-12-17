@@ -241,7 +241,7 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
                                 token_classes=classes)
     if errors:
         error = errors[0]
-        error.known_tokens = sum(getattr(e, "known_tokens", 0) for e in errors)
+        bb.combine_failures(error, errors)
         raise error
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
         return "budget_exhausted", "Provider exceeded allowance, output discarded"
@@ -460,11 +460,11 @@ def finish_node(state, delivery, agent, checks, budget):
         # Never persist subprocess output, raw API errors or credentials.
         target, summary = "escalate", f"{stage} stopped: {type(exc).__name__}"
         event["usage_unknown"] = True
-        known = getattr(exc, "known_tokens", 0)
-        if state["mode"] == "bb" and type(known) is int and known > 0:
-            state["tokens"] += known
-            # An exception carries no class breakdown, so charge the highest configured rate.
-            state["cost_usd"] = round(state["cost_usd"] + bb.price(known, None, state["rate"]), 10)
+        if state["mode"] == "bb" and (usage := bb.failed_usage(exc)):
+            event.update(failed_usage=usage, estimated=True, rate=state["rate"])
+            state["tokens"] += sum(turn["tokens"] for turn in usage)
+            charge = sum(bb.price(turn["tokens"], turn["token_classes"], state["rate"]) for turn in usage)
+            state["cost_usd"] = round(state["cost_usd"] + charge, 10)
     event.update(target=target, ended=time.time(), reason=summary,
                  tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
     if stage == "qa":
