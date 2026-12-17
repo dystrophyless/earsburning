@@ -274,3 +274,25 @@ fact in order, with a UTC `saved` timestamp for each. When evidence is absent,
 `dated`.
 
 Run the offline regression tests with `python -B -m unittest discover.test_facts`.
+
+## Product profile onboarding
+
+During setup the founder enters a product name, an optional product URL and a
+short description. The server fetches the public text of that one page (no
+crawling, public hosts only, 8 second and 300 KB limits). If the fetch fails it
+falls back to the description. A language model can then draft capabilities,
+limits, plans and prices, audience, competitors, request phrases and 5 to 15
+Reddit communities. The founder edits, removes and adds items and must confirm
+before anything is saved. Drafts are never stored. Without a configured model
+the founder fills the profile by hand.
+
+| Variable | Meaning |
+| --- | --- |
+| `EB_MODEL_ID` | Model ID; the draft button is hidden unless both this and the key are set |
+| `EB_MODEL_KEY` | API key, sent only as the `x-api-key` header |
+| `EB_MODEL_URL` | Optional Messages API endpoint, default `https://api.anthropic.com/v1/messages` |
+
+Confirmed items are stored as dated product facts (`discover.facts`) with
+source `product page` or `founder`, one snapshot per confirmation, scoped to
+the signed-in account. The key and page text are never logged or returned.
+Endpoints: `GET` and `PUT /api/discover/profile`, `POST /api/discover/profile/draft`.
