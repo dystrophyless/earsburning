@@ -6,6 +6,8 @@ from http.client import HTTPException
 import json
 import re
 import sqlite3
+import threading
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -82,6 +84,15 @@ def collect(product, terms, fetch):
             if term not in rows[key]["matched_terms"]:
                 rows[key]["matched_terms"].append(term)
     return sorted(rows.values(), key=lambda item: item["posted"], reverse=True)
+
+
+_LOCKS, _LOCKS_GUARD = {}, threading.Lock()
+
+
+def _refresh_lock(path, account, product):
+    key = (str(Path(path).resolve()), account, product)
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.Lock())
 
 
 class Store:
@@ -244,14 +255,26 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
+    def _read(self, source, product, terms):
+        if getattr(source, "per_account", False):
+            return source(product, terms, account=self.account)
+        return source(product, terms)
+
     def refresh(self, product, fetch=search, sources=None, scorer=None):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
-        scorer: optional callable (store, product, items) run after a complete snapshot is saved."""
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        Sources marked per_account receive account=. Refreshes of one (database, account, product)
+        run one at a time, so a later refresh reads only after the earlier one wrote.
+        The lock covers a single process only."""
+        with _refresh_lock(self.path, self.account, product):
+            self._refresh(product, fetch, sources, scorer)
+
+    def _refresh(self, product, fetch, sources, scorer):
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
         try:
-            items = sorted((i for source in sources for i in source(product, terms)),
+            items = sorted((i for source in sources for i in self._read(source, product, terms)),
                            key=lambda item: item["posted"], reverse=True)
         except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
             with closing(sqlite3.connect(self.path)) as db, db:
