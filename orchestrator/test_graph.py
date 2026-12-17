@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 from pathlib import Path
@@ -5,9 +6,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from . import sdd
 from .checks import verify
 from .graph import Budget, Journal, run
 from .proof import Fixture, proof
+
+
+BLOCKER = dict(kind="incompatible_contract", ref="decision", impact="Missing contract", fix="Define return type")
 
 
 class GraphTests(unittest.TestCase):
@@ -25,6 +30,34 @@ class GraphTests(unittest.TestCase):
     def advance(self, agent=None, **kwargs):
         return run(self.journal, self.fixture, agent or self.fixture, self.fixture.checks,
                    "fixture", **kwargs)
+
+    def test_one_planner_and_reviewed_documents(self):
+        self.start()
+        state = self.advance()
+        self.assertEqual(state["stage"], "await_dev")
+        self.assertEqual([row["stage"] for row in self.journal.history()][:4],
+                         ["intake", "pm", "consistency_review", "dev"])
+        tree = self.fixture.tree_path()
+        folder = tree / "docs/specs/features/issue-37"
+        self.assertEqual(json.loads((folder / "tasks.json").read_text()), [state["tasks"][0]])
+        self.assertIn(self.fixture.criterion, (folder / "spec.md").read_text())
+        self.assertIn("change decision.py", (folder / "plan.md").read_text())
+        (folder / "plan.md").write_text("different plan")
+        with self.assertRaises(ValueError):
+            sdd.materialize(tree, state)
+
+    def test_design_requires_approved_input(self):
+        issue = self.fixture.read_issue()
+        tree = self.fixture.tree_path()
+        cards = [{"files": ["frontend/page.tsx"]}]
+        self.assertFalse(sdd.design_ready(tree, issue, "UI: none", cards))
+        self.assertFalse(sdd.design_ready(tree, issue, "UI: required", cards))
+        design = tree / "docs/specs/features/issue-37/ui-spec.md"
+        design.parent.mkdir(parents=True)
+        design.write_text("Status: Approved")
+        self.assertTrue(sdd.design_ready(tree, issue, "UI: required", cards))
+        design.write_text("Status: Draft\\nStatus: Approved")
+        self.assertFalse(sdd.design_ready(tree, issue, "UI: required", cards))
 
     def test_external_veto_and_fresh_retry(self):
         events = proof()["events"]
@@ -97,11 +130,59 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(self.advance()["stage"], "escalate")
         self.assertEqual(len(self.journal.history()), 5)
 
+    def test_review_blocks_dev_until_revised_plan_passes(self):
+        self.start()
+        seen = []
+        def review(stage, context, *args):
+            result = self.fixture(stage, context, *args)
+            if stage == "pm" and seen:
+                result["summary"] = result["summary"].replace("Plan:", "Updated plan:")
+            if stage == "consistency_review":
+                seen.append(context["outputs"])
+                if len(seen) == 1:
+                    result.update(verdict="fail", summary=json.dumps([BLOCKER]))
+            return result
+
+        self.assertEqual(self.advance(review, max_steps=3)["stage"], "pm")
+        self.assertFalse(self.fixture.path.exists())
+        self.assertEqual(self.advance(review, max_steps=2)["stage"], "dev")
+        self.assertIn("pm", seen[0])
+        self.assertIn("Updated plan", seen[1]["implementation_plan"])
+        self.assertEqual(json.loads(seen[1]["consistency_review"]), [BLOCKER])
+        self.assertEqual(self.journal.load()["retries"], 0)
+        self.assertEqual(self.advance()["stage"], "await_dev")
+
+    def test_review_notes_and_blocker_limit(self):
+        for kind, target, attempts in (("note", "dev", 1), ("security", "escalate", 2)):
+            with self.subTest(kind=kind), closing(Journal(self.file.with_name(kind + ".db"))) as journal:
+                journal.start(self.fixture.read_issue(), Budget(100, 1, retries=8), "fixture")
+                def review(stage, context, *args):
+                    result = self.fixture(stage, context, *args)
+                    if stage == "consistency_review":
+                        result.update(verdict="fail", summary=json.dumps([dict(BLOCKER, kind=kind)]))
+                    return result
+                state = run(journal, self.fixture, review, self.fixture.checks, "fixture", max_steps=1 + attempts*2)
+                self.assertEqual(state["stage"], target)
+                rows = [e for e in journal.history() if e["stage"] == "consistency_review"]
+                self.assertEqual([e["attempt"] for e in rows], list(range(1, attempts+1)))
+                self.assertEqual(rows[-1]["review"], "pass_with_notes" if kind == "note" else "blocked")
+                self.assertFalse(self.fixture.path.exists())
+
+    def test_review_budget_stops_before_dev(self):
+        self.start(retries=0)
+        def reject(stage, context, *args):
+            result = self.fixture(stage, context, *args)
+            if stage == "consistency_review":
+                result.update(verdict="fail", summary=json.dumps([BLOCKER]))
+            return result
+        self.assertEqual(self.advance(reject)["stage"], "escalate")
+        self.assertFalse(self.fixture.path.exists())
+
     def test_engineering_rework(self):
         self.start()
         def reject(stage, context, *args):
             result = self.fixture(stage, context, *args)
-            if stage == "eng_review":
+            if stage == "pm":
                 result["verdict"] = "fail"
             return result
 

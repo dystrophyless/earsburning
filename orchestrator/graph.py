@@ -13,7 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import bb, tasks
+from . import bb, sdd, tasks
+from .delivery import Delivery
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,8 @@ class Budget:
             raise ValueError("Invalid run limits")
 
 
-NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "dev",
+NEXT = {"intake": "pm", "pm": "consistency_review",
+        "consistency_review": "dev",
         "dev": "qa", "qa": "deploy_dev"}
 ACTIVE = set(NEXT) | {"deploy_dev"}
 SECRET = re.compile(
@@ -135,6 +137,24 @@ def validate(result):
         raise ValueError("Malformed response")
 
 
+def review_result(verdict, summary):
+    """Only concrete blocking categories can request another planning pass."""
+    if verdict == "pass" and summary == "OK":
+        return "pass", []
+    findings = json.loads(summary)
+    if not isinstance(findings, list) or not 1 <= len(findings) <= 5:
+        raise ValueError("Expected one to five findings")
+    kinds = {"note", "missing_requirement", "incompatible_contract", "security",
+             "data_loss", "unverifiable_core"}
+    for row in findings:
+        if (not isinstance(row, dict) or set(row) != {"kind", "ref", "impact", "fix"}
+                or not all(isinstance(v, str) and v.strip() for v in row.values())
+                or row["kind"] not in kinds):
+            raise ValueError("Invalid consistency finding")
+    blockers = [r for r in findings if r["kind"] != "note"]
+    return ("blocked" if blockers else "pass_with_notes"), blockers
+
+
 def verify_bb(state, stage, result):
     """The dispatcher may use only the pinned primary or the pinned fallback, once per thread."""
     actual = result.get("execution", {})
@@ -168,9 +188,16 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
     if share_tokens <= 0 or share_usd < 0.0001:
         return "budget_exhausted", "No remaining allowance for the next wave"
+    pm = state["outputs"]["pm"]
+    shared = tasks.shared_sections(pm)
+    criteria = state["plan"]["criteria"]
+    reference = {key: issue[key] for key in ("number", "title")}
+
     def inputs(task):
-        """The spec plus only the QA findings this task must fix."""
-        spec = {"pm": state["outputs"]["pm"]}
+        """Use original criterion numbers across task cards, PM text and QA findings."""
+        assigned = "\n".join(f"{n}. {criteria[n - 1]}" for n in task["criteria"])
+        spec = {"pm": pm if task["id"].startswith("fix-") else
+                f"{shared}\n## Assigned acceptance criteria\n{assigned}"}
         report = state.get("qa_report")
         if report and not task["id"].startswith("fix-"):
             spec["qa"] = tasks.findings(report, state["plan"]["criteria"], task)
@@ -179,7 +206,7 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
         return spec
 
     def one(task):
-        context = dict(issue=issue, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
+        context = dict(issue=reference, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
         with delivery.isolate() as copy:
             before = delivery.changes(copy)
             result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
@@ -253,12 +280,17 @@ def step(state, delivery, agent, checks, issue, budget):
         return "budget_exhausted", "No remaining allowance"
 
     if stage == "dev":
+        if not state.get("consistency_passed"):
+            return "escalate", "Missing consistency review"
         return wave(state, delivery, agent, issue, budget, tokens, usd)
     context = dict(issue=issue, outputs=state["outputs"].copy(),
                    attempt=state["retries"] + 1, checks=[])
     if stage == "pm" and state.get("project_evidence"):
         context["project_evidence"] = state["project_evidence"]
     if stage == "qa":
+        sdd.materialize(delivery.tree_path(), state)
+        if state["mode"] in ("live", "bb") and isinstance(delivery, Delivery):
+            delivery.verify_artifacts(sdd.artifacts(state))
         state["digest"] = delivery.snapshot()
         context["checks"] = checks()
         if not context["checks"]:
@@ -266,7 +298,10 @@ def step(state, delivery, agent, checks, issue, budget):
         state["checks"] = [{"command": c["command"], "exit_code": c["exit_code"]}
                            for c in context["checks"]]
 
-    readonly = state["mode"] == "bb" and stage not in ("dev", "qa")
+    if stage in ("consistency_review", "pm") and state.get("review_blockers"):
+        context["attempt"] += 1
+        context["outputs"]["consistency_review"] = state["review_blockers"]
+    readonly = stage in ("pm", "consistency_review") or (state["mode"] == "bb" and stage not in ("dev", "qa"))
     before = delivery.snapshot() if readonly else None
     result = agent(stage, context, usd, tokens, budget.seconds)
     validate(result)
@@ -276,8 +311,8 @@ def step(state, delivery, agent, checks, issue, budget):
         state["pending"]["execution"] = verify_bb(state, stage, result)
         state["pending"]["estimated"] = True
         state["pending"]["provider_model"] = result.get("provider_model")
-        if readonly and before != delivery.snapshot():
-            return "escalate", "Read-only role changed the workspace"
+    if readonly and before != delivery.snapshot():
+        return "escalate", "Read-only role changed the workspace"
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
         return "budget_exhausted", "Provider exceeded allowance, output discarded"
 
@@ -300,6 +335,14 @@ def step(state, delivery, agent, checks, issue, budget):
                                           evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000,
                                     state["plan"]["criteria"])
     if verdict == "pass" and stage == "pm":
+        if len(result["summary"]) > 12000:
+            return "escalate", "PM specification exceeds the storage limit"
+        try:
+            if summary != result["summary"]:
+                return "escalate", "Sensitive planner output"
+            summary, ui, implementation = sdd.split(summary)
+        except ValueError:
+            return "escalate", "Malformed PM specification"
         plan = helper("eb-groom-issue", "groom")({
             "number": issue["number"], "state": "OPEN",
             "labels": [{"name": label} for label in issue["labels"]],
@@ -309,16 +352,22 @@ def step(state, delivery, agent, checks, issue, budget):
         if any(c.strip() not in plan["criteria"] for c in original):
             return "clarify", "PM omitted an original criterion"
         state["plan"] = plan
-    if verdict == "pass" and stage == "eng_review":
+        state["outputs"]["pm"] = summary
+        state["consistency_passed"] = False
         try:
-            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path(),
+            state["tasks"] = tasks.parse(implementation, state["plan"]["criteria"], delivery.tree_path(),
                                          spec_chars(state, issue))
         except ValueError as exc:
             if state["retries"] >= budget.retries:
                 return "escalate", "Invalid task plan"
             state["retries"] += 1
-            state["outputs"]["eng_review"] = "Your task plan was rejected: " + str(exc)[:500]
-            return "eng_review", "Invalid task plan"
+            state["outputs"]["implementation_plan"] = "Your task plan was rejected: " + str(exc)[:500]
+            return "pm", "Invalid task plan"
+        if not sdd.design_ready(delivery.tree_path(), issue, ui, state["tasks"]):
+            return "clarify", "UI needs an approved design and UI: required"
+        state["ui"] = ui
+        state["technical_plan"] = tasks.BLOCK.sub("", implementation).strip()
+        state["outputs"]["implementation_plan"] = ui + "\n" + implementation
         state["task_status"] = {task["id"]: "pending" for task in state["tasks"]}
         state["outputs"].pop("dev", None)
     if verdict == "pass" and stage == "qa":
@@ -330,6 +379,23 @@ def step(state, delivery, agent, checks, issue, budget):
             "criterion": row["criterion"], "verdict": "PASS",
             "evidence": SECRET.sub("[redacted]", row["evidence"])[:2000]
         } for row in report["checks"]], 12000, state["plan"]["criteria"])
+    if stage == "consistency_review":
+        if len(result["summary"]) > 12000 or verdict not in ("pass", "fail"):
+            return "escalate", "Invalid consistency review"
+        try:
+            decision, blockers = review_result(verdict, summary.strip())
+        except ValueError:
+            return "escalate", "Invalid consistency review"
+        state["pending"]["review"] = decision
+        state["outputs"][stage] = summary
+        state["consistency_passed"] = not blockers
+        if not blockers:
+            state.pop("review_blockers", None)
+            return NEXT[stage], decision
+        if not budget.retries or state.get("review_blockers"):
+            return "escalate", "Consistency blockers need human review"
+        state["review_blockers"] = json.dumps(blockers, ensure_ascii=False)
+        return "pm", "Plan needs correction"
     state["outputs"][stage] = summary
     if verdict == "pass":
         return NEXT[stage], f"{stage} passed"
@@ -337,7 +403,7 @@ def step(state, delivery, agent, checks, issue, budget):
         return "clarify", "Needs clarification"
     if stage == "intake" and verdict == "reject":
         return "rejected", "Request declined"
-    if verdict == "fail" and stage in ("qa", "eng_review"):
+    if verdict == "fail" and stage in ("qa", "pm"):
         if state["retries"] >= budget.retries:
             return "escalate", "Retry limit reached"
         state["retries"] += 1
@@ -393,6 +459,8 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None):
         stage = state["stage"]
         event = dict(id=uuid.uuid4().hex, stage=stage, started=time.time(),
                      attempt=state["retries"] + 1)
+        if stage in ("pm", "consistency_review") and state.get("review_blockers"):
+            event["attempt"] += 1
         state["pending"] = event
         journal.save(state)
         finish_node(state, delivery, agent, checks, budget)
