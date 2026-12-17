@@ -37,7 +37,7 @@ Use:
 
 Never:
 - use red (`brand`) for buttons, links or errors — red indicates activity or a weak match;
-- use amber except for Going quiet and moderate matches (50% through 80% inclusive). Strong matches above 80% use green and weak matches below 50% use red;
+- use amber except for Going quiet and moderate matches (50% through 69% inclusive). Good matches from 70% through 80% and strong matches above 80% use green and weak matches below 50% use red;
 - add pill shapes, gradients, glow, gloss or decorative shadows;
 - use invented metrics outside illustrative prototypes;
 - promise or imply publishing from EarsBurning while no posting connection is approved;

@@ -11,10 +11,15 @@ export function ageLabel(minutes: number) {
   return `${value} ${unit}${value === 1 ? "" : "s"} ago`;
 }
 
+export function matchBand(score: number) {
+  const band = score > 80 ? "strong" : score >= 70 ? "good" : score >= 50 ? "moderate" : "weak";
+  const label = { strong: "Strong match", good: "Good match", moderate: "Moderate match", weak: "Weak match" }[band];
+  return { band, label };
+}
+
 export function Match({ c }: { c: Conversation }) {
   const score = c.metrics.match;
-  const band = score > 80 ? "strong" : score >= 50 ? "moderate" : "weak";
-  const label = { strong: "Strong match", moderate: "Moderate match", weak: "Weak match" }[band];
+  const { band, label } = matchBand(score);
   return <Hint className={`metric match match-${band}`}
     text={`${label}. This example measures relevance to your project. It does not predict a reply or sale.`}>
     <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />{score}% match

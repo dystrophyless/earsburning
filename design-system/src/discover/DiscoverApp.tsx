@@ -4,6 +4,7 @@ import { draftKey, emptyDraft, type Draft } from "./composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
 import { ChoiceMenu } from "../ui/ChoiceMenu";
+import { defaults, FeedPreferences, matches, readPreferences, type Preferences } from "./FeedPreferences";
 import { day } from "./PostMetrics";
 import { CoverageNotice } from "./parts";
 import { applyTheme, readTheme } from "../theme";
@@ -63,14 +64,13 @@ function Discover() {
   };
   const [sort, setSort] = useState<"match" | "newest" | "responses">("match");
   const [filter, setFilter] = useState<"all" | "day" | "week" | "month">("all");
-  const settings = useRef<HTMLDialogElement>(null);
-  const [minimums, setMinimums] = useState<Record<string, number>>(() => {
-    try { return JSON.parse(localStorage.getItem("discover-minimum:" + route.ns) ?? "{}") ?? {}; }
-    catch { return {}; }
-  });
-  const minimum = minimums[product.id] ?? 0;
-  const [pending, setPending] = useState(minimum);
-  const pool = inView(route.view).filter(c => route.view !== "new" || c.metrics.match >= minimum);
+  const [editingPreferences, setEditingPreferences] = useState(false);
+  const [saved, setSaved] = useState<Record<string, Preferences>>({});
+  const preferenceKey = `discover-preferences:${route.ns}:${product.id}`;
+  const preferences = useMemo(() => saved[preferenceKey] ?? readPreferences(route.ns, product.id),
+    [saved, preferenceKey, route.ns, product.id]);
+  const filtered = preferences.minimum > 0 || preferences.sources.length !== defaults.sources.length;
+  const pool = inView(route.view).filter(c => route.view !== "new" || matches(c, preferences));
   const groups = {
     all: pool,
     day: pool.filter(c => c.metrics.minutes < day),
@@ -206,32 +206,19 @@ function Discover() {
                   { id: "newest", label: "Latest first" },
                   { id: "responses", label: "Most discussed" },
                 ]} />
-                <Button variant="ghost" onClick={() => { setPending(minimum); settings.current?.showModal(); }}>
-                  Feed preferences{minimum > 0 && ` · ${minimum}%+`}
+                <Button variant="ghost" onClick={() => setEditingPreferences(true)}>
+                  Feed preferences{filtered && <Icon name="check" />}
                 </Button>
               </div>
-              <dialog ref={settings} aria-labelledby="settings-title" className="project-settings">
-                <form method="dialog" onSubmit={() => {
-                  const next = { ...minimums, [product.id]: pending };
-                  setMinimums(next);
-                  resetView();
+              {editingPreferences && <FeedPreferences key={preferenceKey} product={product} inbox={inView("new")}
+                value={preferences} onClose={() => setEditingPreferences(false)} onSave={next => {
+                  setSaved(prev => ({ ...prev, [preferenceKey]: next }));
+                  if (route.view === "new") resetView();
                   try {
-                    localStorage.setItem("discover-minimum:" + route.ns, JSON.stringify(next));
-                    toast({ text: "Project settings saved on this device." });
+                    localStorage.setItem(preferenceKey, JSON.stringify(next));
+                    toast({ text: "Feed preferences saved on this device." });
                   } catch { toast({ text: "Settings apply only until you reload." }); }
-                }}>
-                  <div><h2 id="settings-title" className="t-h3">Feed preferences</h2><p className="t-meta">{product.name}</p></div>
-                  <label>Minimum relevance · {pending}%
-                    <input type="range" min="0" max="100" value={pending} onChange={e => setPending(e.target.valueAsNumber)} />
-                  </label>
-                  <p>Show {inView("new").filter(c => c.metrics.match >= pending).length} of {counts.new} inbox posts. Done stays visible at any threshold.</p>
-                  <p className="t-meta">This prototype uses illustrative posts and scores. Threads, Bluesky and X are planned sources.</p>
-                  <div className="settings-actions">
-                    <Button variant="ghost" onClick={() => settings.current?.close()}>Cancel</Button>
-                    <Button type="submit" variant="primary">Save changes</Button>
-                  </div>
-                </form>
-              </dialog>
+                }} />}
             </div>
           )}
         </header>
@@ -260,10 +247,10 @@ function Discover() {
                 />
               ))}
             </div>
-          ) : filter !== "all" || (route.view === "new" && minimum > 0 && counts.new > 0) ? (
+          ) : filter !== "all" || (route.view === "new" && filtered && counts.new > 0) ? (
             <EmptyState title="No posts match these filters." icon="search"
-              actions={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all</Button> : undefined}>
-              {filter !== "all" ? "Try another post filter." : "Lower the minimum match in Feed preferences."}
+              actions={filter !== "all" ? <Button onClick={() => setFilter("all")}>Show all</Button> : <Button onClick={() => setEditingPreferences(true)}>Edit preferences</Button>}>
+              {filter !== "all" ? "Try another post filter." : "Select more sources or lower the minimum match score."}
             </EmptyState>
           ) : (
             <FeedEmpty state={state} view={route.view} productName={product.name} lastChecked={product.lastChecked} onAction={(t) => toast({ text: t })} />
