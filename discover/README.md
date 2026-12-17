@@ -59,3 +59,29 @@ On 17 Dec 2026 at 12:22 UTC, `python -B -m discover smoke67 CRM "project managem
 returned 12 distinct threads. The classifier marked [one request candidate](https://news.ycombinator.com/item?id=50930585),
 two promotions and nine uncertain results. This snapshot demonstrates retrieval.
 It does not establish recurring demand or willingness to pay.
+
+## Product facts
+
+Use `FactStore(path)` from `discover.facts` with the same SQLite path as the
+Discover feed store. Call `save(product, facts)` with a non-empty list of
+dictionaries containing `kind`, `name`, `value`, `source`, and `dated`. The
+supported kinds are `audience`, `task`, `capability`, and `limit`. Capability
+values are `supported` and `unsupported`.
+
+Product and fact names must contain text and have at most 80 characters after
+trimming whitespace. Values must contain text and have at most 500 characters.
+Each fact needs a source reference containing text and at most 500 characters
+after trimming, and a calendar date in `YYYY-MM-DD` format no later than today
+in UTC. The store preserves strings verbatim and treats sources as references
+for the reader. Each batch may contain a kind and name pair only once. A bad
+batch raises `ValueError` and leaves existing facts intact.
+
+`save` appends an entire batch in one transaction and returns the product's
+current facts. After reopening the database, `facts(product)` returns the same
+current facts in save order. Resaving a kind and name moves it to its latest
+position. `history(product, kind, name)` returns all saved entries for that
+fact in order, with a UTC `saved` timestamp for each. When evidence is absent,
+`capability(product, name)` returns `unknown` with `None` for `source` and
+`dated`.
+
+Run the offline regression tests with `python -B -m unittest discover.test_facts`.
