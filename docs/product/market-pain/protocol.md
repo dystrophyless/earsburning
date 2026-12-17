@@ -1,4 +1,4 @@
-# Which Hootsuite complaints matter for EarsBurning?
+# Which Hootsuite complaints matter for earsburning?
 
 [Issue #17](https://github.com/dystrophyless/earsburning/issues/17) · Part 1.4 · 14 December 2026
 

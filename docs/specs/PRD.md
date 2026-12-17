@@ -1,4 +1,4 @@
-# EarsBurning V1 · Discover
+# earsburning V1 · Discover
 
 17 December 2026 · [Issue #58](https://github.com/dystrophyless/earsburning/issues/58) · Product proposal for review
 
@@ -21,7 +21,7 @@ reveals useful opportunities they would otherwise miss.
 
 | Evidence | Consequence for V1 |
 | --- | --- |
-| [CusDev](../product/cusdev-synthesis.md) and [interview log](../product/cusdev-log.md) · 12/15 core operators recalled a request, 9/12 replied personally and 2/9 attributed a sale of their own software to a manual reply. All 15 reported zero current dedicated search spend. | Start with active responders. Measure the outcome of a specific reply separately from interest in EarsBurning. Neither sale validates our service. |
+| [CusDev](../product/cusdev-synthesis.md) and [interview log](../product/cusdev-log.md) · 12/15 core operators recalled a request, 9/12 replied personally and 2/9 attributed a sale of their own software to a manual reply. All 15 reported zero current dedicated search spend. | Start with active responders. Measure the outcome of a specific reply separately from interest in earsburning. Neither sale validates our service. |
 | [Research synthesis](../product/research-synthesis.md) and [search comparison](../product/discover/README.md) · ordinary Ask HN search found eight eligible pairs in two threads versus one pair in one thread for Discover. | Keep ordinary search as a control. Count distinct threads per product. No claim of better ranking or dependable volume. |
 | [Prompt test](../product/kill-the-prompt/README.md) · a supplied-facts prompt can reproduce many static decisions. A person can maintain the history manually. | Test the incremental value of revisiting a changed conversation. A convincing draft alone cannot pass the test. |
 | [CEO decisions D2, D5–D11](../product/ceo-review.md) and [engineering review E5](../product/eng-review.md) | Stage Discover first. Monitor and Showcase retain separate demand tests. Source selection and publication rights remain open. |

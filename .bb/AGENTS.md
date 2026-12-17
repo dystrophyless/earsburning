@@ -1,4 +1,4 @@
-# EarsBurning in bb
+# earsburning in bb
 
 Follow the root AGENTS.md Issue and review rules. In a managed child, perform only the assigned role and return its JSON verdict. Never delegate again or publish. Only Dev may edit candidate files.
 

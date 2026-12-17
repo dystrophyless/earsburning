@@ -15,9 +15,9 @@ class MailError(Exception):
 
 
 def code_message(code):
-    subject = "Your EarsBurning code"
-    text = f"Your EarsBurning verification code is {code}. It expires in 10 minutes."
-    html = f"<p>Your EarsBurning verification code is <strong>{code}</strong>.</p><p>It expires in 10 minutes.</p>"
+    subject = "Your earsburning code"
+    text = f"Your earsburning verification code is {code}. It expires in 10 minutes."
+    html = f"<p>Your earsburning verification code is <strong>{code}</strong>.</p><p>It expires in 10 minutes.</p>"
     return subject, text, html
 
 

@@ -103,7 +103,7 @@ resource "aws_ecs_task_definition" "pilot" {
       environment = [{ name = "AOT_CONFIG_CONTENT", value = yamlencode({
         receivers = { statsd = { endpoint = "127.0.0.1:8125", aggregation_interval = "60s" } }
         exporters = { awsemf = {
-          namespace       = "EarsBurning/Pilot", log_group_name = aws_cloudwatch_log_group.pilot.name
+          namespace       = "earsburning/Pilot", log_group_name = aws_cloudwatch_log_group.pilot.name
           log_stream_name = "metrics", dimension_rollup_option = "NoDimensionRollup"
         } }
         service = { pipelines = { metrics = { receivers = ["statsd"], exporters = ["awsemf"] } } }

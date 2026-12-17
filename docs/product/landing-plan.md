@@ -1,4 +1,4 @@
-# EarsBurning · Landing plan (#31)
+# earsburning · Landing plan (#31)
 
 16 December 2026 · Issue #31 · PR #34 · input to `/plan-design-review`, then `/plan-eng-review`
 
@@ -38,7 +38,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 - Zero network requests: no web fonts from a CDN, no analytics, embedded media or form endpoint. Source links leave the page only when clicked. **Superseded in part by D14.5, D14.8 and D14.9** (hosted page, per-step URLs, access-log measurement); the engineering resolution belongs to /plan-eng-review.
 - ~~The call to action is inert and visibly says nothing was sent.~~ **Superseded by D14.1 and RC5:** Reserve opens the order summary; only the demo's Post reply stays simulated.
 - No logos of other companies and no testimonials.
-- No customer, user, lead or revenue counts for EarsBurning.
+- No customer, user, lead or revenue counts for earsburning.
 - Post Bridge is named only as "an example scheduling product from public historical posts, not a customer or partner".
 - ~~Status line, verbatim: "Pilot proposal. No customers yet. Recruitment has not started."~~ **Superseded by RC3:** "Discover is a proposal. There are no customers yet." under the pricing heading.
 - No source is promised. Reddit, X, Threads and Bluesky access are not cleared (#23).
@@ -87,7 +87,7 @@ The old `landing/` at `d6a6017` is context only. Its look (fox illustration, Bri
 
 ### FAQ — spec change 1
 
-- Replace "EarsBurning never posts, votes or sends private messages on your behalf". New meaning: the founder writes the reply, optionally starting from a draft generated on request. The founder publishes it by pressing Post reply under their own account. EarsBurning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing. Live posting is not available.
+- Replace "earsburning never posts, votes or sends private messages on your behalf". New meaning: the founder writes the reply, optionally starting from a draft generated on request. The founder publishes it by pressing Post reply under their own account. earsburning never votes, sends messages, or posts without that press. In this demo Post reply sends nothing. Live posting is not available.
 
 ### Coverage — spec change 5
 
@@ -121,7 +121,7 @@ The first comparison card required visitors to interpret a research table and tw
 | [EmbedSocial](https://embedsocial.com/) | Shows widget output before setup, then explains the steps, compares workflows and presents customer use cases. | Show the actual question a founder could ask. Let visitors check the original post and the product evidence. |
 | [Bazzly](https://www.bazzly.ai/) | Places a video early, pairs capabilities with concrete conversations and answers adoption questions after the offer. | Offer a short, locally hosted walkthrough alongside the editable reply. Keep publishing under the visitor’s control. |
 
-These are observations of public pages. We have no conversion data for any of them. The references use customer evidence. EarsBurning has no testimonials, so the page labels our [22-request assessment](https://github.com/dystrophyless/earsburning/blob/3377b06b3e80001e227767bf27d72bdec74263d2/docs/product/publishing-alerts/README.md) as research. Only case 1 was marked for review for both products. That says nothing about actual customers, time saved or willingness to pay.
+These are observations of public pages. We have no conversion data for any of them. The references use customer evidence. earsburning has no testimonials, so the page labels our [22-request assessment](https://github.com/dystrophyless/earsburning/blob/3377b06b3e80001e227767bf27d72bdec74263d2/docs/product/publishing-alerts/README.md) as research. Only case 1 was marked for review for both products. That says nothing about actual customers, time saved or willingness to pay.
 
 - Use a split illustrated hero (1160 px), a three-scene example and three equal plan cards (1104 px total). Stack columns below 900 px.
 - Use self-hosted Inter. Set headings at weight 500. The hero uses up to 64 px, dropping to 40 px under 900 px and 34 px under 360 px.
@@ -174,7 +174,7 @@ PRICING    h2 "Choose a Discover plan."
            "Early access is planned. Nothing is charged."
            "Pricing for Monitor and Showcase has not been decided. ..."
            Reserve -> order summary -> Continue with <Plan> -> reveal -> Back to the website
-RESEARCH   Why we started EarsBurning. Link to the desk assessment
+RESEARCH   Why we started earsburning. Link to the desk assessment
 ALTERNATIVE Could I do this with ChatGPT? Link to the free prompt
 MONITOR    Planned mention example
 SHOWCASE   Planned permission example
