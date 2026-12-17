@@ -125,15 +125,24 @@ class GraphTests(unittest.TestCase):
 
     def test_valid_qa_evidence_survives_redaction(self):
         self.start()
-        def with_header(stage, *args):
-            result = self.fixture(stage, *args)
-            if stage == "qa":
-                rows = json.loads(result["summary"])
-                rows[0]["evidence"] = "test sets Authorization: private_placeholder"
-                result["summary"] = json.dumps(rows)
-            return result
+        fixture = self.fixture
 
-        state = self.advance(with_header)
+        class WithHeader:
+            def __init__(self, role=fixture):
+                self.role = role
+
+            def at(self, tree):
+                return WithHeader(fixture.at(tree))
+
+            def __call__(self, stage, *args):
+                result = self.role(stage, *args)
+                if stage == "qa":
+                    rows = json.loads(result["summary"])
+                    rows[0]["evidence"] = "test sets Authorization: private_placeholder"
+                    result["summary"] = json.dumps(rows)
+                return result
+
+        state = self.advance(WithHeader())
         self.assertEqual(state["stage"], "await_dev")
         self.assertNotIn("private_placeholder", json.dumps(state))
         self.assertTrue(json.loads(state["outputs"]["qa"])[0]["evidence"])
