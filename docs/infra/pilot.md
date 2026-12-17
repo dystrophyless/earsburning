@@ -65,7 +65,7 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 
 `infra/pilot/app.tf` serves the earsburning app (sign-in, sign-up, onboarding, feed and its API) on earsburning.app next to the pilot landing. The HTTPS listener keeps `/`, `/index.html`, `/events/*` and `/healthz` on the pilot service (priority 5) and forwards every other path for the apex to the app target group (priority 10). The landing links Sign In to `/login` and Get Started to `/signup`. Until `app_release` is set, priority 10 still forwards to the pilot, so the first apply changes no routing.
 
-- **Service.** `earsburning-app` runs one Fargate task with four read-only containers. Nginx proxies to Discover on loopback, PgBouncer pools database connections, and a worker runs collection from Hacker News, Stack Exchange and Lemmy. Terraform resolves all three image tags to immutable ECR digests. The execution role pulls images, writes `/earsburning/app` logs and reads the configured secrets.
+- **Service.** `earsburning-app` runs one Fargate task with four read-only containers. Nginx proxies to Discover on loopback, PgBouncer pools database connections, and a worker runs collection from Hacker News, Stack Exchange and Lemmy. Terraform resolves all three image tags to immutable ECR digests. The execution role pulls images, writes `/earsburning/app` logs and reads the configured secrets. A non-essential `adot` collector sidecar forwards traces to X-Ray and app metrics to CloudWatch (#195); the task role writes only X-Ray traces, EMF metrics into `/earsburning/app` and the collection queue. See [production SLOs and alerts](RUNBOOKS.md#production-slos-and-alerts).
 - **Database.** Private PostgreSQL 17 accepts 5432 from the app security group. The web app and worker use PgBouncer at `127.0.0.1:6432`. The pooler verifies the RDS hostname and certificate with the bundled Frankfurt trust chain and uses transaction pooling. ECS injects `PGPASSWORD` from `earsburning-app-db`. The one-off migration task uses the same secret and connects directly using verified TLS. Daily backups run at 20:00–20:30 UTC, outside Frankfurt's default maintenance block, and are retained for seven days. See the [RDS maintenance windows](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_UpgradeDBInstance.Maintenance.html) and [restore drill](backup-restore-drill.md).
 - **Collection.** Saving a product or profile and scheduled refreshes enqueue work. The worker acknowledges completed or superseded jobs. Source or database failures leave messages for redelivery, and SQS moves them to `earsburning-app-collection-dlq` after five receives. Monitor queue age, DLQ depth, worker logs and task memory after rollout. At-least-once delivery can repeat a collection. The queue role is scoped to the collection queue.
 - **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` with `model_id` to enable AI profile drafts during onboarding. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files.
@@ -121,6 +121,34 @@ If registration, launch, wait or verification fails, stop before deployment. Ins
 ### Rollback and rotation
 
 For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
+
+## Production hosts and mail authentication (#194)
+
+`infra/pilot/hosts.tf` adds the production hosts to the same ALB. A second ACM certificate (DNS-validated, attached to the HTTPS listener by SNI) covers app, api and obs, so the issued apex certificate is not replaced.
+
+| Host | Purpose | Routing |
+| --- | --- | --- |
+| earsburning.app | Landing and app | Priorities 5 and 10 (unchanged) |
+| www.earsburning.app | Alias | 301 to the apex |
+| app.earsburning.app | Production frontend | Priority 30, all paths to the app target group (pilot until `app_release` is set) |
+| api.earsburning.app | Production API | Priority 31, all paths to the app target group |
+| obs.earsburning.app | Observability entry | Priority 32, a fixed page that forwards to the CloudWatch dashboard `obs_dashboard` (default `earsburning-prod`). It shows no data; the console requires an AWS IAM sign-in. |
+
+The HTTP listener redirects every host to HTTPS on the same host with 301. The HTTPS listener uses `ELBSecurityPolicy-TLS13-1-2-Res-2021-06` (TLS 1.2 and 1.3 only) and adds `Strict-Transport-Security: max-age=31536000` to every response.
+
+Mail for sign-in codes (Resend): `send.earsburning.app` has an MX to `feedback-smtp.<resend_region>.amazonses.com` and SPF `v=spf1 include:amazonses.com ~all`. `_dmarc.earsburning.app` publishes `p=quarantine` with an optional `rua` from `dmarc_rua`. DKIM (`resend._domainkey`) is created only when `resend_dkim_public_key` holds the public `p=...` value from the Resend domain page; it is public, not a secret. Set `resend_region` to the region chosen when adding the domain in Resend.
+
+Live checks after apply:
+
+```sh
+for h in app api obs; do curl -sI "http://$h.earsburning.app/" | grep -iE '^(HTTP|location)'; done
+for h in app api obs; do curl -sI "https://$h.earsburning.app/healthz" | grep -iE '^(HTTP|strict-transport)'; done
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_1 </dev/null  # must fail
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_2 </dev/null | grep -E 'subject|Verify return'
+curl -s https://obs.earsburning.app/ | grep -o 'console.aws.amazon.com[^"]*'
+dig +short MX send.earsburning.app; dig +short TXT send.earsburning.app
+dig +short TXT resend._domainkey.earsburning.app; dig +short TXT _dmarc.earsburning.app
+```
 
 ## Remaining project requirements
 

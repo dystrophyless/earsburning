@@ -156,7 +156,7 @@ resource "aws_db_instance" "app" {
   tags                       = local.app_tags
 }
 
-# Execution role: pull images, write logs, and read the configured secrets.
+# Execution role: pull images, write logs, read the database and optional secrets. The task role is in observability.tf.
 resource "aws_iam_role" "app_exec" {
   name               = "${local.app_name}-exec"
   assume_role_policy = local.trust_ecs
@@ -205,9 +205,9 @@ resource "aws_ecs_task_definition" "app" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
-  memory                   = "512"
+  memory                   = "1024" # 512 for app and proxy, the rest for the ADOT sidecar (#195)
   execution_role_arn       = aws_iam_role.app_exec.arn
-  task_role_arn            = aws_iam_role.app_queue.arn
+  task_role_arn            = aws_iam_role.app_task.arn # observability.tf (#195)
   volume { name = "pgbouncer-tmp" }
   volume { name = "proxy-tmp" }
   container_definitions = jsonencode([
@@ -219,6 +219,7 @@ resource "aws_ecs_task_definition" "app" {
       command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [])
       environment = concat(
         local.app_data_environment,
+        local.app_otel_env, # observability.tf (#195)
         local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
         local.model ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
       )
@@ -260,6 +261,7 @@ resource "aws_ecs_task_definition" "app" {
     },
     local.app_pool_container,
     local.app_worker_container,
+    local.app_adot, # observability.tf (#195)
   ])
   tags = local.app_tags
 }

@@ -72,15 +72,9 @@ resource "aws_sqs_queue_redrive_allow_policy" "collection" {
   })
 }
 
-# Fargate shares this role across the producer and consumer containers in the app task.
-resource "aws_iam_role" "app_queue" {
-  name               = "${local.app_name}-queue"
-  assume_role_policy = local.trust_ecs
-  tags               = local.app_tags
-}
-
+# The app task role (observability.tf) also carries queue access for the producer and the worker.
 resource "aws_iam_role_policy" "app_queue" {
-  role = aws_iam_role.app_queue.id
+  role = aws_iam_role.app_task.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

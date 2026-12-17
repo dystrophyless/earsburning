@@ -17,6 +17,7 @@ jobs:
       - run: python3.12 -B -m unittest discover -s orchestrator -t .
       - run: python3.12 -B -m unittest discover -s discover -p "test_*.py"
       - run: python3.12 -B -m unittest landing.test_server
+      - run: python3.12 -B -m unittest infra/pilot/test_alert_lambda.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: python3.12 -B scripts/bootstrap.py --offline
       - name: Exercise the isolated verifier without publishing an image
