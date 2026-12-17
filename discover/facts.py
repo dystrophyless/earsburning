@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 
 
-KINDS = ("audience", "task", "capability", "limit")
+KINDS = ("audience", "task", "capability", "limit", "plan", "competitor", "phrase", "community")
 CAPABILITY_VALUES = ("supported", "unsupported")
 
 
@@ -30,7 +30,7 @@ class FactStore:
                 CREATE TABLE IF NOT EXISTS product_facts (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
                     product TEXT NOT NULL,
-                    kind TEXT NOT NULL CHECK (kind IN ('audience', 'task', 'capability', 'limit')),
+                    kind TEXT NOT NULL CHECK (kind IN ('audience', 'task', 'capability', 'limit', 'plan', 'competitor', 'phrase', 'community')),
                     name TEXT NOT NULL,
                     value TEXT NOT NULL,
                     source TEXT NOT NULL,
@@ -41,6 +41,34 @@ class FactStore:
                     ON product_facts (product, kind, name, seq);
                 """
             )
+            self._widen_kinds(connection)
+
+    @staticmethod
+    def _widen_kinds(connection):
+        """Rebuild a table created before the profile kinds so its CHECK accepts them."""
+        sql = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'product_facts'").fetchone()[0]
+        if "'community'" in sql:
+            return
+        connection.executescript(
+            f"""
+            BEGIN;
+            ALTER TABLE product_facts RENAME TO product_facts_old;
+            DROP INDEX IF EXISTS product_facts_lookup;
+            CREATE TABLE product_facts (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                product TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ({", ".join(repr(k) for k in KINDS)})),
+                name TEXT NOT NULL,
+                value TEXT NOT NULL,
+                source TEXT NOT NULL,
+                dated TEXT NOT NULL,
+                saved TEXT NOT NULL
+            );
+            INSERT INTO product_facts SELECT * FROM product_facts_old;
+            DROP TABLE product_facts_old;
+            CREATE INDEX product_facts_lookup ON product_facts (product, kind, name, seq);
+            """
+        )
 
     def save(self, product, facts):
         """Append a valid batch and return the product's current facts."""
