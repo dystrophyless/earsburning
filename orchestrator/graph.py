@@ -155,12 +155,18 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
     if share_tokens <= 0 or share_usd < 0.0001:
         return "budget_exhausted", "No remaining allowance for the next wave"
-    spec = {"pm": state["outputs"]["pm"]}
-    if "qa" in state["outputs"]:
-        spec["qa"] = state["outputs"]["qa"][:tasks.QA_CHARS]
+    def inputs(task):
+        """The spec plus only the QA findings this task must fix."""
+        spec = {"pm": state["outputs"]["pm"]}
+        report = state.get("qa_report")
+        if report and not task["id"].startswith("fix-"):
+            spec["qa"] = tasks.findings(report, state["plan"]["criteria"], task)
+        elif "qa" in state["outputs"]:
+            spec["qa"] = state["outputs"]["qa"][:tasks.QA_CHARS]
+        return spec
 
     def one(task):
-        context = dict(issue=issue, outputs=spec, task=task, attempt=state["retries"] + 1, checks=[])
+        context = dict(issue=issue, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
         with delivery.isolate() as copy:
             before = delivery.changes(copy)
             result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
@@ -315,6 +321,9 @@ def step(state, delivery, agent, checks, issue, budget):
         state["retries"] += 1
         if stage == "qa":
             tree, fixed = delivery.tree_path(), spec_chars(state, issue)
+            report = None if failed else tasks.rows(result["summary"], state["plan"]["criteria"])
+            state["qa_report"] = [dict(r, evidence=SECRET.sub("[redacted]", r["evidence"])[:4000])
+                                  for r in report] if report else None
             # A failed command cannot be traced to one criterion, so it gets the fix-task path.
             again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
                                  None if failed else result["summary"], state["retries"],
