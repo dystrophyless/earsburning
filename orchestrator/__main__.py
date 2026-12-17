@@ -13,7 +13,7 @@ import uuid
 from . import bb, phone
 from .backend import ClaudeCli
 from .checks import verify
-from .delivery import Delivery
+from .delivery import Delivery, ci_outcome
 from .graph import ACTIVE, Budget, Journal, run
 from .proof import proof
 
@@ -23,7 +23,7 @@ RUNS = ROOT / ".runs"
 
 def report(state):
     return {key: state[key] for key in (
-        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "summary", "estimated"
+        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "ci", "summary", "estimated"
     ) if key in state}
 
 
@@ -47,14 +47,28 @@ def live(issue, budget=None, *, preview_only=False, intake=None):
             raise RuntimeError("No preview to verify")
         if state["stage"] == "await_dev" or preview_only:
             started = time.time()
-            url = delivery.recheck(state["pr_url"], state["sha"])
-            if not url:
-                return {"stage": "await_dev"}
             if state["stage"] == "await_dev":
-                state.update(stage="await_human", dev_url=url)
-                journal.save(state, dict(id=uuid.uuid4().hex, started=started, ended=time.time(),
-                                         stage="await_dev", target="await_human",
-                                         reason="DEV deployment confirmed", tokens=0, cost_usd=0))
+                # Read-only: the checks of the exact published SHA, re-read on every resume.
+                # One read per resume or phone recheck; the bounded wait happens only at publish.
+                previous = state.get("ci")
+                state["ci"] = delivery.ci(state["sha"], seconds=0)
+                outcome, failed = ci_outcome(state["ci"])
+                event = dict(id=uuid.uuid4().hex, started=started, stage="await_dev", ci=state["ci"],
+                             tokens=0, cost_usd=0)
+                if failed:
+                    state.update(stage="escalate", summary="CI failed: " + ", ".join(failed))
+                    journal.save(state, dict(event, ended=time.time(), target="escalate",
+                                             reason=state["summary"]))
+                    return report(state)
+            url = delivery.recheck(state["pr_url"], state["sha"])
+            if state["stage"] == "await_dev":
+                if url and outcome == "pass":
+                    state.update(stage="await_human", dev_url=url)
+                elif state["ci"] == previous:
+                    return report(state)  # nothing changed; keep the trace free of repeated polls
+                journal.save(state, dict(event, ended=time.time(), target=state["stage"],
+                                         reason="DEV deployment confirmed" if state["stage"] == "await_human"
+                                         else "CI and DEV still pending"))
         if state["stage"] not in ACTIVE:
             return report(state)
         image = os.environ["EB_CHECK_IMAGE"]
