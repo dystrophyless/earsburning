@@ -212,6 +212,16 @@ class LocalGitTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.item.apply({"scripts/x.py": b"x"})
 
+    def test_task_restoring_base_contents_keeps_the_file(self):
+        from .tasks import delta
+        with self.item.isolate() as copy:
+            before = self.item.changes(copy)
+            (copy / "example.txt").write_bytes(b"before\n")
+            own = delta(before, self.item.changes(copy), lambda name: self.item.read(copy, name))
+        self.assertEqual(own, {"example.txt": b"before\n"})
+        self.item.apply(own)
+        self.assertEqual((self.tree / "example.txt").read_bytes(), b"before\n")
+
     def test_isolation_resume_and_partial_pr(self):
         self.assertEqual(self.item.prepare(), self.tree)
         (self.tree / "new.txt").write_bytes(b"created\n")

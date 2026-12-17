@@ -80,6 +80,35 @@ class PlanTests(unittest.TestCase):
                     tasks.parse(block(card("a", [name], criteria=(1, 2))), CRITERIA, root)
             tasks.parse(block(card("a", ["tests/test_new.py"], criteria=(1, 2))), CRITERIA, root)
 
+    @unittest.skipUnless(hasattr(__import__("_winapi") if __import__("os").name == "nt" else object,
+                             "CreateJunction"), "Windows junctions only")
+    def test_plan_rejects_paths_through_a_junction(self):
+        import _winapi
+        with tempfile.TemporaryDirectory() as inside, tempfile.TemporaryDirectory() as outside:
+            _winapi.CreateJunction(outside, str(Path(inside) / "vendor"))
+            with self.assertRaises(ValueError):
+                tasks.parse(block(card("a", ["vendor/file.py"], criteria=(1, 2))), CRITERIA, Path(inside))
+
+    def test_plan_rejects_file_directory_collisions_and_fix_ids(self):
+        with self.assertRaises(ValueError):
+            tasks.parse(block(card("a", ["pkg/item.py"]), card("b", ["pkg"], criteria=(2,))), CRITERIA)
+        with self.assertRaises(ValueError):
+            tasks.parse(block(card("fix-api", ["a.py"], criteria=(1, 2))), CRITERIA)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "pkg").write_text("")
+            with self.assertRaises(ValueError):
+                tasks.parse(block(card("a", ["pkg/item.py"], criteria=(1, 2))), CRITERIA, Path(tmp))
+
+    def test_restored_file_keeps_its_base_contents(self):
+        changes = tasks.delta({"feature.py": b"changed"}, {}, read=lambda name: b"base")
+        self.assertEqual(changes, {"feature.py": b"base"})
+
+    def test_report_with_a_malformed_row_uses_the_fix_path(self):
+        plan = [card("api", ["api.py"]), card("ui", ["ui.ts"], criteria=(2,))]
+        status = {"api": "done", "ui": "done"}
+        rows = [dict(criterion=CRITERIA[0], verdict="FAIL", evidence="x"), dict(verdict="PASS", evidence="y")]
+        self.assertEqual(tasks.reopen(plan, status, CRITERIA, json.dumps(rows), 1), ["fix-1"])
+
     def test_malformed_dependency_is_a_plan_error(self):
         with self.assertRaises(ValueError):
             tasks.parse(block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], [["a"]])), CRITERIA)
@@ -317,3 +346,32 @@ class BbWaveTests(unittest.TestCase):
         self.assertEqual(state["stage"], "escalate")
         # a and b are charged 10 each even though a reused a thread; c's known 5 tokens are kept.
         self.assertEqual(dev["tokens"], 25)
+
+
+    def test_rejected_changes_keep_the_task_usage(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = Workspace(root, [card("a", ["a.py"], criteria=(1, 2))])
+        changes = workspace.changes
+
+        def failing(tree=None):
+            if tree is not None and tree != root and workspace.contexts:
+                raise RuntimeError("Protected verification path")
+            return changes(tree)
+        workspace.changes = failing
+        journal = Journal(root / "usage.db")
+        self.addCleanup(journal.close)
+        journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
+        state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=4)
+        dev = [e for e in journal.history() if e["stage"] == "dev"][0]
+        self.assertEqual((state["stage"], dev["tokens"]), ("escalate", 1))
+
+    def test_task_that_outgrew_a_context_is_not_dispatched(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        workspace = Workspace(root, [card("a", ["a.py"], criteria=(1, 2))])
+        journal = Journal(root / "size.db")
+        self.addCleanup(journal.close)
+        journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
+        run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=3)
+        (root / "a.py").write_bytes(b"x" * (tasks.CONTEXT_TOKENS * 4 + 4))
+        state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=1)
+        self.assertEqual(state["summary"], "A task outgrew one context window")
