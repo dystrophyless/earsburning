@@ -322,8 +322,11 @@ def step(state, delivery, agent, checks, issue, budget):
         if stage == "qa":
             tree, fixed = delivery.tree_path(), spec_chars(state, issue)
             report = None if failed else tasks.rows(result["summary"], state["plan"]["criteria"])
-            state["qa_report"] = [dict(r, evidence=SECRET.sub("[redacted]", r["evidence"])[:4000])
-                                  for r in report] if report else None
+            # Keep only the checked fields, redacted, and only when the report drives selective retries.
+            usable = report and any(r["verdict"] == "FAIL" for r in report)
+            state["qa_report"] = [dict(criterion=r["criterion"], verdict=r["verdict"],
+                                       evidence=SECRET.sub("[redacted]", r["evidence"])[:4000])
+                                  for r in report] if usable else None
             # A failed command cannot be traced to one criterion, so it gets the fix-task path.
             again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
                                  None if failed else result["summary"], state["retries"],
