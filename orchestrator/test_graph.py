@@ -46,6 +46,30 @@ class GraphTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sdd.materialize(tree, state)
 
+    def test_progress_callback_sees_each_stage_and_cannot_break_the_run(self):
+        self.start()
+        seen = []
+
+        def broken(event):
+            # Each notification follows a committed journal boundary.
+            stored = self.journal.load()
+            if event.get("target") is None:
+                self.assertEqual(stored["pending"]["id"], event["id"])
+            else:
+                self.assertIsNone(stored["pending"])
+                self.assertEqual(self.journal.history()[-1]["id"], event["id"])
+            seen.append(dict(event))
+            event["target"] = "escalate"  # A copy. The run must not see this change.
+            raise RuntimeError("notification failure")
+
+        state = self.advance(progress=broken)
+        history = self.journal.history()
+        self.assertEqual(state["stage"], "await_dev")
+        self.assertEqual([e["id"] for e in seen[::2]], [e["id"] for e in history])
+        self.assertEqual([e["id"] for e in seen[1::2]], [e["id"] for e in history])
+        self.assertTrue(all(e.get("target") is None for e in seen[::2]))
+        self.assertEqual([e["target"] for e in seen[1::2]], [e["target"] for e in history])
+
     def test_design_requires_approved_input(self):
         issue = self.fixture.read_issue()
         tree = self.fixture.tree_path()
