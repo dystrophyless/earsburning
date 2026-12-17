@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--offline", action="store_true", help="Only check the tracked files and graph")
     parser.add_argument("--skip-codex", action="store_true", help="Leave .codex/config.toml untouched")
     args = parser.parse_args()
-    for path in (".bb/AGENTS.md", ".bb/skills/eb-workflow/SKILL.md", ".mcp.json",
+    for path in (".bb/AGENTS.md", ".bb/skills/eb-workflow/SKILL.md", "scripts/mcp/claude-config.json",
                  "scripts/mcp/codex-config.toml"):
         if not (ROOT / path).is_file():
             raise SystemExit(f"Missing project file: {path}")
