@@ -140,8 +140,8 @@ def delta(before, after, read=None):
 
 def outside(task, changes):
     """Changed files the task does not own."""
-    owned = {name.casefold() for name in task["files"]}
-    return sorted(name for name in changes if name.casefold() not in owned)
+    owned = set(task["files"])
+    return sorted(name for name in changes if name not in owned)
 
 
 def rows(qa_summary, criteria):
@@ -166,7 +166,8 @@ def findings(report, criteria, task, limit=QA_CHARS):
     for row in mine:
         # Shorten the evidence, never the encoded JSON, so every finding stays and the text stays valid.
         evidence = row["evidence"]
-        item = dict(criterion=row["criterion"], evidence=evidence)
+        # The criterion number matches the task card and the PM spec, and keeps the size bounded.
+        item = dict(criterion=criteria.index(row["criterion"]) + 1, evidence=evidence)
         while len(json.dumps(item, ensure_ascii=False)) > share and item["evidence"]:
             item["evidence"] = evidence[:len(item["evidence"]) * 3 // 4]
         out.append(item)
