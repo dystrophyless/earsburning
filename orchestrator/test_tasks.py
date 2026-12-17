@@ -138,6 +138,22 @@ class PlanTests(unittest.TestCase):
         self.assertLessEqual(len(text), tasks.QA_CHARS + 2)
         self.assertTrue(all(r["evidence"] for r in json.loads(text)))
 
+    def test_fit_always_stays_within_the_limit(self):
+        many = [dict(criterion=i, evidence="e") for i in range(400)]
+        self.assertLessEqual(len(tasks.fit(many, 1000)), 1000)
+        rows = [dict(criterion=i, verdict="FAIL", evidence="x" * 2000) for i in range(7)]
+        text = tasks.fit(rows, 12000)
+        self.assertLessEqual(len(text), 12000)
+        self.assertTrue(all(r["evidence"] for r in json.loads(text)))
+
+    def test_plan_path_must_match_existing_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "phone.py").write_text("")
+            if (Path(tmp) / "Phone.py").exists():  # only a case-insensitive filesystem can collide
+                with self.assertRaises(ValueError):
+                    tasks.parse(block(card("a", ["Phone.py"], criteria=(1, 2))), CRITERIA, Path(tmp))
+            tasks.parse(block(card("a", ["phone.py"], criteria=(1, 2))), CRITERIA, Path(tmp))
+
     def test_malformed_dependency_is_a_plan_error(self):
         with self.assertRaises(ValueError):
             tasks.parse(block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], [["a"]])), CRITERIA)
@@ -425,3 +441,21 @@ class BbWaveTests(unittest.TestCase):
                 self.assertNotIn("debug", state["outputs"]["qa"])
                 stored = state.get("qa_report")
                 self.assertEqual(sorted(stored[0]) if stored else None, expect)
+
+
+    def test_qa_output_is_sanitized_even_at_the_retry_limit(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        rows = [dict(criterion=CRITERIA[0], verdict="FAIL", debug="extra marker",
+                     evidence='config {"password": "synthetic value"}'),
+                dict(criterion=CRITERIA[1], verdict="PASS", evidence="ok")]
+        workspace = Workspace(root, [card("a", ["a.py"]), card("b", ["b.py"], criteria=(2,))],
+                              qa=["FAIL:" + json.dumps(rows)] * 3)
+        journal = Journal(root / "limit.db")
+        self.addCleanup(journal.close)
+        journal.start(workspace.read_issue(), Budget(1000, 5, retries=0), "fixture")
+        state = run(journal, workspace, workspace, workspace.checks, "fixture")
+        self.assertEqual(state["stage"], "escalate")
+        dump = json.dumps(state)
+        self.assertNotIn("extra marker", dump)
+        self.assertNotIn("synthetic value", dump)
+        self.assertNotIn("value", json.loads(state["outputs"]["qa"])[0]["evidence"])

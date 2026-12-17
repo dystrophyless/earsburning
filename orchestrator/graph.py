@@ -37,7 +37,7 @@ NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "dev",
 ACTIVE = set(NEXT) | {"deploy_dev"}
 SECRET = re.compile(
     r"(?i)(?:\b(?:gh[pousr]_|github_pat_|sk-|AKIA)[a-z0-9_-]{8,}"
-    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?\S+"
+    r"|\d{6,}:[\w-]{20,}|[\"']?(?:token|key|password|secret|authorization)[\"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:\"[^\"]*\"|'[^']*'|\S+)"
     r"|bearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*)"
 )
 
@@ -277,6 +277,12 @@ def step(state, delivery, agent, checks, issue, budget):
         if failed:
             verdict = "fail"
             summary = "Failed automated checks: " + SECRET.sub("[redacted]", str(failed))[:4000]
+        elif verdict != "pass":
+            report = tasks.rows(result["summary"], state["plan"]["criteria"])
+            if report:
+                # Keep only the fields the QA contract defines, redacted and within the size cap.
+                summary = tasks.fit([dict(criterion=r["criterion"], verdict=r["verdict"],
+                                          evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000)
     if verdict == "pass" and stage == "pm":
         plan = helper("eb-groom-issue", "groom")({
             "number": issue["number"], "state": "OPEN",
@@ -327,11 +333,6 @@ def step(state, delivery, agent, checks, issue, budget):
             state["qa_report"] = [dict(criterion=r["criterion"], verdict=r["verdict"],
                                        evidence=SECRET.sub("[redacted]", r["evidence"])[:4000])
                                   for r in report] if usable else None
-            if report:
-                # Never keep fields the QA contract does not define.
-                state["outputs"]["qa"] = json.dumps([dict(criterion=r["criterion"], verdict=r["verdict"],
-                                                          evidence=SECRET.sub("[redacted]", r["evidence"])[:2000])
-                                                     for r in report], ensure_ascii=False)
             # A failed command cannot be traced to one criterion, so it gets the fix-task path.
             again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
                                  None if failed else result["summary"], state["retries"],
