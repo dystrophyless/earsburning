@@ -55,7 +55,8 @@ no sign-in yet. Keep it on loopback.
   original URL, platform, community, posted time and matched_terms.
   Prioritize request candidates. Keep uncertain, closed and promotion separate.
   These English heuristics cannot verify buyer intent or the current status
-  of a conversation. No generation, automatic posting or fit score is enabled.
+  of a conversation. No reply generation or automatic posting is enabled; the
+  optional fit check below adds a score to request cards.
 
 The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
@@ -267,3 +268,85 @@ fact in order, with a UTC `saved` timestamp for each. When evidence is absent,
 `dated`.
 
 Run the offline regression tests with `python -B -m unittest discover.test_facts`.
+
+## Fit check
+
+    pip install anthropic
+    ANTHROPIC_API_KEY=... python -m discover --auth --sources hn,reddit --fit-check
+
+The fit check is off unless the server starts with `--fit-check`, the
+`ANTHROPIC_API_KEY` environment variable and the `anthropic` package. Without
+any of them Discover works as before and every card says why the fit check is
+off. The key stays in the environment: the SDK reads it, and the code, logs,
+responses and database never contain it. `--fit-model` or `EB_FIT_MODEL`
+chooses the model; the default is `claude-opus-5-5`.
+
+**Extraction** (`discover/fit.py`). After each successful refresh, every card
+labeled `request` whose text is not cached is sent to the model: only its
+title and excerpt, never the author, URL or product facts. Structured output
+returns up to eight requirements with `name`, `kind` (capability, price,
+platform, limit or other), `must` and a `quote`. A requirement whose quote is
+not in the post text is dropped. Results are cached in `fit_extractions` by
+card ID and a SHA-256 hash of the sent text, so an unchanged post is never sent
+twice and the cache is shared across accounts. One refresh makes at most 20
+calls; the rest wait for the next refresh.
+
+**Failures.** Each call has a 30-second timeout. Rate limits, overloads, server
+errors, timeouts and network errors are retried up to three attempts with
+exponential backoff and full jitter: a random wait up to 1 s, then up to 2 s,
+never above 8 s. Other errors, a
+refusal or invalid output are not retried. When a post still fails, its card
+becomes `unavailable` and the refresh stops calling the model; the next refresh
+tries that post once more. Logs name only the error class and HTTP status.
+
+**Comparison.** Rules, not the model, compare each requirement with the
+product's current facts from `FactStore`:
+
+- `no_fit` when a related capability fact is `unsupported`, when a related
+  limit says paid plans only and the buyer asks for a free plan, or when a
+  limit's count or price misses the buyer's number (15 accounts against "Up to
+  10 accounts", $20 a month against "$29 per month");
+- `fits` when supported capability facts cover every word of the requirement
+  and every number is met by a limit;
+- `unknown` otherwise. Missing evidence never fits. Audience and task facts
+  describe the product but never confirm a requirement.
+
+A fact is related when all words of its name appear in the requirement name,
+ignoring filler words and simple word endings. Changing a fact changes the
+verdicts on the next request without another model call.
+
+**Card contract.** With a `fit_check` passed to the handler, `GET /api/discover`
+adds `fit` to every item:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `scored`, or a state without a percentage: `off`, `not_request`, `pending`, `unavailable`, `no_requirements` |
+| `percent` | Integer 0-100 for `scored`, otherwise `null`. Floor of confirmed requirements divided by all requirements. Any `no_fit` caps it at 49 |
+| `band` | `strong` above 80, `good` 70-80, `moderate` 50-69, `weak` below 50; `null` without a percentage |
+| `label` | `Strong match`, `Good match`, `Moderate match` or `Weak match` |
+| `overall` | `fits` (all confirmed), `no_fit` (any known mismatch) or `unknown` |
+| `reason` | Hint text. For `scored` the main reason: the first must-have mismatch, else the first unconfirmed requirement, else a confirmation. Otherwise an honest note such as "The model was unavailable, so the fit is not checked yet" |
+| `confirmed`, `total` | Counts behind the percentage |
+| `requirements` | Each requirement with `name`, `kind`, `must`, `quote`, `verdict` and the deciding `facts` (`kind`, `name`, `value`, `source`, `dated`) |
+
+Show `percent` and `band` in the existing "N% match" badge and `reason` in its
+hint. Hide the badge when `percent` is `null` and show `reason` instead; a
+missing percentage is not a weak match. Example for the PRD case, a buyer who
+wants LinkedIn on the free plan against a paid-only LinkedIn integration:
+
+    {"status": "scored", "percent": 0, "band": "weak", "label": "Weak match",
+     "overall": "no_fit", "confirmed": 0, "total": 1,
+     "reason": "Asks for LinkedIn on the free plan, but LinkedIn: Paid plans only",
+     "requirements": [{"name": "LinkedIn on the free plan", "kind": "price",
+       "must": true, "quote": "LinkedIn on the free plan", "verdict": "no_fit",
+       "facts": [{"kind": "limit", "name": "LinkedIn", "value": "Paid plans only",
+         "source": "https://example.com/pricing", "dated": "2026-12-01"}]}]}
+
+Hacker News cards carry no excerpt yet, so the model reads only their title.
+Facts are keyed by product name, as in `FactStore`.
+
+**Tests and eval.** `python -B -m unittest discover.test_fit` runs offline with
+a scripted model and a fake SDK. `python -B -m discover.fit_eval` scores the
+labeled cases in `discover/fixtures/fit_eval.json` with recorded extractions;
+`--live` sends those synthetic posts to the real model once each and prints
+tokens per post.
