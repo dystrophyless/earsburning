@@ -69,3 +69,7 @@ If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsbu
 **AI on-call hook.** Set the Terraform variable `oncall_hook_url` to an HTTPS endpoint of the read-only on-call responder. The Lambda POSTs `{"alarm": <CloudWatch alarm JSON>}` to it before alerting and appends the returned `summary` to the Telegram message. A failing or slow hook (20 s timeout) never blocks the alert.
 
 **Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
+
+## Chaos drills
+
+Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
