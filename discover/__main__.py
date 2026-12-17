@@ -2,10 +2,11 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 from threading import Event, Thread
 
-from .feed import Store
+from .feed import ACCOUNT_RE, Store
 
 
 def poll(store, product, stop, interval):
@@ -20,7 +21,10 @@ def handler(store, product):
                 return self.send_error(403)
             if self.path != "/api/discover":
                 return self.send_error(404)
-            body = json.dumps(store.feed(product)).encode()
+            try:
+                body = json.dumps(store.feed(product)).encode()
+            except KeyError:
+                return self.send_error(404)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
@@ -76,9 +80,15 @@ def main():
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
+    parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
     args = parser.parse_args()
+    if not ACCOUNT_RE.fullmatch(args.account):
+        parser.error("Invalid account")
     args.db.parent.mkdir(parents=True, exist_ok=True)
-    store = Store(args.db)
+    try:
+        store = Store(args.db, account=args.account)
+    except ValueError as e:
+        parser.error(str(e))
     if args.terms:
         store.configure(args.product, args.terms)
     try:

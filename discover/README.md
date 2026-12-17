@@ -12,9 +12,9 @@ Keep terms public. Queries go to the HN Algolia index.
 
 ## Feed contract
 
-One process serves one product. The local SQLite file under .runs stores
-per-product settings and the latest complete snapshot. This is a single-user
-development service without account authentication. Keep it on loopback.
+One process serves one product for one account. The local SQLite file under
+.runs stores per-product settings and the latest complete snapshot. There is
+no sign-in yet. Keep it on loopback.
 
 - `checked` records the last attempt and `last_success` the last complete
   refresh in UTC. A successful search replaces the snapshot, including when
@@ -52,9 +52,32 @@ Every saved decision is kept as ordered history in SQLite. Decisions and
 history survive refreshes, items that leave and return to the feed, and
 restarts. History is not returned over HTTP.
 
+## Accounts
+
+Every product, item and decision belongs to exactly one account. The account
+is fixed per process: `--account <name>` or the `DISCOVER_ACCOUNT`
+environment variable, the flag winning if both are set, and `owner` when
+neither is set. `Store(path)` also acts as `owner`. A name must match
+`[a-z0-9][a-z0-9_-]{0,63}`, otherwise the command exits with an argument
+error before anything is written.
+
+    python -m discover scheduler --account fixture-second
+
+The server never reads an account from the request body, query string or
+headers. Two accounts can use the same product name in one file without
+affecting each other. Another account's product or item looks the same as a
+missing one: 404 over HTTP and KeyError from the Store, and history is empty.
+
+Opening a database created before accounts existed assigns all existing
+products, snapshots and decisions to `owner` in one transaction. Reopening it
+changes nothing.
+
 ## Verification
 
-Run `python -B -m unittest discover.test_feed` for offline tests.
+Run offline tests from the repository root:
+
+    python -B -m unittest discover.test_feed discover.test_decisions discover.test_decisions_http discover.test_accounts discover.test_accounts_http
+
 On 17 Dec 2026 at 12:22 UTC, `python -B -m discover smoke67 CRM "project management" --once`
 returned 12 distinct threads. The classifier marked [one request candidate](https://news.ycombinator.com/item?id=50930585),
 two promotions and nine uncertain results. This snapshot demonstrates retrieval.
