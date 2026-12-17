@@ -2,6 +2,35 @@
 
 Run from the repository root with Python 3.11+ and no extra packages.
 
+## Getting started
+
+    python -m discover --auth --sources hn,stackexchange,lemmy
+
+Open http://127.0.0.1:8767/, create an account, enter a product name and up to
+ten search phrases, and the feed fills in as the sources answer. Use "Edit
+search" to change the phrases later. Data lives in `.runs/discover.sqlite3`;
+pass `--db` for another file and `--port` for another port. With `--auth` the
+positional product is optional; without it a product is still required, as in
+the examples below.
+
+## Product setup
+
+With `--auth` every route below needs a session cookie and returns 401
+without one. Each account has one product, stored in the account-scoped Store.
+
+- `GET /api/discover/product` returns 200 with `{"product", "phrases",
+  "sources"}` or 404 `{"error"}` when the account has not set one up.
+- `PUT /api/discover/product` with JSON `{"product": "Planner", "phrases":
+  ["scheduling", "content calendar"]}` saves it and starts a background
+  refresh with the server's `--sources`. The product name needs 1 to 80
+  characters and there must be 1 to 10 phrases of 1 to 100 characters each
+  after trimming. Invalid input returns 400 with `{"error"}` and stores
+  nothing. Changing the phrases resets the feed to `pending`.
+- `GET /api/discover` and decisions use the signed-in account's product.
+  The 15-minute refresh covers every account that has a product.
+
+Offline tests: `discover/test_product_setup.py`.
+
     python -m discover scheduler "social media scheduling" "content calendar"
 
 Open http://127.0.0.1:8767/api/discover. The local server refreshes on launch

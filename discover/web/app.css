@@ -36,7 +36,7 @@ main { max-width: 52rem; margin: 0 auto; padding: 1.25rem; }
 .panel { display: grid; gap: .75rem; max-width: 22rem; margin: 2rem auto; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .panel h2 { margin: 0; font-size: 1.2rem; }
 label { display: grid; gap: .25rem; font-size: .9rem; }
-input { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+input, textarea { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
 button { font: inherit; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--fg); cursor: pointer; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 button.link { border: 0; background: none; color: var(--accent); padding: 0; justify-self: start; }
@@ -48,3 +48,6 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; jus
 .meta a { color: var(--accent); }
 .actions { display: flex; gap: .5rem; margin-top: .6rem; align-items: center; }
 .actions button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+textarea { resize: vertical; }
+.panel { max-width: 28rem; }
+.feed-head { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; }
