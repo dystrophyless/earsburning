@@ -41,10 +41,10 @@ def _credentials():
     return token, int(owner)
 
 
-def _telegram(token, method, **payload):
+def _telegram(token, method, *, wait=40, **payload):
     # Direct TLS. Do not follow redirects carrying bot credentials.
     try:
-        with closing(http.client.HTTPSConnection("api.telegram.org", timeout=40)) as conn:
+        with closing(http.client.HTTPSConnection("api.telegram.org", timeout=wait)) as conn:
             conn.request("POST", f"/bot{token}/{method}", json.dumps(payload),
                          {"Content-Type": "application/json"})
             response = conn.getresponse()
@@ -57,8 +57,51 @@ def _telegram(token, method, **payload):
     raise PhoneError("Telegram operation failed. Inspect bot connectivity privately.")
 
 
-def _send(token, owner, message):
-    _telegram(token, "sendMessage", chat_id=owner, text=message, disable_web_page_preview=True)
+def _send(token, owner, message, wait=40):
+    _telegram(token, "sendMessage", wait=wait, chat_id=owner, text=message, disable_web_page_preview=True)
+
+
+# Progress messages use only these fixed strings, never agent output or logs.
+LABELS = {"intake": "Intake", "pm": "planning", "consistency_review": "plan review",
+          "dev": "development", "qa": "QA", "deploy_dev": "DEV deployment"}
+STARTED = {"pm": "Planning started.", "dev": "Development started.", "qa": "QA started."}
+# A slow Telegram call may delay a progress message, never hold the run for long.
+PROGRESS_WAIT = 10
+STOPPED = {"escalate": "needs human review", "clarify": "needs clarification",
+           "rejected": "request declined", "budget_exhausted": "budget exhausted"}
+
+
+class _Progress:
+    """Best-effort, at-most-once owner notifications for one phone update."""
+
+    def __init__(self, db, token, owner, uid):
+        self.db, self.token, self.owner, self.uid = db, token, owner, uid
+        self.stage = None
+
+    def send(self, key, text):
+        try:
+            with self.db:
+                claim = self.db.execute("INSERT OR IGNORE INTO progress VALUES (?, ?)", (self.uid, key))
+            if claim.rowcount:
+                _send(self.token, self.owner, text, PROGRESS_WAIT)
+        except Exception:
+            pass  # A failed notification never stops or repeats the run.
+
+    def __call__(self, event):
+        stage, target = event.get("stage"), event.get("target")
+        if stage not in LABELS:
+            return
+        key = f"{stage}:{event.get('attempt')}"
+        if target is None:
+            self.stage = stage
+            if stage in STARTED:
+                self.send(key, STARTED[stage])
+        elif target in STOPPED:
+            self.send(key + ":stopped", f"Stopped at {LABELS[stage]}: {STOPPED[target]}.")
+
+    def interrupted(self):
+        where = f" during {LABELS[self.stage]}" if self.stage in LABELS else ""
+        return f"Task interrupted{where}. Check the private receipt ledger before retrying."
 
 
 VOICE_LIMIT = 5 * 1024 * 1024
@@ -357,10 +400,12 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode):
         claim = db.execute("INSERT OR IGNORE INTO receipts VALUES (?, NULL, 'received')", (uid,))
     if not claim.rowcount:
         return
+    progress = _Progress(db, token, owner, uid)
     try:
         text = _request(update.get("message", {}), owner, token)
         if text is None:
             return
+        progress.send("accepted", "Request accepted.")
         scope = [owner, token.split(":")[0], repository()]
         request = _intake(db, uid, scope, text, agent, budget, mode)
     except PhoneError as exc:
@@ -376,10 +421,11 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode):
         number, state["issue_hash"] = _create_issue(goal, state["outputs"]["intake"], uid)
         with db:
             db.execute("UPDATE receipts SET issue=?, status='running' WHERE id=?", (number, uid))
-        result = run_issue(number, (state, events))
+        progress.send("intake", f"Intake passed. https://github.com/{repository()}/issues/{number}")
+        result = run_issue(number, (state, events), progress)
         report = _report(number, result)
     except Exception:
-        _send(token, owner, "Task interrupted. Check the private receipt ledger before retrying.")
+        _send(token, owner, progress.interrupted())
         raise PhoneError("Phone dispatch halted for reconciliation.") from None
     with db:
         db.execute("UPDATE receipts SET status='report_pending' WHERE id=?", (uid,))
@@ -405,7 +451,7 @@ def _previews(db, token, owner, recheck):
 
 
 def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
-    """Long-poll a dedicated bot. run_issue(number, intake) returns a report dict."""
+    """Long-poll a dedicated bot. run_issue(number, intake, progress) returns a report dict."""
     _agent_login()
     token, owner = _credentials()
     check_origin(ROOT, repository())
@@ -415,6 +461,7 @@ def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
         db.execute("CREATE TABLE IF NOT EXISTS receipts (id INTEGER PRIMARY KEY, issue INTEGER, status TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS conversation (id INTEGER PRIMARY KEY, data TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS intake_spend (id INTEGER PRIMARY KEY, status TEXT, event TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS progress (id INTEGER, key TEXT, PRIMARY KEY (id, key))")
         offset = 0
         while True:
             if recheck and os.environ.get("EB_DEV_URL"):

@@ -20,6 +20,12 @@ The listener uses the graph's configured Intake role before creating an Issue. I
 
 The synchronous callback accepts the Issue number and the approved Intake state and events. Its result can include `stage`, `pr_url`, `dev_url`, `tokens`, `cost_usd` and `summary`. The reply accepts a repository PR URL, the configured DEV origin and a fixed test verdict such as `QA PASS` or `8 passed, 0 failed`. No raw findings are forwarded. The CLI also rechecks pending previews between Telegram polls when EB_DEV_URL is configured. A second message with the preview is sent only after the current deployment, PR and branch agree. A failed or stale recheck needs operator review. Stop the listener when the authorized experiment ends.
 
+### Progress notifications
+
+After Intake approves a request, the owner also receives short private status messages: request accepted, Intake passed with the Issue link, planning started, development started and QA started. The final report with the PR link is the finished message. If a stage stops, the owner gets one message naming the stage (Intake, planning, plan review, development, QA or DEV deployment) and a fixed outcome: needs human review, needs clarification, request declined or budget exhausted. An interrupted run names the last started stage.
+
+Messages come from fixed templates keyed by stage. They never include tokens, raw logs, agent output or other free-form text. Each message is claimed in the private `progress` table by update ID and stage attempt before it is sent, so a restart or a resumed run never repeats it. A failed notification is ignored, and a progress message waits at most 10 seconds for Telegram. It does not stop or repeat the run. `run_issue(number, intake, progress)` receives the callback and passes it to `graph.run(progress=...)`, which calls it before and after each node.
+
 ### Project context
 
 Before each Intake call the listener builds PROJECT_MAP.md in memory from the GitHub main SHA.
