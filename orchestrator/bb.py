@@ -160,12 +160,29 @@ def choose(entry, call=None, excluded=()):
     return fallback, "fallback"
 
 
+def failed_usage(error):
+    """Keep each measured turn separate when only some have class counts."""
+    if hasattr(error, "failed_usage"):
+        return error.failed_usage
+    tokens = getattr(error, "known_tokens", 0)
+    if type(tokens) is not int or tokens <= 0:
+        return []
+    return [dict(tokens=tokens, token_classes=getattr(error, "known_classes", None))]
+
+
+def combine_failures(error, attempts):
+    usage = [turn for attempt in attempts for turn in failed_usage(attempt)]
+    error.failed_usage = usage
+    error.known_tokens = sum(turn["tokens"] for turn in usage)
+
+
 class ProviderLimit(RuntimeError):
     def __init__(self, tokens, classes=None):
         super().__init__("Provider usage limit")
         self.tokens = tokens
         self.classes = classes
         self.known_tokens = tokens
+        self.known_classes = classes
 
 
 def live_routes():
@@ -364,6 +381,7 @@ def outcome(events, child, spec, stage, dispatch, route="primary", *, tree=None)
     except Exception as error:
         # The request and usage are bound even when its verdict cannot advance the graph.
         error.known_tokens = tokens
+        error.known_classes = token_classes(total)
         raise
 
 
@@ -376,7 +394,15 @@ def checked_answer(items, spec, stage, observed, session, tree, prompt, child, r
     if not observed and spec["provider"] == "codex" and tree is not None:
         observed = codex_models(session, tree, prompt, messages[-1], spec["reasoning"])
     require(observed == {spec["model"]}, "Missing or mismatched provider model")
-    result = json.loads(messages[-1])
+    text = messages[-1]
+    # bb may combine PM progress and the final answer into a single message.
+    # Only strip prose before the first object. Parse the entire suffix.
+    if stage == "pm":
+        prefix, brace, rest = text.partition("{")
+        if (brace and prefix.lstrip()[:1].isalpha() and prefix.rstrip(" \t").endswith("\n")
+                and not any(marker in prefix for marker in ("[", "]", "}", "```"))):
+            text = brace + rest
+    result = json.loads(text)
     require(isinstance(result, dict) and set(result) == {"verdict", "summary"}
             and result["verdict"] in ALLOWED_VERDICTS[stage], "Invalid role verdict")
     summary = result["summary"]
@@ -431,7 +457,7 @@ class BbAgent:
                 result = self.dispatch(stage, spec, "fallback", context, deadline)
             except Exception as error:
                 # The graph adds these measured tokens; the rest of the attempt stays unknown.
-                error.known_tokens = spent + getattr(error, "known_tokens", 0)
+                combine_failures(error, [limit, error])
                 raise
         # bb reports token usage but no invoice. Reserve a configurable amount per token class.
         cost = spent_usd + price(result["tokens"], result["token_classes"], self.rate)
