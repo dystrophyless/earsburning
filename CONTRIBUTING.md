@@ -24,8 +24,7 @@ Open one PR against `main`. Include exactly one standalone line in the body.
 | Work remains | `Refs #42` |
 
 Keep partial work in the same PR. Describe what remains, then update the
-line and verification evidence when ready. Use rebase and merge to retain
-the original commit messages.
+line and verification evidence when ready. Use Merge commit for pull requests. This preserves the original commit IDs, messages and timestamps. GitHub records the actual integration time on a separate merge commit.
 
 ## Required check
 
