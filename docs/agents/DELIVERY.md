@@ -2,10 +2,16 @@
 
 This adapter handles **new agent engineering Issues only**. The parent runner must use a trusted checkout, supply one positive Issue number and allow only one writer per Issue. Never point it at another team's backlog. It refuses an existing Issue branch or previous PR. Continue those manually on their original branch and PR, including bootstrap #37.
 
+## Choosing the repository
+
+No credentials or remote selection are needed for the offline proof. For live use on a fork, set `EB_REPOSITORY` to its exact GitHub `owner/repository` slug in the runner environment. Configure the fork's own authorized identity, enable Issues and create the relevant labels. Ensure the fork has the required workflows, a `main` branch and its own DEV configuration. Use a fresh checkout per repository so that Issue ledgers and Telegram receipts never cross projects.
+
+Without that setting the runner expects the original repository. Both fetch and push URLs for `origin` must equal `git@github.com:OWNER/REPOSITORY.git` for the selected slug. An HTTPS clone can run offline checks but live delivery requires SSH. Unrecognized origins, multiple URLs and an empty setting stop publication. This selection controls the Issue API, PR links, deployment lookup and Telegram messages. Review the target before starting.
+
 ## Before enabling publication
 
 1. Supply `EB_AGENT_LOGIN` and `EB_AGENT_IDENT` from trusted operator configuration for the assigned role. The latter uses Git's `name <email>` format and a verified or GitHub noreply address. Omit the timestamp. Missing settings block live delivery.
-2. Check `git remote get-url origin` and `git remote get-url --push origin` against the fixed repository SSH URL. Keep the GitHub host key in the trusted SSH configuration. Verify the SSH greeting and `gh api user --jq .login` independently against the configured login. Use process-scoped credentials and preserve shared defaults.
+2. Check `git remote get-url --all origin` and `git remote get-url --push --all origin` against the selected repository SSH URL. Keep the GitHub host key in the trusted SSH configuration. Verify the SSH greeting and `gh api user --jq .login` independently against the configured login. Use process-scoped credentials and preserve shared defaults.
 3. Check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` against the configured value. Install Gitleaks with the `stdin` command. Missing tools stop publication.
 4. Use a labeled open Issue created by the assigned owner with `ai-agent` or `skills` and complete Description and Acceptance criteria headings. Keep private information out of Issues and agent summaries.
 5. Use a disposable, trusted worker with bounded permissions. A worktree isolates changes but shares Git metadata. Run untrusted code and tests in an additional sandbox without credentials. Restrict automation to the reviewed repository and protect the DEV workflow and its credentials independently.
@@ -14,7 +20,7 @@ This adapter handles **new agent engineering Issues only**. The parent runner mu
 
 `prepare()` creates `.worktrees/issue-N` on `issue-N/agent-delivery` at freshly fetched main. The companion marker in `.runs/delivery-N.json` binds the base commit and Issue fingerprint. Leave changes unstaged and uncommitted. The adapter verifies its branch and base on resume. An unexpected commit, changed Issue or dirty index needs human inspection.
 
-The runner takes `snapshot()` before QA and passes that digest to `publish(summary, expected_digest)`. Only small UTF-8 text edits are supported. Automated tasks must add regression tests in new files. Changes to existing runner tests, the two validation skills, CI and policy files require separate human review. The adapter refuses them before running candidate tests. The adapter checks paths, scans the proposed contents and summary with Gitleaks, and stages the reviewed bytes. It pushes an explicit Issue ref and opens a partial PR with `Refs #N`. The operator must still check the PR diff, secret scan of history, linked evidence, and mandatory GitHub checks. If delivery stops after a commit, push or PR creation, reconcile local and remote state before continuing. Never start a second branch or PR to recover.
+The runner takes `snapshot()` before QA and passes that digest to `publish(summary, expected_digest)`. Only small UTF-8 text edits are supported. Automated tasks must add regression tests in new files. Changes to existing runner tests, project skills, scripts, bb and MCP configuration, CI and policy files require separate human review. The adapter refuses them before running candidate tests. The adapter checks paths, scans the proposed contents and summary with Gitleaks, and stages the reviewed bytes. It pushes an explicit Issue ref and opens a partial PR with `Refs #N`. The operator must still check the PR diff, secret scan of history, linked evidence, and mandatory GitHub checks. If delivery stops after a commit, push or PR creation, reconcile local and remote state before continuing. Never start a second branch or PR to recover.
 
 ## DEV evidence
 

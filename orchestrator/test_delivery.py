@@ -30,12 +30,44 @@ class EnvironmentTests(unittest.TestCase):
                     self.assertFalse(name in env, name)
 
 
+class RepositoryTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, EB_AGENT_LOGIN=LOGIN, EB_AGENT_IDENT=IDENT,
+                                     EB_REPOSITORY="example-team/demo.agent"))
+        self.origin = "git@github.com:example-team/demo.agent.git"
+
+    def test_uses_selected_fork_for_api(self):
+        item = delivery.Delivery(self.root, 123)
+        with patch.object(delivery, "command", side_effect=[self.origin, self.origin, "{}"]) as command:
+            item._api("issues/123")
+            self.assertIn("repos/example-team/demo.agent/issues/123", command.call_args.args)
+
+    def test_invalid_repository_cannot_be_selected(self):
+        for value in ("", "../demo", "a/b#extra", "a/b/c", "a/..", "a/evil?extra"):
+            with self.subTest(value=value), patch.dict(os.environ, EB_REPOSITORY=value):
+                with self.assertRaisesRegex(RuntimeError, "EB_REPOSITORY"):
+                    delivery.Delivery(self.root, 123)
+
+    def test_selected_fork_requires_both_origins(self):
+        item = delivery.Delivery(self.root, 123)
+        good = [self.origin, self.origin, f"Hi {LOGIN}! You've successfully authenticated,",
+                IDENT + " 0 +0000", IDENT + " 0 +0000"]
+        with patch.object(delivery, "command", side_effect=good):
+            item._identity(self.root)
+        for i in (0, 1):
+            wrong = good.copy()
+            wrong[i] = delivery.REMOTE
+            with patch.object(delivery, "command", side_effect=wrong), self.assertRaisesRegex(RuntimeError, "origin"):
+                item._identity(self.root)
+
+
 class DeliveryTests(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.enterContext(patch.dict(os.environ, EB_AGENT_LOGIN=LOGIN, EB_AGENT_IDENT=IDENT))
+        self.enterContext(patch.dict(os.environ, EB_AGENT_LOGIN=LOGIN, EB_AGENT_IDENT=IDENT, EB_REPOSITORY=delivery.REPO))
         self.item = delivery.Delivery(self.root, 401)
         self.issue = dict(number=401, state="open", labels=[dict(name="ai-agent")],
                           user=dict(login=LOGIN), title="Agent task",
@@ -111,10 +143,12 @@ class LocalGitTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name).resolve()
+        self.enterContext(patch.dict(os.environ, EB_REPOSITORY=delivery.REPO))
         self.item = delivery.Delivery(root, 401)
         self.file = root / "example.txt"
         self.git = lambda *args: delivery.command(root, "git", *args)
         self.git("init", "-b", "main")
+        self.git("remote", "add", "origin", delivery.REMOTE)
         self.git("config", "user.name", "Offline Tester")
         self.git("config", "user.email", "offline@example.invalid")
         self.git("config", "commit.gpgsign", "false")
@@ -204,6 +238,19 @@ class LocalGitTests(unittest.TestCase):
         (self.tree / ".github" / "policy.md").write_text("changed", encoding="utf8")
         with self.assertRaisesRegex(RuntimeError, "verification"):
             self.item.snapshot()
+
+    def test_refuse_changes_to_project_automation(self):
+        for name in (".bb/roles.json", "scripts/setup-skills.py", "scripts/project_mcp.py",
+                     ".mcp.json", ".codex/config.toml", "orchestrator/bb.py"):
+            with self.subTest(name=name):
+                path = self.tree / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_text("unreviewed")
+                try:
+                    with self.assertRaisesRegex(RuntimeError, "verification"):
+                        self.item.snapshot()
+                finally:
+                    path.unlink()
 
     def test_refuse_sensitive_filename(self):
         (self.tree / ".env.production").write_bytes(b"fixture\n")

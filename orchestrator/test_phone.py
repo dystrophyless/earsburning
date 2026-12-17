@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from orchestrator import phone
+from orchestrator import delivery, phone
 
 
 def update(**changes):
@@ -36,12 +36,14 @@ class PhoneTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {
+            "EB_REPOSITORY": phone.REPO,
             "EB_AGENT_LOGIN": "test-workflow-owner",
             "EB_TELEGRAM_TOKEN": "1:" + "x" * 21,
             "EB_TELEGRAM_OWNER_ID": "42",
             "EB_TELEGRAM_CHAT_ID": "42",
             "EB_DEV_URL": "https://dev.example.org",
         }))
+        self.enterContext(patch.object(delivery, "command", return_value=delivery.REMOTE))
         self.wire = self.enterContext(patch.object(phone, "_telegram"))
         self.gh = self.enterContext(patch.object(phone, "_gh"))
         self.issue = {
@@ -121,6 +123,24 @@ class PhoneTests(unittest.TestCase):
                 phone.poll(self.runner, self.root)
             self.assertNotIn(text, self.wire.call_args_list[-2].kwargs["text"])
         self.gh.assert_not_called()
+
+    def test_wrong_push_remote_stops_before_issue_creation(self):
+        with patch.object(delivery, "command", side_effect=[delivery.REMOTE, "other"]):
+            with self.assertRaises(RuntimeError):
+                phone._create_issue("a goal", "a check", 2)
+        self.gh.assert_not_called()
+
+    def test_selected_fork_is_the_only_target(self):
+        fork = "example-team/demo"
+        url = f"https://github.com/{fork}"
+        self.issue["html_url"] = url + "/issues/90"
+        self.gh.side_effect = ["test-workflow-owner", json.dumps(self.issue)]
+        with patch.dict(os.environ, EB_REPOSITORY=fork), patch.object(
+                delivery, "command", return_value=f"git@github.com:{fork}.git"):
+            self.assertEqual(phone._create_issue("a goal", "a check", 2), 90)
+            self.assertEqual(self.gh.call_args.args[0], f"repos/{fork}/issues")
+            self.assertIn(url + "/pull/2", phone._report(90, {"pr_url": url + "/pull/2"}))
+            self.assertNotIn(phone.WEB, phone._report(90, {"pr_url": phone.WEB + "/pull/2"}))
 
     def test_wrong_account(self):
         self.gh.side_effect = ["other"]
