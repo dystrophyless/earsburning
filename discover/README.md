@@ -32,6 +32,55 @@ The adapter searches up to eight phrases, takes the latest 50 Ask HN hits per
 phrase and checks literal matches locally. It stores no post body. Older hits
 can fall out of the window. The demo does not track replies.
 
+## Reddit source
+
+    python -m discover scheduler "scheduling tool" --sources hn,reddit
+
+`--sources` takes a comma-separated subset of `hn` and `reddit`; the default
+is `hn`. `discover/reddit.py` reads the public `search.json` listing without
+OAuth (latest 25 link posts per phrase from the past month) and returns items
+with platform `reddit`, community `r/<subreddit>`, the canonical post link and
+an `excerpt` of up to 280 characters with `u/` mentions masked. Author names
+are not stored. Removed or deleted posts are skipped; a post matched by several
+phrases appears once. Requests send a descriptive User-Agent, a 10 s timeout,
+at least 2 s between requests and up to 3 retries with exponential backoff and
+jitter on 429, 5xx or network errors. Any other error, or exhausted retries,
+fails the refresh, so the feed becomes unavailable or stale and keeps the last
+snapshot. Any callable `source(product, terms) -> items` can replace it via
+`Store.refresh(product, sources=[...])`. Offline tests: `discover/test_reddit.py`.
+
+`discover/reddit_html.py` parses Reddit page HTML that the caller supplies and
+never fetches. `parse_listing(html)` reads feed and search pages
+(`shreddit-post` and search post units) into the same item shape, skipping
+removed posts and duplicates. `parse_thread(chunks)` returns comments with id,
+parent, depth, text and posted time, building the tree from each comment's
+explicit `parentid` so chunk order does not matter; the latest copy of an
+edited comment wins and deleted comments keep their place with no text.
+`reddit.html_source(provider)` turns `provider(phrases) -> [html, ...]` into a
+source; defaults are unchanged. Offline tests: `discover/test_reddit_html.py`.
+
+## Stack Exchange and Lemmy sources
+
+    python -m discover scheduler "scheduling tool" --sources hn,stackexchange,lemmy
+
+`--sources` also accepts `stackexchange` and `lemmy`. `discover/stackexchange.py`
+searches the newest 25 questions per phrase through the keyless
+`/2.3/search/advanced` API on each site in `--se-sites` (comma-separated, default
+`softwarerecs`); items use platform `stackexchange`, the site as community, the
+question link, the HTML-unescaped title and a plain-text body excerpt.
+`discover/lemmy.py` searches the newest 25 posts per phrase through
+`/api/v3/search` on `--lemmy-instance` (default `lemmy.world`) without login;
+items use platform `lemmy`, the community name and the post's canonical link.
+Neither stores author names; `@user` mentions in excerpts are masked. Removed or
+deleted Lemmy posts are skipped, phrases are matched literally and an item
+matched by several phrases appears once. `discover/live.py` sends a 10 s
+timeout, waits at least 1 s between requests and retries 429, 5xx and network
+errors up to 3 times with exponential backoff and jitter; gzip responses are
+decompressed. The Stack Exchange client waits out the API `backoff` field and
+stops once `quota_remaining` reaches 0. Any failure fails the refresh, so the
+feed turns unavailable or stale and keeps the last snapshot. Offline tests:
+`discover/test_stackexchange.py` and `discover/test_lemmy.py`.
+
 ## Decisions
 
 Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
