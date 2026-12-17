@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 ROOT = "https://www.reddit.com"
 THREAD = re.compile(re.escape(ROOT) + r"/r/[A-Za-z0-9_]{1,32}/comments/([a-z0-9]{1,16})(?:/[\w-]+)?/?")
 MAX_BYTES = 4_000_000
-AGENT = "EarsBurning-Discover/1.0 (+https://github.com/dystrophyless/earsburning)"
+AGENT = "earsburning-Discover/1.0 (+https://github.com/dystrophyless/earsburning)"
 
 
 class Unavailable(OSError):
@@ -82,7 +82,7 @@ class Pages:
         for phrase in phrases:
             phrase = phrase.strip()
             if not 1 <= len(phrase) <= 256:
-                raise ValueError("Expected a search phrase of 1?256 characters")
+                raise ValueError("Expected a search phrase of 1 to 256 characters")
             query = urlencode(dict(q=phrase, sort="new", type="posts"))
             urls[f"{ROOT}/search/?{query}"] = None
         if len(urls) > 20:
@@ -131,10 +131,7 @@ def main():
     args = cli.parse_args()
     if not (args.search or args.subreddit or args.thread):
         cli.error("Supply --search, --subreddit or --thread")
-    try:
-        from . import reddit_html
-    except ImportError:
-        cli.error("Requires discover.reddit_html from PR #114")
+    from . import reddit_html
     try:
         data = collect(Pages(), reddit_html, args.search, args.subreddit, args.thread, args.limit)
     except (Unavailable, ValueError) as error:

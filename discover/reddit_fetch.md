@@ -1,7 +1,7 @@
 # Reddit discussion retrieval
 
-Run from the repository root with Python 3.11+ and the page parser from
-[PR #114](https://github.com/dystrophyless/earsburning/pull/114) installed in discover.
+Run from the repository root with Python 3.11+. Pages are parsed by
+discover.reddit_html.
 Use only with permission to retrieve the public pages.
 
     python -m discover.reddit_fetch --search "scheduling tool" --subreddit SaaS --limit 5
@@ -17,7 +17,7 @@ truncated reports whether the thread limit skipped candidates.
 coverage is initial_html_only. No pagination or collapsed replies are fetched.
 An empty comment list cannot prove there are no replies.
 
-For feed-only use, pass Pages().listings to reddit.html_source in #114.
+For feed-only use, pass Pages().listings to discover.reddit.html_source.
 The default Discover source remains unchanged. No credentials, page cache,
 database writes or background polling are used. Reuse one Pages instance per
 sequential run. HTTP 429 stops the run. Redirects, unreadable listings
