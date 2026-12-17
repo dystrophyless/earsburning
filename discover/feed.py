@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 
 DECISIONS = ("pass", "watch", "ready")
+PASS_REASONS = ("not_request", "no_fit", "too_late", "advertising", "other")
 ACCOUNT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
@@ -117,6 +118,8 @@ class Store:
             db.execute("ALTER TABLE feeds_new RENAME TO feeds")
         if "account" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
             db.execute("ALTER TABLE decisions ADD COLUMN account TEXT NOT NULL DEFAULT 'owner'")
+        if "reason" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
+            db.execute("ALTER TABLE decisions ADD COLUMN reason TEXT")
         db.execute("DROP INDEX IF EXISTS decisions_item")
         db.execute("CREATE INDEX decisions_item ON decisions(account, product, item, seq)")
 
@@ -172,8 +175,8 @@ class Store:
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE account=? AND product=?",
                              (self.account, product)).fetchone()
-            latest = {item: (decision, saved) for item, decision, saved in db.execute(
-                """SELECT item, decision, saved FROM decisions WHERE seq IN
+            latest = {item: (decision, saved, reason) for item, decision, saved, reason in db.execute(
+                """SELECT item, decision, saved, reason FROM decisions WHERE seq IN
                    (SELECT MAX(seq) FROM decisions WHERE account=? AND product=? GROUP BY item)""",
                 (self.account, product))}
         if row is None:
@@ -181,13 +184,15 @@ class Store:
         terms, state, checked, success, items = row
         items = json.loads(items)
         for item in items:
-            item["decision"], item["decided"] = latest.get(item["id"], (None, None))
+            item["decision"], item["decided"], item["reason"] = latest.get(item["id"], (None, None, None))
         return dict(productId=product, terms=json.loads(terms), state=state,
                     checked=checked, last_success=success, items=items)
 
-    def decide(self, product, item, decision):
+    def decide(self, product, item, decision, reason=None):
         if not isinstance(decision, str) or decision not in DECISIONS:
             raise ValueError("Unknown decision")
+        if reason is not None and (decision != "pass" or reason not in PASS_REASONS):
+            raise ValueError("Unknown reason")
         db = sqlite3.connect(self.path, isolation_level=None)
         try:
             db.execute("BEGIN IMMEDIATE")
@@ -199,26 +204,27 @@ class Store:
                 found = next((i for i in json.loads(row[0]) if i.get("id") == item), None)
                 if found is None:
                     raise KeyError(item)
-                last = db.execute("""SELECT decision, saved FROM decisions
+                last = db.execute("""SELECT decision, saved, reason FROM decisions
                     WHERE account=? AND product=? AND item=? ORDER BY seq DESC LIMIT 1""",
                     (self.account, product, item)).fetchone()
-                if last is None or last[0] != decision:
-                    last = (decision, now())
-                    db.execute("""INSERT INTO decisions(account, product, item, decision, saved)
-                        VALUES (?, ?, ?, ?, ?)""", (self.account, product, item, *last))
+                if last is None or (last[0], last[2]) != (decision, reason):
+                    last = (decision, now(), reason)
+                    db.execute("""INSERT INTO decisions(account, product, item, decision, saved, reason)
+                        VALUES (?, ?, ?, ?, ?, ?)""",
+                               (self.account, product, item, decision, last[1], reason))
                 db.execute("COMMIT")
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
         finally:
             db.close()
-        found["decision"], found["decided"] = last
+        found["decision"], found["decided"], found["reason"] = last
         return found
 
     def history(self, product, item):
         with closing(sqlite3.connect(self.path)) as db:
-            return [dict(decision=d, saved=s) for d, s in db.execute(
-                """SELECT decision, saved FROM decisions WHERE account=? AND product=? AND item=?
+            return [dict(decision=d, saved=s, reason=r) for d, s, r in db.execute(
+                """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
     def refresh(self, product, fetch=search, sources=None):
