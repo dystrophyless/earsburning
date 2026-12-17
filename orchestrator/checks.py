@@ -5,8 +5,13 @@ from pathlib import Path
 
 SUITE = (
     ("ruff", "check", "--isolated", "orchestrator",
-     ".agents/skills/eb-groom-issue", ".agents/skills/eb-qa-evidence"),
+     ".agents/skills/eb-groom-issue", ".agents/skills/eb-qa-evidence",
+     "discover", "landing"),
     ("python", "-B", "-m", "unittest", "discover", "-s", "orchestrator", "-t", "."),
+    # Product code: the Discover backend and the landing Python server.
+    # Adding a product directory here is a reviewed change to this suite.
+    ("python", "-B", "-m", "unittest", "discover", "-s", "discover", "-p", "test_*.py"),
+    ("python", "-B", "-m", "unittest", "landing.test_server"),
     ("node", "--test", ".github/scripts/issue-workflow.test.mjs"),
 )
 
