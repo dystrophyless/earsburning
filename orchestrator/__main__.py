@@ -14,7 +14,7 @@ from . import bb, phone
 from .backend import ClaudeCli
 from .checks import verify
 from .delivery import Delivery, ci_outcome
-from .graph import ACTIVE, Budget, Journal, run
+from .graph import ACTIVE, Budget, Journal, reconcile_feedback, run
 from .proof import proof
 from .recovery import recover_overflow
 
@@ -42,7 +42,10 @@ def live(issue, budget=None, *, preview_only=False, intake=None, progress=None):
         if budget is not None:
             journal.start(delivery.read_issue(), budget, mode, intake=intake)
         state = journal.load()
-        if not state or state["mode"] != mode or state["issue"] != issue or state["pending"]:
+        if not state or state["mode"] != mode or state["issue"] != issue:
+            raise RuntimeError("Missing, mismatched or interrupted run")
+        state = reconcile_feedback(journal, state, delivery)
+        if state["pending"]:
             raise RuntimeError("Missing, mismatched or interrupted run")
         if preview_only and state["stage"] not in ("await_dev", "await_human"):
             raise RuntimeError("No preview to verify")

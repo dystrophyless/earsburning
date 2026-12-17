@@ -498,4 +498,8 @@ class ClaudeCli:
                                tokens, cost)
         if stage == "qa" and verdict == "pass" and not _valid_qa_pass(summary):
             return _result("fail", "QA pass summary is not a valid per-criterion JSON report.", tokens, cost)
-        return _result(verdict, summary, tokens, cost)
+        # The CLI envelope supplies identity independently of the structured agent output.
+        result = _result(verdict, summary, tokens, cost)
+        if data.get("session_id") is not None:
+            result["session_id"] = data["session_id"]
+        return result

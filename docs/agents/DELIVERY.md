@@ -36,6 +36,10 @@ The coordinator writes the approved spec, plan and original task cards into the 
 
 ## DEV evidence
 
+The managed runner requires fresh independent QA evidence for the exact reviewed
+candidate before opening a PR. Manually opened PRs use the separate required
+GitHub checks. See [QA evidence and recovery](QA_FEEDBACK.md).
+
 See the [DEV integration contract](DEV_CONTRACT.md) for the deployment side.
 
 A trusted external deployment workflow must react to PRs, deploy the **exact head SHA** to GitHub environment `dev` and publish the deployment status and environment URL. Set `EB_DEV_URL` to the exact HTTPS preview origin, such as `https://dev.earsburning.app`. The adapter does not provision or dispatch a cloud workflow. It checks GitHub's deployment record, not endpoint reachability.
