@@ -9,7 +9,7 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
+from . import db as database, feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -22,7 +22,7 @@ SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.
            "threads": social.source("threads"), "x": social.source("x")}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/feed", "/product", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -161,6 +161,10 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
         def do_GET(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
+            if self.path == "/healthz":
+                ok = database.ping(auth.path if auth is not None else store.path)
+                return self.send_body(200 if ok else 503, b"ok\n" if ok else b"database unavailable\n",
+                                      "text/plain; charset=utf-8", "no-store")
             if auth is not None and self.path == "/api/auth/me":
                 found = auth.lookup(self.token())
                 if found is None:
@@ -367,7 +371,9 @@ def main():
     parser.add_argument("terms", nargs="*")
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--port", type=int, default=8767)
-    parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
+    parser.add_argument("--db", default=os.environ.get("EB_DATABASE_URL") or ".runs/discover.sqlite3",
+                        help="SQLite file path, or a postgresql:// URL (default: EB_DATABASE_URL); "
+                             "PostgreSQL reads the password from PGPASSWORD")
     parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
     parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
     parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
@@ -405,7 +411,9 @@ def main():
         options["sources"] = [SOURCES[n] for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
-    args.db.parent.mkdir(parents=True, exist_ok=True)
+    if not database.is_postgres(args.db):
+        args.db = Path(args.db)
+        args.db.parent.mkdir(parents=True, exist_ok=True)
     try:
         store = Store(args.db, account=args.account)
     except ValueError as e:
