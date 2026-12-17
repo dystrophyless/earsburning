@@ -397,14 +397,14 @@ class GraphWaveTests(unittest.TestCase):
             def __call__(self, stage, context, *args, **kwargs):
                 if stage == "pm":
                     seen.append(dict(context["outputs"]))
-                    if len(seen) == 2:
+                    if len(seen) == 4:
                         self.plan = [card("a", ["a.py"], criteria=(1, 2))]
                 return super().__call__(stage, context, *args, **kwargs)
         workspace = Repairing(self.root, [long])
         _, state = self.start(workspace)
         self.assertEqual(state["stage"], "await_dev")
         self.assertEqual(state["retries"], 0)
-        feedback = seen[1]["implementation_plan"]
+        feedback = seen[3]["implementation_plan"]
         self.assertIn("a: test 1 has 547 characters, max 500", feedback)
         self.assertIn("Fix only this error", feedback)
         self.assertIn('"x' + "x" * 546 + '"', feedback)
