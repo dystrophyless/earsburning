@@ -47,11 +47,14 @@
 .feed-title { align-items: center; }
 .feed-tools { margin-left: auto; }
 .feed-tools .button { color: var(--text); font-size: var(--type-meta-size); }
+.feed-controls .tab, .feed-tools .button, .feed-tools .choice-trigger, .feed-tools .choice-list button {
+  min-height: var(--target-min); align-items: center;
+}
 .feed-controls .tabs {
   overflow: visible; gap: var(--space-sm); border: none;
 }
 .feed-controls .tab {
-  padding: 0 var(--space-md); min-height: var(--control-input);
+  padding: 0 var(--space-md);
   margin: 0; border: none; border-radius: var(--radius-xs); color: var(--text);
 }
 .feed-controls .tab:hover { background: var(--ghost-hover); }
@@ -75,7 +78,7 @@
 @media (max-width: 680px) {
   .feed-controls { gap: var(--space-sm); }
   .feed-controls .tabs { width: 100%; display: grid; grid-template-columns: auto auto auto; }
-  .feed-controls .tab { white-space: normal; justify-content: center; min-height: var(--target-min); padding: 0 var(--space-xs); font-size: var(--type-meta-size); }
+  .feed-controls .tab { white-space: normal; justify-content: center; padding: 0 var(--space-xs); font-size: var(--type-meta-size); }
   .topbar { gap: var(--space-sm); }
   .feed-tools { width: 100%; justify-content: space-between; gap: var(--space-xs); }
   .feed-tools .button, .feed-tools .choice-trigger { font-size: var(--type-label-size); padding-inline: var(--space-xs); gap: var(--space-xs); }
@@ -109,7 +112,9 @@
 .post-open { vertical-align: middle; color: var(--text-muted); }
 .post-open:hover { color: var(--ink); }
 .post-metrics { gap: var(--space-sm); }
+.metric svg { flex: none; }
 .metric {
+  gap: var(--space-xs);
   padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-xs);
   background: var(--subtle); color: var(--text);
