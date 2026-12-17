@@ -391,7 +391,65 @@ def _report(number, result):
     return "\n".join(lines)
 
 
-def _handle(db, token, owner, update, run_issue, agent, budget, mode):
+_BUDGET_STAGES = (("intake", "Intake"), ("pm", "PM"), ("consistency_review", "Review"),
+                  ("dev", "Dev"), ("qa", "QA"), ("deploy_dev", "Deploy"))
+
+
+def _known(tokens, cost):
+    return (type(tokens) is int and tokens >= 0
+            and type(cost) in (int, float) and math.isfinite(cost) and cost >= 0)
+
+
+def budget_report(db, state_dir):
+    """Read-only per-stage usage of the latest phone-created Issue. Fixed text only."""
+    row = db.execute("SELECT issue FROM receipts WHERE issue IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None or state_dir is None:
+        return "No task budget recorded yet."
+    unavailable = "Budget data unavailable."
+    try:
+        number = row[0]
+        if type(number) is not int or number < 1:
+            return unavailable
+        file = Path(state_dir) / f"issue-{number}.sqlite3"
+        if not file.is_file():
+            return unavailable
+        with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True)) as journal:
+            run = journal.execute("SELECT data FROM run WHERE id=1").fetchone()
+            rows = journal.execute("SELECT data FROM trace ORDER BY rowid").fetchall()
+        state = json.loads(run[0])
+        total, spent, estimated = state["tokens"], state["cost_usd"], state.get("estimated") is True
+        if not _known(total, spent):
+            return unavailable
+        sums = {}
+        for (data,) in rows:
+            event = json.loads(data)
+            stage = event.get("stage")
+            if stage not in dict(_BUDGET_STAGES):
+                continue
+            tokens, cost = event.get("tokens"), event.get("cost_usd")
+            entry = sums.setdefault(stage, [0, 0.0, False])
+            if _known(tokens, cost) and event.get("usage_unknown") is not True:
+                entry[0] += tokens
+                entry[1] += cost
+            else:
+                entry[2] = True
+                if _known(tokens, cost):
+                    entry[0] += tokens
+                    entry[1] += cost
+    except (sqlite3.Error, ValueError, KeyError, TypeError, OSError, AttributeError, IndexError):
+        return unavailable
+    lines = [f"https://github.com/{repository()}/issues/{number}"]
+    for stage, label in _BUDGET_STAGES:
+        if stage in sums:
+            tokens, cost, partial = sums[stage]
+            lines.append(f"{label}: {tokens} tokens, ${cost:.6f}" + (", usage partly unknown" if partial else ""))
+    incomplete = any(entry[2] for entry in sums.values())
+    lines.append(f"Total: {total} tokens" + (" (incomplete)" if incomplete else ""))
+    lines.append(f"{'Budget estimate' if estimated else 'Cost'}: ${spent:.6f}")
+    return "\n".join(lines)
+
+
+def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_dir=None):
     uid = update["update_id"]
     if type(uid) is not int or uid < 0:
         raise PhoneError("Invalid update ID.")
@@ -404,6 +462,12 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode):
     try:
         text = _request(update.get("message", {}), owner, token)
         if text is None:
+            return
+        if text == "/budget" and "voice" not in update["message"]:
+            reply = budget_report(db, state_dir)
+            with db:
+                db.execute("UPDATE receipts SET status='budget' WHERE id=?", (uid,))
+            _send(token, owner, reply)
             return
         progress.send("accepted", "Request accepted.")
         scope = [owner, token.split(":")[0], repository()]
@@ -471,7 +535,7 @@ def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
             if not isinstance(updates, list):
                 raise PhoneError("Invalid Telegram batch.")
             for update in updates:
-                _handle(db, token, owner, update, run_issue, agent, budget, mode)
+                _handle(db, token, owner, update, run_issue, agent, budget, mode, state_dir=state_dir)
                 offset = update["update_id"] + 1
 
 
