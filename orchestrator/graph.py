@@ -213,10 +213,21 @@ def accept_spec(text, issue):
 
 def accept_plan(text):
     """The plan turn: a UI declaration and a technical plan. Task cards come next."""
-    text = "\n" + text.replace("\r\n", "\n")
-    text = tasks.BLOCK.sub("", text.split(PM_PLAN, 1)[-1]).strip()
+    text = tasks.BLOCK.sub("", text.replace("\r\n", "\n")).strip()
+    sections = re.split(r"(?m)^## Implementation plan[ \t]*$", text)
+    if len(sections) > 2:
+        raise ValueError("Repeated implementation plan heading")
+    if len(sections) == 2:
+        prefix, body = (part.strip() for part in sections)
+        if prefix.startswith("## Goal\n"):
+            tasks.shared_sections(prefix)  # legacy combined specification and plan
+            prefix = ""
+        if prefix and prefix not in ("UI: none", "UI: required"):
+            raise ValueError("Unexpected text before implementation plan")
+        text = (prefix + "\n" + body).strip()
     ui, _, body = text.partition("\n")
-    if ui.strip() not in ("UI: required", "UI: none") or not body.strip():
+    if (ui.strip() not in ("UI: required", "UI: none") or not body.strip()
+            or re.search(r"(?m)^[ \t]*UI:[ \t]*(?:none|required)[ \t]*$", body)):
         raise ValueError("Missing UI declaration or plan")
     return ui.strip() + "\n" + body.strip()
 
@@ -310,6 +321,10 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
         context = dict(issue=reference, outputs=inputs(task), task=task, attempt=state["retries"] + 1, checks=[])
         with delivery.isolate() as copy:
             before = delivery.changes(copy)
+            if state["mode"] == "bb" and isinstance(delivery, Delivery):
+                sources = tasks.dev_sources(copy, task["files"], before)
+                context["dev_sources"] = {name: SECRET.sub("[redacted]", text)
+                                          for name, text in sources.items()}
             result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
             try:
                 return result, tasks.delta(before, delivery.changes(copy), lambda n: delivery.read(copy, n))
@@ -362,6 +377,13 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     return "qa", "All tasks done"
 
 
+def stage_attempt(state):
+    correction = int(bool(state.get("review_blockers")))
+    if state["stage"] == "consistency_review":
+        return 1 + correction
+    return 1 + state["retries"] + (correction if state["stage"] == "pm" else 0)
+
+
 def step(state, delivery, agent, checks, issue, budget):
     stage = state["stage"]
     if state["mode"] == "bb":
@@ -394,7 +416,7 @@ def step(state, delivery, agent, checks, issue, budget):
             return "escalate", "Missing consistency review"
         return wave(state, delivery, agent, issue, budget, tokens, usd)
     context = dict(issue=issue, outputs=state["outputs"].copy(),
-                   attempt=state["retries"] + 1, checks=[])
+                   attempt=stage_attempt(state), checks=[])
     if stage == "pm" and state.get("project_evidence"):
         context["project_evidence"] = state["project_evidence"]
     if stage == "qa":
@@ -412,7 +434,6 @@ def step(state, delivery, agent, checks, issue, budget):
         context["review_sources"] = {name: SECRET.sub("[redacted]", text)
                                      for name, text in delivery.review_sources(state["tasks"]).items()}
     if stage in ("consistency_review", "pm") and state.get("review_blockers"):
-        context["attempt"] += 1
         context["outputs"]["consistency_review"] = state["review_blockers"]
     readonly = stage in ("pm", "consistency_review") or (state["mode"] == "bb" and stage not in ("dev", "qa"))
     before = delivery.snapshot() if readonly else None
@@ -586,9 +607,7 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None, progress=None
             raise RuntimeError("In-flight or interrupted node. Inspect before recovery.")
         stage = state["stage"]
         event = dict(id=uuid.uuid4().hex, stage=stage, started=time.time(),
-                     attempt=state["retries"] + 1)
-        if stage in ("pm", "consistency_review") and state.get("review_blockers"):
-            event["attempt"] += 1
+                     attempt=stage_attempt(state))
         state["pending"] = event
         journal.save(state)
         _progress(progress, event)
