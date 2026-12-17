@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { Button, Icon, Notice } from "../ui";
+import { Button, buttonClass, Icon, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation, Product } from "./fixtures";
 import { ActivityLine, fitSentence, RequirementList } from "./parts";
@@ -19,15 +19,19 @@ export interface PostActions {
 }
 
 export interface FeedPostHandle {
-  focusTitle: () => void;
+  /** Focus the title; with `reveal`, scroll the post into view only if it is off screen. */
+  focusTitle: (reveal?: boolean) => void;
 }
+
+/** Result of the last Copy and open thread press, cleared when the text changes. */
+export type CopyResult = "copied" | "failed" | undefined;
 
 interface Props {
   c: Conversation;
   product: Product;
   draft: Draft;
   editorOpen: boolean;
-  copied: boolean;
+  copy: CopyResult;
   onEditor: (open: boolean) => void;
   actions: PostActions;
 }
@@ -39,7 +43,7 @@ const EXCERPT_LINES = 3;
  * comment editor opens right under the post (owner direction, #56).
  * EarsBurning never posts: the founder replies in the thread.
  */
-export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, product, draft, editorOpen, copied, onEditor, actions }, ref) {
+export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, product, draft, editorOpen, copy, onEditor, actions }, ref) {
   const uid = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -53,16 +57,36 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   const closed = c.replies.kind === "closed";
   const done = c.view === "done";
 
-  useImperativeHandle(ref, () => ({ focusTitle: () => titleRef.current?.focus({ preventScroll: true }) }), []);
+  useImperativeHandle(ref, () => ({
+    focusTitle: (reveal = false) => {
+      titleRef.current?.focus({ preventScroll: true });
+      if (reveal) articleRef.current?.scrollIntoView({ block: "nearest" });
+    },
+  }), []);
+
+  /**
+   * Show the field and the main action together, even with a phone keyboard
+   * up: bring the actions into view, but never push the field's top under
+   * the sticky top bar.
+   */
+  const reveal = (smooth: boolean) => {
+    const field = textRef.current?.getBoundingClientRect();
+    const bar = articleRef.current?.querySelector(".editor-actions")?.getBoundingClientRect();
+    if (!field || !bar) return;
+    const vv = window.visualViewport;
+    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const top = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 8;
+    let delta = 0;
+    if (bar.bottom + 8 > bottom) delta = Math.min(bar.bottom + 8 - bottom, field.top - top);
+    else if (field.top < top) delta = field.top - top;
+    if (delta) window.scrollBy({ top: delta, behavior: smooth ? "smooth" : "auto" });
+  };
 
   // Opening moves focus into the field; closing keeps the reader's place and returns focus to Comment.
   useEffect(() => {
     if (!editorOpen) return;
     textRef.current?.focus({ preventScroll: true });
-    // Bring the whole editor into view without jumping past the post.
-    const editor = articleRef.current?.querySelector(".post-editor");
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    editor?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    reveal(!matchMedia("(prefers-reduced-motion: reduce)").matches);
   }, [editorOpen]);
   useLayoutEffect(() => {
     if (editorOpen || anchor.current === null) return;
@@ -79,7 +103,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv || !editorOpen) return;
-    const on = () => document.activeElement === textRef.current && textRef.current?.scrollIntoView({ block: "nearest" });
+    const on = () => { if (document.activeElement === textRef.current) reveal(false); };
     vv.addEventListener("resize", on);
     return () => vv.removeEventListener("resize", on);
   }, [editorOpen]);
@@ -116,7 +140,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
 
       <p className="post-fit">
         {c.reason.kind !== "new" && <span className="post-update">Update: {c.reason.text.replace(/^Back for another look: /, "")} </span>}
-        {fitSentence(c.requirements, product.name)}{" "}
+        {fitSentence(c.requirements, product.name, c.reason.kind !== "new" ? c.reason.need : undefined)}{" "}
         <button type="button" className="text-button hit" aria-expanded={details} aria-controls={`${uid}-details`} onClick={() => setDetails(!details)}>
           {details ? "Hide details" : "Details"}
         </button>
@@ -203,9 +227,20 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
           <p className="t-meta" id={`${uid}-saved`}>
             {!draft.text ? "Your draft stays on this post if you hide the editor or leave." : draft.savedAt ? `Draft saved · ${draft.savedAt}` : "Saving draft…"}
           </p>
-          {copied && (
+          {copy === "copied" && (
             <Notice tone="info" title="Copied." actions={<Button size="sm" variant="primary" onClick={actions.markReplied}>Mark as replied</Button>}>
               Paste it in the thread on {c.platform}. When it's posted, mark this post as replied.
+            </Notice>
+          )}
+          {copy === "failed" && (
+            <Notice tone="error" role="alert" title="Couldn't copy." actions={
+              <>
+                <Button size="sm" onClick={() => { textRef.current?.focus(); textRef.current?.select(); }}>Select the text</Button>
+                <a className={buttonClass({ size: "sm" })} href={c.url} target="_blank" rel="noreferrer">Open the thread (new tab)</a>
+                <Button size="sm" variant="ghost" onClick={actions.markReplied}>Mark as replied</Button>
+              </>
+            }>
+              Your browser blocked copying. Select the text, copy it yourself and paste it in the thread on {c.platform}. Your text is unchanged.
             </Notice>
           )}
           <div className="editor-actions">
@@ -217,7 +252,6 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             ) : (
               <Button size="sm" unavailable={!gen.ok} onClick={actions.suggest}>Suggest a draft</Button>
             )}
-            <Button size="sm" variant="ghost" onClick={close}>Hide</Button>
             <Button size="sm" variant="primary" icon="external" className="editor-primary" unavailable={!hasDraft || draft.status === "consent"} aria-describedby={!hasDraft ? `${uid}-saved` : undefined} onClick={actions.copyAndOpen}>
               Copy and open thread
             </Button>

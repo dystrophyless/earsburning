@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, EmptyState, FeedbackProvider, Icon, Skeleton, Tabs, useFeedback } from "../ui";
 import { draftKey, emptyDraft, type Draft } from "./composer";
-import { FeedPost, type FeedPostHandle, type PostActions } from "./FeedPost";
+import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "./FeedPost";
 import { conversations, coverage, products, sampleDraft, type Conversation, type Product, type View } from "./fixtures";
 import { CoverageNotice } from "./parts";
 import { go, useRoute, type Route } from "./route";
@@ -26,7 +26,7 @@ function Discover() {
   const { drafts, dispatch, replace, get } = useDrafts(route.ns);
   const { placements, place } = usePlacements(route.ns);
   const [open, setOpen] = useState<string | undefined>(route.open);
-  const [copied, setCopied] = useState<string | undefined>();
+  const [copied, setCopied] = useState<{ id: string; result: CopyResult } | undefined>();
   const posts = useRef<Record<string, FeedPostHandle | null>>({});
   const saveTimers = useRef<Record<string, number>>({});
 
@@ -65,13 +65,20 @@ function Discover() {
       const next = visible[index + 1] ?? visible[index - 1];
       place(c.id, placement);
       if (open === c.id) setOpen(undefined);
-      toast({ text: message, action: { label: "Undo", run: () => { place(c.id, previous); announce("Undone."); } } });
+      toast({ text: message, action: { label: "Undo", run: () => {
+        place(c.id, previous);
+        announce("Undone.");
+        // Focus the restored post where it reappears; scroll only if it is off screen.
+        window.setTimeout(() => posts.current[c.id]?.focusTitle(true), 0);
+      } } });
       // Keep keyboard users in the feed: focus the next post's title.
       if (next) window.setTimeout(() => posts.current[next.id]?.focusTitle(), 0);
     };
     return {
       edit: (text) => {
         dispatch(key, { type: "edit", text });
+        // A copy confirmation describes the old text; drop it once the text changes.
+        setCopied((prev) => (prev?.id === c.id ? undefined : prev));
         window.clearTimeout(saveTimers.current[key]);
         saveTimers.current[key] = window.setTimeout(() => dispatch(key, { type: "saved", at: now() }), 600);
       },
@@ -99,10 +106,12 @@ function Discover() {
         try {
           await navigator.clipboard.writeText(text);
         } catch {
-          /* Clipboard may be blocked; the text stays in the field to copy by hand. */
+          // Confirm only a real copy. The notice offers copying by hand and its own link.
+          setCopied({ id: c.id, result: "failed" });
+          return;
         }
         window.open(c.url, "_blank", "noopener,noreferrer");
-        setCopied(c.id);
+        setCopied({ id: c.id, result: "copied" });
         announce(`Copied. Paste it in the thread on ${c.platform}, then mark the post as replied.`);
       },
       markReplied: () => { setCopied(undefined); move({ view: "done", outcome: { kind: "replied", at: now() } }, "Marked as replied. It's in Done."); },
@@ -163,7 +172,7 @@ function Discover() {
                   product={product}
                   draft={drafts[keyOf(c)] ?? emptyDraft(keyOf(c))}
                   editorOpen={open === c.id}
-                  copied={copied === c.id}
+                  copy={copied?.id === c.id ? copied.result : undefined}
                   onEditor={(on) => { setOpen(on ? c.id : undefined); if (!on) setCopied(undefined); }}
                   actions={actionsFor(c, i)}
                 />
