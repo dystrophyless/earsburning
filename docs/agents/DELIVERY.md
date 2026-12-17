@@ -24,6 +24,8 @@ The coordinator writes the approved spec, plan and original task cards into the 
 
 ## DEV evidence
 
+See the [DEV integration contract](DEV_CONTRACT.md) for the deployment side.
+
 A trusted external deployment workflow must react to PRs, deploy the **exact head SHA** to GitHub environment `dev` and publish the deployment status and environment URL. Set `EB_DEV_URL` to the exact HTTPS preview origin, such as `https://dev.earsburning.app`. The adapter does not provision or dispatch a cloud workflow. It checks GitHub's deployment record, not endpoint reachability.
 
 An absent URL or missing matching success leaves the result pending with an empty `dev_url`. After CI finishes, use `Delivery(root, issue).recheck(pr_url, sha)` with the stored PR URL and reviewed SHA. It verifies the latest DEV deployment, open PR, repository, branch and current GitHub ref. A later deployment for another SHA cannot attest to this run. Production promotion is outside this adapter.
