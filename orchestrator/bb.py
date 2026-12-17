@@ -51,6 +51,14 @@ def routes():
     return policy
 
 
+def live_routes():
+    """Outside bb the headless Claude CLI runs every role, so every pin must be a Claude model."""
+    policy = routes()
+    require(all(spec["provider"] == "claude-code" for spec in policy.values()),
+            "Live mode runs only claude-code roles")
+    return policy
+
+
 def command(*args, prompt=None, timeout=30):
     exe = shutil.which("bb") or os.environ.get("BB_CLI")
     require(exe, "Missing bb CLI")
@@ -114,7 +122,8 @@ def outcome(events, child, spec, stage, dispatch):
             for d in collect(kind)), "Mixed provider sessions")
     observed = {snap["model"] for row in collect("thread/contextWindowUsage/updated")
                 if (snap := row["contextWindowUsage"].get("snapshot")) and snap.get("model")}
-    require(not observed or observed == {options["model"]}, "Provider model mismatch")
+    # The provider reports the model it ran but not the reasoning level; bb options back the latter.
+    require(observed == {spec["model"]}, "Missing or mismatched provider model")
     usage = collect("thread/tokenUsage/updated")
     require(usage, "No bb usage")
     tokens = usage[-1]["tokenUsage"]["total"]["totalTokens"]
@@ -134,7 +143,7 @@ def outcome(events, child, spec, stage, dispatch):
     if stage == "qa" and result["verdict"] == "pass":
         require(_valid_qa_pass(summary), "Missing QA evidence")
     return dict(verdict=result["verdict"], summary=summary, tokens=tokens,
-                provider_model=next(iter(observed), None),
+                provider_model=spec["model"],
                 execution=dict(provider=spec["provider"], model=options["model"],
                                reasoning=options["reasoningLevel"], thread=child))
 
