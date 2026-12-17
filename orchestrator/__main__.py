@@ -118,6 +118,7 @@ def main():
     if args.command == "phone":
         if bb.mode() == "bb":
             bb.planning_rate()
+            bb.excluded_providers()
             bb.check_catalog(bb.routes())
         return phone.poll(lambda n, intake: live(n, budget, intake=intake), RUNS,
                           agent=agent_for(ROOT), budget=budget, mode=bb.mode(),
