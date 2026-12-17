@@ -73,8 +73,10 @@ export function FeedScreen() {
     week: inView.filter((c) => c.metrics.minutes < 7 * DAY),
     month: inView.filter((c) => c.metrics.minutes < 30 * DAY),
   };
-  const visible = [...groups[age]].sort((a, b) =>
-    (sort === "match" ? relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements)) : 0) || a.metrics.minutes - b.metrics.minutes);
+  // Most relevant keeps the server's ranking (#145) among posts the card cannot score; the sort is stable.
+  const visible = [...groups[age]].sort((a, b) => sort === "match"
+    ? relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements))
+    : a.metrics.minutes - b.metrics.minutes);
   const done = items.filter((c) => c.view === "done").length;
 
   /** Save a decision; the feed shows it at once and rolls back if the server refuses. */
