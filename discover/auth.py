@@ -1,0 +1,102 @@
+"""Email and password sign-in with server-side sessions in the Discover database."""
+from contextlib import closing
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+import time
+
+ITERATIONS = 200_000
+SESSION_SECONDS = 7 * 24 * 3600
+LOCK_FAILURES, LOCK_SECONDS = 5, 15 * 60
+EMAIL_RE = re.compile(r"[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+")
+
+
+class Locked(Exception):
+    pass
+
+
+def _hash(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, ITERATIONS)
+
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Auth:
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock = path, clock
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS users (
+                email TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE,
+                salt BLOB NOT NULL, hash BLOB NOT NULL, created REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL)""")
+            db.execute("CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL)")
+        # Spent on unknown emails so both login failures take similar time.
+        self._dummy = _hash("x", b"\0" * 16)
+
+    def _session(self, db, email):
+        token = secrets.token_urlsafe(32)
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
+                   (_token_hash(token), email, self.clock() + SESSION_SECONDS))
+        return token
+
+    def signup(self, email, password):
+        """Return (email, token). ValueError on invalid input, KeyError if taken."""
+        if not isinstance(email, str) or not isinstance(password, str):
+            raise ValueError("Invalid input")
+        email = email.strip().lower()
+        if len(email) > 254 or not EMAIL_RE.fullmatch(email) or len(password) < 8 or len(password) > 1024:
+            raise ValueError("Invalid email or password")
+        salt = secrets.token_bytes(16)
+        digest = _hash(password, salt)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            try:
+                db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+                           (email, "u" + secrets.token_hex(8), salt, digest, self.clock()))
+            except sqlite3.IntegrityError:
+                raise KeyError("Email taken") from None
+            return email, self._session(db, email)
+
+    def login(self, email, password):
+        """Return (email, token) or None. Raises Locked after repeated failures."""
+        if not isinstance(email, str) or not isinstance(password, str) or len(password) > 1024:
+            return None
+        email = email.strip().lower()
+        now = self.clock()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            failures = db.execute("SELECT COUNT(*) FROM login_failures WHERE email=? AND at>?",
+                                  (email, now - LOCK_SECONDS)).fetchone()[0]
+            if failures >= LOCK_FAILURES:
+                raise Locked(email)
+            row = db.execute("SELECT salt, hash FROM users WHERE email=?", (email,)).fetchone()
+            ok = row is not None and hmac.compare_digest(_hash(password, row[0]), row[1])
+            if row is None:
+                hmac.compare_digest(_hash(password, b"\0" * 16), self._dummy)
+            if not ok:
+                db.execute("DELETE FROM login_failures WHERE at<=?", (now - LOCK_SECONDS,))
+                db.execute("INSERT INTO login_failures VALUES (?, ?)", (email, now))
+                return None
+            db.execute("DELETE FROM login_failures WHERE email=?", (email,))
+            return email, self._session(db, email)
+
+    def lookup(self, token):
+        """Return (email, account) for a live session token, else None."""
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return None
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("""SELECT u.email, u.account FROM sessions s JOIN users u ON u.email=s.email
+                WHERE s.token=? AND s.expires>?""", (_token_hash(token), self.clock())).fetchone()
+
+    def logout(self, token):
+        if isinstance(token, str) and token:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("DELETE FROM sessions WHERE token=?", (_token_hash(token),))
+
+    def account(self, email):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT account FROM users WHERE email=?", (email.strip().lower(),)).fetchone()
+        return row and row[0]
