@@ -1,0 +1,203 @@
+{
+ "now": 1766000000,
+ "community:smallbusiness": [
+  {
+   "kind": "Listing",
+   "data": {
+    "after": "t3_a3",
+    "children": [
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a1",
+       "title": "Anything to book clients for my salon?",
+       "selftext": "u/bob suggested a tool",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a1/x/",
+       "created_utc": 1765996400,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a2",
+       "title": "Weekend thread, share your wins",
+       "selftext": "",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a2/x/",
+       "created_utc": 1765992800,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a3",
+       "title": "Removed by mods",
+       "selftext": "[removed]",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a3/x/",
+       "created_utc": 1765991000,
+       "removed_by_category": "moderator",
+       "author": "[deleted]"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "kind": "Listing",
+   "data": {
+    "after": null,
+    "children": [
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a4",
+       "title": "Older question about invoices",
+       "selftext": "",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a4/x/",
+       "created_utc": 1765136000,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a5",
+       "title": "Ancient post",
+       "selftext": "",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a5/x/",
+       "created_utc": 1762544000,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "community:saas": [
+  {
+   "kind": "Listing",
+   "data": {
+    "after": null,
+    "children": [
+     {
+      "kind": "t3",
+      "data": {
+       "id": "b1",
+       "title": "Alternatives to Calendly?",
+       "selftext": "",
+       "subreddit": "SaaS",
+       "permalink": "/r/SaaS/comments/b1/x/",
+       "created_utc": 1765994600,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "b2",
+       "title": "Deleted thread",
+       "selftext": "[deleted]",
+       "subreddit": "SaaS",
+       "permalink": "/r/SaaS/comments/b2/x/",
+       "created_utc": 1765994000,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "community:quietplace": [
+  {
+   "kind": "Listing",
+   "data": {
+    "after": null,
+    "children": []
+   }
+  }
+ ],
+ "search:scheduling tool": [
+  {
+   "kind": "Listing",
+   "data": {
+    "after": null,
+    "children": [
+     {
+      "kind": "t3",
+      "data": {
+       "id": "a1",
+       "title": "Anything to book clients for my salon?",
+       "selftext": "",
+       "subreddit": "smallbusiness",
+       "permalink": "/r/smallbusiness/comments/a1/x/",
+       "created_utc": 1765996400,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "c1",
+       "title": "Looking for a scheduling tool for a clinic",
+       "selftext": "",
+       "subreddit": "healthcare",
+       "permalink": "/r/healthcare/comments/c1/x/",
+       "created_utc": 1765996000,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "search:alternative to Calendly": [
+  {
+   "kind": "Listing",
+   "data": {
+    "after": null,
+    "children": [
+     {
+      "kind": "t3",
+      "data": {
+       "id": "b1",
+       "title": "Alternatives to Calendly?",
+       "selftext": "",
+       "subreddit": "SaaS",
+       "permalink": "/r/SaaS/comments/b1/x/",
+       "created_utc": 1765994600,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     },
+     {
+      "kind": "t3",
+      "data": {
+       "id": "d1",
+       "title": "Calendly too expensive, what else?",
+       "selftext": "",
+       "subreddit": "Entrepreneur",
+       "permalink": "/r/Entrepreneur/comments/d1/x/",
+       "created_utc": 1764272000,
+       "removed_by_category": null,
+       "author": "someone"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

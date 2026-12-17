@@ -296,3 +296,40 @@ Confirmed items are stored as dated product facts (`discover.facts`) with
 source `product page` or `founder`, one snapshot per confirmation, scoped to
 the signed-in account. The key and page text are never logged or returned.
 Endpoints: `GET` and `PUT /api/discover/profile`, `POST /api/discover/profile/draft`.
+
+## Wide post collection (#155)
+
+`discover/reddit_collect.py` collects candidate Reddit posts for the confirmed
+profile (`discover.profile`) every 15 minutes. It never judges meaning; scoring
+is #145. Three channels feed one pool:
+
+| Channel | Reads |
+| --- | --- |
+| `community:<name>` | all new posts of each profile community, no phrase filter |
+| `phrase:<text>` | a Reddit-wide search for each request phrase |
+| `competitor:<name>` | a Reddit-wide search for `alternative to <name>` |
+
+The first run for a product backfills the last 30 days. Later runs read only
+posts newer than each channel's saved watermark, so a channel added by a new
+profile version backfills while the others stay incremental. Only removed or
+deleted posts are dropped. A post found through several channels is kept once
+with every channel recorded. Author names are never read; `u/` mentions in the
+excerpt are masked. Posts older than 30 days expire.
+
+A run is all or nothing. On a failure (HTTP 429 or 5xx after backoff, timeout,
+malformed listing) the status becomes `unavailable`, the last good posts and
+watermarks stay, and the next try is due in 15 minutes. User-Agent, timeout,
+pacing and backoff come from `reddit.Client`.
+
+Per-community counts, zeros included, show which communities never yield:
+
+    python -m discover.reddit_collect once --db discover.sqlite3 --account ACCOUNT
+    python -m discover.reddit_collect show --db discover.sqlite3 --account ACCOUNT
+    python -m discover.reddit_collect counts --db discover.sqlite3 --account ACCOUNT
+
+The transport is replaceable: an object with `community(name, after)` and
+`search(query, after)` returning `(posts, after)`. The default
+`ListingTransport` reads public JSON listings and is for fixtures and permitted
+manual checks only. Commercial use needs the written Reddit agreement described
+in `docs/product/source-access/reddit-api.md`; swap in the approved API client
+then. Offline tests: `python -B -m unittest discover.test_reddit_collect`.
