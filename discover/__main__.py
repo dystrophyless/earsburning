@@ -1,0 +1,67 @@
+"""Local JSON endpoint for one configured product."""
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+from threading import Event, Thread
+
+from .feed import Store
+
+
+def poll(store, product, stop, interval):
+    while not stop.wait(interval):
+        store.refresh(product)
+
+
+def handler(store, product):
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if self.path != "/api/discover":
+                return self.send_error(404)
+            body = json.dumps(store.feed(product)).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    return Feed
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("product")
+    parser.add_argument("terms", nargs="*")
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument("--port", type=int, default=8767)
+    parser.add_argument("--db", type=Path, default=Path(".runs/discover.sqlite3"))
+    args = parser.parse_args()
+    args.db.parent.mkdir(parents=True, exist_ok=True)
+    store = Store(args.db)
+    if args.terms:
+        store.configure(args.product, args.terms)
+    try:
+        store.refresh(args.product)
+    except KeyError:
+        parser.error("Supply search terms on the first run for this product")
+    if args.once:
+        print(json.dumps(store.feed(args.product)))
+        return
+    stop = Event()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(store, args.product)) as server:
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), daemon=True)
+        worker.start()
+        print(f"http://127.0.0.1:{server.server_port}/api/discover", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+
+
+if __name__ == "__main__":
+    main()
