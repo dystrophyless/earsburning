@@ -41,7 +41,7 @@ class Retrieval(unittest.TestCase):
         calls = self.open.call_args_list
         self.assertEqual([c.args[0].full_url for c in calls], [
             ROOT + "/r/saas/new/", ROOT + "/search/?q=a+%26+b&sort=new&type=posts", URL])
-        self.assertIn("EarsBurning", calls[0].args[0].get_header("User-agent"))
+        self.assertIn("earsburning", calls[0].args[0].get_header("User-agent"))
         self.assertEqual(calls[0].kwargs["timeout"], 10)
         self.assertEqual(self.sleep.call_count, 2)
 
