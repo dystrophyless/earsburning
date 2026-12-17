@@ -1,3 +1,9 @@
+# Start here
+
+Read [project context](docs/PROJECT.md) and [handoff](docs/HANDOFF.md).
+Refresh GitHub state before assuming work is available. Follow the
+[planning contract](docs/specs/README.md) for managed feature changes.
+
 # Mandatory GitHub workflow
 
 **1 Issue → 1 Branch → N Commits → 1 Pull Request**
@@ -24,6 +30,20 @@ specifications, skills, configuration, tests and infrastructure.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for examples and troubleshooting.
 
+## Tool selection
+
+Start with local files, scoped literal search and installed help. Read only the
+needed lines. Routine tasks require no MCP startup or external lookup.
+Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
+
+- Semble for unknown implementation locations. Start with up to three hits.
+  Reuse excerpts and switch to local search after a miss.
+- Serena for symbol references or cross-file refactoring in a configured
+  language. Reuse the active session and request bodies only when needed.
+- Context7 for an explicit docs request or an unresolved version/API question.
+  Send only public dependency names, versions and a minimal generic question.
+  Keep user prompts, code, logs, internal identifiers and secrets local.
+
 ## Managed agent work
 
 In bb, use [eb-workflow](.bb/skills/eb-workflow/SKILL.md) and the
@@ -32,7 +52,7 @@ Use the [checkout setup](docs/agents/BB.md) before the first session.
 Use project skill paths and load only the relevant workflow.
 
 Use [the engineering process](docs/agents/PROCESS.md) and its Issue template.
-The coordinator dispatches distinct Intake, PM, Architect, Dev and QA sessions.
+The coordinator dispatches distinct Intake, Feature Planner, Engineering & Consistency Reviewer, Dev and QA sessions.
 Dev edits only the assigned worktree. QA checks every original criterion and
 returns failures to Dev within the run budget. Never bypass a failed check,
 retry uncertain remote writes or promote to production autonomously.

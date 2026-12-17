@@ -1,4 +1,4 @@
-# EarsBurning skill inventory
+# earsburning skill inventory
 
 Count each framework once, regardless of entry points. A distinct MCP integration is eligible once. Keep setup checks separate from evidence that a tool improved a deliverable. There is no numerical target. Select only the tool needed for the current task.
 
@@ -7,7 +7,6 @@ Count each framework once, regardless of entry points. A distinct MCP integratio
 | Integration | Use when | Evidence and limits |
 |---|---|---|
 | [gstack v1.110.3.0](https://github.com/garrytan/gstack/tree/be20e6f4fc329c3b0be59cb9243e42aad029c3fc) | A product assumption, design or plan needs a focused review | [Demand study](../product/office-hours.md), [scope decisions](https://github.com/dystrophyless/earsburning/pull/32), [design and engineering](https://github.com/dystrophyless/earsburning/pull/33). Four reviews in one framework. |
-| [Superpowers 7.1.0](https://github.com/obra/superpowers/tree/v7.1.0/skills) | Developing a change, reproducing a failure, coordinating independent work or verifying a fix | [Bootstrap review](bootstrap-review.md) and [regression tests](../../orchestrator/test_graph.py). Six workflows in one framework. |
 | [Serena](MCP.md) | Navigate symbols in a known area | Project activation during #37. Local server discovery checked separately. |
 | [Semble](MCP.md) | Locate an implementation from a description | Located the backend for #37. Local server discovery checked separately. |
 | [Context7](MCP.md) | Current library behavior is material to the task | Local server discovery only. No documentation query claimed. |

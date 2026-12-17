@@ -15,7 +15,7 @@ IDENT = "Offline Tester <offline@example.invalid>"
 
 class EnvironmentTests(unittest.TestCase):
     @patch.dict(os.environ, GH_TOKEN="github", BB_THREAD_TOKEN="bb",
-                EB_TELEGRAM_TOKEN="telegram", OPENAI_API_KEY="provider",
+                EB_TELEGRAM_TOKEN="telegram", OPENAI_API_KEY="provider", OPENROUTER_API_KEY="voice",
                 CLAUDE_CODE_OAUTH_TOKEN="claude", EB_AGENT_IDENT=IDENT, EB_AGENT_LOGIN=LOGIN)
     def test_pass_only_required_credentials(self):
         with patch.object(delivery.subprocess, "run") as run:
@@ -26,8 +26,50 @@ class EnvironmentTests(unittest.TestCase):
                 env = run.call_args.kwargs["env"]
                 self.assertEqual("GH_TOKEN" in env, tool == "gh")
                 for name in ("BB_THREAD_TOKEN", "EB_TELEGRAM_TOKEN", "OPENAI_API_KEY",
-                             "CLAUDE_CODE_OAUTH_TOKEN", "EB_AGENT_LOGIN", "EB_AGENT_IDENT"):
+                             "OPENROUTER_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "EB_AGENT_LOGIN", "EB_AGENT_IDENT"):
                     self.assertFalse(name in env, name)
+
+
+@patch.dict(os.environ, EB_GIT_TRANSPORT="product-https", EB_REPOSITORY=delivery.REPO,
+            EB_AGENT_LOGIN="Ramung55", EB_AGENT_IDENT=f"Ramung55 <{delivery.PRODUCT_EMAIL}>",
+            GH_TOKEN="fixture", EB_TELEGRAM_TOKEN="private")
+class ProductTests(unittest.TestCase):
+    def test_wrong_publisher_fails_before_phone_issue(self):
+        from . import phone
+        for setting in ({"EB_AGENT_LOGIN": "other"}, {"EB_AGENT_IDENT": IDENT},
+                        {"GH_TOKEN": ""}, {"EB_REPOSITORY": "other/fork"},
+                        {"EB_GIT_TRANSPORT": "invalid"}):
+            with self.subTest(setting=setting), patch.dict(os.environ, setting), patch.object(phone, "_gh") as gh:
+                with self.assertRaises(RuntimeError):
+                    phone._create_issue("task", "approved", 1)
+                gh.assert_not_called()
+
+    def test_wrong_api_or_permission_stops_before_git_transfer(self):
+        for replies in (["other"], ["Ramung55", "false"]):
+            with patch.object(delivery, "check_origin"), patch.object(delivery, "command", side_effect=replies):
+                with self.assertRaises(RuntimeError):
+                    delivery.verify_product(Path.cwd())
+
+    def test_scoped_network_and_commit_identity(self):
+        with patch.object(delivery.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b""
+            with patch.object(delivery, "check_origin"):
+                for op in ("ls-remote", "fetch", "push"):
+                    delivery.command(Path.cwd(), "git", op, "origin", "main")
+                    args = run.call_args.args[0]
+                    env = run.call_args.kwargs["env"]
+                    self.assertIn(delivery.PRODUCT_URL, args)
+                    self.assertNotIn("origin", args)
+                    self.assertNotIn(env["GIT_PRODUCT_AUTH"], str(args))
+                    self.assertNotIn("GH_TOKEN", env)
+                    self.assertNotIn("EB_TELEGRAM_TOKEN", env)
+            delivery.command(Path.cwd(), "git", "commit", "-m", "fixture")
+            env = run.call_args.kwargs["env"]
+            self.assertNotIn("GIT_PRODUCT_AUTH", env)
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertEqual(env["GIT_AUTHOR_EMAIL"], delivery.PRODUCT_EMAIL)
+            self.assertEqual(env["GIT_COMMITTER_NAME"], "Ramung55")
 
 
 class RepositoryTests(unittest.TestCase):
@@ -160,7 +202,7 @@ class LocalGitTests(unittest.TestCase):
         self.pushes = []
         self.posts = []
         self.scan_ok = True
-        self.enterContext(patch.dict(os.environ, EB_DEV_URL=""))
+        self.enterContext(patch.dict(os.environ, EB_DEV_URL="", EB_CI_SECONDS="0"))
         self.enterContext(patch.object(self.item, "_identity"))
         self.enterContext(patch.object(self.item, "read_issue", return_value={"number": 401}))
         self.enterContext(patch.object(self.item, "_api", side_effect=self.api))
@@ -187,10 +229,23 @@ class LocalGitTests(unittest.TestCase):
     def api(self, path, *args, data=None):
         if path.startswith("pulls?"):
             return [[]]
+        if path.startswith("commits/"):
+            return {"check_runs": []}
         self.assertEqual(path, "pulls")
         self.posts.append(json.loads(data))
         return {"html_url": "https://example.invalid/pr/1", "base": {"ref": "main"},
+                "user": {"login": os.environ.get("EB_AGENT_LOGIN")},
                 "head": {"sha": self.git("-C", str(self.tree), "rev-parse", "HEAD")}}
+
+    def test_product_commit_uses_verified_identity_without_config_changes(self):
+        ident = f"Ramung55 <{delivery.PRODUCT_EMAIL}>"
+        with patch.dict(os.environ, EB_GIT_TRANSPORT="product-https", GH_TOKEN="fixture",
+                        EB_AGENT_LOGIN="Ramung55", EB_AGENT_IDENT=ident):
+            result = self.item.publish("Offline check", self.item.snapshot())
+        self.assertEqual(self.pushes, [("origin", f"{result['sha']}:refs/heads/{self.item.branch}")])
+        self.assertEqual(self.git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", result["sha"]),
+                         f"{ident}\n{ident}")
+        self.assertEqual(self.git("config", "user.email"), "offline@example.invalid")
 
     def test_task_copy_holds_candidate_and_returns_only_its_changes(self):
         (self.tree / "new.txt").write_bytes(b"candidate\n")
@@ -225,11 +280,19 @@ class LocalGitTests(unittest.TestCase):
     def test_isolation_resume_and_partial_pr(self):
         self.assertEqual(self.item.prepare(), self.tree)
         (self.tree / "new.txt").write_bytes(b"created\n")
+        artifacts = {"docs/specs/features/issue-401/spec.md": b"Approved scope\n"}
+        self.item.apply(artifacts)
+        self.item.verify_artifacts(artifacts)
         snapshot = self.item.snapshot()
         result = self.item.publish("Verified tests", snapshot)
         self.assertEqual(result["dev_url"], "")
+        self.assertEqual(result["ci"], [])
         self.assertEqual(len(self.posts), 1)
         self.assertEqual(self.posts[0]["body"].splitlines()[0], "Refs #401")
+        self.assertIn("## Spec diff", self.posts[0]["body"])
+        self.assertIn("docs/specs/features/issue-401/", self.posts[0]["body"])
+        self.assertEqual(self.git("show", self.item.branch + ":docs/specs/features/issue-401/spec.md"),
+                         "Approved scope")
         self.assertEqual(self.posts[0]["base"], "main")
         self.assertEqual(self.posts[0]["head"], "issue-401/agent-delivery")
         self.assertEqual(len(self.pushes), 1)

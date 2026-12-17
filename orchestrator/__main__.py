@@ -13,9 +13,10 @@ import uuid
 from . import bb, phone
 from .backend import ClaudeCli
 from .checks import verify
-from .delivery import Delivery
+from .delivery import Delivery, ci_outcome
 from .graph import ACTIVE, Budget, Journal, run
 from .proof import proof
+from .recovery import recover_overflow
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / ".runs"
@@ -23,7 +24,7 @@ RUNS = ROOT / ".runs"
 
 def report(state):
     return {key: state[key] for key in (
-        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "summary", "estimated"
+        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "ci", "summary", "estimated"
     ) if key in state}
 
 
@@ -31,7 +32,7 @@ def agent_for(tree):
     return bb.BbAgent(tree) if bb.mode() == "bb" else ClaudeCli(tree, roles=bb.live_routes())
 
 
-def live(issue, budget=None, *, preview_only=False):
+def live(issue, budget=None, *, preview_only=False, intake=None, progress=None):
     mode = bb.mode()
     delivery = Delivery(ROOT, issue)
     file = RUNS / f"issue-{issue}.sqlite3"
@@ -39,7 +40,7 @@ def live(issue, budget=None, *, preview_only=False):
         raise ValueError("No checkpoint")
     with closing(Journal(file)) as journal:
         if budget is not None:
-            journal.start(delivery.read_issue(), budget, mode)
+            journal.start(delivery.read_issue(), budget, mode, intake=intake)
         state = journal.load()
         if not state or state["mode"] != mode or state["issue"] != issue or state["pending"]:
             raise RuntimeError("Missing, mismatched or interrupted run")
@@ -47,14 +48,28 @@ def live(issue, budget=None, *, preview_only=False):
             raise RuntimeError("No preview to verify")
         if state["stage"] == "await_dev" or preview_only:
             started = time.time()
-            url = delivery.recheck(state["pr_url"], state["sha"])
-            if not url:
-                return {"stage": "await_dev"}
             if state["stage"] == "await_dev":
-                state.update(stage="await_human", dev_url=url)
-                journal.save(state, dict(id=uuid.uuid4().hex, started=started, ended=time.time(),
-                                         stage="await_dev", target="await_human",
-                                         reason="DEV deployment confirmed", tokens=0, cost_usd=0))
+                # Read-only: the checks of the exact published SHA, re-read on every resume.
+                # One read per resume or phone recheck; the bounded wait happens only at publish.
+                previous = state.get("ci")
+                state["ci"] = delivery.ci(state["sha"], seconds=0)
+                outcome, failed = ci_outcome(state["ci"])
+                event = dict(id=uuid.uuid4().hex, started=started, stage="await_dev", ci=state["ci"],
+                             tokens=0, cost_usd=0)
+                if failed:
+                    state.update(stage="escalate", summary="CI failed: " + ", ".join(failed))
+                    journal.save(state, dict(event, ended=time.time(), target="escalate",
+                                             reason=state["summary"]))
+                    return report(state)
+            url = delivery.recheck(state["pr_url"], state["sha"])
+            if state["stage"] == "await_dev":
+                if url and outcome == "pass":
+                    state.update(stage="await_human", dev_url=url)
+                elif state["ci"] == previous:
+                    return report(state)  # nothing changed; keep the trace free of repeated polls
+                journal.save(state, dict(event, ended=time.time(), target=state["stage"],
+                                         reason="DEV deployment confirmed" if state["stage"] == "await_human"
+                                         else "CI and DEV still pending"))
         if state["stage"] not in ACTIVE:
             return report(state)
         image = os.environ["EB_CHECK_IMAGE"]
@@ -70,9 +85,10 @@ def live(issue, budget=None, *, preview_only=False):
         def checks():
             return verify(tree, image, seconds)
 
-        if state["stage"] == "intake" and any(c["exit_code"] for c in checks()):
+        first_review = state["stage"] == "intake" or (state["stage"] == "pm" and state["revision"] == 0)
+        if first_review and any(c["exit_code"] for c in checks()):
             raise RuntimeError("Baseline verification failed")
-        result = run(journal, delivery, agent_for(tree), checks, mode)
+        result = run(journal, delivery, agent_for(tree), checks, mode, progress=progress)
         return report(result)
 
 
@@ -82,6 +98,8 @@ def main():
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
     commands.add_parser("bb-check", help="Verify the role catalog in this bb environment")
     commands.add_parser("proof", help="Offline exercise with scripted roles and real assertions")
+    recover = commands.add_parser("recover", help="Reopen a legacy PM overflow checkpoint for resume")
+    recover.add_argument("issue", type=int)
     for name in ("start", "resume", "trace", "retire", "phone", "alert"):
         cmd = commands.add_parser(name)
         if name in ("start", "resume", "trace", "retire"):
@@ -102,13 +120,15 @@ def main():
         return bb.check_catalog(bb.routes())
     if args.command == "proof":
         return proof()
-    if args.command in ("trace", "retire"):
+    if args.command in ("trace", "retire", "recover"):
         path = RUNS / f"issue-{args.issue}.sqlite3"
         if not path.exists():
             raise ValueError("Missing run")
         with closing(Journal(path)) as journal:
             if args.command == "retire":
                 journal.retire(args.node_id)
+            elif args.command == "recover":
+                recover_overflow(journal)
             return {"state": report(journal.load()), "events": journal.history(),
                     "pending": journal.load()["pending"]}
     if args.command == "resume":
@@ -117,8 +137,11 @@ def main():
     if args.command == "phone":
         if bb.mode() == "bb":
             bb.planning_rate()
+            bb.excluded_providers()
             bb.check_catalog(bb.routes())
-        return phone.poll(lambda n: live(n, budget), RUNS, recheck=lambda n: live(n, preview_only=True))
+        return phone.poll(lambda n, intake, progress: live(n, budget, intake=intake, progress=progress), RUNS,
+                          agent=agent_for(ROOT), budget=budget, mode=bb.mode(),
+                          recheck=lambda n: live(n, preview_only=True))
     if args.command == "alert":
         def diagnose(event):
             result = agent_for(ROOT)(

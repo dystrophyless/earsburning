@@ -1,6 +1,6 @@
 ---
 # gstack: design-md-format=spec
-name: EarsBurning
+name: earsburning
 description: A quiet, careful reader's tool in the affectUI Classic manner — gray trays, white cards, Inter, matte keys — with one burn-red signal that means "this conversation is still warm".
 colors:
   brand: "#FF360B"
@@ -189,13 +189,13 @@ components:
     textColor: "{colors.text}"
 ---
 
-# EarsBurning
+# earsburning
 
 ## Overview
 
 **Creative North Star:** A careful reader's desk — quiet gray trays, white cards, plain Inter, and one burn-red signal that only ever means "people are still talking". It fits users who want to answer a real person in their own words, not an automation dashboard.
 
-**Product context:** EarsBurning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); EarsBurning looks deliberately calmer than all of them. The landing and the future app share this one system.
+**Product context:** earsburning has three modules: Discover (find public conversations asking for a tool like yours), Monitor (mentions of your product) and Showcase (public praise, used only with the author's yes). Users: segment A (primary) and segment M. Peers sell volume and automation (Bazzly, RedShip, F5Bot, Syften, Octolens, Brand24, Senja, Testimonial.to); earsburning looks deliberately calmer than all of them. The landing and the future app share this one system.
 
 **Mode per surface:**
 - Landing: Persuade. An illustrated introduction and one interactive conversation. The landing stays light for all system preferences.
@@ -317,7 +317,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **Discover card:**
 - On the landing: shows the original post (marked "Paraphrase of a public post") and a reply composer labelled "Posting as u/…"; Generate reply and Post reply act only on press (D7).
-- In the app prototype: the feed post in "Discover feed (proposed, #56)" replaces it; nothing posts from EarsBurning until a posting connection is approved.
+- In the app prototype: the feed post in "Discover feed (proposed, #56)" replaces it; nothing posts from earsburning until a posting connection is approved.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
@@ -346,7 +346,7 @@ Icon-only buttons are square and carry a tooltip.
 - **Post details.** Use softly rounded tags with small line icons beside the text. Give votes and comments distinct icons. Show Recent post for ages under 24 hours and Popular from 50 combined reactions and responses. Pair upvotes or points with comments, and likes with replies on social networks. Explain each detail and platform logo on hover and focus. Strong matches above 80% and good matches from 70% through 80% use green, moderate matches from 50% through 69% use amber and a weak match below 50% uses red. Show the percentage and explain the band on hover and focus. Relevance percentages and all metrics are illustrative in the prototype.
 - **Reply** opens a threaded editor under that post, with "Your reply → u/author on Platform", and moves focus into the field; the next post moves down. On a phone it is a full-screen sheet with the post title and match label pinned on top and the actions pinned above the keyboard. Only one editor is open at a time. One × or Escape closes it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue reply, and the card says Draft saved.
 - **Draft** acts only on press and is the main action while the field is empty; once there is text it becomes Redraft and Copy & open becomes the main action. A draft never replaces typed text without "Replace my text" / "Keep my text", and a late draft only reaches the post that asked for it.
-- **No publishing promise.** EarsBurning does not post. The note by the actions says "You post it yourself on X", and the editor offers Copy & open, then Mark as replied. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
+- **No publishing promise.** earsburning does not post. The note by the actions says "You post it yourself on X", and the editor offers Copy & open, then Mark as replied. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
 - **Views.** All, 24 hours, 7 days and 30 days filter the selected folder by elapsed time. Use the same clock for ages and counts. Keep the four tabs, sort menu and Feed preferences button 36 px high with 44 px touch targets. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences stores the selected sources and a whole-number minimum score from 0% to 100% per product on the device. Preview both filters together for Inbox. Done stays unchanged. Skip and Mark as replied support Undo.
 - **Closed threads** show "Replies closed" instead of Reply.
 - **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
@@ -380,7 +380,7 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 **Clear space and minimum size:**
 - Keep clear space of at least the mark's width around the lockup.
 - The minimum lockup height on screen is 20 px; below that, use the mark only.
-- Running text writes "EarsBurning". The logo is always lowercase.
+- Running text, headings, titles and the logo always write the name in lowercase, "earsburning", even at the start of a sentence.
 
 **Mascot:** a flame detective with a magnifying glass (`earsburning-mascot.svg`, in brand red).
 - **Use it only in:** empty states, 404 and error pages, onboarding, social posts, the landing hero, the follow-up example and the research section.
@@ -443,7 +443,7 @@ Don't:
 | 2026-12-17 | App posts and the composer use `reading` 16/24 | Careful reading and no zoom on mobile focus (DS1, UX31) |
 | 2026-12-17 | Loading keeps a static label; no breathing | It contradicted the no-pulse rule (DS5, UX32) |
 | 2026-12-17 | Proposed, not yet approved: Discover is one feed; Comment opens the editor under the post; no sidebar, detail panel, active-row stripe or badge rows | The owner rejected the three-column list and detail prototype; see `design-system/research/discover-feed.md` |
-| 2026-12-17 | Proposed: no publishing from EarsBurning; Copy and open thread, then Mark as replied | No source or posting connection is cleared; the UI must not promise one |
+| 2026-12-17 | Proposed: no publishing from earsburning; Copy and open thread, then Mark as replied | No source or posting connection is cleared; the UI must not promise one |
 | 2026-12-17 | Amber is reserved for Going quiet | Keeps colour meaning stable for system notices |
 | 2026-12-17 | Discover posts carry a match label (Fits, Partial, No fit) and a signal row; feed post titles are semibold | Owner approved the Bazzly-like structure in our style after the visual premortem; the reader must see which post to answer without reading every card |
 | 2026-12-17 | Discover v5 replaces verdicts and requirement ticks with Match and contextual badges | Owner requested segmented filters, project settings and post-level discovery metrics for the prototype |

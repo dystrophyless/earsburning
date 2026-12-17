@@ -10,6 +10,7 @@ import time
 import unittest
 
 from . import tasks
+from .backend import ROLE_PROMPTS, build_prompt
 from .graph import Budget, Journal, run
 
 CRITERIA = ["Users can save a draft.", "Drafts survive a restart."]
@@ -17,7 +18,7 @@ CRITERIA = ["Users can save a draft.", "Drafts survive a restart."]
 
 def card(tid, files, depends=(), criteria=(1,)):
     return dict(id=tid, goal=f"Deliver {tid}", files=list(files), depends=list(depends),
-                criteria=list(criteria), tests=[])
+                criteria=list(criteria), tests=[f"Verify {tid}"])
 
 
 def block(*cards):
@@ -32,6 +33,9 @@ class PlanTests(unittest.TestCase):
     def test_rejections(self):
         cases = {
             "no block": "Plan without tasks",
+            "no technical plan": block(card("a", ["a.py"], criteria=(1, 2)))[5:],
+            "no tests": block(dict(card("a", ["a.py"], criteria=(1, 2)), tests=[])),
+            "no criteria": block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], criteria=())),
             "two blocks": block(card("a", ["a.py"], criteria=(1, 2))) * 2,
             "shared file": block(card("a", ["x.py"]), card("b", ["X.py"], criteria=(2,))),
             "cycle": block(card("a", ["a.py"], ["b"]), card("b", ["b.py"], ["a"], [2])),
@@ -46,6 +50,18 @@ class PlanTests(unittest.TestCase):
         for name, summary in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 tasks.parse(summary, CRITERIA)
+
+    def test_rejections_name_the_field_and_length(self):
+        cases = {
+            "a: test 2 has 501 characters, max 500": dict(tests=["ok", "y" * 501]),
+            "a: test 1 must be a non-empty string": dict(tests=[" "]),
+            "a: tests must be a non-empty list": dict(tests=[]),
+            "a: goal has 2001 characters, max 2000": dict(goal="g" * 2001),
+            "a: goal must be a non-empty string": dict(goal=""),
+        }
+        for message, change in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, "^" + message):
+                tasks.parse(block(dict(card("a", ["a.py"], criteria=(1, 2)), **change)), CRITERIA)
 
     def test_task_too_large_for_one_context(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -265,12 +281,11 @@ class Workspace:
         return dict(pr_url="", dev_url="", sha="")
 
     def __call__(self, stage, context, usd, tokens, timeout, tree=None):
-        summary = "ok"
+        summary = "OK"
         if stage == "pm":
             summary = ("## Goal\nDrafts\n## Acceptance criteria\n" + "\n".join(f"- [ ] {c}" for c in CRITERIA)
                        + "\n## Out of scope\nNone\n## Constraints\nNone")
-        if stage == "eng_review":
-            summary = block(*self.plan)
+            summary += "\n## Implementation plan\nUI: none\n" + block(*self.plan)
         if stage == "dev":
             self.contexts.append(context)
             with self.lock:
@@ -284,6 +299,7 @@ class Workspace:
             with self.lock:
                 self.running -= 1
         if stage == "qa":
+            self.qa_context = context
             summary = self.qa.pop(0) if self.qa else json.dumps(
                 [dict(criterion=c, verdict="PASS", evidence="tested") for c in CRITERIA])
             if summary.startswith("FAIL:"):
@@ -311,6 +327,28 @@ class GraphWaveTests(unittest.TestCase):
                          [["a", "b"], ["c"]])
         for context in workspace.contexts:
             self.assertEqual(set(context["outputs"]), {"pm"})
+            self.assertEqual(context["issue"], {"number": 7, "title": "Drafts"})
+            prompt = build_prompt("dev", context)
+            n, = context["task"]["criteria"]
+            self.assertIn(f"{n}. {CRITERIA[n-1]}", prompt)
+            self.assertNotIn(CRITERIA[2-n], prompt)
+            for heading in ("Goal", "Constraints", "Out of scope"):
+                self.assertIn("## " + heading, prompt)
+        self.assertEqual(state["technical_plan"], "Plan")
+        self.assertEqual(state["tasks"], plan)
+        for criterion in CRITERIA:
+            self.assertIn(criterion, workspace.qa_context["outputs"]["pm"])
+
+    def test_missing_shared_section_blocks_dev(self):
+        with self.assertRaises(ValueError):
+            tasks.shared_sections("## Goal\nDrafts\n## Acceptance criteria\n- [ ] Save")
+
+    def test_unmapped_fix_gets_whole_spec(self):
+        workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], qa=["FAIL:broken"])
+        _, state = self.start(workspace)
+        fix = workspace.contexts[-1]
+        self.assertEqual(fix["task"]["id"], "fix-1")
+        self.assertEqual(fix["outputs"]["pm"], state["outputs"]["pm"])
 
     def test_task_writing_another_file_escalates(self):
         workspace = Workspace(self.root, [card("a", ["a.py"], criteria=(1, 2))], stray="stray.py")
@@ -339,15 +377,40 @@ class GraphWaveTests(unittest.TestCase):
         self.assertEqual([e.get("tasks") for e in journal.history() if e["stage"] == "dev"],
                          [["a", "b"], ["b"]])
         retry = workspace.contexts[-1]
+        self.assertNotIn(CRITERIA[0], build_prompt("dev", retry))
         self.assertEqual(json.loads(retry["outputs"]["qa"]), [dict(criterion=2, evidence="lost on restart")])
 
-    def test_invalid_plan_returns_to_architect(self):
+    def test_invalid_plan_returns_to_planner(self):
         workspace = Workspace(self.root, [card("a", ["a.py"])])  # criterion 2 uncovered
         journal, state = self.start(workspace)
         self.assertEqual(state["stage"], "escalate")
+        # One free format repair, then two counted retries.
         self.assertEqual([e["target"] for e in journal.history()],
-                         ["pm", "eng_review", "eng_review", "eng_review", "escalate"])
+                         ["pm", "pm", "pm", "pm", "escalate"])
         self.assertEqual(state["summary"], "Invalid task plan")
+
+    def test_rejected_plan_is_repaired_without_a_retry(self):
+        long = dict(card("a", ["a.py"], criteria=(1, 2)), tests=["x" * 547])
+        seen = []
+
+        class Repairing(Workspace):
+            def __call__(self, stage, context, *args, **kwargs):
+                if stage == "pm":
+                    seen.append(dict(context["outputs"]))
+                    if len(seen) == 4:
+                        self.plan = [card("a", ["a.py"], criteria=(1, 2))]
+                return super().__call__(stage, context, *args, **kwargs)
+        workspace = Repairing(self.root, [long])
+        _, state = self.start(workspace)
+        self.assertEqual(state["stage"], "await_dev")
+        self.assertEqual(state["retries"], 0)
+        feedback = seen[3]["implementation_plan"]
+        self.assertIn("a: test 1 has 547 characters, max 500", feedback)
+        self.assertIn("Fix only this error", feedback)
+        self.assertIn('"x' + "x" * 546 + '"', feedback)
+        prompt = " ".join(ROLE_PROMPTS["pm"].split())
+        self.assertIn("at most 500 characters", prompt)
+        self.assertIn("at most 2000 characters", prompt)
 
 
 class BbWaveTests(unittest.TestCase):
@@ -383,6 +446,11 @@ class BbWaveTests(unittest.TestCase):
                 else:
                     self.assertEqual(state["stage"], "qa")
                     self.assertEqual(len(dev["execution"]), 2)
+                    for context in workspace.contexts:
+                        self.assertNotIn("body", context["issue"])
+                        prompt = build_prompt("dev", context)
+                        for n, criterion in enumerate(CRITERIA, 1):
+                            self.assertEqual(criterion in prompt, n in context["task"]["criteria"])
 
     def test_wave_charges_every_result_before_failing(self):
         import os

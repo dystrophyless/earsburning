@@ -45,7 +45,7 @@ terraform -chdir=infra/pilot apply deploy.tfplan
 
 Only a private operator may run `python pilot/ops.py issue`. It prints one link once. Keep that output out of recordings, logs and public issues. The URL contains a bearer code, so a recipient can share it. No identity verification is implied. Run `python pilot/ops.py report` with Query access for aggregate counts. The public service validates exact event fields and monthly pricing, checks invitation expiry and ignores unknown invitations. Duplicate deliveries do not overwrite an earlier event. Event payloads use hashed participants. Invitations and events expire 30 days after issuance. DynamoDB TTL deletion is asynchronous. Export aggregates privately before expiry. Point-in-time recovery is enabled.
 
-Check HTTP and www redirects, a verified HTTPS response, gzip, CSP, HSTS, noindex, /healthz and a 404 for /report. Run `python pilot/verify_live.py` with narrow operator access to create a disposable one-hour QA invitation and check replay, price and origin handling. After a rolling replacement, run `python pilot/verify_live.py --verify HASH` with the printed QA hash. Test rows are isolated from the cohort. Inspect the metrics stream in /earsburning/pilot and the EarsBurning/Pilot namespace for pilot_latency.
+Check HTTP and www redirects, a verified HTTPS response, gzip, CSP, HSTS, noindex, /healthz and a 404 for /report. Run `python pilot/verify_live.py` with narrow operator access to create a disposable one-hour QA invitation and check replay, price and origin handling. After a rolling replacement, run `python pilot/verify_live.py --verify HASH` with the printed QA hash. Test rows are isolated from the cohort. Inspect the metrics stream in /earsburning/pilot and the earsburning/Pilot namespace for pilot_latency.
 
 ## Rollback and cost
 
@@ -63,4 +63,10 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 
 ## Remaining project requirements
 
-The .app pilot does not meet the final Kazakhstan domain requirement. A dedicated .kz domain, separated environments and ingress routes, observability portal, HA capacity, route-specific distributed rate limits, full traces and correlated logs, alerts, load and chaos tests, restore drill, SSL Labs evidence and an observed certificate renewal remain outside this pilot. There is no automated PR plan runner or GitHub OIDC deployment role yet. Terraform ran using an interactive temporary administrator session with root privileges. Replace that provisioning path with a scoped role before routine deployments. Registrar delegation was changed in Name.com. AWS DNS records are in Terraform. Never give a CI job the interactive account credentials.
+See the [public TLS proof](tls-proof.md), [incident runbooks](RUNBOOKS.md) and [monthly cost estimate](finops.md) for the running pilot.
+
+The course owner confirmed on 17 December 2026 that [earsburning.app](https://earsburning.app) meets the domain requirement. A .kz purchase is unnecessary. See [project context](../PROJECT.md).
+
+The [temporary DEV preview](../../infra/dev/README.md) for #62 served the pilot at dev.earsburning.app in a separate VPC with disposable SQLite storage. After the local operator stopped, the stack was removed manually. CloudFormation reported DELETE_COMPLETE, the DEV DNS record was absent and the production health check returned HTTP 200. This test did not establish permanent staging.
+
+Persistent separated environments and ingress routes, observability portal, HA capacity, route-specific distributed rate limits, full traces and correlated logs, alerts, load and chaos tests, restore drill and an observed certificate renewal remain outside this pilot. There is no automated PR plan runner or GitHub OIDC deployment role yet. Terraform ran using an interactive temporary administrator session with root privileges. Replace that provisioning path with a scoped role before routine deployments. Registrar delegation was changed in Name.com. AWS DNS records are in Terraform. Never give a CI job the interactive account credentials.

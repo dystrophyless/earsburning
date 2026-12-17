@@ -1,0 +1,42 @@
+[
+  {
+    "id": "budget-command",
+    "goal": "In orchestrator/phone.py add budget_report(state_dir)->str and a /budget branch in _handle (new keyword-only state_dir=None, passed from poll). It runs after _request validates the sender and before _intake. It sends exactly one reply via _send, sets the receipt status to 'budget' and calls no agent, run_issue, _gh or _project. budget_report selects the receipts row with the highest id and non-null issue, then opens <state_dir>/issue-<N>.sqlite3 read-only (exists check, then sqlite URI mode=ro). It reads run id=1 and trace by rowid. The first line is https://github.com/{repository()}/issues/{N}. Stage lines '<Label>: <t> tokens, $<c:.6f>' follow the order intake=Intake, pm=PM, consistency_review=Review, dev=Dev, qa=QA, deploy_dev=Deploy. Stages without events are omitted, attempts are summed and other stages are ignored. An event whose tokens is not an int >= 0, whose cost_usd is not finite >= 0 or whose usage_unknown is true makes its stage line end with ', usage partly unknown'. Then 'Total: <state tokens> tokens', with ' (incomplete)' if any event is unknown, and 'Budget estimate: $x' if state.estimated else 'Cost: $x' (6 decimals). Fixed replies: 'No task budget recorded yet.' when there is no receipt with an Issue or state_dir is None; 'Budget data unavailable.' for a missing or unreadable journal or invalid state (catch sqlite3.Error, ValueError, KeyError, TypeError, OSError). Never include reasons, summaries, titles, request text, thread IDs or PR/DEV URLs. Any text other than exactly '/budget' follows the existing Intake path.",
+    "files": [
+      "orchestrator/phone.py",
+      "orchestrator/test_phone_budget.py"
+    ],
+    "depends": [],
+    "criteria": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ],
+    "tests": [
+      "Drive phone.poll with patched _telegram over a temp state_dir with receipts for Issues 80 (id 5) and 90 (id 9) and graph.Journal-built journals; Issue 90 has two dev events, one usage_unknown. Assert one reply with the Issue 90 URL, summed ordered stage lines, Total with (incomplete), Budget estimate and 6-decimal dollars, no reason or summary text; agent, runner, _gh and _project uncalled; journal and conversation bytes unchanged; receipt status budget.",
+      "With an empty state_dir, and then with a receipt whose journal is missing or corrupt, assert the replies 'No task budget recorded yet.' and 'Budget data unavailable.' and that polling continues to the next update.",
+      "Assert /budget from a group chat or a forwarded message sends nothing, and that '/budget please' reaches the Intake agent."
+    ]
+  },
+  {
+    "id": "budget-docs",
+    "goal": "Document /budget in docs/agents/PHONE.md. Add a short subsection saying the owner sends exactly /budget. The listener then reads the latest phone-created Issue's private run trace read-only and replies with the Issue URL and per-stage tokens and dollars for Intake, PM, Review (consistency review), Dev, QA and Deploy. It adds a total labeled 'Budget estimate' or 'Cost' and marks unknown usage with 'usage partly unknown' and '(incomplete)'. It makes no Issue, agent or GitHub call and sends no free text. Fixed replies cover a missing task or unreadable data. Amend the sentence 'Every owner text or voice message ... goes to Intake' to name /budget as the only exception.",
+    "files": [
+      "docs/agents/PHONE.md"
+    ],
+    "depends": [],
+    "criteria": [
+      11
+    ],
+    "tests": [
+      "Manual check that docs/agents/PHONE.md names /budget, its six stage labels, the unknown-usage marking and the Intake exception"
+    ]
+  }
+]

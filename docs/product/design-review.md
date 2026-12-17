@@ -1,4 +1,4 @@
-# Design review · Whole EarsBurning product (Part 1.2)
+# Design review · Whole earsburning product (Part 1.2)
 
 **Part 1.2 · `/plan-design-review` · Independent review · 16 December 2026**
 
@@ -33,7 +33,7 @@
 
 ## Executive judgment
 
-EarsBurning has a compelling interaction at its center. A founder opens a conversation, understands what the buyer needs, checks what their product can actually do, and decides whether to reply.
+earsburning has a compelling interaction at its center. A founder opens a conversation, understands what the buyer needs, checks what their product can actually do, and decides whether to reply.
 
 **The product should make a good decision faster, including the decision to do nothing.**
 
@@ -164,7 +164,7 @@ The CEO plan defines the contents of a card more successfully than the structure
 ## Recommended application structure
 
 ```text
-EarsBurning
+earsburning
 │
 ├── Product setup                         First visit
 │   ├── Product and audience
@@ -664,7 +664,7 @@ A withdrawal must identify outstanding controlled placements. The interface shou
 
 Here a higher score means stronger design specificity and lower generic-interface risk.
 
-**10/10 standard:** Every screen is recognizable as EarsBurning through its interaction model, evidence, language and visual hierarchy. Generic dashboards, inflated claims and decorative AI patterns are unnecessary.
+**10/10 standard:** Every screen is recognizable as earsburning through its interaction model, evidence, language and visual hierarchy. Generic dashboards, inflated claims and decorative AI patterns are unnecessary.
 
 ## Surface classification
 
@@ -1021,7 +1021,7 @@ Treat each source as a set of independent permissions.
 | Display original content | Can it show the original text or only an authorized link? |
 | Store content | Can it retain the source material and for how long? |
 | Generate from content | May it process this material for drafting? |
-| Publish a reply | May the selected account send through EarsBurning? |
+| Publish a reply | May the selected account send through earsburning? |
 | Check submission outcome | Can it verify whether an uncertain submission succeeded? |
 
 A connected account alone does not establish all six capabilities.
@@ -1058,7 +1058,7 @@ Last successful check      Today at 10:42
 
 [ ] Allow posting on Reddit
 
-Turning this off prevents new replies from EarsBurning.
+Turning this off prevents new replies from earsburning.
 It does not remove replies already published.
 
 [Manage connection]                         [Disconnect]
@@ -1367,4 +1367,4 @@ Suggested identifiers use the `UX` prefix to avoid colliding with the existing C
 7. **Showcase publication.** Approve acceptable evidence of consent, supported destinations, attribution terms and withdrawal obligations.
 8. **Validation decisions.** Resolve the existing pilot authorization, Monitor and Showcase demand thresholds, D11 revision time box and outstanding course comparator ruling.
 
-**Final recommendation:** Approve the application design direction around the founder's review decision first. The strongest version of EarsBurning is a tool that helps someone recognize when their product genuinely helps, answer in their own words, and confidently leave the rest alone.
+**Final recommendation:** Approve the application design direction around the founder's review decision first. The strongest version of earsburning is a tool that helps someone recognize when their product genuinely helps, answer in their own words, and confidently leave the rest alone.

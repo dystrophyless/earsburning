@@ -13,10 +13,12 @@ python scripts/project_mcp.py smoke
 
 The install locks Python and npm dependencies to this checkout. A change to either manifest or lockfile requires reinstalling. The launcher refuses missing or stale installations. The packages, isolated home directories, caches and install marker live under ignored `.project-mcp/`. Serena also creates ignored `.serena/` metadata. No global MCP registration, shared token file or personal skill directory is required.
 
-- **Claude Code** uses the checked-in [.mcp.json](../../.mcp.json). Omit `--codex-config` for Claude-only use. Review the project trust prompt before enabling the servers.
-- **Codex** uses the project file `.codex/config.toml` in a trusted workspace. The optional flag above copies [this template](../../scripts/mcp/codex-config.toml) and refuses to replace different settings. For a pre-existing config, merge only the desired entries manually. Creating the directory mid-session can affect the Windows sandbox. Restart the client after setup.
+- **Claude Code** starts without project servers. Copy only the desired entry from [the template](../../scripts/mcp/claude-config.json) into an ignored root `.mcp.json` under `mcpServers`. Preserve unrelated entries. Remove the entry to turn it off.
+- **Codex** installs [disabled entries](../../scripts/mcp/codex-config.toml) with `--codex-config`. Set `enabled = true` for one server in `.codex/config.toml` and restart the client. Set it back to false after use. Existing configs are never overwritten. For older installs manually set each of these three entries to false before enabling one.
 - **bb** can run a provider that reads the checkout's configuration. The HTTP gateway and local stdio servers are distinct. This setup leaves the shared gateway untouched. A restricted worker that disables MCP stays restricted.
 - **Other clients** can launch an individual stdio server with `python scripts/project_mcp.py serve NAME` from the root. Names are `serena`, `semble` and `context7`. Start only the tools needed for the task. To limit startup overhead, select the relevant server in the client.
+
+Follow the [selection rules](../../AGENTS.md#tool-selection). Check that Serena lists the target language before symbol lookup. If empty, use local search or configure the matching language in ignored `.serena/project.yml` and restart Serena. Full bootstrap runs all three checks once during installation.
 
 ## Verify
 
