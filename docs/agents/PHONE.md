@@ -10,7 +10,7 @@ Use one dedicated Telegram bot, one polling process and one private, durable sta
 
 Set the required `EB_AGENT_LOGIN` in the trusted runner environment to the authorized AI workflow account. Scope its `GH_TOKEN` to this process. Before publishing an Issue, the adapter checks the authenticated GitHub login against this setting. It verifies the returned author again before starting the graph. Keep secrets out of agent and test subprocesses. Set `EB_DEV_URL` to the trusted HTTPS preview origin.
 
-Start the [phone listener](PROCESS.md) only with authorization to spend the configured budget and publish approved requests. Use a clean runner checkout for bb. The listener ignores forwards, bots, other accounts and groups. **Every owner text or voice message in this private chat goes to Intake after validation.** Write or dictate a public AI workflow request in plain language, for example “Покажи результаты QA в отчёте.” No command or separator is required. Keep each message within 1,500 plain characters. Never include confidential details. Pattern checks cannot identify every secret.
+Start the [phone listener](PROCESS.md) only with authorization to spend the configured budget and publish approved requests. Use a clean runner checkout for bb. The listener ignores forwards, bots, other accounts and groups. **Every owner text or voice message in this private chat goes to Intake after validation, except the exact text `/budget` ([see below](#budget-command)).** Write or dictate a public AI workflow request in plain language, for example “Покажи результаты QA в отчёте.” No command or separator is required. Keep each message within 1,500 plain characters. Never include confidential details. Pattern checks cannot identify every secret.
 
 The listener uses the graph's configured Intake role before creating an Issue. It checks the reply for sensitive content before sending or publishing it.
 
@@ -25,6 +25,12 @@ The synchronous callback accepts the Issue number and the approved Intake state 
 After Intake approves a request, the owner also receives short private status messages: request accepted, Intake passed with the Issue link, planning started, development started and QA started. The final report with the PR link is the finished message. If a stage stops, the owner gets one message naming the stage (Intake, planning, plan review, development, QA or DEV deployment) and a fixed outcome: needs human review, needs clarification, request declined or budget exhausted. An interrupted run names the last started stage.
 
 Messages come from fixed templates keyed by stage. They never include tokens, raw logs, agent output or other free-form text. Each message is claimed in the private `progress` table by update ID and stage attempt before it is sent, so a restart or a resumed run never repeats it. A failed notification is ignored, and a progress message waits at most 10 seconds for Telegram. It does not stop or repeat the run. `run_issue(number, intake, progress)` receives the callback and passes it to `graph.run(progress=...)`, which calls it before and after each node.
+
+### Budget command
+
+The owner sends exactly `/budget` in the private chat. It is the only message that does not go to Intake. The listener opens the private run trace of the latest phone-created Issue read-only and sends one reply. It makes no Issue, agent or GitHub call and creates or changes nothing.
+
+The reply contains the repository Issue URL and the tokens and dollars for each stage: Intake, PM, Review (the consistency review), Dev, QA and Deploy. It ends with a total labeled `Budget estimate` or `Cost`. A stage with unknown usage is marked `usage partly unknown`, and the total is marked `(incomplete)`. The reply has only fixed labels, numbers and the Issue URL, never free text from the trace. Fixed replies cover a missing task or an unreadable trace. The stage figures add up to the total recorded in the run state.
 
 ### Project context
 
