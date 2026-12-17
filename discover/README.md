@@ -195,6 +195,42 @@ user has no products: configure one with `--account <their account name>`,
 which `Auth(db).account(email)` returns. The background refresh covers only
 the process `--account`.
 
+## Email verification
+
+`--verify-email` (requires `--auth`) makes new accounts prove they own their
+address. The server sends a one-time code through the
+[Resend](https://resend.com) API from a sender on the project domain. It reads
+two environment variables and refuses to start if either is missing:
+
+| Variable | Meaning |
+| --- | --- |
+| `RESEND_API_KEY` | Resend API key with permission to send email |
+| `EB_MAIL_FROM` | Sender, for example `EarsBurning <noreply@earsburning.app>` |
+
+    RESEND_API_KEY=... EB_MAIL_FROM="EarsBurning <noreply@earsburning.app>" \
+      python -m discover --auth --verify-email --secure-cookies
+
+Keep the key in the environment or a secret store, never in the repository.
+It is sent only in the `Authorization` header to Resend and never appears in
+logs or responses.
+
+Sign-up then returns 201 `{"email", "verified": false}` and emails a 6-digit
+code. Until the code is entered, every `/api/discover` route returns
+403 `{"error": "verify"}` and `GET /api/auth/me` returns
+`{"email", "verified": false}`. Signing in again does not skip the step.
+
+| Route | Request | Success | Errors |
+| --- | --- | --- | --- |
+| `POST /api/auth/verify` | JSON `{code}` | 200 `{"email", "verified": true}` | 400 wrong or expired code, 401 no session, 429 after 5 wrong codes |
+| `POST /api/auth/resend` | none | 204, new code sent | 401 no session, 429 within 60 s of the last code, 502 Resend unavailable |
+
+Codes are 6 digits from `secrets.randbelow`, stored only as SHA-256 hashes,
+expire after 10 minutes and allow 5 attempts; a new code resets both. Resend
+requests use a 10-second timeout and up to 3 retries with exponential backoff
+and jitter on 429, 5xx and network errors. The page shows a code step with
+Verify and Send a new code, then continues to product setup. Tests in
+`discover/test_email_code.py` use a fake mailer and never contact Resend.
+
 ## Verification
 
 Run offline tests from the repository root:

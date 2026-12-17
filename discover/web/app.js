@@ -18,6 +18,76 @@
     $("auth").hidden = view !== "auth";
     $("feed").hidden = view !== "feed";
     $("setup").hidden = view !== "setup";
+    $("verify").hidden = view !== "verify";
+  }
+
+  function showVerify(email) {
+    $("verify-note").textContent =
+      "We sent a 6-digit code to " + (email || "your email address") + ". It expires in 10 minutes.";
+    $("verify-code").value = "";
+    $("verify-error").textContent = "";
+    setStatus("");
+    show("verify");
+    $("verify-code").focus();
+  }
+
+  async function submitVerify(event) {
+    event.preventDefault();
+    const code = $("verify-code").value.trim();
+    const error = $("verify-error");
+    if (!/^[0-9]{6}$/.test(code)) {
+      error.textContent = "Enter the 6-digit code from the email.";
+      return;
+    }
+    $("verify-submit").disabled = true;
+    error.textContent = "";
+    let res;
+    let body = null;
+    try {
+      res = await fetch("/api/auth/verify", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      body = await res.json().catch(() => null);
+    } catch {
+      res = null;
+    } finally {
+      $("verify-submit").disabled = false;
+    }
+    if (res && res.ok) return start();
+    if (res && res.status === 401) return showAuth("Your session ended. Sign in again.");
+    if (res && res.status === 429) {
+      error.textContent = "Too many wrong codes. Send a new code and try again.";
+    } else if (res && res.status === 400 && body && body.error === "Code expired, ask for a new code") {
+      error.textContent = "This code has expired. Send a new code.";
+    } else if (res && res.status === 400) {
+      error.textContent = "That code is not right. Check the email and try again.";
+    } else {
+      error.textContent = "Verification is unavailable. Try again later.";
+    }
+  }
+
+  async function resendCode() {
+    const error = $("verify-error");
+    $("verify-resend").disabled = true;
+    let res;
+    try {
+      res = await fetch("/api/auth/resend", { method: "POST", credentials: "same-origin" });
+    } catch {
+      res = null;
+    } finally {
+      $("verify-resend").disabled = false;
+    }
+    if (res && res.status === 204) {
+      error.textContent = "";
+      return setStatus("A new code is on its way.", "");
+    }
+    if (res && res.status === 401) return showAuth("Your session ended. Sign in again.");
+    error.textContent = res && res.status === 429
+      ? "Please wait a minute before asking for another code."
+      : "Could not send a new code. Try again later.";
   }
 
   function showAuth(message) {
@@ -317,15 +387,19 @@
     }
     if (res.status === 401) return showAuth("");
     if (res.ok) {
+      let me = null;
       try {
-        const me = await res.json();
-        $("who").textContent = typeof me.email === "string" ? me.email : "";
+        me = await res.json();
       } catch {
-        $("who").textContent = "";
+        me = null;
       }
+      const email = me && typeof me.email === "string" ? me.email : "";
+      $("who").textContent = email;
       $("signout").hidden = false;
+      if (me && me.verified === false) return showVerify(email);
       const { status, body } = await fetchProduct();
       if (status === 401) return showAuth("Your session ended. Sign in again.");
+      if (status === 403) return showVerify($("who").textContent);
       if (status === 404) return showSetup(null, "Set up your product to start searching.");
       if (status === 200 && body) {
         product = body;
@@ -344,6 +418,8 @@
     $("auth-toggle").addEventListener("click", () => setMode(mode === "login" ? "signup" : "login"));
     $("signout").addEventListener("click", signOut);
     $("setup-form").addEventListener("submit", submitSetup);
+    $("verify-form").addEventListener("submit", submitVerify);
+    $("verify-resend").addEventListener("click", resendCode);
     $("setup-cancel").addEventListener("click", loadFeed);
     $("edit-search").addEventListener("click", editSearch);
     start();
