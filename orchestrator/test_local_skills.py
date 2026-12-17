@@ -28,6 +28,8 @@ class LocalSkillsTests(unittest.TestCase):
             shutil.copyfile(source / name, dst)
         for name in ("eb-groom-issue", "eb-qa-evidence"):
             shutil.copytree(source / name, self.skills / name)
+        shutil.copytree(root / ".claude" / "skills", self.checkout / ".claude" / "skills",
+                        ignore=shutil.ignore_patterns("gstack"))
 
     def invoke(self, *args):
         env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
@@ -36,6 +38,23 @@ class LocalSkillsTests(unittest.TestCase):
             [sys.executable, "-I", "-B", self.checkout / "scripts/setup-skills.py", *args],
             cwd=self.home, env=env, capture_output=True, text=True, timeout=30,
         )
+
+    def test_claude_entries_point_at_tracked_skills(self):
+        entries = self.checkout / ".claude" / "skills"
+        names = sorted(path.parent.name for path in entries.glob("*/SKILL.md"))
+        self.assertEqual(len(names), 8)
+        for name in names:
+            text = (entries / name / "SKILL.md").read_text(encoding="utf8")
+            self.assertIn(f"name: {name}\n", text)
+            self.assertIn(f".agents/skills/{name}/SKILL.md", text)
+            self.assertTrue((self.skills / name / "SKILL.md").is_file())
+
+    def test_stale_claude_entry_rejected(self):
+        path = self.checkout / ".claude" / "skills" / "eb-qa-evidence" / "SKILL.md"
+        path.write_text("---\nname: eb-qa-evidence\ndescription: old\n---\n", encoding="utf8")
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Stale Claude Code entry", result.stderr)
 
     def test_empty_home_runs_offline(self):
         result = self.invoke()
