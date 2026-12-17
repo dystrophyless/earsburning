@@ -7,22 +7,11 @@ python scripts/setup-skills.py
 python -B -m unittest orchestrator.test_local_skills
 ```
 
-The default command verifies the tracked files with Python 3.11+ and no network, plugins or model calls. The tests repeat this from a temporary copy with an empty home and executable search path. They also exercise missing and damaged references. The two project helpers run directly from [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) and [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md).
+The default command verifies the tracked files with Python 3.11+ and no network, plugins or model calls. The tests repeat this from a temporary copy with an empty home and executable search path. They also exercise missing checkers and stale entries. The two project helpers run directly from [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) and [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md).
 
 ## Select one workflow when relevant
 
 Codex reads project skills from `.agents/skills/`. Claude Code finds them through the tracked entries in `.claude/skills/`, which point back to `.agents/skills/`. Any other client can read the linked file directly from this checkout and resolve references relative to it. Follow the repository's role permissions and Issue policy. Never give an agent broader access just to run an example from upstream.
-
-| Situation | Local Superpowers entry |
-|---|---|
-| Independent work with disjoint file ownership | [Parallel dispatch](../../.agents/skills/dispatching-parallel-agents/SKILL.md) |
-| Behavior change or regression | [Test-driven development](../../.agents/skills/test-driven-development/SKILL.md) |
-| Unexpected failure | [Systematic debugging](../../.agents/skills/systematic-debugging/SKILL.md) |
-| Independent review request | [Requesting code review](../../.agents/skills/requesting-code-review/SKILL.md) |
-| Reproducing and resolving review findings | [Receiving code review](../../.agents/skills/receiving-code-review/SKILL.md) |
-| Final verification | [Verification before completion](../../.agents/skills/verification-before-completion/SKILL.md) |
-
-These six entries belong to one [Superpowers release](https://github.com/obra/superpowers/tree/v7.1.0/skills). The [lock](../../scripts/skills-lock.json) records the upstream tree and SHA-256 of the unmodified Markdown, supporting examples and [MIT license](../../.agents/skills/superpowers-LICENSE). Verification normalizes CRLF to LF. Only the selected workflows are bundled. No plugin startup hook runs, and the orchestration graph does not inject all six documents into every prompt.
 
 ## Product reviews on demand
 
