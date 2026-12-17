@@ -126,23 +126,30 @@ Content-Security-Policy; any other `/web/` path returns 404.
 
 ## Decisions
 
-Each item carries `decision` (`pass`, `watch`, `ready` or null) and `decided`
-(UTC time of the latest decision or null). Save one with:
+Each item carries `decision` (`pass`, `watch`, `ready` or null), `decided`
+(UTC time of the latest decision or null) and `reason` (null unless the
+latest decision is a pass with a reason). Save one with:
 
     POST /api/discover/decisions
     Content-Type: application/json
 
     {"item": "hn:123", "decision": "watch"}
 
+A pass accepts one optional `reason`: `not_request`, `no_fit`, `too_late`,
+`advertising` or `other`. Sending the same pass again with a reason saves a
+new history entry; a reason on `watch` or `ready` is rejected. Decisions saved
+before reasons existed return `reason: null`. The reason belongs to the
+account and product like the decision itself.
+
 The response is 200 with the updated item. Status codes: 400 for a missing
 or non-JSON content type, a missing or invalid Content-Length, a body over
 4096 bytes, malformed JSON, a non-object body, missing or non-string fields or
-an unknown decision value; 403 for a wrong Host header; 404 for another path
+an unknown decision value, a non-string reason or an unknown reason; 403 for a wrong Host header; 404 for another path
 or an item not in the current feed. Rejected requests store nothing.
 
 Every saved decision is kept as ordered history in SQLite. Decisions and
 history survive refreshes, items that leave and return to the feed, and
-restarts. History is not returned over HTTP.
+restarts. History (including reasons) is not returned over HTTP.
 
 ## Accounts
 
