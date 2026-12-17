@@ -6,6 +6,7 @@ only the files it owns, so parallel work never conflicts and each task fits one 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 
@@ -40,6 +41,8 @@ def safe_path(name, tree=None):
         path = tree
         for depth, part in enumerate(name.split("/"), 1):
             path = path / part
+            if path.parent.is_dir() and path.exists():
+                require(part in os.listdir(path.parent), f"{name} differs in case from the existing path")
             linked = path.is_symlink() or getattr(path, "is_junction", lambda: False)()
             require(not linked and path.resolve().is_relative_to(root), f"Linked path {name}")
             last = depth == len(name.split("/"))
@@ -158,20 +161,32 @@ def rows(qa_summary, criteria):
     return data if sorted(r["criterion"] for r in data) == sorted(criteria) else None
 
 
+def fit(items, limit):
+    """JSON for rows with an "evidence" field, shortening evidence evenly to stay within limit.
+
+    If even empty evidence does not fit, list only the row keys so the text stays within limit.
+    """
+    full = [item["evidence"] for item in items]
+    keep = max((len(e) for e in full), default=0)
+    while True:
+        rows = [dict(item, evidence=e[:keep]) for item, e in zip(items, full)]
+        text = json.dumps(rows, ensure_ascii=False)
+        if len(text) <= limit:
+            return text
+        if keep == 0:
+            break
+        keep = keep * 3 // 4 if keep > 8 else 0
+    keys = [item["criterion"] for item in items]
+    text = json.dumps({"failed": keys, "note": "Too many findings to quote. Fix every listed criterion."},
+                      ensure_ascii=False)
+    return text if len(text) <= limit else json.dumps({"note": "Fix every failed criterion of this task."})
+
+
 def findings(report, criteria, task, limit=QA_CHARS):
     """The failed QA rows behind one task's criteria, each shortened to fit the Dev prompt."""
     mine = [r for r in report if r["verdict"] == "FAIL" and criteria.index(r["criterion"]) + 1 in task["criteria"]]
-    share = limit // max(1, len(mine))
-    out = []
-    for row in mine:
-        # Shorten the evidence, never the encoded JSON, so every finding stays and the text stays valid.
-        evidence = row["evidence"]
-        # The criterion number matches the task card and the PM spec, and keeps the size bounded.
-        item = dict(criterion=criteria.index(row["criterion"]) + 1, evidence=evidence)
-        while len(json.dumps(item, ensure_ascii=False)) > share and item["evidence"]:
-            item["evidence"] = evidence[:len(item["evidence"]) * 3 // 4]
-        out.append(item)
-    return json.dumps(out, ensure_ascii=False)
+    # The criterion number matches the task card and the PM spec, and keeps the size bounded.
+    return fit([dict(criterion=criteria.index(r["criterion"]) + 1, evidence=r["evidence"]) for r in mine], limit)
 
 
 def reopen(tasks, status, criteria, qa_summary, attempt, fits=lambda task: True):
