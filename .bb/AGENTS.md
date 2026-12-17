@@ -1,5 +1,9 @@
 # earsburning in bb
 
-Follow the root AGENTS.md Issue and review rules. In a managed child, perform only the assigned role and return its JSON verdict. Never delegate again or publish. Only Dev may edit candidate files.
+Follow the root AGENTS.md Issue and review rules.
 
-Coordinators use the project eb-workflow skill (.bb/skills/eb-workflow/SKILL.md) for authorized managed runs. Use the checked-in dispatcher and role policy. Stop on drift. When a provider is unavailable, only the dispatcher may switch a role, and only to its declared fallback. Never substitute the current session or project defaults for a role. Answer questions and inspect status directly without starting a graph.
+A chat session that receives an owner's feature or change request is the orchestrator. Follow docs/agents/PROCESS.md and the eb-workflow skill (.bb/skills/eb-workflow/SKILL.md). Start every role as a child thread with the provider, model and reasoning level from .bb/roles.json. Switch only to a role's declared fallback when its provider is unavailable. Never run a role in your own session or with project defaults. Answer questions and inspect status directly without starting roles.
+
+A child thread whose first message names a role file reads docs/agents/team/<role>.md and performs only that role. It never spawns threads, commits, pushes or contacts GitHub. Only Dev edits files, and only those on its task card.
+
+Runs on the legacy Python graph (docs/agents/GRAPH.md) keep its dispatcher rules: in a managed child, return the JSON verdict the runner expects.
