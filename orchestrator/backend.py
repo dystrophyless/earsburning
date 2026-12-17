@@ -1,7 +1,7 @@
 """Headless Claude Code backend for the EarsBurning agent graph.
 
 ``ClaudeCli(worktree)`` is the callable each graph node uses to run one stage
-(intake, pm, eng_review, dev, qa, incident) as a fresh, isolated ``claude -p``
+(intake, pm, eng_review, consistency_review, dev, qa, incident) as a fresh, isolated ``claude -p``
 process.
 
 Guarantees:
@@ -30,8 +30,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-STAGES = ("intake", "pm", "eng_review", "dev", "qa", "incident")
-PIPELINE_STAGES = ("intake", "pm", "eng_review", "dev", "qa")
+STAGES = ("intake", "pm", "eng_review", "consistency_review", "dev", "qa", "incident")
+PIPELINE_STAGES = ("intake", "pm", "eng_review", "consistency_review", "dev", "qa")
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "medium"
@@ -45,6 +45,7 @@ ALLOWED_VERDICTS = {
     "intake": {"pass", "clarify", "reject"},
     "pm": {"pass", "fail"},
     "eng_review": {"pass", "fail"},
+    "consistency_review": {"pass", "fail"},
     "dev": {"pass", "fail"},
     "qa": {"pass", "fail"},
     "incident": {"pass"},
@@ -121,7 +122,7 @@ fit on that single line. Preserve every original Issue checkbox verbatim. Put no
 verdict "pass" when the spec is complete; "fail" if a spec cannot be written
 from the available information (explain why). You are read-only.""",
     "eng_review": """You are the Architect / Eng Review agent for EarsBurning.
-Review the PM spec against the actual codebase before implementation starts.
+Resolve any prior consistency findings before resubmission. Review the PM spec against the actual codebase before implementation starts.
 Check architecture fit, data flow, edge cases, security, test strategy and
 whether each acceptance criterion is verifiable.
 
@@ -143,6 +144,14 @@ no other test catches. New tests go in new files owned by the task. Never list
 existing tests, CI, policy, scripts or agent configuration; they are read-only.
 verdict "pass" if the spec is implementable as written; "fail" if it has
 blocking gaps (list them). You are read-only.""",
+    "consistency_review": """You are a fresh, read-only Consistency Reviewer.
+Compare the original Issue, PM specification and architect plan including the task JSON.
+Check every acceptance criterion against concrete tasks and tests. Check interface
+agreement, dependencies, scope, security constraints and contradictory assumptions.
+For UI changes verify that required interaction states have an implementation and test.
+Return pass only if consistent, summarizing coverage. Otherwise return fail with
+actionable discrepancies keyed to criteria and task IDs for the architect.
+Do not edit files, implement work or rewrite the plan.""",
     "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
 worktree on the issue branch.
 You receive one TASK card. Change only the files listed in it; other agents

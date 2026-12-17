@@ -376,7 +376,7 @@ class BbWaveTests(unittest.TestCase):
                 journal = Journal(root / f"bb-{reuse}.db")
                 self.addCleanup(journal.close)
                 journal.start(workspace.read_issue(), Budget(1000, 5), "bb")
-                state = run(journal, workspace, agent, workspace.checks, "bb", max_steps=4)
+                state = run(journal, workspace, agent, workspace.checks, "bb", max_steps=5)
                 dev = [e for e in journal.history() if e["stage"] == "dev"][0]
                 if reuse:
                     self.assertEqual(state["stage"], "escalate")
@@ -415,7 +415,7 @@ class BbWaveTests(unittest.TestCase):
         state = journal.load()
         state["threads"].append("thr_old")
         journal.save(state)
-        state = run(journal, workspace, Agent(), workspace.checks, "bb", max_steps=4)
+        state = run(journal, workspace, Agent(), workspace.checks, "bb", max_steps=5)
         dev = [e for e in journal.history() if e["stage"] == "dev"][0]
         self.assertEqual(state["stage"], "escalate")
         # a and b are charged 10 each even though a reused a thread; c's known 5 tokens are kept.
@@ -435,7 +435,7 @@ class BbWaveTests(unittest.TestCase):
         journal = Journal(root / "usage.db")
         self.addCleanup(journal.close)
         journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
-        state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=4)
+        state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=5)
         dev = [e for e in journal.history() if e["stage"] == "dev"][0]
         self.assertEqual((state["stage"], dev["tokens"]), ("escalate", 1))
 
@@ -445,7 +445,7 @@ class BbWaveTests(unittest.TestCase):
         journal = Journal(root / "size.db")
         self.addCleanup(journal.close)
         journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
-        run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=3)
+        run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=4)
         (root / "a.py").write_bytes(b"x" * (tasks.CONTEXT_TOKENS * 4 + 4))
         state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=1)
         self.assertEqual(state["summary"], "A task outgrew one context window")
@@ -463,7 +463,7 @@ class BbWaveTests(unittest.TestCase):
                 journal = Journal(root / f"{name}.db")
                 self.addCleanup(journal.close)
                 journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
-                state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=5)
+                state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=6)
                 self.assertNotIn("synthetic-example", json.dumps(state))
                 self.assertNotIn("debug", state["outputs"]["qa"])
                 stored = state.get("qa_report")

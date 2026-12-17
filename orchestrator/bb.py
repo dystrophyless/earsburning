@@ -18,7 +18,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "8ab0239965bf759be9aa571ed8cba2d9fa8e6db0a9e0c64034f8a02fd765e59c"
+POLICY_SHA256 = "aef96934ed153884b476f692263c702e60538b2984af4073527266f17fe7bd26"
 
 
 def require(condition, message):

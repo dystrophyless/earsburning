@@ -32,7 +32,8 @@ class Budget:
             raise ValueError("Invalid run limits")
 
 
-NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "dev",
+NEXT = {"intake": "pm", "pm": "eng_review", "eng_review": "consistency_review",
+        "consistency_review": "dev",
         "dev": "qa", "qa": "deploy_dev"}
 ACTIVE = set(NEXT) | {"deploy_dev"}
 SECRET = re.compile(
@@ -240,6 +241,8 @@ def step(state, delivery, agent, checks, issue, budget):
         return "budget_exhausted", "No remaining allowance"
 
     if stage == "dev":
+        if not state.get("consistency_passed"):
+            return "escalate", "Missing consistency review"
         return wave(state, delivery, agent, issue, budget, tokens, usd)
     context = dict(issue=issue, outputs=state["outputs"].copy(),
                    attempt=state["retries"] + 1, checks=[])
@@ -251,7 +254,9 @@ def step(state, delivery, agent, checks, issue, budget):
         state["checks"] = [{"command": c["command"], "exit_code": c["exit_code"]}
                            for c in context["checks"]]
 
-    readonly = state["mode"] == "bb" and stage not in ("dev", "qa")
+    if stage == "consistency_review":
+        context["outputs"].pop("consistency_review", None)
+    readonly = stage == "consistency_review" or (state["mode"] == "bb" and stage not in ("dev", "qa"))
     before = delivery.snapshot() if readonly else None
     result = agent(stage, context, usd, tokens, budget.seconds)
     validate(result)
@@ -261,8 +266,8 @@ def step(state, delivery, agent, checks, issue, budget):
         state["pending"]["execution"] = verify_bb(state, stage, result)
         state["pending"]["estimated"] = True
         state["pending"]["provider_model"] = result.get("provider_model")
-        if readonly and before != delivery.snapshot():
-            return "escalate", "Read-only role changed the workspace"
+    if readonly and before != delivery.snapshot():
+        return "escalate", "Read-only role changed the workspace"
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
         return "budget_exhausted", "Provider exceeded allowance, output discarded"
 
@@ -295,8 +300,11 @@ def step(state, delivery, agent, checks, issue, budget):
             return "clarify", "PM omitted an original criterion"
         state["plan"] = plan
     if verdict == "pass" and stage == "eng_review":
+        state["consistency_passed"] = False
         try:
-            state["tasks"] = tasks.parse(result["summary"], state["plan"]["criteria"], delivery.tree_path(),
+            if len(result["summary"]) > 12000:
+                raise ValueError("Technical plan and tasks exceed the storage limit")
+            state["tasks"] = tasks.parse(summary, state["plan"]["criteria"], delivery.tree_path(),
                                          spec_chars(state, issue))
         except ValueError as exc:
             if state["retries"] >= budget.retries:
@@ -315,6 +323,8 @@ def step(state, delivery, agent, checks, issue, budget):
             "criterion": row["criterion"], "verdict": "PASS",
             "evidence": SECRET.sub("[redacted]", row["evidence"])[:2000]
         } for row in report["checks"]], 12000, state["plan"]["criteria"])
+    if stage == "consistency_review":
+        state["consistency_passed"] = verdict == "pass"
     state["outputs"][stage] = summary
     if verdict == "pass":
         return NEXT[stage], f"{stage} passed"
@@ -322,7 +332,7 @@ def step(state, delivery, agent, checks, issue, budget):
         return "clarify", "Needs clarification"
     if stage == "intake" and verdict == "reject":
         return "rejected", "Request declined"
-    if verdict == "fail" and stage in ("qa", "eng_review"):
+    if verdict == "fail" and stage in ("qa", "eng_review", "consistency_review"):
         if state["retries"] >= budget.retries:
             return "escalate", "Retry limit reached"
         state["retries"] += 1
@@ -339,6 +349,8 @@ def step(state, delivery, agent, checks, issue, budget):
                                  None if failed else result["summary"], state["retries"],
                                  lambda task: tasks.size(task, tree, fixed) <= tasks.CONTEXT_TOKENS)
             return "dev", "QA failed: " + ", ".join(again)
+        if stage == "consistency_review":
+            return "eng_review", "Plan needs correction"
         return "pm", f"{stage} failed"
     return "escalate", f"{stage} did not pass"
 
