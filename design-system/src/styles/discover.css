@@ -67,13 +67,49 @@
 .topbar .product-pick { min-width: 0; }
 .topbar .product-select { min-width: 0; }
 .project-settings {
-  margin: auto; width: min(400px, 92vw); padding: var(--space-xl); border-radius: var(--radius-card);
+  margin: auto; width: min(464px, 94vw); max-height: 94dvh; padding: var(--space-xl); border-radius: var(--radius-card);
   background: var(--surface); color: var(--ink); border: 1px solid var(--border); box-shadow: var(--shadow-pop);
 }
 .project-settings::backdrop { background: var(--scrim); }
 .project-settings form { display: grid; gap: var(--space-lg); }
-.project-settings input { display: block; width: 100%; accent-color: var(--primary); margin-top: var(--space-sm); }
-.settings-actions { justify-content: flex-end; }
+.project-settings header, .score-row { display: flex; align-items: center; gap: var(--space-md); }
+.project-settings header { justify-content: space-between; }
+.project-settings .tooltip-bottom { left: auto; right: 0; transform: none; }
+.project-settings fieldset { min-width: 0; border: none; margin: 0; padding: 0; }
+.project-settings legend { padding: 0; margin-bottom: var(--space-sm); font-weight: 500; }
+.source-options, .score-presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-sm); }
+.source-options label, .score-field {
+  display: flex; align-items: center; gap: var(--space-sm); padding: 0 var(--space-md);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  min-height: var(--target-min); font-size: var(--type-meta-size); cursor: pointer;
+}
+.source-options + p { margin-top: var(--space-sm); }
+.source-options label:has(:checked) { background: var(--selected-row); border-color: var(--field-border); }
+.source-options label:hover { border-color: var(--ink); }
+.source-options input { order: 1; margin-left: auto; accent-color: var(--primary); width: 16px; height: 16px; }
+.source-options .platform-logo { margin: 0; flex: none; }
+.score-field { cursor: text; border-color: var(--field-border); font-size: var(--type-reading-size); color: var(--text); }
+.score-field input { width: 4ch; background: transparent; color: var(--ink); border: none; font-variant-numeric: tabular-nums; }
+.score-field:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.score-field input:focus { outline: none; }
+.score-field:has([aria-invalid="true"]) { border-color: var(--error); }
+.score-presets { grid-template-columns: repeat(5, 1fr); margin-top: var(--space-md); }
+.score-presets .button { padding: 0; }
+.score-presets [aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.settings-preview { font-size: var(--type-meta-size); color: var(--text); }
+.settings-preview strong { color: var(--ink); }
+.settings-actions { padding-top: var(--space-lg); border-top: 1px solid var(--border); }
+.settings-actions .button:first-child { margin-right: auto; }
+@media (max-width: 480px) {
+  .project-settings { padding: var(--space-lg); }
+  .settings-actions .button { padding-inline: var(--space-sm); font-size: var(--type-meta-size); }
+  .source-options label { padding-inline: var(--space-sm); gap: var(--space-xs); font-size: var(--type-label-size); }
+  .score-presets .button { font-size: var(--type-label-size); }
+}
+@media (max-width: 359px) {
+  .project-settings { padding: var(--space-md); }
+  .source-options label { padding-inline: var(--space-xs); }
+}
 
 @media (max-width: 680px) {
   .feed-controls { gap: var(--space-sm); }
@@ -128,7 +164,7 @@
 .metric.engagement { gap: var(--space-md); font-variant-numeric: tabular-nums; }
 .engagement > span[aria-hidden] { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .metric.match { font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.match-strong { color: var(--success); background: var(--success-tint); }
+.match-good, .match-strong { color: var(--success); background: var(--success-tint); }
 .match-moderate { color: var(--cooling); background: var(--cooling-tint); }
 .match-weak { color: var(--brand-text); background: var(--brand-tint); }
 .post-title {
