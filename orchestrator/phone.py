@@ -1,5 +1,6 @@
 """Private Telegram transport for AI workflow tasks and read-only alerts."""
 
+import base64
 from contextlib import closing
 import http.client
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import time
 
 
 from .delivery import REPO, check_origin, repository
@@ -57,8 +59,80 @@ def _send(token, owner, message):
     _telegram(token, "sendMessage", chat_id=owner, text=message, disable_web_page_preview=True)
 
 
+VOICE_LIMIT = 5 * 1024 * 1024
+MODELS = ("fish-audio/transcribe-2-pro:free", "openai/whisper-large-v3-turbo")
+
+
+def _check_size(item):
+    size = item.get("file_size")
+    if size is not None and (type(size) is not int or not 0 < size <= VOICE_LIMIT):
+        raise PhoneError("Send a nonempty voice message up to 5 MiB.")
+
+
+def _download(token, voice):
+    if not isinstance(voice, dict) or not isinstance(voice.get("file_id"), str):
+        raise PhoneError("Invalid Telegram voice message. Send a text /task.")
+    _check_size(voice)
+    info = _telegram(token, "getFile", file_id=voice["file_id"])
+    path = info.get("file_path") if isinstance(info, dict) else None
+    if not isinstance(path, str) or not re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.[\w-]+", path, re.ASCII):
+        raise PhoneError("Invalid Telegram voice file. Send a text /task.")
+    _check_size(info)
+    try:
+        with closing(http.client.HTTPSConnection("api.telegram.org", timeout=30)) as conn:
+            conn.request("GET", f"/file/bot{token}/{path}")
+            response = conn.getresponse()
+            if response.status == 200:
+                audio = response.read(VOICE_LIMIT + 1)
+                _check_size({"file_size": len(audio)})
+                return audio
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    raise PhoneError("Telegram voice download failed. Send a text /task.")
+
+
+def _voice_task(token, voice):
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key or not key.isascii() or not key.isprintable():
+        raise PhoneError("Voice transcription is not configured. Send a text /task.")
+    audio = {"data": base64.b64encode(_download(token, voice)).decode("ascii"), "format": "ogg"}
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
+    rejected = False
+    for model in MODELS:
+        body = json.dumps({"model": model, "input_audio": audio})
+        for attempt in range(2):
+            if attempt:
+                time.sleep(1)
+            try:
+                with closing(http.client.HTTPSConnection("openrouter.ai", timeout=30)) as conn:
+                    conn.request("POST", "/api/v1/audio/transcriptions", body, headers)
+                    response = conn.getresponse()
+                    if response.status in (408, 429) or response.status >= 500:
+                        continue
+                    raw = response.read(65537)
+                    if response.status == 200 and len(raw) <= 65536:
+                        result = json.loads(raw)
+                        text = result.get("text") if isinstance(result, dict) else None
+                        if isinstance(text, str):
+                            text = re.sub(r"<\|speaker:\d+\|>", " ", text)
+                            text = " ".join(text.split())
+                            if text:
+                                return text
+                    if response.status == 415 or (
+                            response.status in (400, 422) and b"ogg" in raw.lower()):
+                        rejected = True
+                    break
+            except (OSError, http.client.HTTPException):
+                continue
+            except (ValueError, RecursionError):
+                break
+    if rejected:
+        raise PhoneError("A transcription model rejected Telegram OGG/Opus. Send a text /task.")
+    raise PhoneError("Voice transcription failed. Send a text /task.")
+
+
 def _gh(*args, data=None):
-    blocked = ("EB_TELEGRAM_", "BB_", "CLAUDE_", "ANTHROPIC_", "OPENAI_", "GIT_")
+    blocked = ("EB_TELEGRAM_", "BB_", "CLAUDE_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "GIT_")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(blocked)}
     env.update(GH_HOST="github.com", GH_PROMPT_DISABLED="1")
     try:
@@ -106,16 +180,27 @@ def _create_issue(goal, criterion, update_id):
     raise PhoneError("Could not verify the created Issue and labels.")
 
 
-def _request(message, owner):
+def _request(message, owner, token):
     sender, chat = message.get("from", {}), message.get("chat", {})
     if not (chat.get("type") == "private" and chat.get("id") == owner
             and sender.get("id") == owner and sender.get("is_bot") is False
             and "forward_origin" not in message and "via_bot" not in message):
         return None
     text = message.get("text", "")
-    if not isinstance(text, str) or not text.startswith("/task "):
+    if "voice" in message:
+        text = _voice_task(token, message["voice"])
+        goal = re.sub(r"(?i)^/?(?:task|задача)\b[\s,.:;!?—–-]*", "", text)
+        parts = re.split(r"(?i)\b(?:pipe|проверка)\b|\|", goal, maxsplit=2)
+        if len(parts) == 1:
+            parts.append("Acceptance criteria are defined in the PM spec for this request.")
+        else:
+            punctuation = " ,.:;!?—–-"
+            parts[0] = parts[0].rstrip(punctuation)
+            parts[1] = parts[1].lstrip(punctuation)
+    elif not isinstance(text, str) or not text.startswith("/task "):
         return None
-    parts = [part.strip() for part in text[6:].split("|")]
+    else:
+        parts = [part.strip() for part in text[6:].split("|")]
     if (len(parts) != 2 or PRIVATE.search(text)
             or not all(re.fullmatch(r"[\w ,.!?()'’+-]{4,240}", part) for part in parts)):
         raise PhoneError("Use /task public goal | observable acceptance check. Plain text only.")
@@ -165,7 +250,7 @@ def _handle(db, token, owner, update, run_issue):
     if not claim.rowcount:
         return
     try:
-        request = _request(update.get("message", {}), owner)
+        request = _request(update.get("message", {}), owner, token)
     except PhoneError as exc:
         _send(token, owner, str(exc))
         return

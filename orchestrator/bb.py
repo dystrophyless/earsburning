@@ -131,7 +131,7 @@ def command(*args, prompt=None, timeout=30):
         require(entry.is_file(), "Missing bb entry point")
         prefix = ["node", str(entry)]
     env = {k: v for k, v in os.environ.items()
-           if not k.upper().startswith(("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_"))}
+           if not k.upper().startswith(("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_"))}
     proc = subprocess.run([*prefix, *args, "--json"], input=prompt or "", capture_output=True,
                           text=True, encoding="utf8", timeout=timeout, env=env)
     require(proc.returncode == 0, f"bb {args[0]} {args[1]} failed")
