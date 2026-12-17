@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import time
 from functools import partial
 import uuid
 
@@ -23,8 +24,32 @@ PROTECTED = re.compile(r"(?i)^(?:\.github/|\.agents/skills/|AGENTS\.md$|\.gitatt
                        r"|^(?:\.bb/|scripts/|\.mcp\.json$|\.codex/|\.claude/|CLAUDE\.md$|orchestrator/bb\.py$)"
                        r"|(?:^|/)(?:ruff\.toml|\.ruff\.toml|pyproject\.toml|sitecustomize\.py)$")
 EXISTING_TEST = re.compile(r"(?i)(?:^|/)(?:tests?/|test[^/]*\.py$)|\.(?:test|spec)\.")
+# Required PR checks. Names come from the workflows; failures and gaps block the run.
+REQUIRED_CHECKS = ("verify", "Issue workflow")
+CI_STATUSES = {"queued", "in_progress", "completed", "waiting", "pending", "requested"}
+CI_FAILED = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
+CI_OK = {"success", "neutral", "skipped"}
+CI_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()/-]{0,59}")
 PRIVATE = re.compile(r"(?i)(^|/)(\.env(?!\.example$)|\.git/|\.ssh/|\.runs/|\.worktrees/|"
                      r"credentials|secrets?\.|id_(rsa|ed25519))|\.(pem|key|pfx|p12)$")
+
+
+def ci_outcome(checks):
+    """Return ("pass" | "fail" | "pending", names of failed required checks)."""
+    rows = {c["name"]: c for c in checks}
+    failed = [n for n in REQUIRED_CHECKS if rows.get(n, {}).get("conclusion") in CI_FAILED]
+    if failed:
+        return "fail", failed
+    done = all(rows.get(n, {}).get("status") == "completed" and rows[n]["conclusion"] in CI_OK
+               for n in REQUIRED_CHECKS)
+    return ("pass" if done else "pending"), []
+
+
+def ci_seconds():
+    try:
+        return min(max(int(os.environ.get("EB_CI_SECONDS", "120")), 0), 1800)
+    except ValueError:
+        return 120
 
 
 def require(ok, message):
@@ -308,6 +333,27 @@ class Delivery:
                 "PR or branch no longer matches QA")
         return preview
 
+    def ci(self, sha: str, *, seconds=None, sleep=time.sleep, clock=time.monotonic, interval=15) -> list:
+        """Read-only poll of the check runs of one commit. Never re-runs or changes anything."""
+        require(re.fullmatch("[a-f0-9]{40}", sha), "Invalid delivery reference")
+        deadline = clock() + (ci_seconds() if seconds is None else seconds)
+        while True:
+            rows = self._api(f"commits/{sha}/check-runs?per_page=100")["check_runs"]
+            latest = {}
+            for row in rows:
+                if row["name"] not in latest or row["id"] > latest[row["name"]]["id"]:
+                    latest[row["name"]] = row
+            checks = []
+            for name, row in sorted(latest.items()):
+                status, conclusion = row["status"], row.get("conclusion")
+                checks.append(dict(name=name if CI_NAME.fullmatch(name) else "other",
+                                   status=status if status in CI_STATUSES else "unknown",
+                                   conclusion=conclusion if conclusion in CI_OK | CI_FAILED else
+                                   ("pending" if conclusion is None else "unknown")))
+            if ci_outcome(checks)[0] != "pending" or clock() >= deadline:
+                return checks
+            sleep(max(0, min(interval, deadline - clock())))
+
     def publish(self, summary: str, expected_digest: str) -> dict:
         self.prepare()
         self._identity(self.tree)
@@ -347,4 +393,8 @@ class Delivery:
         require(pr["head"]["sha"] == sha and pr["base"]["ref"] == "main",
                 "Unexpected PR head or base")
         preview = self.recheck(pr["html_url"], sha) if os.environ.get("EB_DEV_URL") else ""
-        return dict(pr_url=pr["html_url"], dev_url=preview, summary=summary, sha=sha)
+        try:
+            checks = self.ci(sha)
+        except RuntimeError:
+            checks = []  # the PR exists. A resume at await_dev reads CI again
+        return dict(pr_url=pr["html_url"], dev_url=preview, summary=summary, sha=sha, ci=checks)
