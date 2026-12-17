@@ -221,7 +221,7 @@ def comment_flow(browser, base, width):
     page.wait_for_timeout(1800)
     check(c2.get_by_label("Your comment").input_value().startswith("Our flat price"), "late suggestion stays out of another post")
     c1.get_by_role("button", name=re.compile("Continue draft|Comment")).click()
-    check("Product A" in c1.get_by_label("Your comment").input_value(), "late suggestion lands in its own post")
+    check("scheduler" in c1.get_by_label("Your comment").input_value(), "late suggestion lands in its own post")
 
     # A blocked clipboard never shows Copied; the notice offers copying by hand.
     page.evaluate("window.open = (u) => { window.__opened = u; return null; }")
@@ -243,7 +243,7 @@ def comment_flow(browser, base, width):
     c1.get_by_text("Copied.").wait_for()
     check(page.evaluate("window.__opened").endswith("example1"), "Copy and open opens the thread")
     clip = page.evaluate("navigator.clipboard.readText()")
-    check("Product A" in clip, "Copy and open copies the draft")
+    check("scheduler" in clip, "Copy and open copies the draft")
     try:
         expect(page.get_by_test_id("live")).to_contain_text("Copied", timeout=2000)
         announced = True

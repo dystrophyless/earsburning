@@ -154,7 +154,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
             ["t-reading", "Reading · 16/24 (posts, composer)", "We're a two-person studio managing social for 15 small clients."],
             ["t-body", "Body · 14/20", "Results from the other sources are complete."],
             ["t-meta", "Meta · 13/18", "Reddit · r/socialmedia · 12 min ago"],
-            ["t-label", "Label · 12.5/17.5", "Fit with Product A"],
+            ["t-label", "Label · 12.5/17.5", "Fits: 15 clients"],
           ].map(([cls, label, sample]) => (
             <div className="type-row" key={cls}>
               <span className="t-meta">{label}</span>
@@ -208,7 +208,7 @@ function resolveColor(v: string) {
 function Components() {
   const { toast } = useFeedback();
   const [tab, setTab] = useState<"review" | "saved" | "history">("review");
-  const [text, setText] = useState("Happy to help — I built Product A for this.");
+  const [text, setText] = useState("Happy to help — I built this scheduler for this.");
   return (
     <Page title="Components" intro="Only the variants the Discover scenario uses. Each specimen is the live component.">
       <Specimen title="Button" use="Matte keys, 12 px radius. Primary is near-black; one primary per area. Effective target is 44 px.">
@@ -266,7 +266,7 @@ function Components() {
         <div className="specimen-stack">
           <TextAreaField label="Your comment" hint="You post it yourself in the thread on Reddit." value={text} onChange={(e) => setText(e.target.value)} status="Draft saved · 10:42" limit={10000} rows={3} />
           <TextAreaField label="Your reply" value="Check out our tool: https://example.com" readOnly={false} onChange={() => {}} error="The community doesn't allow links in replies. Your text is kept." rows={2} />
-          <TextAreaField label="Your reply (locked while we check)" value="We built Product A for exactly this." readOnly rows={2} />
+          <TextAreaField label="Your reply (locked while we check)" value="I built this scheduler for exactly this." readOnly rows={2} />
         </div>
       </Specimen>
 
@@ -324,7 +324,7 @@ function DiscoverParts() {
       </Specimen>
       <Specimen title="Feed post, comment open" use="Comment opens the editor right under the post with focus in the field. Hide or Escape keeps the draft; the button then reads Continue draft.">
         <div className="specimen-stack">
-          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "We built Product A for this — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
+          <FeedPost c={c[1]} product={p} draft={{ ...emptyDraft(key), text: "I built this scheduler — no DM inbox yet, so it may not fit.", savedAt: "10:42" }} editorOpen copy={undefined} onEditor={noop} actions={actions} />
         </div>
       </Specimen>
       <Specimen title="Requirements under Details" use="Each need with the product fact behind it. Not known never becomes covered.">
