@@ -70,21 +70,26 @@ def routes():
 
 def available(provider, call=None, now=None):
     """True or False from the bb account pool. None when the pool cannot tell."""
-    try:
-        accounts = (call or command)("pool", "account", "list")["accounts"]
-    except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-        return None
     now = time.time() * 1000 if now is None else now
+
+    def passed(moment):
+        return isinstance(moment, (int, float)) and moment <= now
 
     def usable(account):
         # Rely on the limit windows, not the status label, which stays stale after a reset.
-        return account.get("enabled") is True and account.get("status") != "disabled" and all(
-            window.get("status") != "rejected"
-            or (isinstance(window.get("resetAt"), (int, float)) and window["resetAt"] <= now)
-            for window in account.get("limitWindows") or [])
+        held = account.get("heldUntil")
+        return (account.get("enabled") is True and account.get("status") != "disabled"
+                and not account.get("error") and (held is None or passed(held))
+                and all(window.get("status") != "rejected" or passed(window.get("resetAt"))
+                        for window in account.get("limitWindows") or []))
 
-    rows = [row for row in accounts if row.get("provider") == POOL[provider]]
-    return any(map(usable, rows)) if rows else None
+    try:
+        accounts = (call or command)("pool", "account", "list")["accounts"]
+        rows = [row for row in accounts if row.get("provider") == POOL[provider]]
+        return any(map(usable, rows)) if rows else None
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError,
+            subprocess.SubprocessError):
+        return None  # missing or malformed pool data
 
 
 def choose(entry, call=None):
@@ -100,6 +105,7 @@ class ProviderLimit(RuntimeError):
     def __init__(self, tokens):
         super().__init__("Provider usage limit")
         self.tokens = tokens
+        self.known_tokens = tokens
 
 
 def live_routes():
@@ -233,8 +239,13 @@ class BbAgent:
             spent = limit.tokens
             require(spent < remaining_tokens, "No allowance after the provider limit")
             spec = candidates(self.policy[stage])[1]
-            require(available(spec["provider"], self.call) is not False, "No provider available")
-            result = self.dispatch(stage, spec, "fallback", context, deadline)
+            try:
+                require(available(spec["provider"], self.call) is not False, "No provider available")
+                result = self.dispatch(stage, spec, "fallback", context, deadline)
+            except Exception as error:
+                # The graph adds these measured tokens; the rest of the attempt stays unknown.
+                error.known_tokens = spent + getattr(error, "known_tokens", 0)
+                raise
         result["tokens"] += spent
         # bb reports token usage but no invoice. Reserve a configurable amount per token.
         result.update(cost_usd=result["tokens"] * self.rate / 1_000_000, estimated=True)
@@ -292,16 +303,21 @@ class BbAgent:
             view = self.view(child, project)
             owned = True
             self.verify(view, spec, final=False)
-            # A failed turn never reaches idle, so wait for the turn to end first.
-            self.wait(child, deadline, "--event", "turn/completed")
-            events = self.call("thread", "log", child, "--all")
-            if limited(events):
-                raise ProviderLimit(usage(events))
-            self.wait(child, deadline, "--status", "idle")
+            try:
+                self.wait(child, deadline, "--status", "idle")
+            except RuntimeError:
+                # A failed turn never reaches idle and bb exits with an error.
+                events = self.call("thread", "log", child, "--all")
+                if limited(events):
+                    raise ProviderLimit(usage(events)) from None
+                raise
             self.verify(self.view(child, project), spec, final=True)
             events = self.call("thread", "log", child, "--all")
             return outcome(events, child, spec, stage, dispatch, route)
         except BaseException:
             if owned:
-                self.call("thread", "stop", child)
+                try:
+                    self.call("thread", "stop", child)
+                except Exception:  # keep the original error; it decides fallback or escalation
+                    pass
             raise

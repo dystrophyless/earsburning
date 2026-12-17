@@ -244,6 +244,10 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None):
             # Never persist subprocess output, raw API errors or credentials.
             target, summary = "escalate", f"{stage} stopped: {type(exc).__name__}"
             event["usage_unknown"] = True
+            known = getattr(exc, "known_tokens", 0)
+            if state["mode"] == "bb" and type(known) is int and known > 0:
+                state["tokens"] += known
+                state["cost_usd"] = round(state["cost_usd"] + known * state["rate"] / 1_000_000, 10)
         event.update(target=target, ended=time.time(), reason=summary,
                      tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
         if stage == "qa":
