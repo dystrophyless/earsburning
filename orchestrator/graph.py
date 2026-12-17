@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import bb, sdd, tasks
+from . import bb, evidence, feedback, sdd, tasks
 from .delivery import Delivery, ci_outcome
 
 
@@ -52,7 +52,8 @@ def helper(name, func):
 
 def initial_state(budget, mode):
     state = dict(stage="intake", mode=mode, limits=asdict(budget), tokens=0, cost_usd=0,
-                 retries=0, outputs={}, revision=0, pending=None, summary="Ready")
+                 retries=0, outputs={}, revision=0, pending=None, summary="Ready",
+                 run_id=uuid.uuid4().hex, qa_round=0)
     if mode == "bb":
         state.update(estimated=True, roles=bb.routes(), threads=[], rate=bb.planning_rate(),
                      excluded=bb.excluded_providers())
@@ -95,6 +96,13 @@ class Journal:
                 raise ValueError("Invalid phone Intake handoff")
             state = prior.copy()
         state.update(issue=issue["number"], issue_hash=fingerprint(issue))
+        criteria = original_criteria(issue)
+        if criteria:
+            state["original_criteria"] = criteria
+        if intake is not None:
+            state["intake_passed"] = True
+            if criteria:
+                evidence.record_intake(state)
         with self.db:
             self.db.execute("INSERT INTO run VALUES(1,?)", (json.dumps(state),))
             self.db.executemany("INSERT INTO trace VALUES(?)", [(json.dumps(e),) for e in events])
@@ -105,10 +113,17 @@ class Journal:
         event = state.get("pending")
         if not event or event["id"] != node_id:
             raise ValueError("Pending node mismatch")
+        stage = state["stage"]
         reason = "Interrupted. Reconcile usage and external effects manually."
         event.update(target="escalate", ended=time.time(), reason=reason,
                      tokens=None, cost_usd=None, usage_unknown=True)
         state.update(stage="escalate", summary=reason, pending=None)
+        if stage == "qa":
+            round_number = event.get("qa_round", state.get("qa_round", 0) + 1)
+            state["qa_round"] = round_number
+            feedback.prepare(state, category="invocation", next_action="escalate",
+                             checks=event.get("checks", ()), digest=event.get("digest"))
+            event["target"] = "feedback"
         self.save(state, event)
 
     def save(self, state, event=None):
@@ -204,6 +219,14 @@ def charge(state, stage, result, record):
         record["rate"] = state["rate"]
         record["token_classes"] = result.get("token_classes")
         record["provider_model"] = result.get("provider_model")
+
+
+def execution_session(state, result, execution, suffix):
+    if state["mode"] == "bb":
+        return (execution or {}).get("thread")
+    if state["mode"] in evidence.OFFLINE:
+        return f"offline:{state['pending']['id']}:{suffix}"
+    return result.get("session_id")
 
 
 def original_criteria(issue):
@@ -351,7 +374,7 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
         futures = [pool.submit(one, task) for task in batch]
     state["pending"]["tasks"] = [task["id"] for task in batch]
-    outcomes, errors, executions, classes = [], [], [], []
+    outcomes, errors, executions, classes, sessions = [], [], [], [], []
     # Charge and verify every task before deciding, so no spend or evidence is lost.
     for task, future in zip(batch, futures):
         try:
@@ -359,9 +382,12 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
             validate(result)
             state["tokens"] += result["tokens"]
             state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
+            execution = None
             if state["mode"] == "bb":
-                executions.append(verify_bb(state, "dev", result))
+                execution = verify_bb(state, "dev", result)
+                executions.append(execution)
                 classes.append(result.get("token_classes"))
+            sessions.append(execution_session(state, result, execution, task["id"]))
             if isinstance(changes, Exception):
                 raise changes
             outcomes.append((task, result, changes))
@@ -383,6 +409,9 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
             return "escalate", f"Task {task['id']} changed files it does not own"
         if result["verdict"] != "pass":
             return "escalate", f"Task {task['id']} did not pass"
+    if any(session is None for session in sessions):
+        return "escalate", "Missing verified Dev session"
+    evidence.record_dev(state, sessions)
     notes = state["outputs"].get("dev", "")
     for task, result, changes in outcomes:
         delivery.apply(changes)
@@ -401,7 +430,114 @@ def stage_attempt(state):
     return 1 + state["retries"] + (correction if state["stage"] == "pm" else 0)
 
 
-def step(state, delivery, agent, checks, issue, budget):
+def failed_qa(state, delivery, issue, budget, category, *, rows=(), can_retry=False):
+    event = state["pending"]
+    round_number = event.get("qa_round")
+    if round_number is None:
+        round_number = state.get("qa_round", 0) + 1
+        state["qa_round"] = event["qa_round"] = round_number
+    intake = state.get("evidence", {}).get("intake", {})
+    originals = intake.get("criteria", state.get("original_criteria", ()))
+    failed = {row["criterion"] for row in rows if row["verdict"] == "FAIL"}
+    numbers = [index for index, text in enumerate(originals, 1) if text in failed]
+    retry = (can_retry and state["retries"] < budget.retries
+             and state["tokens"] < budget.tokens and budget.usd - state["cost_usd"] >= 0.0001)
+    criteria = state.get("plan", {}).get("criteria", ())
+    selected = [index for index, text in enumerate(criteria, 1) if text in failed] if category == "verdict" else []
+    clean_rows = [dict(criterion=row["criterion"], verdict=row["verdict"],
+                       evidence=SECRET.sub("[redacted]", row["evidence"])[:2000]) for row in rows]
+    state["qa_report"] = [row for row in clean_rows if row["verdict"] == "FAIL"] or None
+    if clean_rows:
+        state["outputs"]["qa"] = tasks.fit(clean_rows, 12000, criteria)
+    fix_fits = True
+    if retry and not selected:
+        planned = [task for task in state["tasks"] if not task["id"].startswith("fix-")]
+        fix = dict(id=f"fix-{state['retries'] + 1}", goal="Fix the QA findings and failed checks.",
+                   files=sorted({name for task in planned for name in task["files"]}), depends=[],
+                   criteria=list(range(1, len(criteria) + 1)), tests=[])
+        fix_fits = tasks.size(fix, delivery.tree_path(), spec_chars(state, issue)) <= tasks.CONTEXT_TOKENS
+    state.get("evidence", {}).pop("qa", None)
+    record = feedback.prepare(state, category=category, criteria=numbers, checks=event.get("checks", ()),
+                              next_action="retry" if retry else "escalate", digest=event.get("digest"),
+                              fix_fits=fix_fits)
+    if retry and category == "verdict":
+        record["retry"]["failed"] = selected
+    return "feedback", f"QA round {round_number} failed. Issue feedback pending."
+
+
+def qa_step(state, delivery, agent, checks, issue, budget, context, checkpoint):
+    event = state["pending"]
+    state["checks"] = []
+    prior = state.get("feedback")
+    if prior and (prior["status"] != "sent" or delivery.snapshot() == prior["digest"]):
+        return "escalate", "QA retry requires a changed candidate and confirmed Issue feedback"
+    sdd.materialize(delivery.tree_path(), state)
+    if state["mode"] in ("live", "bb") and isinstance(delivery, Delivery):
+        delivery.verify_artifacts(sdd.artifacts(state))
+    digest = delivery.snapshot()
+    if prior and digest == prior["digest"]:
+        return "escalate", "QA retry requires a changed candidate and confirmed Issue feedback"
+    state["digest"] = event["digest"] = digest
+    state["qa_round"] = event["qa_round"] = state.get("qa_round", 0) + 1
+    if checkpoint:
+        checkpoint(state)
+    tokens = budget.tokens - state["tokens"]
+    usd = budget.usd - state["cost_usd"]
+    if tokens <= 0 or usd < 0.0001:
+        return failed_qa(state, delivery, issue, budget, "budget")
+    context["checks"] = checks()
+    if not context["checks"]:
+        return failed_qa(state, delivery, issue, budget, "evidence", can_retry=True)
+    state["checks"] = event["checks"] = [
+        {"command": check["command"], "exit_code": check["exit_code"]} for check in context["checks"]
+    ]
+    if checkpoint:
+        checkpoint(state)
+    if state["mode"] == "bb" and isinstance(delivery, Delivery):
+        context["review_sources"] = {name: SECRET.sub("[redacted]", text)
+                                     for name, text in delivery.review_sources(state["tasks"]).items()}
+    result = agent("qa", context, usd, tokens, budget.seconds)
+    charge(state, "qa", result, event)
+    session = execution_session(state, result, event.get("execution"), "qa")
+    verdict = result["verdict"]
+    category = None
+    if result.get("fatal"):
+        category = "provider"
+    elif state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
+        category = "budget"
+    elif delivery.snapshot() != digest:
+        category = "changed"
+    elif any(check["exit_code"] != 0 for check in state["checks"]):
+        category = "check"
+    elif verdict != "pass":
+        category = "verdict"
+    if category:
+        # The evidence recorder retains verified session IDs even when approval is incomplete.
+        try:
+            evidence.record_qa(state, session, [])
+        except ValueError:
+            pass
+        rows = tasks.rows(result["summary"], state["plan"]["criteria"]) if verdict != "pass" else None
+        return failed_qa(state, delivery, issue, budget, category, rows=rows or (),
+                         can_retry=category in {"check", "verdict"})
+    try:
+        report = {"issue": issue["number"], "sha": digest, "checks": json.loads(result["summary"]),
+                  "tests": state["checks"]}
+        helper("eb-qa-evidence", "review")(state["plan"], report, digest)
+        rows = [dict(criterion=row["criterion"], verdict="PASS",
+                     evidence=SECRET.sub("[redacted]", row["evidence"])[:2000])
+                for row in report["checks"]]
+    except (ValueError, TypeError, KeyError):
+        rows = []
+    try:
+        evidence.record_qa(state, session, rows)
+    except ValueError:
+        return failed_qa(state, delivery, issue, budget, "evidence", can_retry=True)
+    state["outputs"]["qa"] = tasks.fit(rows, 12000, state["plan"]["criteria"])
+    return NEXT["qa"], "qa passed"
+
+
+def step(state, delivery, agent, checks, issue, budget, checkpoint=None):
     stage = state["stage"]
     if state["mode"] == "bb":
         if (state["roles"] != bb.routes() or state["rate"] != bb.planning_rate()
@@ -410,6 +546,8 @@ def step(state, delivery, agent, checks, issue, budget):
     if fingerprint(issue) != state["issue_hash"]:
         return "clarify", "Issue changed during review"
     if stage == "deploy_dev":
+        if (reason := evidence.gate(state, delivery.snapshot())):
+            return "escalate", reason
         proof = [f"QA PASS. {len(state['plan']['criteria'])} criteria verified.",
                  f"Reviewed changes SHA-256: {state['digest']}"]
         proof.extend(f"- {c['command']} (exit {c['exit_code']})" for c in state["checks"])
@@ -422,6 +560,10 @@ def step(state, delivery, agent, checks, issue, budget):
             return "escalate", "CI failed: " + ", ".join(failed)
         pending = "ci" in result and ci_outcome(state["ci"])[0] == "pending"
         return ("await_human" if result["dev_url"] and not pending else "await_dev"), "QA PASS"
+
+    if stage == "qa":
+        context = dict(issue=issue, outputs=state["outputs"].copy(), attempt=stage_attempt(state), checks=[])
+        return qa_step(state, delivery, agent, checks, issue, budget, context, checkpoint)
 
     tokens = budget.tokens - state["tokens"]
     usd = budget.usd - state["cost_usd"]
@@ -436,18 +578,7 @@ def step(state, delivery, agent, checks, issue, budget):
                    attempt=stage_attempt(state), checks=[])
     if stage == "pm" and state.get("project_evidence"):
         context["project_evidence"] = state["project_evidence"]
-    if stage == "qa":
-        sdd.materialize(delivery.tree_path(), state)
-        if state["mode"] in ("live", "bb") and isinstance(delivery, Delivery):
-            delivery.verify_artifacts(sdd.artifacts(state))
-        state["digest"] = delivery.snapshot()
-        context["checks"] = checks()
-        if not context["checks"]:
-            raise ValueError("No independent checks")
-        state["checks"] = [{"command": c["command"], "exit_code": c["exit_code"]}
-                           for c in context["checks"]]
-
-    if state["mode"] == "bb" and stage in ("consistency_review", "qa") and isinstance(delivery, Delivery):
+    if state["mode"] == "bb" and stage == "consistency_review" and isinstance(delivery, Delivery):
         context["review_sources"] = {name: SECRET.sub("[redacted]", text)
                                      for name, text in delivery.review_sources(state["tasks"]).items()}
     if stage in ("consistency_review", "pm") and state.get("review_blockers"):
@@ -474,20 +605,6 @@ def step(state, delivery, agent, checks, issue, budget):
         if overflow:
             return overflow
     summary = SECRET.sub("[redacted]", result["summary"])[:12000]
-    if stage == "qa":
-        if delivery.snapshot() != state["digest"]:
-            return "escalate", "Workspace changed during QA"
-        failed = [c for c in context["checks"] if c["exit_code"] != 0]
-        if failed:
-            verdict = "fail"
-            summary = "Failed automated checks: " + SECRET.sub("[redacted]", str(failed))[:4000]
-        elif verdict != "pass":
-            report = tasks.rows(result["summary"], state["plan"]["criteria"])
-            if report:
-                # Keep only the fields the QA contract defines, redacted and within the size cap.
-                summary = tasks.fit([dict(criterion=r["criterion"], verdict=r["verdict"],
-                                          evidence=SECRET.sub("[redacted]", r["evidence"])) for r in report], 12000,
-                                    state["plan"]["criteria"])
     if verdict == "pass" and stage == "pm":
         try:
             if summary != result["summary"]:
@@ -528,15 +645,6 @@ def step(state, delivery, agent, checks, issue, budget):
         state["outputs"]["implementation_plan"] = ui + "\n" + implementation
         state["task_status"] = {task["id"]: "pending" for task in state["tasks"]}
         state["outputs"].pop("dev", None)
-    if verdict == "pass" and stage == "qa":
-        report = {"issue": issue["number"], "sha": state["digest"],
-                  "checks": json.loads(result["summary"]), "tests": state["checks"]}
-        helper("eb-qa-evidence", "review")(state["plan"], report, state["digest"])
-        # Validate structure first. Redact values individually to preserve JSON syntax.
-        summary = tasks.fit([{
-            "criterion": row["criterion"], "verdict": "PASS",
-            "evidence": SECRET.sub("[redacted]", row["evidence"])[:2000]
-        } for row in report["checks"]], 12000, state["plan"]["criteria"])
     if stage == "consistency_review":
         if len(result["summary"]) > 12000 or verdict not in ("pass", "fail"):
             return "escalate", "Invalid consistency review"
@@ -548,6 +656,9 @@ def step(state, delivery, agent, checks, issue, budget):
         state["outputs"][stage] = summary
         state["consistency_passed"] = not blockers
         if not blockers:
+            if state.get("intake_passed") and not state.get("original_criteria"):
+                # Phone-created Issues can delegate criteria to the accepted specification.
+                evidence.record_intake(state, state["plan"]["criteria"])
             state.pop("review_blockers", None)
             return NEXT[stage], decision
         if not budget.retries or state.get("review_blockers"):
@@ -556,39 +667,31 @@ def step(state, delivery, agent, checks, issue, budget):
         return "pm", "Plan needs correction"
     state["outputs"][stage] = summary
     if verdict == "pass":
+        if stage == "intake" and issue["number"] is not None:
+            state["intake_passed"] = True
+            if state.get("original_criteria"):
+                evidence.record_intake(state)
         return NEXT[stage], f"{stage} passed"
     if verdict == "clarify":
         return "clarify", "Needs clarification"
     if stage == "intake" and verdict == "reject":
         return "rejected", "Request declined"
-    if verdict == "fail" and stage in ("qa", "pm"):
+    if verdict == "fail" and stage == "pm":
         if state["retries"] >= budget.retries:
             return "escalate", "Retry limit reached"
         state["retries"] += 1
-        if stage == "qa":
-            tree, fixed = delivery.tree_path(), spec_chars(state, issue)
-            report = None if failed else tasks.rows(result["summary"], state["plan"]["criteria"])
-            # Keep only the checked fields, redacted, and only when the report drives selective retries.
-            usable = report and any(r["verdict"] == "FAIL" for r in report)
-            state["qa_report"] = [dict(criterion=r["criterion"], verdict=r["verdict"],
-                                       evidence=SECRET.sub("[redacted]", r["evidence"])[:4000])
-                                  for r in report] if usable else None
-            # A failed command cannot be traced to one criterion, so it gets the fix-task path.
-            again = tasks.reopen(state["tasks"], state["task_status"], state["plan"]["criteria"],
-                                 None if failed else result["summary"], state["retries"],
-                                 lambda task: tasks.size(task, tree, fixed) <= tasks.CONTEXT_TOKENS)
-            return "dev", "QA failed: " + ", ".join(again)
         return "pm", f"{stage} failed"
     return "escalate", f"{stage} did not pass"
 
 
-def finish_node(state, delivery, agent, checks, budget):
+def finish_node(state, delivery, agent, checks, budget, checkpoint=None):
     """Account for one claimed node, including known spend on exceptions."""
     event = state["pending"]
     stage = state["stage"]
     tokens, cost = state["tokens"], state["cost_usd"]
     try:
-        target, summary = step(state, delivery, agent, checks, delivery.read_issue(), budget)
+        issue = delivery.read_issue()
+        target, summary = step(state, delivery, agent, checks, issue, budget, checkpoint)
     except Exception as exc:
         # Never persist subprocess output, raw API errors or credentials.
         target, summary = "escalate", f"{stage} stopped: {type(exc).__name__}"
@@ -598,10 +701,15 @@ def finish_node(state, delivery, agent, checks, budget):
             state["tokens"] += sum(turn["tokens"] for turn in usage)
             charge = sum(bb.price(turn["tokens"], turn["token_classes"], state["rate"]) for turn in usage)
             state["cost_usd"] = round(state["cost_usd"] + charge, 10)
+        if stage == "qa":
+            category = "provider" if event.get("failed_usage") else "invocation"
+            target, summary = failed_qa(state, delivery, None, budget, category)
     event.update(target=target, ended=time.time(), reason=summary,
                  tokens=state["tokens"] - tokens, cost_usd=round(state["cost_usd"] - cost, 10))
     if stage == "qa":
-        event["checks"] = state.get("checks", [])
+        event.setdefault("checks", [])
+    if target == "feedback" and state["mode"] in evidence.OFFLINE:
+        event["target"] = "dev" if state["feedback"]["next"] == "retry" else "escalate"
     state.update(stage=target, summary=summary, pending=None)
 
 
@@ -614,11 +722,20 @@ def _progress(progress, event):
             pass
 
 
+def reconcile_feedback(journal, state, delivery):
+    record = state.get("feedback")
+    if record and record["status"] != "sent":
+        transport = feedback.LocalTransport() if state["mode"] in evidence.OFFLINE else delivery
+        return feedback.deliver(journal, state, transport)
+    return state
+
+
 def run(journal, delivery, agent, checks, mode, *, max_steps=None, progress=None):
     """Resume only committed boundaries. An uncertain external effect needs inspection."""
     state = journal.load()
     if state["mode"] != mode:
         raise ValueError("Cannot mix local proofs with live runs")
+    state = reconcile_feedback(journal, state, delivery)
     budget = Budget(**state["limits"])
     steps = 0
     while state["stage"] in ACTIVE and (max_steps is None or steps < max_steps):
@@ -630,8 +747,9 @@ def run(journal, delivery, agent, checks, mode, *, max_steps=None, progress=None
         state["pending"] = event
         journal.save(state)
         _progress(progress, event)
-        finish_node(state, delivery, agent, checks, budget)
+        finish_node(state, delivery, agent, checks, budget, journal.save)
         journal.save(state, event)
-        _progress(progress, event)
+        state = reconcile_feedback(journal, state, delivery)
+        _progress(progress, dict(event, target=state["stage"]))
         steps += 1
     return state

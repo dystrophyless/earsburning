@@ -200,6 +200,38 @@ class Delivery:
                     f"Missing Issue {name}")
         return dict(number=self.issue, title=row["title"], body=body, labels=labels)
 
+    def issue_comments(self):
+        """List every comment by the verified publisher on the originating Issue."""
+        self.read_issue()
+        login, _ = trusted_identity()
+        pages = self._api(f"issues/{self.issue}/comments?per_page=100", "--paginate", "--slurp")
+        require(isinstance(pages, list) and all(isinstance(page, list) for page in pages),
+                "Invalid Issue comment listing")
+        return [dict(id=row.get("id"), body=row.get("body")) for page in pages for row in page
+                if (row.get("user") or {}).get("login") == login]
+
+    def post_issue_comment(self, body):
+        """Perform one POST. Any response without a verified outcome is uncertain."""
+        from .feedback import COMMENT_LIMIT, RUN_ID, DefiniteRejection
+
+        require(isinstance(body, str) and 0 < len(body) <= COMMENT_LIMIT
+                and re.fullmatch(rf"<!-- earsburning-qa:(?:{RUN_ID.pattern}):[1-9][0-9]* -->",
+                                 body.splitlines()[-1]), "Invalid QA feedback body")
+        self.read_issue()
+        login, _ = trusted_identity()
+        payload = json.dumps(dict(body=body)).encode()
+        response = command(self.root, "gh", "api", f"repos/{self.repo}/issues/{self.issue}/comments",
+                           "--method", "POST", "--include", "--input", "-", data=payload, accepted=(0, 1))
+        headers, separator, content = response.replace("\r\n", "\n").partition("\n\n")
+        status = re.match(r"HTTP/\d(?:\.\d)? ([0-9]{3})(?:[ \t]|\n|$)", headers)
+        if status and status[1] in {"400", "401", "403", "404", "405", "422"}:
+            raise DefiniteRejection("GitHub rejected the Issue comment")
+        require(status and status[1] == "201" and separator, "Unconfirmed Issue comment response")
+        row = json.loads(content)
+        require(type(row.get("id")) is int and row["id"] > 0 and row.get("body") == body
+                and (row.get("user") or {}).get("login") == login, "Unverified Issue comment receipt")
+        return dict(id=row["id"], body=row["body"])
+
     def _identity(self, cwd):
         login, ident = trusted_identity()
         if product_transport():
