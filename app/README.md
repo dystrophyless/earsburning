@@ -74,4 +74,5 @@ npm run e2e        # needs the build and Playwright for Python
 mailer and a fixed source, then drives Chrome through sign up, the emailed
 code, product setup, the feed and its preferences. It copies a reply and opens the post, checks
 that Skip and Replied survive a reload, then switches the theme, changes the
-password, signs out and signs in with the new password.
+password, signs out, signs in with the new password and signs out again from
+the profile menu.

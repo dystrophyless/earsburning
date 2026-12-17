@@ -227,6 +227,16 @@ def main():
                     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
                 step("the new password signs in and the theme is kept", sign_in_again)
 
+                def profile_menu():
+                    page.get_by_role("button", name="Account menu").click()
+                    menu = page.get_by_role("menu", name="Account menu")
+                    expect(menu.get_by_text(EMAIL).first).to_be_visible()
+                    menu.get_by_role("menuitem", name="Sign out").click()
+                    expect(page).to_have_url(base + "/login")
+                    page.goto(base + "/feed")
+                    expect(page).to_have_url(base + "/login")
+                step("the profile menu signs out and the feed needs sign-in again", profile_menu)
+
                 step("no console errors", lambda: (_ for _ in ()).throw(AssertionError(errors)) if errors else None)
             except Exception:
                 pass
