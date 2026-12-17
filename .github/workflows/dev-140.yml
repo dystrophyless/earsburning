@@ -1,0 +1,48 @@
+name: Supervised DEV batch 140
+on:
+  push:
+    branches: [issue-140/dev-oidc]
+    paths: [.github/workflows/dev-140.yml, infra/dev/batch140.py]
+
+permissions: {}
+
+concurrency:
+  group: dev-140
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'dystrophyless/earsburning' && github.actor == '240103098-code' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: read
+      checks: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check trusted launch and install AWS client
+        env:
+          EXPECTED: ${{ secrets.EB_140_SHA }}
+        run: |
+          test "$EXPECTED" = "$GITHUB_SHA"
+          python -m pip install --quiet boto3
+      - name: Verify both heads sequentially
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ROLE_ARN: ${{ secrets.EB_140_ROLE }}
+          DEV_ZONE: ${{ secrets.EB_140_ZONE }}
+          AWS_ROLE_SESSION_NAME: eb-dev-140
+          AWS_REGION: eu-central-1
+          AWS_EC2_METADATA_DISABLED: 'true'
+        run: |
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/dev-140.jwt"
+          umask 077
+          trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
+          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          python -B -m infra.dev.batch140
