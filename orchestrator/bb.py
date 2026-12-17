@@ -17,7 +17,7 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "2a5a7ab1a975c2ae7cfa88ee12f56e1c46ece4e83ca042453d603721e558bc27"
+POLICY_SHA256 = "5c5e5b264515d23eb426731670a56209f5f92596e6ea230c25d743db251f2a43"
 
 
 def require(condition, message):
@@ -39,16 +39,67 @@ def planning_rate():
     return rate
 
 
+KEYS = {"provider", "model", "reasoning"}
+# bb provider id -> provider name in the bb account pool.
+POOL = {"claude-code": "claude", "codex": "codex"}
+
+
+def _valid(spec):
+    return (isinstance(spec, dict) and set(spec) == KEYS and spec["provider"] in POOL
+            and bool(re.fullmatch(r"[a-z0-9][a-z0-9.-]+", spec["model"]))
+            and spec["reasoning"] in ("low", "medium", "high"))
+
+
+def candidates(entry):
+    """The primary setting first, then the declared fallback on the other provider."""
+    return [{key: entry[key] for key in KEYS}, entry["fallback"]]
+
+
 def routes():
     policy = json.loads(POLICY.read_text(encoding="utf8"))
     digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
     require(set(policy) == set(ROLE_PROMPTS) and digest == POLICY_SHA256, "Unreviewed role policy")
-    for spec in policy.values():
-        require(set(spec) == {"provider", "model", "reasoning"} and spec["provider"] in ("claude-code", "codex")
-                and re.fullmatch(r"[a-z0-9][a-z0-9.-]+", spec["model"])
-                and spec["reasoning"] in ("low", "medium", "high"), "Invalid role settings")
-    require(policy["dev"]["model"] != policy["qa"]["model"], "Dev and QA share a model")
+    for entry in policy.values():
+        require(isinstance(entry, dict) and set(entry) == KEYS | {"fallback"}
+                and all(map(_valid, candidates(entry)))
+                and entry["fallback"]["provider"] != entry["provider"], "Invalid role settings")
+    dev, qa = ({spec["model"] for spec in candidates(policy[role])} for role in ("dev", "qa"))
+    require(not dev & qa, "Dev and QA share a model")
     return policy
+
+
+def available(provider, call=None, now=None):
+    """True or False from the bb account pool. None when the pool cannot tell."""
+    try:
+        accounts = (call or command)("pool", "account", "list")["accounts"]
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+    now = time.time() * 1000 if now is None else now
+
+    def usable(account):
+        # Rely on the limit windows, not the status label, which stays stale after a reset.
+        return account.get("enabled") is True and account.get("status") != "disabled" and all(
+            window.get("status") != "rejected"
+            or (isinstance(window.get("resetAt"), (int, float)) and window["resetAt"] <= now)
+            for window in account.get("limitWindows") or [])
+
+    rows = [row for row in accounts if row.get("provider") == POOL[provider]]
+    return any(map(usable, rows)) if rows else None
+
+
+def choose(entry, call=None):
+    """Deterministic: the primary unless the pool reports its provider exhausted."""
+    primary, fallback = candidates(entry)
+    if available(primary["provider"], call) is not False:
+        return primary, "primary"
+    require(available(fallback["provider"], call) is not False, "No provider available")
+    return fallback, "fallback"
+
+
+class ProviderLimit(RuntimeError):
+    def __init__(self, tokens):
+        super().__init__("Provider usage limit")
+        self.tokens = tokens
 
 
 def live_routes():
@@ -79,15 +130,16 @@ def command(*args, prompt=None, timeout=30):
 def check_catalog(policy, call=command):
     require(mode() == "bb", "Run in a bb project thread")
     catalogs = {}
-    for role, spec in policy.items():
-        provider = spec["provider"]
-        if provider not in catalogs:
-            catalogs[provider] = call("provider", "models", provider,
-                                      "--environment", os.environ["BB_ENVIRONMENT_ID"])
-        require(any(row["id"] == spec["model"] and any(
-            effort["reasoningEffort"] == spec["reasoning"]
-            for effort in row["supportedReasoningEfforts"]
-        ) for row in catalogs[provider]), f"Unavailable model or reasoning for {role}")
+    for role, entry in policy.items():
+        for spec in candidates(entry) if "fallback" in entry else [entry]:
+            provider = spec["provider"]
+            if provider not in catalogs:
+                catalogs[provider] = call("provider", "models", provider,
+                                          "--environment", os.environ["BB_ENVIRONMENT_ID"])
+            require(any(row["id"] == spec["model"] and any(
+                effort["reasoningEffort"] == spec["reasoning"]
+                for effort in row["supportedReasoningEfforts"]
+            ) for row in catalogs[provider]), f"Unavailable model or reasoning for {role}")
     return policy
 
 
@@ -98,7 +150,18 @@ def verify_options(options, spec):
             and options.get("serviceTier") == "default", "bb execution options drifted")
 
 
-def outcome(events, child, spec, stage, dispatch):
+def usage(events):
+    rows = [e["data"]["tokenUsage"]["total"]["totalTokens"] for e in events
+            if e["type"] == "thread/tokenUsage/updated"]
+    return rows[-1] if rows and type(rows[-1]) is int else 0
+
+
+def limited(events):
+    return any(e["type"] == "provider/error"
+               and (e["data"].get("errorInfo") or {}).get("category") == "rate-limit" for e in events)
+
+
+def outcome(events, child, spec, stage, dispatch, route="primary"):
     require(all(row["threadId"] == child for row in events), "Mixed thread evidence")
 
     def collect(kind):
@@ -121,7 +184,7 @@ def outcome(events, child, spec, stage, dispatch):
             ("turn/completed", "item/completed", "thread/tokenUsage/updated")
             for d in collect(kind)), "Mixed provider sessions")
     observed = {snap["model"] for row in collect("thread/contextWindowUsage/updated")
-                if (snap := row["contextWindowUsage"].get("snapshot")) and snap.get("model")}
+                if (snap := (row.get("contextWindowUsage") or {}).get("snapshot")) and snap.get("model")}
     # The provider reports the model it ran but not the reasoning level; bb options back the latter.
     require(observed == {spec["model"]}, "Missing or mismatched provider model")
     usage = collect("thread/tokenUsage/updated")
@@ -145,7 +208,7 @@ def outcome(events, child, spec, stage, dispatch):
     return dict(verdict=result["verdict"], summary=summary, tokens=tokens,
                 provider_model=spec["model"],
                 execution=dict(provider=spec["provider"], model=options["model"],
-                               reasoning=options["reasoningLevel"], thread=child))
+                               reasoning=options["reasoningLevel"], thread=child, route=route))
 
 
 class BbAgent:
@@ -159,7 +222,48 @@ class BbAgent:
     def __call__(self, stage, context, remaining_usd, remaining_tokens, timeout):
         require(remaining_tokens > 0 and remaining_usd > 0, "No allowance")
         require(math.isfinite(self.rate) and self.rate > 0, "Missing bb planning rate")
-        spec = self.policy[stage]
+        deadline = time.monotonic() + timeout
+        spec, route = choose(self.policy[stage], self.call)
+        spent = 0
+        try:
+            result = self.dispatch(stage, spec, route, context, deadline)
+        except ProviderLimit as limit:
+            # One deterministic switch: the primary hit its limit during the turn.
+            require(route == "primary", "Fallback provider reached its limit")
+            spent = limit.tokens
+            require(spent < remaining_tokens, "No allowance after the provider limit")
+            spec = candidates(self.policy[stage])[1]
+            require(available(spec["provider"], self.call) is not False, "No provider available")
+            result = self.dispatch(stage, spec, "fallback", context, deadline)
+        result["tokens"] += spent
+        # bb reports token usage but no invoice. Reserve a configurable amount per token.
+        result.update(cost_usd=result["tokens"] * self.rate / 1_000_000, estimated=True)
+        return result
+
+    def view(self, child, project):
+        view = self.call("thread", "show", child)
+        thread = view["thread"]
+        require(thread["id"] == child and thread["projectId"] == project
+                and thread["parentThreadId"] == os.environ["BB_THREAD_ID"], "Unrelated thread")
+        return view
+
+    def verify(self, view, spec, final):
+        thread = view["thread"]
+        require(thread["providerId"] == spec["provider"]
+                and Path(view["environment"]["path"]).resolve() == self.tree,
+                "Incorrect bb provider or checkout")
+        verify_options(view["executionOptions"], spec)
+        if final:
+            require(thread["status"] == "idle" and not thread.get("failedTurn"),
+                    "bb child did not finish")
+
+    def wait(self, child, deadline, *flags):
+        left = int(deadline - time.monotonic())
+        require(left > 0, "Role timeout")
+        done = self.call("thread", "wait", child, *flags, "--timeout", f"{left}s", timeout=left + 5)
+        require(done.get("matched") and done.get("threadId") == child, "Role did not finish")
+
+    def dispatch(self, stage, spec, route, context, deadline):
         check_catalog({stage: spec}, self.call)
         dispatch = "Dispatch " + secrets.token_hex(16)
         prompt = "\n".join([
@@ -170,44 +274,33 @@ class BbAgent:
             'Your complete final reply must be a JSON object with only "verdict" and "summary".',
             "Encode Markdown as a JSON string. No fences. QA may use a JSON array for its summary.",
         ])
-        start = time.monotonic()
         project = os.environ["BB_PROJECT_ID"]
+        left = int(deadline - time.monotonic())
+        require(left > 0, "Role timeout")
         launch = self.call("thread", "spawn", "--project", project, "--environment", str(self.tree),
                            "--parent-self", "--parent-notifications", "off",
                            "--provider", spec["provider"], "--model", spec["model"],
                            "--reasoning-level", spec["reasoning"], "--service-tier", "default",
                            "--permission-mode", "accept-edits", "--title", f"EarsBurning {stage}",
-                           "--prompt-file", "-", prompt=prompt, timeout=min(timeout, 45))
+                           "--prompt-file", "-", prompt=prompt, timeout=min(left, 45))
         child = launch["id"]
         require(re.fullmatch(r"thr_[a-zA-Z0-9_-]+", child) and child not in self.seen
                 and child != os.environ["BB_THREAD_ID"], "Expected a fresh thread")
         self.seen.add(child)
         owned = False
         try:
-            for final in (False, True):
-                view = self.call("thread", "show", child)
-                thread = view["thread"]
-                owned = (thread["id"] == child and thread["projectId"] == project
-                         and thread["parentThreadId"] == os.environ["BB_THREAD_ID"])
-                require(owned, "Unrelated thread")
-                require(thread["providerId"] == spec["provider"]
-                        and Path(view["environment"]["path"]).resolve() == self.tree,
-                        "Incorrect bb provider or checkout")
-                verify_options(view["executionOptions"], spec)
-                if final:
-                    require(thread["status"] == "idle" and not thread.get("failedTurn"),
-                            "bb child did not finish")
-                    break
-                left = int(timeout - (time.monotonic() - start))
-                require(left > 0, "Role timeout")
-                wait = self.call("thread", "wait", child, "--status", "idle", "--timeout", f"{left}s",
-                                 timeout=left + 5)
-                require(wait.get("matched") and wait.get("threadId") == child, "Role did not finish")
+            view = self.view(child, project)
+            owned = True
+            self.verify(view, spec, final=False)
+            # A failed turn never reaches idle, so wait for the turn to end first.
+            self.wait(child, deadline, "--event", "turn/completed")
             events = self.call("thread", "log", child, "--all")
-            result = outcome(events, child, spec, stage, dispatch)
-            # bb reports token usage but no invoice. Reserve a configurable amount per token.
-            result.update(cost_usd=result["tokens"] * self.rate / 1_000_000, estimated=True)
-            return result
+            if limited(events):
+                raise ProviderLimit(usage(events))
+            self.wait(child, deadline, "--status", "idle")
+            self.verify(self.view(child, project), spec, final=True)
+            events = self.call("thread", "log", child, "--all")
+            return outcome(events, child, spec, stage, dispatch, route)
         except BaseException:
             if owned:
                 self.call("thread", "stop", child)

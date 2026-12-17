@@ -2,31 +2,61 @@
   "intake": {
     "provider": "claude-code",
     "model": "claude-haiku-5-5",
-    "reasoning": "low"
+    "reasoning": "low",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6-luna",
+      "reasoning": "low"
+    }
   },
   "pm": {
     "provider": "claude-code",
     "model": "claude-opus-5-5",
-    "reasoning": "medium"
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "reasoning": "medium"
+    }
   },
   "eng_review": {
     "provider": "claude-code",
     "model": "claude-opus-5-5",
-    "reasoning": "medium"
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "reasoning": "medium"
+    }
   },
   "dev": {
     "provider": "claude-code",
     "model": "claude-sonnet-5-5",
-    "reasoning": "medium"
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.2-sol",
+      "reasoning": "medium"
+    }
   },
   "qa": {
     "provider": "claude-code",
     "model": "claude-opus-5-5",
-    "reasoning": "high"
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.3-astra",
+      "reasoning": "medium"
+    }
   },
   "incident": {
     "provider": "claude-code",
     "model": "claude-sonnet-5-5",
-    "reasoning": "medium"
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.2-sol",
+      "reasoning": "medium"
+    }
   }
 }
