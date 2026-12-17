@@ -1,221 +1,249 @@
 UI: none
 
+## Changes after the reviewer's first BLOCK
+
+1. **Deletions.** Deletion markers are now carried from both sources, including the page parser. They are processed before the watermark filter, and a tombstone stops a lagging source from bringing a removed post back.
+2. **Partial reads.** Posts fetched before a failure are kept. Unfinished ranges are tracked per channel and filled on later cycles. Ranges served by the lagging archive stay open for a 12-hour re-check.
+3. **HTTP 429.** Arctic Shift uses its own small JSON getter, which never retries a 429. The first 429 reaches `Health`, and the one-hour back-off starts at once.
+4. **Scheduling.** Collection moves out of the feed refresh into one scheduler thread. It ticks every minute, serves due products oldest-first, caps requests per product cycle and shares source pacing. The next due time counts from the start of a cycle.
+5. **Old monitor tables.** They are left untouched. Nothing reads or writes them after retirement.
+
 ## Approach
 
 `discover/reddit_collect.py` (#155) becomes the only path from Reddit into the feed:
 
-- **Feed source.** A new feed source reads the collector's stored posts, so the feed never calls Reddit directly.
-- **Two transports.** The collector reads through a new failover transport that wraps exactly two transports in a fixed order: a Reddit page transport (built on `reddit_fetch.Pages` and `reddit_html.parse_listing`), then an Arctic Shift transport.
-- **Health table.** A new table, shared by all products, records each source's health and its back-off after HTTP 429.
-- **Local matching.** Phrases and competitors are matched against posts already collected. Reddit-wide search runs only when a transport supports it and answers.
-- **Retired paths.** The old search.json feed source, the HTML feed source and the server monitor are removed.
-- **Commands.** A status command and a live-check command are added to the collector CLI.
-
-Two existing details shape the design:
-
-- **Partial failures must not stale the feed.** `feed.Store.refresh` fails as a whole: one source raising puts the entire feed into the `stale` state. So the Reddit feed source never raises because of a Reddit outage. It runs the due-gated collector cycle and then returns whatever is stored. If both sources are down, the last posts stay in the feed (criterion 18), and the HN and other sources are unaffected.
-- **The feed source needs the account.** Feed sources are called as `source(product, terms)` without the account. `Store.refresh` gets a small, backward-compatible hook to pass it.
+- **Scheduler.** A Reddit scheduler thread, started by the server when `reddit` is in `--sources`, collects every confirmed product of every account on a 15-minute cadence.
+- **Two transports.** It reads through a failover transport that wraps exactly two transports in a fixed order: a Reddit page transport (`reddit_fetch.Pages` + `reddit_html.parse_listing`), then an Arctic Shift transport.
+- **Health table.** A new table, shared by all products, records source health and the back-off after HTTP 429.
+- **Local matching.** Phrases and competitors are matched against collected posts. Reddit-wide search is best effort.
+- **Feed source.** A per-account feed source only reads stored posts, so it is fast and never fails because of Reddit. After a cycle that changed a product's posts, the scheduler starts that account's feed refresh in a daemon thread, so new posts reach the feed within the same collection cycle.
+- **Retired paths.** The old search.json feed source, the HTML feed source and the server monitor code are removed.
+- **Commands.** The collector CLI gains a status command and a live-check command.
 
 ## Files and why
 
 | File | Change |
 |---|---|
-| `discover/reddit_sources.py` (new) | `SourceFailure`, `PageTransport`, `ArcticShiftTransport`, `Health`, `Failover`, logger `discover.reddit` |
-| `discover/reddit_fetch.py` | `Unavailable` carries a `reason`. `is_challenge(html)` added. `Pages._get` raises reason `challenge` instead of returning a challenge page, and gives reasons for 403, 429, timeout, connection and unreadable failures. The existing messages and behavior stay. |
-| `discover/reddit.py` | `Unavailable` carries a `reason`. `Client.get` sets it. `search`, `collect`, `html_source` and `BASE` are removed (the old path). `Client`, `excerpt` and `USER_AGENT` stay; `live.py` uses them. |
-| `discover/reddit_collect.py` | Per-channel failure handling, local matching, ranking, status columns, `FeedSource`, default transport = `Failover`, CLI `status` and `live-check`. `ListingTransport` is removed (public .json path). `collect`, `cycle`, `posts`, `channels` and `community_counts` keep their signatures. |
-| `discover/feed.py` | `Store.refresh` passes `account=self.account` to sources that have `per_account = True`. Other sources are called exactly as today. |
-| `discover/__main__.py` | `SOURCES["reddit"]` becomes `reddit_collect.FeedSource(db_path)`, set in `main()` after `--db` is resolved. Module-level key kept so name validation works. |
-| `discover/reddit_monitor.py`, `discover/reddit_monitor.md`, `discover/test_reddit_monitor.py` | Deleted (criterion 2) |
-| `discover/fixtures/reddit_challenge.html` (new) | Small reconstructed challenge page with the markers seen in the probe: `js_challenge`, a form with a hidden `solution` input, an inline script, no posts. It does not copy Reddit's script. |
-| `discover/fixtures/arctic_shift_listing.json`, `discover/fixtures/arctic_shift_search.json` (new) | Recorded-shape Arctic Shift responses with fixed timestamps |
-| Existing tests (old path only) | In `test_reddit.py`, remove the cases that call `search`, `collect` or `html_source` (7 cases; the CLI unknown-source case stays). In `test_reddit_html.py`, remove the one `html_source` case. In `test_reddit_collect.py`, remove `ListingTransportTests` (3 cases). The PR lists every removed case. |
-| New tests | `discover/test_reddit_sources.py`, `discover/test_reddit_chain.py`, `discover/test_reddit_feed_source.py` |
-| Docs | `docs/HANDOFF.md`, `docs/product/source-access/reddit-api.md`, `discover/README.md` (Reddit section), `discover/reddit_fetch.md` (drop the monitor reference) |
+| `discover/reddit_fetch.py` | `Unavailable(reason=...)`. `is_challenge(html)` added. `_get` raises reason `challenge` instead of returning a challenge page and gives reasons for every failure. HTTP 429 already raises at once without a retry, and that stays. Existing messages and behavior stay. |
+| `discover/reddit_html.py` | `parse_listing(html, include_gone=False)`. With `include_gone=True` it also returns removed or deleted posts as `{"id": "reddit:<id>", "gone": True, "posted": <iso or None>}` instead of dropping them. The default output is unchanged. |
+| `discover/fixtures/reddit_challenge.html` (new) | Reconstructed challenge markers, no posts and no copied script |
+| `discover/fixtures/reddit_listing_gone.html` (new) | Listing page with one live and one removed `shreddit-post` |
+| `discover/reddit_sources.py` (new) | `SourceFailure`, `JsonGetter`, `PageTransport`, `ArcticShiftTransport`, `Health`, `Failover`, logger `discover.reddit` |
+| `discover/fixtures/arctic_shift_listing.json`, `discover/fixtures/arctic_shift_search.json` (new) | Recorded-shape Arctic Shift responses |
+| `discover/reddit_collect.py` | Deletion before watermark, tombstones, open ranges, lag guard, per-cycle request budget, `Scheduler`, read-only `FeedSource`, CLI `status` and `live-check`. `ListingTransport` removed. |
+| `discover/feed.py` | `Store.refresh` passes `account=` to sources with `per_account = True` |
+| `discover/__main__.py` | `SOURCES["reddit"] = FeedSource(db)`. Starts `Scheduler` in a daemon thread when `reddit` is selected, with an `on_update` callback that refreshes that account's feed. |
+| `discover/reddit.py` | Remove `search`, `collect`, `html_source` and `BASE`. `Client`, `Unavailable`, `excerpt` and `USER_AGENT` stay unchanged. |
+| `discover/reddit_monitor.py`, `discover/reddit_monitor.md`, `discover/test_reddit_monitor.py` | Deleted. The monitor's tables in existing databases stay untouched. |
+| Existing tests (old path only) | In `test_reddit.py`, remove the cases that call `search`, `collect` or `html_source`. In `test_reddit_html.py`, remove the `html_source` case. In `test_reddit_collect.py`, remove `ListingTransportTests`. The PR lists each removed case. |
+| Docs | `docs/product/source-access/reddit-api.md`, `discover/README.md`, `discover/reddit_fetch.md`. The orchestrator updates `docs/HANDOFF.md` at delivery. |
 
 ## Shared interfaces
 
-### Transport contract (existing, made explicit)
+### Raw post contract
 
-```python
-class Transport:
-    name: str                      # "pages" | "arctic_shift"
-    supports_search: bool
-    def community(self, name: str, after: str | None = None) -> tuple[list[dict], str | None]: ...
-    def search(self, query: str, after: str | None = None) -> tuple[list[dict], str | None]: ...
-```
+Transports return lists of dicts, newest first, in one of two forms:
 
-- Raw post dicts follow the Reddit listing shape the collector already normalizes:
-  - required keys: `id` (`[0-9a-z]{1,16}`), `title` (str), `selftext` (str), `subreddit` (`\w{1,32}`), `permalink` (starts with `/r/`), `created_utc` (float);
-  - optional key: `removed_by_category` (str or None).
-- Transports never return an `author` key. A deleted author is mapped to `removed_by_category="deleted"`.
-- Posts come newest first. The collector reads `name` and `supports_search` with `getattr` defaults (`"custom"`, `True`), so the existing test fakes keep working.
-- **Paging tokens:**
-  - `"before:<int epoch>"` means "posts older than this".
-  - `PageTransport` returns no token for search. For a community it returns `"before:<oldest created_utc>"` when its single page had posts.
-  - `Failover` sends every `before:` token to Arctic Shift. So a page-source backfill or gap continues through Arctic Shift for older pages, and a first collection still reaches 30 days (criterion 10).
+- **Live post:** `id` (`[0-9a-z]{1,16}`), `title` (str), `selftext` (str), `subreddit` (`\w{1,32}`), `permalink` (starts with `/r/`), `created_utc` (float), `removed_by_category` (None).
+- **Gone post:** `id`, `removed_by_category` (non-empty str), `created_utc` (float or None).
+
+Rules:
+
+- There is never an `author` key. A deleted author becomes a gone post.
+- Any other shape makes the whole response `"unreadable"`.
+- Paging token: `"before:<int epoch>"`.
 
 ### Failures
 
-```python
-REASONS = ("403", "429", "timeout", "connection", "unreadable", "challenge")
+`REASONS = ("403", "429", "timeout", "connection", "unreadable", "challenge")`
 
-class SourceFailure(reddit.Unavailable):
-    def __init__(self, source: str, reason: str, message: str = ""): ...
-    # .source, .reason
-```
+`SourceFailure(reddit.Unavailable)` takes `(source, reason, message="")` and has the attributes `.source` and `.reason`. A non-challenge listing page that parses to zero items is `"unreadable"`.
 
-Both transports convert every failure into `SourceFailure`:
+### `reddit_fetch.is_challenge(html) -> bool`
 
-| Failure | Reason |
-|---|---|
-| HTTP 403 and other 4xx | `"403"` (4xx keeps its code in the message) |
-| HTTP 429 | `"429"` |
-| 5xx after retries, or connection errors | `"connection"` |
-| Socket timeout or `TimeoutError` | `"timeout"` |
-| Wrong content type, bad JSON, wrong shape, or any raw post failing validation | `"unreadable"` |
-| Challenge page | `"challenge"` |
+True when the page has no `shreddit-post` and no `search-post-unit`, and either contains `js_challenge` or has a form with an input named `solution`.
 
-A listing page that parses to zero posts and is not a challenge page is `"unreadable"`, never an empty listing (criterion 6).
+`Pages` makes GETs only, follows no redirects, executes no scripts, submits no forms and handles no cookies. It sends only `User-Agent` and `Accept`.
 
-### `reddit_fetch.is_challenge(html: str) -> bool`
+### `JsonGetter(opener=urlopen, sleep=time.sleep, clock=time.monotonic, min_delay=2.0, timeout=10)`
 
-Returns True when the page has no `shreddit-post` and no `search-post-unit`, and either contains `js_challenge` or has a form with an input named `solution`. `Pages._get` runs this check after reading a 200 `text/html` body and raises `Unavailable(reason="challenge")`.
+`get(url) -> object`.
 
-`Pages` never executes scripts, never sends POST, never submits forms and never follows redirects (the existing `NoRedirect` stays). It sends only `User-Agent` and `Accept`.
+- It keeps a minimum delay between requests and sends only `User-Agent: reddit.USER_AGENT` and `Accept: application/json`.
+- An HTTP 429 or other 4xx raises `SourceFailure` at once, with no retry: reason `"429"` or `"403"`.
+- A 5xx, a timeout or a connection error gets exactly one retry after `1 + jitter` seconds. If it fails again: `"connection"` or `"timeout"`.
+- Bad JSON is `"unreadable"`.
 
 ### `PageTransport(pages=None, parser=reddit_html)`
 
-- `community(name)` fetches `https://www.reddit.com/r/<name>/new/`. `search(query)` fetches `/search/?q=…&sort=new&type=posts`.
-- Each call makes exactly one GET through `Pages` (existing 2-second pacing and honest `AGENT`).
-- Parsed items are converted to raw dicts: `id` without the `reddit:` prefix, `permalink` from the URL, `created_utc` from `posted`, and `selftext` from the excerpt. That is the only body the page offers.
-- After a `challenge`, `403` or `429` in a run, the instance raises the same `SourceFailure` for the rest of that run without sending more requests. This keeps one challenged run from hammering Reddit.
+- `name="pages"`, `supports_search=True`. Each call is one GET.
+- It parses with `include_gone=True` and converts each item to a raw dict:
+  - live items: strip the `reddit:` prefix, take `permalink` from the URL, `created_utc` from `posted`, and `selftext` from the excerpt;
+  - gone items become gone raws.
+- `community` returns `"before:<oldest live created>"` when the page had live posts, otherwise None. `search` always returns None.
+- After a `"challenge"`, `"403"` or `"429"`, the instance raises the same failure for every later call without sending a request.
 
-### `ArcticShiftTransport(client=None)`
+### `ArcticShiftTransport(getter=None)`
 
-- Base `https://arctic-shift.photon-reddit.com/api/posts/search`.
-- `community`: `subreddit=<name>&limit=100&sort=desc[&before=<epoch>]`.
-- `search`: `query=<q>&limit=100&sort=desc[&before=<epoch>]`, with a timeout of 10 seconds.
-- Reads `{"data": [...]}` through `reddit.Client` (User-Agent, 2-second minimum delay, retries with back-off).
-- Returns `"before:<oldest>"` when it gets a full page of 100, otherwise None.
-- Dev confirms the parameter names against Arctic Shift's public API documentation and the live-check before recording fixtures. Any shape mismatch is `"unreadable"`.
+- `name="arctic_shift"`, `supports_search=True`.
+- Base `https://arctic-shift.photon-reddit.com/api/posts/search`. Community: `subreddit=<name>&limit=100&sort=desc[&before=<epoch>]`. Search: `query=<q>&limit=100&sort=desc[&before=<epoch>]`. Dev confirms the parameter names against the public API documentation.
+- Reads `{"data": [...]}`. Returns `"before:<oldest>"` only when it got 100 posts.
+- `removed_by_category`, or a title or body of `[removed]` or `[deleted]`, or an author of `[deleted]` produce a gone raw. Author values are never copied.
 
 ### `Health(db, clock=time.time)`
 
 Table `collected_sources(source TEXT PRIMARY KEY, state TEXT, success INTEGER, failure INTEGER, reason TEXT, failures INTEGER, backoff_until INTEGER)`.
 
-- `blocked(source) -> bool`: true while `clock() < backoff_until`.
-- `ok(source)`: sets state `ready`, success time, failures = 0.
-- `failed(source, reason)`: sets state `failing`, failure time and reason, and increments `failures`. When the reason is `"429"` it sets `backoff_until = now + 3600` (criterion 9).
-- `rows() -> list[dict]`.
+Methods: `setup()`, `blocked(source)`, `ok(source)`, `failed(source, reason)` and `rows()`. A failure with reason `"429"` sets `backoff_until = now + 3600`.
 
 ### `Failover(transports, health, clock=time.time)`
 
-- Constructed only with `[PageTransport(), ArcticShiftTransport()]` in `reddit_collect.default_transport(db)`, which is the only place that builds the chain (criteria 4 and 8).
-- For each call it tries the transports in order. It skips a transport that is `blocked`, or that already failed with a run-stopping reason in this run. A `before:` token goes straight to `arctic_shift`.
-- Each failed request is logged:
+- `name="failover"`. `supports_search` is any of the transports'. It keeps `answered: set[str]`, `requests: int` and `last_source`.
+- It tries the transports in order. It skips a source that is blocked, or that already failed in this instance with `"challenge"`, `"403"` or `"429"`.
+- A `before:` token goes straight to `arctic_shift`.
+- Each failure is logged:
 
   ```
   LOG.warning("reddit request failed source=%s kind=%s reason=%s at=%s", ...)
   ```
 
-  `kind` is `community` or `search`. The log never includes post text, phrases, query strings or credentials (criterion 19).
-- When no transport answers, it raises `SourceFailure("failover", <last reason>)`.
-- It records `answered: set[str]` for the run. `supports_search` is true if any transport supports search.
+  The log never includes community names, phrases, queries, post text or credentials.
+- When nothing answers, it raises `SourceFailure("failover", last_reason)`.
+- The scheduler creates one `Failover` per tick and shares it across all products in that tick. So pacing and the once-per-run stop are shared, and each source's back-off stays in `Health`.
 
-### Collector changes (`reddit_collect.collect(db, account, profile, transport, clock)`)
+### Collector storage
 
-- **Community channels** are read per channel. A `reddit.Unavailable` (which includes `SourceFailure` and `reddit_fetch.Unavailable`) or `OSError` fails only that channel, and its watermark stays. If every community channel fails, the cycle is `unavailable`, and nothing is written except status (criterion 18; the existing snapshot tests stay green).
-- **Search channels** run only if `getattr(transport, "supports_search", True)`. Their failures are logged and never fail the cycle (criterion 12).
-- **Malformed posts.** A post that fails `normalize` validation still fails the whole cycle with no writes. This is existing behavior, and the existing test keeps it.
-- **Local matching** (criterion 11). For each collected or stored post of the product, case-insensitive literal matching with word boundaries runs:
-  - phrase text, against the title plus the full `selftext` for new posts, and title plus stored excerpt for stored posts;
-  - competitor names, against the same text.
+These schema changes are made in `setup`, additively. Monitor tables are not touched.
 
-  Matches add channels `phrase:<text>` and `competitor:<name>` (the existing channel names), appended in the existing merge order without duplicates.
-- **Removals.** A post later returned as removed or deleted is deleted. This is existing code (criterion 15). The page parser drops removed posts silently, so removal is detected through Arctic Shift, or when a post falls out of the 30-day window.
-- **Status.** `collected_status` gets the column `source TEXT`, added by `ALTER TABLE` in `setup` when missing. It holds the comma-joined `answered` sources of the last successful cycle.
-- **Old monitor tables.** `setup` drops the old monitor tables (`reddit_products`, `reddit_matches`, `reddit_posts`, `reddit_status`) if they exist. They hold only derived Reddit data, consistent with the "store only what's needed" constraint. The orchestrator should confirm this irreversible purge with the owner.
-- **Ranking** (criterion 13): `ranking(db, account, profile, clock, days=7) -> list[{"community": "r/x", "matches": n}]` counts posts with a phrase or competitor channel per profile community over the last 7 days. Zeros are included. It sorts by matches descending, then by name.
+- `collected_channels` gains a column `open TEXT DEFAULT '[]'`: a JSON list of `[low, high, recheck_until]`. Each entry means "posts with low < created < high may be missing". `recheck_until` is 0 for a plain gap.
+- New table `collected_gone(account, product, id, created REAL, PRIMARY KEY(account, product, id))`: tombstones. Entries are pruned when `created` falls below the 30-day floor, or after 30 days when `created` is unknown.
+- `collected_status` gains a column `source TEXT`: the comma-joined sources that answered in the last successful cycle.
 
-### `FeedSource(path, transport_factory=default_transport, clock=time.time)`
+### Reading one channel: `read_channel(transport, kind, argument, state, now, budget) -> ChannelResult`
 
-- `per_account = True`. Called as `source(product, terms, account=...)`.
-- It loads `ProfileStore(path, account).get()`. If there is no profile, the profile is not confirmed, or `profile["product"] != product`, it returns `[]`.
-- Otherwise it opens SQLite, runs `setup`, runs `cycle(...)` (gated to 15 minutes) and returns feed items from `posts()`, with:
-  - `platform="Reddit"` (criterion 24; the UI badge prints this text unchanged);
-  - `url` set to the reddit.com permalink;
+`ChannelResult` holds `rows`, `gone_ids`, `watermark`, `open`, `served_by` and `failed`.
+
+**1. Gone posts first.** Every gone raw on any page is added to `gone_ids`, whatever its timestamp. This happens before the watermark filter (blocker 1). Live raws at or below the stop point are skipped without validation, as today.
+
+**2. Head read.** The head read starts with no token and goes down to the stop point (`watermark`, or the 30-day floor on first collection). It ends in one of three ways:
+
+| Head read ends | Result |
+|---|---|
+| Reaches the stop point, or a page returns no token | No gap |
+| Fails after at least one page, or runs out of budget | All fetched posts are kept, `watermark = newest seen`, and the range `[stop, oldest fetched]` is added to `open` (blocker 2) |
+| Fails on its first request | The channel fails, and its state is unchanged |
+
+**3. Filling open ranges.** Open ranges are filled newest first with the token `before:<high>`, down to `low`, within the remaining budget. Progress lowers `high`. A range is closed when it reaches `low`, unless its `recheck_until` is still in the future. Ranges entirely below the floor are dropped.
+
+**4. Lag guard** (`LAG_GUARD = 12 * 3600`). For every stretch of time served by `arctic_shift` whose newest post is newer than `now − LAG_GUARD`, an open range `[stretch low, stretch high, stretch high + LAG_GUARD]` is added. It is re-read on later cycles, so posts the archive ingests late are still collected. It closes once `recheck_until` has passed. Stretches served by `pages` are real-time and get no guard.
+
+**Budget.** `REQUESTS_PER_CYCLE = 40` per product cycle, counted through `transport.requests` or local counting for plain test fakes. The head reads of all community channels go first, then the fill of open ranges, then search channels. A first backfill that needs more requests continues on the following cycles through its open ranges.
+
+### `collect(db, account, profile, transport, clock)`
+
+The signature is unchanged.
+
+- **Community channels.** A source failure (`reddit.Unavailable`, `reddit_fetch.Unavailable` or `OSError`) fails only that channel. If every community channel fails without fetching any page, the cycle writes status `unavailable` and nothing else, and logs:
+
+  ```
+  LOG.warning("reddit cycle failed account=%s product=%s reason=%s at=%s", ...)
+  ```
+
+- **Search channels** run only when `getattr(transport, "supports_search", True)`. Their failures are logged and never fail the cycle.
+- **Malformed posts.** A malformed live post above the stop point still fails the whole cycle with no writes (existing behavior).
+- **Writes, in one transaction:**
+  - delete `gone_ids` from `collected_posts` and record them in `collected_gone`;
+  - skip any live post whose ID has a tombstone. Removal wins over a lagging copy;
+  - merge live posts with their channels;
+  - run local matching: case-insensitive literal matching with word boundaries for each phrase (`phrase:<text>`) and competitor name (`competitor:<name>`), against title + `selftext` for new posts and title + excerpt for stored posts. Matched channels are appended without duplicates;
+  - update watermarks and open ranges, and prune by the floor.
+- **Return value:** `"ready"` or `"unavailable"`, plus a changed flag through `collect.last_changed`. Alternatively the scheduler can compare post counts before and after.
+
+### `Scheduler(path, transport_factory=default_transport, on_update=None, clock=time.time, sleep=time.sleep, tick=60)`
+
+- `run(stop: Event)` loops `tick_once()` and waits `tick` seconds between ticks.
+- `tick_once()`:
+  - lists the confirmed profiles of all accounts (`Store.setup_accounts(path)` + `ProfileStore.get`);
+  - selects the products that are due (no status row, or `due <= now`) and orders them by `due` ascending;
+  - builds one `transport_factory(db, clock)` for the tick;
+  - runs `collect` for each due product with the shared transport;
+  - calls `on_update(account, product)` when posts changed.
+- **Cadence.** `due = start of that product's cycle + 900`, so the cadence does not drift by the cycle's duration.
+- **Fairness.** Each product cycle is capped at 40 requests, at least 2 seconds apart per source. So one product holds the thread for at most about 80 seconds plus timeouts. A long backfill is spread across cycles and never delays other products by more than one capped cycle.
+- **Capacity.** Overdue products are served first on the next tick. At about 20 requests per incremental cycle, one source serves about 22 products per 15 minutes. Beyond that, cycles run late in due order rather than skipping. This limit is recorded in ADR 0003.
+
+### `FeedSource(path)`
+
+- `per_account = True`. `__call__(product, terms, account)`.
+- It returns `[]` without a confirmed profile for that product.
+- Otherwise it reads `posts()` (no network) and returns items with:
+  - `platform="Reddit"`;
+  - a reddit.com `url`;
   - `intent=feed.classify(title + " " + excerpt)`;
-  - `matched_terms` taken from the phrase and competitor channels;
-  - `channels`, `productId`, `excerpt`, `posted` and `community`.
-- It never raises for source failures. SQLite errors propagate and get the feed's existing `stale` handling.
-- Item IDs stay `reddit:<id>`, the same as the old path, so existing decisions keep matching (criterion 25).
+  - `matched_terms` from the phrase and competitor channels;
+  - `channels`, `productId`, `community`, `posted`, `excerpt`;
+  - IDs `reddit:<id>`, unchanged, so existing decisions keep matching.
+- It never raises for source failures.
 
-### Wiring
+### Wiring (`discover/__main__.py`)
 
-- `poll` in `__main__` already calls `refresh_all` every 900 seconds for every account that saved a product through setup. `put_profile` triggers a refresh on confirmation. So every confirmed product of every user is collected every 15 minutes with no per-product opt-in (criterion 3).
-- Reddit is enabled server-wide by the operator's existing `--sources hn,reddit` flag, which the README documents. The default stays `hn`, so offline local runs never touch the network.
+- `SOURCES["reddit"] = reddit_collect.FeedSource(args.db)`.
+- When `"reddit"` is in `names`, it starts `Thread(target=Scheduler(args.db, on_update=refresh_one).run, args=(stop,), daemon=True)`. `refresh_one(account, product)` starts `Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options, daemon=True)`.
+- The `--sources` default stays `hn`. The operator enables Reddit server-wide, with no per-product opt-in.
 
 ### CLI (`python -m discover.reddit_collect`)
 
-- `status --db PATH` (no `--account`) prints JSON (criterion 20):
+- `status --db PATH` prints JSON:
 
   ```
   {"sources": Health.rows(),
    "products": [{"account", "product", "state", "checked", "success", "source",
-                 "watermarks": {channel: epoch}, "ranking": [...]}]}
+                 "watermarks", "open", "ranking"}]}
   ```
 
-- `live-check --community NAME --query TEXT` builds each transport on its own, without `Failover` or a database. For each of `pages` and `arctic_shift`, and for each of `community` and `search`, it prints one JSON line (criterion 21):
-
-  ```
-  {"source", "page", "real_posts": posts > 0, "posts", "reason", "newest_lag_hours"}
-  ```
-
-  It exits 0 even when sources fail, because the output is the evidence.
-- `once`, `show` and `counts` stay. `once` uses `default_transport(db)`.
+  `ranking` comes from `ranking(db, account, profile, clock, days=7)`: matched posts per profile community, zeros included, sorted by matches descending, then by name.
+- `live-check --community NAME --query TEXT` builds each transport on its own, with no database. For each of `pages` and `arctic_shift`, and for each of `community` and `search`, it prints one JSON line `{"source", "page", "real_posts", "posts", "reason", "newest_lag_hours"}`. It always exits 0.
+- `once`, `show` and `counts` keep requiring `--account`. `once` uses `default_transport`.
 
 ## Risks and edge cases
 
-- **Arctic Shift is a third party.** Its API shape, rate limits and uptime are unverified beyond one probe. Keyword search timed out, so search is best effort. Lag is about 8 hours, inside the 12-hour target. Its data may not reflect later deletions.
-- **Profile phrases go to a third party.** Arctic Shift search sends profile phrases to Arctic Shift. Today they go to Reddit. The source-access note will state this.
-- **The page source will mostly fail with `challenge`.** The once-per-run stop keeps request volume low. Failover then sends everything to Arctic Shift.
-- **First collections are slow.** Collection runs inline in feed refresh. A first backfill (up to 15 communities × 15 pages at 2 seconds each) can take minutes. It blocks only that account's refresh, in a daemon thread. Later cycles take at most 3 pages per channel.
-- **Overlapping refreshes.** A profile confirmation and a poll tick can run concurrently for the same product. Writes are transactional and idempotent (`INSERT OR REPLACE`), so the worst case is one duplicate cycle.
-- **Thin page-source text.** Page-source posts have only an excerpt as their body, so local matching on them sees less text than on Arctic Shift posts.
-- **Stale channels after profile edits.** Local channels on stored posts are add-only. A removed phrase leaves old channels until the post ages out of the 30-day window. This is acceptable for V1.
-- **Irreversible purge.** Dropping the monitor tables cannot be undone. They hold no user decisions, which live in `decisions`.
-- **Terms of service.** By owner decision, collection runs without Reddit's agreement (recorded in ADR 0003 and the source-access note).
+- **Arctic Shift is a third party.** Its shape and limits are unverified beyond one probe, and it has no SLA. Its search may time out, which is tolerated. The lag guard costs extra requests for 12 hours on busy communities, within the 40-request budget.
+- **Phrases reach a third party.** Arctic Shift search receives profile phrases. The source-access note records this.
+- **The page source mostly fails with `challenge`.** The once-per-tick stop keeps request volume low.
+- **Thin page-source text.** Page-source posts carry only an excerpt, so local matching on them sees less text.
+- **Tombstones are kept for 30 days** and hold only an ID and a timestamp. A post wrongly reported as gone stays hidden for that period. This is acceptable: removal wins.
+- **Single scheduler thread.** Capacity is about 22 products per 15 minutes per source. Beyond that, cycles run late in due order. Bigger scale needs a worker pool, outside V1.
+- **Overlapping feed refreshes.** A feed refresh triggered by `on_update` can overlap with `poll`. Both write the same snapshot idempotently.
+- **Old monitor tables stay in existing databases, unused.** They hold Reddit-derived rows. A purge would need an owner decision, outside this Issue.
+- **Terms of service.** By owner decision, collection runs without Reddit's agreement (ADR 0003, source-access note).
 
 ## Verification by criterion
 
-All automated checks use fake openers and recorded fixtures, with no network.
+All automated checks use fake openers, fake clocks and recorded fixtures, with no network.
 
 | # | Check |
 |---|---|
-| 1 | Test: `__main__.SOURCES["reddit"]` is a `FeedSource`. `reddit` has no `collect`, `search` or `html_source`. A refresh with the Reddit source returns only collector posts. |
-| 2 | `reddit_monitor*` files are gone. Test: `setup` drops the legacy tables, and nothing creates them. |
-| 3 | Test: two accounts with confirmed profiles both collect through `refresh_all`. A second call inside 900 seconds makes no requests. |
-| 4, 8 | Test: `default_transport` returns `Failover` with transport names `["pages", "arctic_shift"]` exactly. Test: a stub transport with the same interface plugged into `collect` works unchanged. |
-| 5 | Test: the page source fails with 403, 429, timeout, connection, unreadable and challenge (one test each). Arctic Shift receives the same community request in the same call, and its posts are stored. |
-| 6, 7 | Test: the challenge fixture raises reason `challenge` and never produces a listing. The recorded opener sees exactly one GET, no POST, no second request to that URL, and no request containing `solution`. |
-| 9 | Test: 429 sets `backoff_until`. A later cycle within the hour sends no request to that source. The pacing sleeps are recorded. Both transports send their honest User-Agent. |
-| 10 | Existing backfill and watermark tests, plus a test that a page-source first page continues to Arctic Shift through `before:` until the 30-day floor. |
-| 11 | Test: a community post whose text contains "Calendly" gets `competitor:Calendly` with no search call. Test: `supports_search=False` still yields phrase channels. |
-| 12 | Test: search raises a timeout or challenge, and the cycle is `ready` with community posts. |
-| 13 | Test: the ranking counts matched posts per community over 7 days, with zeros, and appears in the `status` output. |
-| 14 | Test: the same ID from both sources and several channels is stored once, with all channels. |
-| 15 | Existing test, plus: an Arctic Shift post with `removed_by_category` deletes the stored post, and the next feed refresh drops it. |
-| 16 | Existing test, plus: an Arctic Shift fixture with `author` stores no author anywhere. |
-| 17 | Test: a fixture post timestamped now − 11 hours appears in `FeedSource` output after one cycle. |
-| 18 | Test: both transports fail. `FeedSource` returns the previous posts, the feed state is not `stale` because of Reddit, and the HN items refresh. |
-| 19 | Test with `assertLogs("discover.reddit")`: source, reason and `at=` are present. Post text, phrases and the query are absent. |
-| 20 | Test: the `status` JSON has all listed fields per source and per product. |
-| 21 | Test: `live-check` with fake openers prints four lines with `real_posts` true or false and reasons, including `challenge`. The database file is not created. |
+| 1 | `SOURCES["reddit"]` is a `FeedSource`. `reddit` has no `search`, `collect` or `html_source`. Feed refresh items come only from stored collector posts. |
+| 2 | The monitor files are gone and `discover.reddit_monitor` cannot be imported. A pre-existing `reddit_products` row is unchanged after `setup` and scheduler ticks. |
+| 3 | Scheduler test: two accounts are collected in one tick, a tick within 900 seconds makes no requests, and `due` counts from cycle start. Slow-request test: account A in backfill (fake requests taking 30 seconds) uses at most 40 requests, then B is collected in the same tick; A continues next cycle through its open ranges. |
+| 4, 8 | `default_transport` names are exactly `["pages", "arctic_shift"]`. A stub transport plugged into `collect` and `Scheduler` works unchanged. |
+| 5 | For each of 403, 429, timeout, connection, unreadable and challenge on the page source, Arctic Shift answers the same request in the same call. |
+| 6, 7 | The challenge fixture raises `challenge`. The opener sees one GET, no POST, no body and no `solution` request. `is_challenge` is false for the real listing fixtures. |
+| 9 | The first Arctic Shift 429 counts as exactly one opener request, no retry. The next scheduler tick within the hour makes zero Arctic Shift requests. After the hour it makes requests again. Pacing sleeps are recorded for both sources. |
+| 10 | A first backfill limited by the budget reaches the 30-day floor over later cycles through open ranges. Existing watermark tests stay green. |
+| 11, 12 | A community post containing "Calendly" gets `competitor:Calendly` with `supports_search=False`. A search timeout still gives `ready`. |
+| 13, 20 | `ranking` counts with zeros. The `status` JSON has every field for sources and products. |
+| 14 | The same ID from both sources and two channels is stored once, with all channels. |
+| 15 | (a) A stored post re-served as gone with an unchanged timestamp at or below the watermark is deleted. (b) The page fixture with a removed post deletes the stored copy. (c) The page source reports gone, then a later Arctic Shift live copy of the same ID is not re-inserted. (d) The next feed refresh no longer shows it. |
+| 16 | An Arctic Shift fixture with `author` stores no author. A deleted author becomes gone. |
+| 17 | A post at now − 11 hours appears in `FeedSource` output after one cycle, and `on_update` is called. Continuation case: the page head succeeds, the Arctic Shift continuation fails, the page posts are stored and an open range is recorded; the next cycle fills it. Lag case: Arctic Shift serves the head with 8-hour lag; a post created inside the guard window but added to the archive one cycle later is collected on a later cycle; the range closes after `recheck_until`. |
+| 18 | When both sources fail, the stored posts remain, `FeedSource` returns them, and an HN stub refresh leaves the feed `ready`. |
+| 19 | `assertLogs("discover.reddit")` shows the source, reason and `at=` for request and cycle failures, with no community name, phrase, query or post text. |
+| 21 | `live-check` with fake openers prints four lines with `real_posts` and reasons including `challenge`, and creates no database file. |
 | 22 | The new test files cover each listed case. |
-| 23 | Test: the recorded `Request` headers for both transports contain no `Cookie` and no `Authorization`. |
-| 24 | Test: feed items have `platform == "Reddit"` and a URL starting `https://www.reddit.com/r/`. No UI files change. |
-| 25 | Test: a decision on `reddit:a1` made before switching remains after a refresh through `FeedSource`. |
+| 23 | The recorded headers of `Pages` and `JsonGetter` contain no `Cookie` and no `Authorization`. |
+| 24 | Feed items have `platform == "Reddit"` and URLs starting `https://www.reddit.com/r/`. No UI files change. |
+| 25 | A decision on `reddit:a1` made before the switch remains after a refresh through `FeedSource`. |
 | 26 | The orchestrator attaches the laptop `live-check` output to the PR. |
-| 27 | Review: the `docs/HANDOFF.md` and `reddit-api.md` text. |
-| All | `ruff check` and the full `python -B -m unittest discover -s discover -t .` run green. The PR lists the removed old-path test cases. |
+| 27 | Review of the source-access note and README text. The orchestrator writes the HANDOFF row. |
+| All | `ruff check` and the full unittest run green. The PR lists the removed old-path test cases. |
