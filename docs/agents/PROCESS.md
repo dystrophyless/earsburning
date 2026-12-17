@@ -15,9 +15,11 @@ flowchart TD
     intake -->|reject or clarify| stop[Return to owner]
     pm -->|complete checklist| eng_review
     eng_review -->|revise within budget| pm
-    eng_review -->|pass| dev
-    dev --> qa[Checks and fresh QA with security review]
-    qa -->|fail within budget| dev
+    eng_review -->|invalid task plan, within budget| eng_review
+    eng_review -->|pass with task plan| dev[Dev wave: up to 3 independent tasks in parallel]
+    dev -->|tasks left| dev
+    dev -->|all tasks done| qa[Checks and fresh QA with security review]
+    qa -->|fail within budget: reopen failed tasks| dev
     qa -->|pass| deploy_dev[Scan and publish partial PR]
     deploy_dev --> await_dev
     await_dev -->|Verified deployment for current SHA| await_human
@@ -27,6 +29,8 @@ flowchart TD
 ```
 
 - Intake challenges necessity. PM produces the checklist and keeps all public checkbox criteria. The architect checks feasibility, risks and proof. Each role receives the original Issue and prior outputs in a fresh bb thread or headless process.
+- The architect splits the plan into at most 12 small tasks in a `json tasks` block. Each task lists the files it owns, its dependencies, the criteria it covers and the minimal tests. [tasks.py](../../orchestrator/tasks.py) rejects shared files, cycles, uncovered criteria, unsafe paths and tasks too large for one context window, and sends an invalid plan back to the architect.
+- Each Dev node is one wave: up to three tasks whose dependencies are done run in parallel, each in a fresh session that sees only the PM spec and its own task card. After the wave the runner rejects any change to a file outside the wave's tasks. QA runs once on the whole change. A failure reopens only the tasks behind the failed criteria. A failure that names no criterion, such as a failed command, adds one fix task over the plan's files.
 - Dev alone can edit the candidate. It leaves the index untouched. QA reads the changes and checks each criterion. A command failure overrides a favorable opinion. A stale digest, missing evidence, invalid response or unknown spend stops delivery. Review [the role contracts](BACKEND.md).
 - An approved candidate passes a content scan. Delivery opens one partial PR and waits for external DEV automation. The operator confirms the required check and PR evidence, then follows the normal human review process. The runner has no production writer.
 - Run independent checks with [the repository commands](../../AGENTS.md). The bootstrap suite covers the runner and Issue policy. Add application lint, typing, contract, integration and browser checks before enabling application tasks.
