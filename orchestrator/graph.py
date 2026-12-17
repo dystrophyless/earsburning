@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-import runpy
 import math
 import re
+import runpy
 import sqlite3
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from . import bb
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,9 @@ class Journal:
                      limits=asdict(budget), tokens=0, cost_usd=0, retries=0,
                      outputs={}, revision=0, pending=None, summary="Ready",
                      issue_hash=fingerprint(issue))
+        if mode == "bb":
+            state.update(estimated=True, roles=bb.routes(), threads=[],
+                         rate=bb.planning_rate())
         with self.db:
             self.db.execute("INSERT INTO run VALUES(1,?)", (json.dumps(state),))
 
@@ -118,6 +123,9 @@ def validate(result):
 
 def step(state, delivery, agent, checks, issue, budget):
     stage = state["stage"]
+    if state["mode"] == "bb":
+        if state["roles"] != bb.routes() or state["rate"] != bb.planning_rate():
+            return "escalate", "Routing or metering changed"
     if fingerprint(issue) != state["issue_hash"]:
         return "clarify", "Issue changed during review"
     if stage == "deploy_dev":
@@ -143,10 +151,26 @@ def step(state, delivery, agent, checks, issue, budget):
         state["checks"] = [{"command": c["command"], "exit_code": c["exit_code"]}
                            for c in context["checks"]]
 
+    readonly = state["mode"] == "bb" and stage not in ("dev", "qa")
+    before = delivery.snapshot() if readonly else None
     result = agent(stage, context, usd, tokens, budget.seconds)
     validate(result)
     state["tokens"] += result["tokens"]
     state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
+    if state["mode"] == "bb":
+        route = state["roles"][stage]
+        actual = result.get("execution", {})
+        thread = actual.get("thread", "")
+        if (not re.fullmatch(r"thr_[a-zA-Z0-9_-]+", thread)
+                or thread in state["threads"] or actual != dict(route, thread=thread)
+                or not result.get("estimated")):
+            raise RuntimeError("Unverified bb role")
+        state["pending"]["execution"] = actual
+        state["pending"]["estimated"] = True
+        state["pending"]["provider_model"] = result.get("provider_model")
+        state["threads"].append(thread)
+        if readonly and before != delivery.snapshot():
+            return "escalate", "Read-only role changed the workspace"
     if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
         return "budget_exhausted", "Provider exceeded allowance, output discarded"
 

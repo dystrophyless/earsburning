@@ -12,6 +12,9 @@ crash*.log
 .env*
 /.runs/
 /.worktrees/
+/.project-mcp/
+/.codex/config.toml
+__pycache__/
 
 # Local gstack checkout and generated Codex skills
 /.claude/skills/gstack/

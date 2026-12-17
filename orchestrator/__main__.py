@@ -10,7 +10,7 @@ import subprocess
 import time
 import uuid
 
-from . import phone
+from . import bb, phone
 from .backend import ClaudeCli
 from .checks import verify
 from .delivery import Delivery
@@ -23,20 +23,25 @@ RUNS = ROOT / ".runs"
 
 def report(state):
     return {key: state[key] for key in (
-        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "summary"
+        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "summary", "estimated"
     ) if key in state}
 
 
+def agent_for(tree):
+    return bb.BbAgent(tree) if bb.mode() == "bb" else ClaudeCli(tree)
+
+
 def live(issue, budget=None, *, preview_only=False):
+    mode = bb.mode()
     delivery = Delivery(ROOT, issue)
     file = RUNS / f"issue-{issue}.sqlite3"
     if budget is None and not file.exists():
         raise ValueError("No checkpoint")
     with closing(Journal(file)) as journal:
         if budget is not None:
-            journal.start(delivery.read_issue(), budget, "live")
+            journal.start(delivery.read_issue(), budget, mode)
         state = journal.load()
-        if not state or state["mode"] != "live" or state["issue"] != issue or state["pending"]:
+        if not state or state["mode"] != mode or state["issue"] != issue or state["pending"]:
             raise RuntimeError("Missing, mismatched or interrupted run")
         if preview_only and state["stage"] not in ("await_dev", "await_human"):
             raise RuntimeError("No preview to verify")
@@ -53,7 +58,11 @@ def live(issue, budget=None, *, preview_only=False):
         if state["stage"] not in ACTIVE:
             return report(state)
         image = os.environ["EB_CHECK_IMAGE"]
-        if not all(shutil.which(tool) for tool in ("claude", "gitleaks", "docker")):
+        if mode == "bb":
+            bb.check_catalog(bb.routes())
+        elif not shutil.which("claude"):
+            raise RuntimeError("Missing Claude CLI")
+        if not all(shutil.which(tool) for tool in ("gitleaks", "docker")):
             raise RuntimeError("Missing prerequisites")
         # Fail before agent spend if the pinned environment cannot run the baseline.
         tree = delivery.prepare()
@@ -63,13 +72,15 @@ def live(issue, budget=None, *, preview_only=False):
 
         if state["stage"] == "intake" and any(c["exit_code"] for c in checks()):
             raise RuntimeError("Baseline verification failed")
-        result = run(journal, delivery, ClaudeCli(tree, model="claude-opus-5-5"), checks, "live")
+        result = run(journal, delivery, agent_for(tree), checks, mode)
         return report(result)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("roles", help="Validate and list the repository role policy offline")
+    commands.add_parser("bb-check", help="Verify the role catalog in this bb environment")
     commands.add_parser("proof", help="Offline exercise with scripted roles and real assertions")
     for name in ("start", "resume", "trace", "retire", "phone", "alert"):
         cmd = commands.add_parser(name)
@@ -85,6 +96,10 @@ def main():
             cmd.add_argument("--seconds", type=int, default=300)
             cmd.add_argument("--retries", type=int, default=2)
     args = parser.parse_args()
+    if args.command == "roles":
+        return bb.routes()
+    if args.command == "bb-check":
+        return bb.check_catalog(bb.routes())
     if args.command == "proof":
         return proof()
     if args.command in ("trace", "retire"):
@@ -100,10 +115,13 @@ def main():
         return live(args.issue)
     budget = Budget(args.tokens, args.usd, args.retries, args.seconds)
     if args.command == "phone":
+        if bb.mode() == "bb":
+            bb.planning_rate()
+            bb.check_catalog(bb.routes())
         return phone.poll(lambda n: live(n, budget), RUNS, recheck=lambda n: live(n, preview_only=True))
     if args.command == "alert":
         def diagnose(event):
-            result = ClaudeCli(ROOT, model="claude-opus-5-5")(
+            result = agent_for(ROOT)(
                 "incident", {"issue": event}, budget.usd, budget.tokens, min(budget.seconds, 30))
             if (result["verdict"] == "pass" and result["cost_usd"] <= budget.usd
                     and result["tokens"] <= budget.tokens):
@@ -119,5 +137,7 @@ if __name__ == "__main__":
     except sqlite3.IntegrityError:
         raise SystemExit("Run already exists. Inspect with trace before using resume.")
     except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        if isinstance(error, RuntimeError) and str(error).startswith(("Unavailable model", "Set a positive bb", "Incomplete bb", "Run in a bb")):
+            raise SystemExit(str(error))
         raise SystemExit(f"Stopped ({type(error).__name__}). Check prerequisites and private trace.")
     print(json.dumps(output, indent=2))
