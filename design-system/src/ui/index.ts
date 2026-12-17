@@ -7,3 +7,6 @@ export { Tabs, type TabItem } from "./Tabs";
 export { Notice, type NoticeTone } from "./Notice";
 export { FeedbackProvider, useFeedback } from "./Feedback";
 export { Skeleton, EmptyState } from "./States";
+export { TextField, PasswordField, CodeField, type TextFieldProps, type PasswordFieldProps, type CodeFieldProps } from "./TextField";
+export { ThemeSwitch } from "./ThemeSwitch";
+export { ChoiceMenu, Hint } from "./ChoiceMenu";

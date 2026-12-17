@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityBadge, Badge, Button, Card, EmptyState, FeedbackProvider, Icon, IconButton, Notice, Skeleton, Tabs,
-  TextAreaField, Tray, TrayFoot, TrayHead, useFeedback,
+  TextAreaField, ThemeSwitch, Tray, TrayFoot, TrayHead, useFeedback,
 } from "../ui";
+import { AppAccountParts, AppScreensPage } from "./AppPages";
 import { draftKey, emptyDraft } from "../discover/composer";
 import { FeedPost } from "../discover/FeedPost";
 import { conversations, queueStates, type Scenario } from "../discover/fixtures";
@@ -15,6 +16,8 @@ const pages = [
   { id: "components", label: "Components" },
   { id: "discover-parts", label: "Discover parts" },
   { id: "screens", label: "Discover screens" },
+  { id: "app-parts", label: "App parts" },
+  { id: "app-screens", label: "App screens" },
 ] as const;
 type PageId = (typeof pages)[number]["id"];
 
@@ -33,7 +36,7 @@ export function Catalog() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   useEffect(() => { applyTheme(theme, true); }, [theme]);
-  useEffect(() => { document.title = `${pages.find((p) => p.id === page)?.label} · EarsBurning design system`; }, [page]);
+  useEffect(() => { document.title = `${pages.find((p) => p.id === page)?.label} · earsburning design system`; }, [page]);
 
   return (
     <FeedbackProvider>
@@ -42,7 +45,7 @@ export function Catalog() {
         <header className="catalog-head">
           <span className="logo" role="img" aria-label="earsburning" />
           <span className="t-title">Design system</span>
-          <ThemeToggle value={theme} onChange={setTheme} />
+          <ThemeSwitch value={theme} onChange={setTheme} />
         </header>
         <nav className="catalog-nav" aria-label="Catalog">
           <ul>
@@ -58,28 +61,14 @@ export function Catalog() {
           {page === "components" && <Components />}
           {page === "discover-parts" && <DiscoverParts />}
           {page === "screens" && <Screens theme={theme} />}
+          {page === "app-parts" && <AppParts theme={theme} onTheme={setTheme} />}
+          {page === "app-screens" && <AppScreens theme={theme} />}
         </main>
       </div>
     </FeedbackProvider>
   );
 }
 
-function ThemeToggle({ value, onChange }: { value: ThemeChoice; onChange: (t: ThemeChoice) => void }) {
-  const options: { id: ThemeChoice; label: string }[] = [
-    { id: "light", label: "Light" },
-    { id: "dark", label: "Dark" },
-    { id: "system", label: "System" },
-  ];
-  return (
-    <div className="segmented theme-toggle" role="group" aria-label="Theme">
-      {options.map((o) => (
-        <button key={o.id} type="button" className="tab hit" aria-pressed={o.id === value} onClick={() => onChange(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function Page({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
   return (
@@ -402,5 +391,23 @@ function Frame({ title, src, width, height }: { title: string; src: string; widt
         <iframe title={title} src={src} width={width} height={height} style={{ transform: `scale(${scale})` }} />
       </div>
     </figure>
+  );
+}
+
+/* ── Application frame ──────────────────────────────────────── */
+
+function AppParts({ theme, onTheme }: { theme: ThemeChoice; onTheme: (t: ThemeChoice) => void }) {
+  return (
+    <Page title="App parts" intro="Fields, forms and sections for the signed-in application and the account screens. Import them from the package entry; see the README.">
+      <AppAccountParts theme={theme} onTheme={onTheme} Specimen={Specimen} />
+    </Page>
+  );
+}
+
+function AppScreens({ theme }: { theme: ThemeChoice }) {
+  return (
+    <Page title="App screens" intro="Sign-in, account creation with an email code, and the signed-in frame with Feed, Product and Settings, on desktop and on a phone. Server calls are simulated.">
+      <AppScreensPage theme={theme} Frame={Frame} />
+    </Page>
   );
 }

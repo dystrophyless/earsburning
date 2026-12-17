@@ -25,6 +25,14 @@ import {
   Comment01Icon,
   PencilEdit02Icon,
   Sorting01Icon,
+  InboxIcon,
+  PackageIcon,
+  Logout03Icon,
+  Add01Icon,
+  Delete02Icon,
+  Mail01Icon,
+  UserCircleIcon,
+  GlobeIcon,
 } from "@hugeicons/core-free-icons";
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
@@ -54,6 +62,14 @@ export const icons = {
   themeDark: Moon02Icon,
   themeLight: Sun03Icon,
   themeSystem: ComputerIcon,
+  feed: InboxIcon,
+  product: PackageIcon,
+  signOut: Logout03Icon,
+  add: Add01Icon,
+  remove: Delete02Icon,
+  mail: Mail01Icon,
+  account: UserCircleIcon,
+  globe: GlobeIcon,
 } as const;
 
 export type IconName = keyof typeof icons;
