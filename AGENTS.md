@@ -1,6 +1,8 @@
 # Start here
 
 Read [project context](docs/PROJECT.md) and [handoff](docs/HANDOFF.md).
+When your work changes the project state, update the matching handoff row
+in the same PR.
 Refresh GitHub state before assuming work is available. Follow the
 [planning contract](docs/specs/README.md) for managed feature changes.
 
