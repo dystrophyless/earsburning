@@ -31,7 +31,7 @@ def agent_for(tree):
     return bb.BbAgent(tree) if bb.mode() == "bb" else ClaudeCli(tree, roles=bb.live_routes())
 
 
-def live(issue, budget=None, *, preview_only=False):
+def live(issue, budget=None, *, preview_only=False, intake=None):
     mode = bb.mode()
     delivery = Delivery(ROOT, issue)
     file = RUNS / f"issue-{issue}.sqlite3"
@@ -39,7 +39,7 @@ def live(issue, budget=None, *, preview_only=False):
         raise ValueError("No checkpoint")
     with closing(Journal(file)) as journal:
         if budget is not None:
-            journal.start(delivery.read_issue(), budget, mode)
+            journal.start(delivery.read_issue(), budget, mode, intake=intake)
         state = journal.load()
         if not state or state["mode"] != mode or state["issue"] != issue or state["pending"]:
             raise RuntimeError("Missing, mismatched or interrupted run")
@@ -70,7 +70,8 @@ def live(issue, budget=None, *, preview_only=False):
         def checks():
             return verify(tree, image, seconds)
 
-        if state["stage"] == "intake" and any(c["exit_code"] for c in checks()):
+        first_review = state["stage"] == "intake" or (state["stage"] == "pm" and state["revision"] == 0)
+        if first_review and any(c["exit_code"] for c in checks()):
             raise RuntimeError("Baseline verification failed")
         result = run(journal, delivery, agent_for(tree), checks, mode)
         return report(result)
@@ -118,7 +119,9 @@ def main():
         if bb.mode() == "bb":
             bb.planning_rate()
             bb.check_catalog(bb.routes())
-        return phone.poll(lambda n: live(n, budget), RUNS, recheck=lambda n: live(n, preview_only=True))
+        return phone.poll(lambda n, intake: live(n, budget, intake=intake), RUNS,
+                          agent=agent_for(ROOT), budget=budget, mode=bb.mode(),
+                          recheck=lambda n: live(n, preview_only=True))
     if args.command == "alert":
         def diagnose(event):
             result = agent_for(ROOT)(
