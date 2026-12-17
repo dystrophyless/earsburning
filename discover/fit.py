@@ -9,13 +9,13 @@ from .fit_contract import FitCheckError, FitClient, HardRuleFinding, Requirement
 from .profile import LISTS
 
 
-EVALUATOR_VERSION = "2"
-# Apostrophes can occur inside a query value and do not end the URL.
-_URL = re.compile(
-    r'(?:\bhttps?://|(?<![\w@./-])(?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?![\w.-]))'
-    r'[^\s<>"]*',
-    re.I,
-)
+EVALUATOR_VERSION = "3"
+# Apostrophes can occur in query values. Quotes that cannot occur in a URL,
+# angle brackets and whitespace separate tokens.
+_TEXT_TOKEN = re.compile(r'[^\s<>"`]+')
+_WRAPPED_DESTINATION = re.compile(r"(?:[^?#()]*\])?\(")
+_MARKDOWN_LINK = re.compile(r"\[[^\[\]]*\]\(")
+_QUERY_PAIR = re.compile(r"[?&][^?&#=]+=")
 _NEUTRAL_REASONS = {
     "no_requirements": "The post names no requirement to check against your product facts.",
     "not_checked": "Not checked against your product facts yet.",
@@ -41,13 +41,56 @@ class _PostField:
     positions: tuple[int | None, ...]
 
 
+def _closing_parenthesis(text, start, end):
+    depth = 1
+    for pos in range(start, end):
+        if text[pos] == "(":
+            depth += 1
+        elif text[pos] == ")":
+            depth -= 1
+            if depth == 0:
+                return pos
+    return end
+
+
+def _token_spans(text):
+    for token in _TEXT_TOKEN.finditer(text):
+        pending = [token.span()]
+        while pending:
+            start, end = pending.pop()
+            if start >= end:
+                continue
+            wrapped = _WRAPPED_DESTINATION.match(text, start, end) or _MARKDOWN_LINK.match(text, start, end)
+            if wrapped:
+                close = _closing_parenthesis(text, wrapped.end(), end)
+                pending.append((close + 1, end))
+                if wrapped.group() == "(":
+                    # A prose wrapper can contain multiple Markdown links.
+                    pending.append((wrapped.end(), close))
+                else:
+                    yield wrapped.end(), close
+                continue
+            link = _MARKDOWN_LINK.search(text, start, end)
+            if link and "?" not in text[start:link.start()]:
+                yield start, link.start()
+                pending.append((link.start(), end))
+            else:
+                yield start, end
+
+
 def _query_spans(text):
-    for url in _URL.finditer(text):
-        value = url.group()
-        before_fragment = value.split("#", 1)[0]
-        query_start = before_fragment.find("?")
-        if query_start != -1:
-            yield url.start() + query_start, url.start() + len(before_fragment)
+    for start, end in _token_spans(text):
+        fragment = text.find("#", start, end)
+        if fragment != -1:
+            end = fragment
+        query = text.find("?", start, end)
+        if query <= start:
+            continue
+        prefix = text[start:query]
+        # Accept opaque or relative forms with an assignment even when their
+        # prefix has no obvious scheme, domain or path separator.
+        if any(marker in prefix for marker in "/.:[") or _QUERY_PAIR.search(text, query, end):
+            yield query, end
 
 
 def _surviving_characters(text):

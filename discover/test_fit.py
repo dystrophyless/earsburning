@@ -124,6 +124,67 @@ class FitEvidenceTests(unittest.TestCase):
         self.assertEqual((result["percentage"], result["confirmed"], result["total"], result["reason"]),
                          (49, 1, 2, reason))
 
+    def test_serialized_queries_across_url_and_markup_forms(self):
+        cases = [
+            ("scheme-relative IP", "//192.0.2.1/path?token=PRIVATE", "//192.0.2.1/path"),
+            ("punycode TLD", "example.xn--p1ai/path?token=PRIVATE", "example.xn--p1ai/path"),
+            ("adjacent Markdown links",
+             "[docs](https://example.org/#plans)[demo](https://example.net/?token=PRIVATE)",
+             "[docs](https://example.org/#plans)[demo](https://example.net/)"),
+            ("adjacent Markdown links inside prose parentheses",
+             "([docs](https://example.org/#plans)[demo](https://example.net/?token=PRIVATE))",
+             "([docs](https://example.org/#plans)[demo](https://example.net/))"),
+            ("query before another Markdown link",
+             "[one](https://example.org/?token=PRIVATE#plans)[two](https://example.net/?key=PRIVATE)",
+             "[one](https://example.org/#plans)[two](https://example.net/)"),
+            ("question in Markdown label", "[What?](https://example.org/?token=PRIVATE)",
+             "[What?](https://example.org/)"),
+            ("uppercase scheme", "HTTPS://example.org/path?token=PRIVATE", "HTTPS://example.org/path"),
+            ("port", "example.org:8443/path?token=PRIVATE", "example.org:8443/path"),
+            ("userinfo", "https://sample-user@example.org/path?token=PRIVATE", "https://sample-user@example.org/path"),
+            ("IPv6 literal", "//[2001:db8::1]:8443/path?token=PRIVATE", "//[2001:db8::1]:8443/path"),
+            ("bare IPv6 literal", "[2001:db8::1]?token=PRIVATE", "[2001:db8::1]"),
+            ("www", "www.example.org/path?token=PRIVATE", "www.example.org/path"),
+            ("parentheses", "(https://example.org/path?q=(one)&token=PRIVATE).", "(https://example.org/path)."),
+            ("angle brackets", "<https://example.org/path?token=PRIVATE>", "<https://example.org/path>"),
+            ("trailing punctuation", "https://example.org/path?token=PRIVATE,", "https://example.org/path"),
+            ("multiple tokens", "https://example.org/?token=PRIVATE //192.0.2.1/?token=PRIVATE",
+             "https://example.org/ //192.0.2.1/"),
+            ("flag without assignment", "https://example.org/?PRIVATE#plans", "https://example.org/#plans"),
+            ("relative assignment", "preview?flag&token=PRIVATE", "preview"),
+            ("fragment and prose", "Can it work? See https://example.org/#plans?view=all",
+             "Can it work? See https://example.org/#plans?view=all"),
+        ]
+        model = {"requirements": [
+            requirement(),
+            requirement("budget", kind="price", post_quote="under $10", fact_quote="$25/month"),
+        ]}
+        response = json.dumps({"choices": [{"message": {"content": json.dumps(model)}}]}).encode()
+        captured = []
+
+        def transport(request, *, timeout):
+            body = json.loads(request.data)
+            captured.append(json.loads(body["messages"][1]["content"]))
+            return io.BytesIO(response)
+
+        client = OpenRouterClient("test-key", opener=transport, log=lambda event: None)
+        reason = "The post's budget is below the cheapest plan ($25/month)."
+        for label, raw, cleaned in cases:
+            with self.subTest(form=label):
+                item = {"title": f"Need scheduling {raw}", "excerpt": f"See {raw} under $10"}
+                profile = {"description": raw, "capabilities": [{"text": "scheduling"}],
+                           "plans": [{"text": "Starter", "price": "$25/month"}]}
+                start = scoring.post_text(item).rindex("under $10")
+                finding = HardRuleFinding("price", start, start + len("under $10"), "under $10", "$25/month", reason)
+                result = fit.evaluate(item, fit.confirmed_facts(profile), client, finding)
+
+                self.assertEqual(captured.pop(), {
+                    "title": f"Need scheduling {cleaned}", "excerpt": f"See {cleaned} under $10",
+                    "facts": [f"Product description: {cleaned}", "Capability: scheduling", "Plan: Starter: $25/month"],
+                })
+                self.assertEqual((result["percentage"], result["confirmed"], result["total"], result["reason"]),
+                                 (49, 1, 2, reason))
+
     def test_requires_literal_post_span_in_one_prepared_field(self):
         result = evaluate({"title": "Need scheduling", "excerpt": "for LinkedIn"}, [
             requirement("scheduling"),
