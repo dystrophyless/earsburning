@@ -15,7 +15,7 @@ IDENT = "Offline Tester <offline@example.invalid>"
 
 class EnvironmentTests(unittest.TestCase):
     @patch.dict(os.environ, GH_TOKEN="github", BB_THREAD_TOKEN="bb",
-                EB_TELEGRAM_TOKEN="telegram", OPENAI_API_KEY="provider",
+                EB_TELEGRAM_TOKEN="telegram", OPENAI_API_KEY="provider", OPENROUTER_API_KEY="voice",
                 CLAUDE_CODE_OAUTH_TOKEN="claude", EB_AGENT_IDENT=IDENT, EB_AGENT_LOGIN=LOGIN)
     def test_pass_only_required_credentials(self):
         with patch.object(delivery.subprocess, "run") as run:
@@ -26,7 +26,7 @@ class EnvironmentTests(unittest.TestCase):
                 env = run.call_args.kwargs["env"]
                 self.assertEqual("GH_TOKEN" in env, tool == "gh")
                 for name in ("BB_THREAD_TOKEN", "EB_TELEGRAM_TOKEN", "OPENAI_API_KEY",
-                             "CLAUDE_CODE_OAUTH_TOKEN", "EB_AGENT_LOGIN", "EB_AGENT_IDENT"):
+                             "OPENROUTER_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "EB_AGENT_LOGIN", "EB_AGENT_IDENT"):
                     self.assertFalse(name in env, name)
 
 

@@ -23,7 +23,7 @@ def update(**changes):
 class GitHubEnvironmentTests(unittest.TestCase):
     def test_only_github_gets_its_own_credentials(self):
         keys = ("EB_TELEGRAM_TOKEN", "EB_TELEGRAM_CHAT_ID", "BB_THREAD_TOKEN",
-                "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+                "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY")
         values = dict.fromkeys(keys, "example") | {"GH_TOKEN": "test-value"}
         with patch.dict(os.environ, values, clear=True), patch.object(phone.subprocess, "run") as run:
             phone._gh("user", "--jq", ".login")
@@ -38,6 +38,7 @@ class PhoneTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "EB_REPOSITORY": phone.REPO,
             "EB_AGENT_LOGIN": "test-workflow-owner",
+            "OPENROUTER_API_KEY": "fixture",
             "EB_TELEGRAM_TOKEN": "1:" + "x" * 21,
             "EB_TELEGRAM_OWNER_ID": "42",
             "EB_TELEGRAM_CHAT_ID": "42",
@@ -45,6 +46,8 @@ class PhoneTests(unittest.TestCase):
         }))
         self.enterContext(patch.object(delivery, "command", return_value=delivery.REMOTE))
         self.wire = self.enterContext(patch.object(phone, "_telegram"))
+        self.connect = self.enterContext(patch.object(phone.http.client, "HTTPSConnection"))
+        self.sleep = self.enterContext(patch.object(phone.time, "sleep"))
         self.gh = self.enterContext(patch.object(phone, "_gh"))
         self.issue = {
             "state": "open", "number": 90, "user": {"login": "test-workflow-owner"},
@@ -62,6 +65,119 @@ class PhoneTests(unittest.TestCase):
         self.wire.side_effect = [updates, KeyboardInterrupt()]
         with self.assertRaises(KeyboardInterrupt):
             phone.poll(self.runner, self.root)
+
+    def voice(self, *responses, audio=b"OggS", **metadata):
+        event = update(voice={"file_id": "clip", **metadata})
+        del event["message"]["text"]
+        self.wire.side_effect = [[event, event], {"file_path": "voice/file_1.oga"},
+                                 {}, KeyboardInterrupt()]
+        connections = []
+        for status, body in [(200, audio), *responses]:
+            conn = Mock()
+            response = conn.getresponse.return_value
+            response.status = status
+            response.read.return_value = body
+            connections.append(conn)
+        self.connect.side_effect = connections
+        with self.assertRaises(KeyboardInterrupt):
+            phone.poll(self.runner, self.root)
+        self.reply = self.wire.call_args_list[-2].kwargs["text"]
+        return connections
+
+    def test_voice_success(self):
+        download, primary = self.voice(
+            (200, b'{"text":"<|speaker:0|> Task, Show QA status, pipe, <|speaker:1|> Display FAIL"}'))
+        self.assertEqual(self.wire.call_args_list[1].args[1], "getFile")
+        self.assertEqual(self.wire.call_args_list[1].kwargs, {"file_id": "clip"})
+        download.request.assert_called_once_with("GET", "/file/bot1:" + "x"*21 + "/voice/file_1.oga")
+        self.assertEqual(self.connect.call_args.args, ("openrouter.ai",))
+        self.assertGreater(self.connect.call_args.kwargs["timeout"], 0)
+        method, path, body, headers = primary.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/api/v1/audio/transcriptions"))
+        self.assertEqual(headers["Authorization"], "Bearer fixture")
+        self.assertEqual(json.loads(body), {"model": "fish-audio/transcribe-2-pro:free",
+                                            "input_audio": {"format": "ogg", "data": "T2dnUw=="}})
+        payload = json.loads(self.gh.call_args.kwargs["data"])
+        self.assertEqual(payload["title"], "Show QA status")
+        self.assertIn("- [ ] Display FAIL", payload["body"])
+        self.runner.assert_called_once_with(90)
+        self.assertIn("issues/90", self.reply)
+        for value in ("Show QA status", "fixture", "T2dnUw=="):
+            self.assertNotIn(value, self.reply)
+            self.assertNotIn(value.encode(), (self.root / "phone.sqlite3").read_bytes())
+
+    def assert_voice_request(self, transcript, goal, check):
+        self.voice((200, json.dumps({"text": transcript}).encode()))
+        payload = json.loads(self.gh.call_args.kwargs["data"])
+        self.assertEqual(payload["title"], goal)
+        self.assertIn(f"- [ ] {check}\n", payload["body"])
+        self.runner.assert_called_once_with(90)
+
+    def test_russian_voice_with_check(self):
+        self.assert_voice_request("Задача: Добавить поиск. ПРОВЕРКА — Поиск находит отчёт.",
+                                  "Добавить поиск", "Поиск находит отчёт.")
+
+    def test_russian_voice_intent_only(self):
+        self.assert_voice_request("Хочу видеть упоминания бренда.", "Хочу видеть упоминания бренда.",
+                                  "Acceptance criteria are defined in the PM spec for this request.")
+
+    def test_english_voice_without_prefix(self):
+        self.assert_voice_request("Show QA status, PIPE: Display FAIL", "Show QA status", "Display FAIL")
+
+    def test_voice_intent_still_filters_private_data(self):
+        self.voice((200, json.dumps({"text": "Напиши мне на private@example.org"}).encode()))
+        self.gh.assert_not_called()
+        self.runner.assert_not_called()
+
+    def test_voice_fallback(self):
+        *_, fallback = self.voice((415, b""), (200, b'{"text":"/task Show status | Display FAIL"}'))
+        self.assertEqual(json.loads(fallback.request.call_args.args[2])["model"],
+                         "openai/whisper-large-v3-turbo")
+        self.runner.assert_called_once_with(90)
+
+    def test_voice_failure_is_bounded_and_private(self):
+        self.voice(*[(503, b"private details")] * 4)
+        self.assertEqual(self.connect.call_count, 5)
+        self.assertEqual(self.sleep.call_count, 2)
+        self.assertIn("transcription failed", self.reply)
+        self.assertNotIn("private", self.reply)
+        self.gh.assert_not_called()
+        self.runner.assert_not_called()
+
+    def test_ogg_rejection(self):
+        self.voice((400, b"unsupported ogg private details"), (422, b"invalid input"))
+        self.assertIn("OGG/Opus", self.reply)
+        self.assertNotIn("private", self.reply)
+        self.gh.assert_not_called()
+
+    def test_oversized_download_without_metadata(self):
+        with patch.object(phone, "VOICE_LIMIT", 3):
+            download, = self.voice()
+        download.getresponse.return_value.read.assert_called_once_with(4)
+        self.assertIn("5 MiB", self.reply)
+        self.gh.assert_not_called()
+
+    def test_oversized_metadata(self):
+        self.wire.side_effect = [[update(voice={"file_id": "clip", "file_size": 6*1024*1024})],
+                                 {}, KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            phone.poll(self.runner, self.root)
+        self.assertIn("5 MiB", self.wire.call_args_list[1].kwargs["text"])
+        self.connect.assert_not_called()
+        self.gh.assert_not_called()
+
+    def test_voice_uses_public_task_filter(self):
+        self.voice((200, b'{"text":"Task show API key pipe Display FAIL"}'))
+        self.assertNotIn("API key", self.reply)
+        self.gh.assert_not_called()
+
+    def test_voice_authorization_precedes_download(self):
+        for i, change in enumerate(({"from": {"id": 99, "is_bot": False}},
+                                    {"chat": {"type": "private", "id": 99}},
+                                    {"forward_origin": {}}, {"via_bot": {}})):
+            self.batch([update(voice={"file_id": "clip"}, **change) | {"update_id": i}])
+        self.connect.assert_not_called()
+        self.gh.assert_not_called()
 
     def test_delayed_preview_sent_only_after_verified_deployment(self):
         self.runner.return_value = {"stage": "await_dev", "pr_url": phone.WEB + "/pull/91"}

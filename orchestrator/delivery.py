@@ -58,7 +58,7 @@ def trusted_identity():
 
 def command(cwd, *args, data=None, accepted=(0,)):
     # Do not echo command output, Issue text or scanner findings on failure.
-    blocked = ("GIT_", "BB_", "EB_", "ANTHROPIC_", "OPENAI_", "CLAUDE_")
+    blocked = ("GIT_", "BB_", "EB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "CLAUDE_")
     if args[0] != "gh":
         blocked += ("GH_", "GITHUB_")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(blocked)}

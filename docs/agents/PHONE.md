@@ -20,6 +20,16 @@ The adapter ignores forwards, other accounts, groups and ordinary text. A task h
 
 The synchronous callback accepts the integer Issue number. Its result can include `stage`, `pr_url`, `dev_url`, `tokens`, `cost_usd` and `summary`. The reply accepts a repository PR URL, the configured DEV origin and a fixed test verdict such as `QA PASS` or `8 passed, 0 failed`. No raw findings are forwarded. The CLI also rechecks pending previews between Telegram polls when EB_DEV_URL is configured. A second message with the preview is sent only after the current deployment, PR and branch agree. A failed or stale recheck needs operator review. Stop the listener when the authorized experiment ends.
 
+### Voice to task
+
+For voice input, inject `OPENROUTER_API_KEY` into the listener from a secret store using a private environment file outside the repository. Text commands work without this key. Keep HTTP debug logging off.
+
+**Every voice message from the owner in this private chat is treated as a task.** Record up to 5 MiB. You can simply say “Хочу видеть упоминания бренда.” The listener uses the full goal after removing speaker tags and an optional “задача”, “task” or `/task` prefix. Without a separator, the Issue gets the check “Acceptance criteria are defined in the PM spec for this request.” The PM role writes the detailed criteria.
+
+To supply a check yourself, say “Задача, добавить поиск. Проверка — поиск находит отчёт.” or “Show QA status pipe display FAIL”. The standalone words “проверка” and “pipe” ignore case and surrounding punctuation. A literal `|` also works. Both fields must pass the same public text checks as typed tasks. **Accepted requests publish immediately.** Speech recognition can make mistakes. Use text when exact wording matters.
+
+The listener checks sender and chat before calling Telegram `getFile`. It downloads OGG/Opus into memory and sends it to OpenRouter for transcription. Only dictate material suitable for these providers and public GitHub Issues. The primary model is `fish-audio/transcribe-2-pro:free`. If transcription fails, the listener tries `openai/whisper-large-v3-turbo`, which may incur charges. Each model has a 30-second socket timeout and one retry after one second for transport failures, HTTP 408, 429 or server errors. If transcription fails or neither model can process the audio, follow the private reply and send a text command. The listener does not save audio or transcripts in the receipt ledger. Keep recordings, raw transcripts, keys and unsanitized screenshots out of logs and Git.
+
 ### Failure recovery
 
 If the graph asks for clarification, update the existing Issue and request an operator review. Resolve rejected requests there too. Every fresh `/task` delivery creates a separate Issue. The adapter does not resume a blocked run from a chat response.
