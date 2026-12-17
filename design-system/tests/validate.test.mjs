@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  codeError, emailError, MAX_PHRASES, normalizeProduct, passwordError,
+  codeError, emailError, MAX_PHRASES, normalizeProduct, passwordError, productPayload,
   validatePasswordChange, validateProduct, validateSignIn, validateSignUp,
 } from "../src/app/validate.ts";
 
@@ -57,4 +57,12 @@ test("a fact needs text and a source; an empty row is ignored", () => {
   const saved = normalizeProduct(product({ phrases: [" a ", ""], facts }));
   assert.deepEqual(saved.phrases, ["a"]);
   assert.deepEqual(saved.facts.map((f) => f.id), ["a"]);
+});
+
+test("without facts editing the payload has no facts key, so nothing is deleted", () => {
+  const facts = [{ id: "a", kind: "supported", text: "LinkedIn on paid plans", source: "Pricing page", checked: "2026-12-01" }];
+  const without = productPayload(product({ name: " Inbox ", phrases: [" a ", ""], facts }), false);
+  assert.deepEqual(without, { name: "Inbox", phrases: ["a"] });
+  assert.equal("facts" in without, false);
+  assert.deepEqual(productPayload(product({ facts }), true).facts.map((f) => f.id), ["a"]);
 });

@@ -84,7 +84,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     if (!field || !bar) return;
     const vv = window.visualViewport;
     const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-    const top = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 8;
+    const top = (document.querySelector(".shell-top")?.getBoundingClientRect().bottom ?? 0) + 8;
     let delta = 0;
     if (bar.bottom + 8 > bottom) delta = Math.min(bar.bottom + 8 - bottom, field.top - top);
     else if (field.top < top) delta = field.top - top;
@@ -96,10 +96,35 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     if (!editorOpen) return;
     textRef.current?.focus({ preventScroll: true });
     reveal(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, [editorOpen]);
+  // On a phone the sheet is modal. A layout effect, so the page is live again before focus returns to Reply.
+  useLayoutEffect(() => {
+    if (!editorOpen) return;
     if (!matchMedia(PHONE).matches) return;
     document.documentElement.classList.add("sheet-open");
-    return () => document.documentElement.classList.remove("sheet-open");
+    // The sheet is modal: everything outside it (and its copy popup) leaves the tab order and the accessibility tree.
+    const sheet = articleRef.current?.querySelector<HTMLElement>(".post-editor");
+    const made: HTMLElement[] = [];
+    for (let node: HTMLElement | null = sheet ?? null; node && node !== document.body; node = node.parentElement) {
+      for (const sib of Array.from(node.parentElement?.children ?? [])) {
+        if (sib === node || !(sib instanceof HTMLElement) || sib.inert) continue;
+        if (sib.matches(".copy-popup, [aria-live], [role=status], [role=alert], script")) continue;
+        sib.inert = true;
+        made.push(sib);
+      }
+    }
+    return () => {
+      document.documentElement.classList.remove("sheet-open");
+      for (const el of made) el.inert = false;
+    };
   }, [editorOpen]);
+  // After Keep or Replace, the choice disappears: put focus back in the text.
+  const wasConsent = useRef(false);
+  useEffect(() => {
+    const now = draft.status === "consent";
+    if (wasConsent.current && !now && editorOpen) textRef.current?.focus({ preventScroll: true });
+    wasConsent.current = now;
+  }, [draft.status, editorOpen]);
   // Closing keeps the reader's place and returns focus to Reply.
   useLayoutEffect(() => {
     if (editorOpen || anchor.current === null) return;
@@ -187,7 +212,16 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
 
       {editorOpen && (
         <section className="post-editor" id={`${uid}-editor`} aria-label={`${replyTarget}: ${c.title}`}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { e.preventDefault(); close(); return; }
+            // On a phone the sheet is modal: Tab wraps around inside it.
+            if (e.key !== "Tab" || !matchMedia(PHONE).matches) return;
+            const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], textarea, input, [tabindex="0"]'))
+              .filter((el) => el.getClientRects().length > 0);
+            const first = items[0], last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+          }}>
           <div className="sheet-head">
             <p className="sheet-title">{c.title}</p>
             <Match c={c} />
@@ -203,7 +237,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
                 <Button size="sm" onClick={actions.keep}>Keep my text</Button>
               </>
             }>
-              <blockquote className="pending-draft">{draft.pending}</blockquote>
+              <blockquote className="pending-draft" tabIndex={0} aria-label="Suggested draft">{draft.pending}</blockquote>
             </Notice>
           )}
           {draft.message && draft.status !== "consent" && (
@@ -235,7 +269,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             <p className="reply-note t-meta" id={`${uid}-note`}>
               {hasDraft ? (draft.savedAt ? `Saved ${draft.savedAt} · ` : "Saving… · ") : ""}You post it yourself on {platformName(c.platform)}
             </p>
-            <span className="reply-actions">
+            {draft.status !== "consent" && <span className="reply-actions">
               <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
               {draft.status === "generating" ? (
                 <>
@@ -248,11 +282,11 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
                 </Button>
               )}
               {hasDraft && (
-                <Button size="sm" variant="primary" ref={copyButton} icon="external" unavailable={draft.status === "consent"} onClick={actions.copyAndOpen}>
+                <Button size="sm" variant="primary" ref={copyButton} icon="external" onClick={actions.copyAndOpen}>
                   Copy &amp; open post
                 </Button>
               )}
-            </span>
+            </span>}
           </div>
         </section>
       )}

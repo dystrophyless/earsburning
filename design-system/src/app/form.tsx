@@ -1,3 +1,4 @@
+import type { FormFailure } from "./Auth";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Notice } from "../ui";
 
@@ -22,4 +23,10 @@ export function useFocusFirstError(errors: Record<string, string | undefined>, a
  */
 export function FormError({ children, title }: { children?: ReactNode; title: ReactNode }) {
   return <Notice tone="error" role="alert" title={title}>{children}</Notice>;
+}
+
+/** Turns a thrown value into a headline and a hint. Throw a FormFailure for full control. */
+export function toFailure(err: unknown, fallback: string): FormFailure {
+  if (err && typeof err === "object" && "title" in err && typeof (err as FormFailure).title === "string") return err as FormFailure;
+  return { title: fallback, text: err instanceof Error && err.message ? err.message : "Check your connection and try again." };
 }
