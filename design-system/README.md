@@ -36,6 +36,8 @@ close the reply with ×, Skip, Copy & open, Mark as replied. **Open full screen*
 opens the same prototype at the browser's size. **Reset the prototype**
 clears saved drafts and moves.
 
+Reddit and Hacker News (Ask HN) examples are illustrative. Threads, Bluesky and X show planned coverage. No live source is connected. Mock ages advance while the feed is open and reset on reload.
+
 The full-screen address is `#/app/discover?…`. Its parameters:
 
 | Parameter | Values |

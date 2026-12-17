@@ -343,11 +343,11 @@ Icon-only buttons are square and carry a tooltip.
 
 **Discover feed (proposed, #56).** Live in `design-system/`; its catalog shows every state, and `design-system/research/discover-feed.md` records why.
 - **Feed post.** In the 1160 px feed, place the platform logo, community, author and age opposite a compact Match badge. Put the external link beside the semibold title. Follow with an expandable excerpt at 16/24 and a footer with matte tags and Skip and Reply actions.
-- **Post details.** Use softly rounded tags with small line icons beside the text. Give votes and comments distinct icons. Lead with intent, then show authorship and freshness when applicable, followed by votes and comments. Explain each detail and platform logo on hover and focus. A strong match above 80% uses green, a moderate match from 50% through 80% uses amber and a weak match below 50% uses red. Show the percentage and explain the band on hover and focus. Relevance percentages and all metrics are illustrative in the prototype.
+- **Post details.** Use softly rounded tags with small line icons beside the text. Give votes and comments distinct icons. Show Recent post for ages under 24 hours and Popular from 50 combined reactions and responses. Pair upvotes or points with comments, and likes with replies on social networks. Explain each detail and platform logo on hover and focus. A strong match above 80% uses green, a moderate match from 50% through 80% uses amber and a weak match below 50% uses red. Show the percentage and explain the band on hover and focus. Relevance percentages and all metrics are illustrative in the prototype.
 - **Reply** opens a threaded editor under that post, with "Your reply → u/author on Platform", and moves focus into the field; the next post moves down. On a phone it is a full-screen sheet with the post title and match label pinned on top and the actions pinned above the keyboard. Only one editor is open at a time. One × or Escape closes it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue reply, and the card says Draft saved.
 - **Draft** acts only on press and is the main action while the field is empty; once there is text it becomes Redraft and Copy & open becomes the main action. A draft never replaces typed text without "Replace my text" / "Keep my text", and a late draft only reaches the post that asked for it.
 - **No publishing promise.** EarsBurning does not post. The note by the actions says "You post it yourself on X", and the editor offers Copy & open, then Mark as replied. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
-- **Views.** All, Last 24h and By you filter the selected folder. Keep the three labels and counts in one row with an ink background on the selected tab. Keep the three tabs, sort menu and Feed preferences button 44 px high, including borders. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences saves a minimum inbox relevance score per project on the device. Skip and Mark as replied support Undo.
+- **Views.** All, 24 hours, 7 days and 30 days filter the selected folder by elapsed time. Use the same clock for ages and counts. Keep the four tabs, sort menu and Feed preferences button 36 px high with 44 px touch targets. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences saves a minimum inbox relevance score per project on the device. Skip and Mark as replied support Undo.
 - **Closed threads** show "Replies closed" instead of Reply.
 - **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
 - **Toasts** confirm reversible moves and project settings changes.
@@ -359,7 +359,7 @@ Amber marks Going quiet and moderate matches. System notices use neutral, blue, 
 - Their buttons are disabled.
 - They are never shown as if they work.
 
-**Icons:** Hugeicons (free set, MIT) with a 1.5 px stroke at 16 px; 12 px inside badges.
+**Icons:** Use Hugeicons at 16 px with a 1.5 px stroke. Lucide supplies Gauge for Match, ArrowUp for votes or points and MessageCircle for responses.
 
 ## Brand
 

@@ -3,7 +3,7 @@ import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
 import { Hint } from "../ui/ChoiceMenu";
-import { Match, PostMetrics } from "./PostMetrics";
+import { ageLabel, Match, PostMetrics } from "./PostMetrics";
 import { PlatformLogo } from "./platforms";
 
 export interface PostActions {
@@ -112,9 +112,9 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     <article ref={articleRef} className={`post${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
       <div className="post-head">
         <p className="post-source t-meta">
-          <span><Hint text={`Originally posted on ${c.platform} in ${c.community}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community}</span>
-          <span>{c.author}</span>
-          <span>{c.posted}</span>
+          <span><Hint text={`Illustrative post on ${c.platform}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? c.author : c.community}</span>
+          {c.community !== c.platform && <span>{c.author}</span>}
+          <span>{ageLabel(c.metrics.minutes)}</span>
         </p>
         <Match c={c} />
       </div>
