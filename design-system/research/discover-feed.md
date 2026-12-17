@@ -93,10 +93,10 @@ the fourth thing read.
   connection exists.** No source or posting connection is cleared. The editor
   says the founder posts in the thread themselves and offers Copy and open,
   then Mark as replied.
-- **Bazzly's brand, wording and layout details.** EarsBurning keeps its own
+- **Bazzly's brand, wording and layout details.** earsburning keeps its own
   tokens, Inter, the burn-red activity dot and calm copy.
 
 ## Open questions for the owner
 
 - Whether the feed should be ordered by newest or by fit once real data exists.
-- Whether posting from EarsBurning should ever appear; today it is out of scope.
+- Whether posting from earsburning should ever appear; today it is out of scope.
