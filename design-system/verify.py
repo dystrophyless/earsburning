@@ -45,7 +45,9 @@ def serve():
 
 TARGETS_JS = """
 () => {
-  const sel = 'a[href], button, select, textarea, [role="tab"], [role="switch"]';
+  // Inputs and focusable badges count on phones, where they are tapped.
+  const phone = innerWidth <= 680;
+  const sel = 'a[href], button, select, textarea, [role="tab"], [role="switch"]' + (phone ? ', input:not([type="hidden"]), .match[tabindex="0"]' : '');
   const small = [];
   for (const el of document.querySelectorAll(sel)) {
     const r = el.getBoundingClientRect();
@@ -69,7 +71,14 @@ def page_checks(page, label, targets=True):
     check(overflow <= 0, f"{label}: horizontal overflow {overflow}px")
     page.add_script_tag(content=AXE)
     result = page.evaluate(
-        "tags => axe.run(document, { runOnly: { type: 'tag', values: tags } }).then(r => r.violations.map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`))",
+        # Content scrolling under the sticky top bar or bottom tabs is not a target-size failure.
+        """tags => axe.run(document, { runOnly: { type: 'tag', values: tags } }).then(r => r.violations
+          .map(v => ({ ...v, nodes: v.id !== 'target-size' ? v.nodes : v.nodes.filter(n => {
+            const by = n.any.flatMap(a => a.relatedNodes.map(x => document.querySelector(x.target.join(' '))));
+            return !(by.length && by.every(e => e && e.closest('.shell-bottom, .shell-top')));
+          }) }))
+          .filter(v => v.nodes.length)
+          .map(v => `${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`))""",
         AXE_TAGS,
     )
     check(not result, f"{label}: axe {result}")
@@ -118,7 +127,8 @@ def sweep(browser, base):
                 if name == "partial":
                     page.locator('article[data-id="c4"]').get_by_role("button", name="Show the whole post").click()
                 page_checks(page, label)
-                check(page.locator(".topnav").is_visible() == (width >= 600), f"{label}: section nav visibility")
+                check(page.locator(".shell-side").is_visible() == (width >= 900), f"{label}: sidebar from 900 px")
+                check(page.locator('.shell [aria-current="page"]:visible').first.inner_text().strip().startswith("Feed"), f"{label}: Feed is the current destination")
                 check(page.locator(".post-why:not([hidden]) ~ .post-why:not([hidden])").count() == 0, f"{label}: one details panel per post")
                 over = page.evaluate("Math.max(0, ...[...document.querySelectorAll('.post')].map(p => p.scrollWidth - p.clientWidth))")
                 check(over <= 0, f"{label}: a post overflows by {over}px")
@@ -166,7 +176,7 @@ def catalog(browser, base):
             ctx.close()
 
 
-ACCOUNT_SCREENS = ("sign-in", "sign-up", "code", "feed", "product", "product-no-facts", "settings")
+ACCOUNT_SCREENS = ("sign-in", "sign-up", "code", "product", "product-no-facts", "settings")
 
 
 def account_screens(browser, base):
@@ -181,7 +191,7 @@ def account_screens(browser, base):
                     label = f"{theme} {width} {screen} {state}"
                     page_checks(page, label)
                     check(page.locator("h1").count() == 1, f"{label}: one h1")
-                    if screen in ("feed", "product", "settings"):
+                    if screen in ("product", "settings"):
                         side = page.locator(".shell-side").is_visible()
                         bottom = page.locator(".shell-bottom").is_visible()
                         check(side == (width >= 900) and bottom == (width < 900), f"{label}: sidebar from 900 px, bottom bar below")
@@ -206,14 +216,31 @@ def account_screens(browser, base):
     check(page.get_by_label("Code").input_value() == "123456", "code field keeps only digits")
     page.goto(f"{base}#/app/account?screen=product")
     add = page.get_by_role("button", name="Add phrase")
-    for _ in range(7):
-        add.click()
-    check(page.evaluate("document.activeElement.dataset.key") == "phrase-9", "Add phrase focuses the new field")
+    add.click()
+    check(page.evaluate("document.activeElement.dataset.key") == "phrase-3", "Add phrase focuses the new field")
+    page.locator('[data-key="name"]').focus()
+    add.click()
+    check(page.evaluate("document.activeElement.dataset.key") == "phrase-3" and page.locator('[data-key^="phrase-"]').count() == 4, "Add phrase reuses an empty row")
+    for i in range(3, 10):
+        if i > 3:
+            add.click()
+        page.keyboard.type(f"phrase {i}")
     check(add.get_attribute("aria-disabled") == "true", "Add phrase stops at 10")
-    check(page.get_by_text("3 of 10").is_visible(), "phrase count counts filled phrases")
+    check(page.get_by_text("10 of 10").is_visible(), "phrase count counts filled phrases")
+    # Product switcher: another product loads its own data; unsaved edits ask first.
+    switcher = page.locator(".product-switch .menu-trigger:visible").first
+    switcher.click()
+    page.get_by_role("menuitemradio", name=re.compile("support inbox", re.I)).click()
+    check(page.get_by_role("button", name="Keep editing").is_visible(), "switching with unsaved changes asks first")
+    page.get_by_role("button", name="Discard changes").click()
+    check("support" in page.locator('[data-key="name"]').input_value().lower(), "the form shows the chosen product")
+    switcher.click()
+    page.get_by_role("menuitem", name="Add product").click()
+    check(page.locator('[data-key="name"]').input_value() == "", "Add product opens a blank form")
     # Sidebar: logo, product switcher and profile menu work from the keyboard.
     page.set_viewport_size({"width": 1280, "height": 800})
-    page.goto(f"{base}#/app/account?screen=feed")
+    page.goto(f"{base}#/app/account?screen=settings&product=product-a")
+    page.reload()
     side = page.locator(".shell-side")
     check(side.locator(".logo").is_visible(), "sidebar shows the logo")
     switch = side.locator(".product-switch .menu-trigger")
@@ -358,7 +385,7 @@ def keyboard_and_mobile(browser, base):
     page.keyboard.press("Tab")
     check(page.evaluate("document.activeElement.className") == "skip", "first Tab reaches the skip link")
     page.keyboard.press("Enter")
-    check(page.evaluate("document.activeElement.id") == "feed", "skip link moves focus to the feed")
+    check(page.evaluate("document.activeElement.tagName") == "MAIN" and page.evaluate("!!document.activeElement.querySelector('#feed')"), "skip link moves focus to the main area with the feed")
     # Match badge: share of confirmed requirements, Weak when one does not fit, main reason on focus.
     page.evaluate("""localStorage.setItem('discover-preferences:kb:product-a', JSON.stringify({ minimum: 0, sources: ['Reddit', 'Hacker News', 'Threads', 'Bluesky', 'X'] }))""")
     page.reload()
@@ -403,7 +430,21 @@ def keyboard_and_mobile(browser, base):
     btn = post(page, "c4").locator(".reply-actions .button-primary")
     hit = btn.evaluate("b => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); }")
     check(hit, "Copy and open is not covered when the viewport shrinks")
+    # The phone sheet is modal: Tab never leaves it.
+    post(page, "c4").get_by_role("textbox", name="Reply to").focus()
+    outside = []
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if not page.evaluate("!!document.activeElement.closest('.post-editor, .copy-popup')"):
+            outside.append(page.evaluate("document.activeElement.outerHTML.slice(0, 80)"))
+    check(not outside, f"phone sheet keeps Tab inside ({outside[:2]})")
     check(not errors, f"phone: console {errors[:3]}")
+    ctx.close()
+    # Keep my text returns focus to the field.
+    ctx, page, errors = new_page(browser, 1280)
+    page.goto(app(base, "product=product-a&view=new&open=c1&seed=consent&ns=keep"))
+    post(page, "c1").get_by_role("button", name="Keep my text").click()
+    check(page.evaluate("document.activeElement.tagName") == "TEXTAREA", "Keep my text returns focus to the field")
     ctx.close()
 
 
