@@ -8,7 +8,7 @@ from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 
-from . import feed, lemmy, reddit, stackexchange
+from . import feed, lemmy, reddit, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -16,7 +16,8 @@ from .verify import TooMany, Verifier
 
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
-           "stackexchange": stackexchange.source(), "lemmy": lemmy.source()}
+           "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
+           "threads": social.source("threads"), "x": social.source("x")}
 WEB = Path(__file__).resolve().parent / "web"
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -301,6 +302,12 @@ def main():
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
+    try:
+        for name in names:
+            if name in social.TOKENS:
+                social.token_for(name)
+    except ValueError as error:
+        parser.error(str(error))
     options = {} if names == ["hn"] else dict(sources=[SOURCES[n] for n in names])
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
