@@ -14,7 +14,7 @@ import time
 import uuid
 
 
-from . import graph
+from . import graph, project_map
 from .delivery import REPO, check_origin, command, repository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -220,6 +220,18 @@ class _Draft:
         return command(ROOT, "git", "rev-parse", "HEAD")
 
 
+def _project():
+    try:
+        return project_map.collect(ROOT, repository(), _gh, _public)
+    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+        raise PhoneError("Project lookup unavailable. No Issue created. Please try again later.") from None
+
+
+def _reference(item):
+    route = "pull" if item["kind"] == "PR" else "issues"
+    return f"{item['kind']} ({item['state']}) https://github.com/{repository()}/{route}/{item['number']}"
+
+
 def _intake(db, uid, scope, text, agent, budget, mode):
     row = db.execute("SELECT data FROM conversation WHERE id=1").fetchone()
     if row:
@@ -231,7 +243,9 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     else:
         state, events, messages = graph.initial_state(budget, mode), [], []
     messages.append({"owner": text})
+    project = _project()
     draft = _Draft(messages)
+    draft.data["project"] = project
     event = dict(id=uuid.uuid4().hex, stage="intake", started=time.time(), attempt=len(events)+1)
     state.update(stage="intake", pending=event, issue_hash=graph.fingerprint(draft.data), outputs={})
     with db:
@@ -242,6 +256,25 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     events.append(event)
     summary = " ".join(state["outputs"].get("intake", "").split())
     stage = state["stage"]
+    catalog = project["catalog"]
+    match = re.fullmatch(r"WORK (\d+) (.+)", summary)
+    reference = None
+    if match and match[1] in catalog:
+        reference = dict(catalog[match[1]], number=int(match[1]))
+        summary = match[2]
+    elif re.match(r"WORK\b", summary):
+        summary = ""
+    elif len(events) == 1:
+        reference = next((dict(item, number=int(n)) for n, item in catalog.items()
+                          if item["state"] in ("open", "merged")
+                          and item["title"].casefold() == text[:100].strip().casefold()), None)
+        if reference:
+            summary = ("Что нужно изменить относительно этой задачи?" if re.search("[А-Яа-я]", text)
+                       else "What should change relative to this work?")
+    if reference and stage in ("pm", "rejected", "clarify"):
+        stage = state["stage"] = event["target"] = "clarify"
+        event["reason"] = "Possible duplicate"
+        event["reference"] = reference
     reply = "Intake stopped. Inspect the private ledger before retrying."
     if stage == "budget_exhausted" or (stage in ("pm", "clarify") and (
             state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001)):
@@ -252,12 +285,14 @@ def _intake(db, uid, scope, text, agent, budget, mode):
         if len(events) >= 3:
             stage, reply = "limit", "Intake stopped after three rounds. Send a new request with more detail."
         else:
-            messages.append({"intake": summary})
-            reply = summary
+            reply = summary + ("\n" + _reference(reference) if reference else "")
+            messages.append({"intake": reply})
     elif stage == "rejected":
         reply = summary
     elif stage == "pm":
         state["outputs"]["intake"] = summary
+        state["project_evidence"] = project
+        state["project_evidence"]["prior_matches"] = [e["reference"] for e in events if "reference" in e]
         event["summary"] = summary
     with db:
         db.execute("INSERT INTO intake_spend VALUES(?,?,?)", (uid, stage, json.dumps(event)))
