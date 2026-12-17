@@ -23,3 +23,25 @@ specifications, skills, configuration, tests and infrastructure.
    Keep the Issue number when merging. Never bypass the required check.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for examples and troubleshooting.
+
+## Managed agent work
+
+Use [the engineering process](docs/agents/PROCESS.md) and its Issue template.
+The coordinator dispatches distinct Intake, PM, Architect, Dev and QA sessions.
+Dev edits only the assigned worktree. QA checks every original criterion and
+returns failures to Dev within the run budget. Never bypass a failed check,
+retry uncertain remote writes or promote to production autonomously.
+
+For changes to the runner, use Python 3.11+, Node 22 and Ruff 0.14.14.
+Run from the repository root.
+
+```sh
+ruff check --isolated orchestrator .agents/skills/eb-groom-issue .agents/skills/eb-qa-evidence
+python -B -m unittest discover -s orchestrator -t .
+python -B -m orchestrator proof
+node --test .github/scripts/issue-workflow.test.mjs
+```
+
+Keep runtime ledgers, credentials, private conversations and raw tool logs
+out of commits. See [the skills inventory](docs/agents/SKILLS_INVENTORY.md)
+for role-specific checks and [delivery](docs/agents/DELIVERY.md) for publishing.

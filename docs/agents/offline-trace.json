@@ -1,0 +1,105 @@
+{
+  "mode": "offline fixture, scripted agents and delivery",
+  "events": [
+    {
+      "id": "9674b9b5897a4e52859133a8629811a1",
+      "stage": "intake",
+      "started": 1797466288.221387,
+      "attempt": 1,
+      "target": "pm",
+      "ended": 1797466288.2290714,
+      "reason": "intake passed",
+      "tokens": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "abe0d669cc2d40daa16faa5548edde29",
+      "stage": "pm",
+      "started": 1797466288.2379286,
+      "attempt": 1,
+      "target": "eng_review",
+      "ended": 1797466288.2530022,
+      "reason": "pm passed",
+      "tokens": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "65b96773f4894b4e93e6c997bb97f98a",
+      "stage": "eng_review",
+      "started": 1797466288.260456,
+      "attempt": 1,
+      "target": "dev",
+      "ended": 1797466288.263725,
+      "reason": "eng_review passed",
+      "tokens": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "b4d140feb08347fcbc1874d3fce3f7b1",
+      "stage": "dev",
+      "started": 1797466288.266752,
+      "attempt": 1,
+      "target": "qa",
+      "ended": 1797466288.2708073,
+      "reason": "dev passed",
+      "tokens": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "a44a9a125c5d4103b112dc0db2b184cf",
+      "stage": "qa",
+      "started": 1797466288.273912,
+      "attempt": 1,
+      "target": "dev",
+      "ended": 1797466288.3583736,
+      "reason": "qa failed",
+      "tokens": 0,
+      "cost_usd": 0,
+      "checks": [
+        {
+          "command": "python fixture assertions",
+          "exit_code": 1
+        }
+      ]
+    },
+    {
+      "id": "2f2308bce329487486eef672ab3061cf",
+      "stage": "dev",
+      "started": 1797466288.3613079,
+      "attempt": 2,
+      "target": "qa",
+      "ended": 1797466288.3647413,
+      "reason": "dev passed",
+      "tokens": 0,
+      "cost_usd": 0
+    },
+    {
+      "id": "266f6eac7aa94cf3a41bb5b92e4a0c7e",
+      "stage": "qa",
+      "started": 1797466288.3758152,
+      "attempt": 2,
+      "target": "deploy_dev",
+      "ended": 1797466288.4165733,
+      "reason": "qa passed",
+      "tokens": 0,
+      "cost_usd": 0,
+      "checks": [
+        {
+          "command": "python fixture assertions",
+          "exit_code": 0
+        }
+      ]
+    },
+    {
+      "id": "4609b3fbaa564f1db6657ec4fedf7f1c",
+      "stage": "deploy_dev",
+      "started": 1797466288.4198577,
+      "attempt": 2,
+      "target": "await_dev",
+      "ended": 1797466288.4235492,
+      "reason": "QA PASS",
+      "tokens": 0,
+      "cost_usd": 0
+    }
+  ]
+}
