@@ -189,11 +189,13 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             data = self.read_json()
             if data is None:
                 return self.send_error(400)
-            item, decision = data.get("item"), data.get("decision")
+            item, decision, reason = data.get("item"), data.get("decision"), data.get("reason")
             if not isinstance(item, str) or not isinstance(decision, str):
                 return self.send_error(400)
+            if reason is not None and not isinstance(reason, str):
+                return self.send_error(400)
             try:
-                result = scoped.decide(scoped.current() or product, item, decision)
+                result = scoped.decide(scoped.current() or product, item, decision, reason)
             except ValueError:
                 return self.send_error(400)
             except KeyError:
