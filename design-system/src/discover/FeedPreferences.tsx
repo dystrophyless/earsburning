@@ -71,8 +71,11 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
           </div>
           <p className="t-meta">Sample posts only. Threads, Bluesky and X are planned.</p>
         </fieldset>
-        <fieldset>
+        <fieldset className="score-set">
           <legend>Minimum match score</legend>
+          <span className="settings-preview" role="status">
+            {valid && selected.length > 0 && <><strong>{count} of {inbox.length}</strong><span> posts<span> match</span></span></>}
+          </span>
           <div className="score-row">
             <label className="score-field">
               <input inputMode="numeric" aria-label="Minimum match score" aria-invalid={!valid}
@@ -84,16 +87,13 @@ export function FeedPreferences({ product, inbox, value, onSave, onClose }: {
                   onClick={() => setScore(String(n))}>{n ? n + "%" : "Any"}</button>
               ))}
             </div>
-          </div>
-          {/* One fixed-height line: switching Any, 50%, 70%… swaps its contents without moving the dialog. */}
-          <div className="score-result">
-            {valid
-              ? <span className={`metric match match-${minimum > 0 ? band : "any"}`}><Gauge size={16} aria-hidden="true" />{minimum > 0 ? label : "Any match"}</span>
-              : <span className="metric match match-any" aria-hidden="true">—</span>}
-            <span className="settings-preview" role="status">
-              {!valid ? "Enter a whole number from 0 to 100." : !selected.length ? "Choose at least one source." :
-                <><strong>{count} of {inbox.length}</strong> posts match</>}
-            </span>
+            <div className="score-result" role="status">
+              {!valid ? <span>Use whole numbers, 0 to 100.</span> :
+                !selected.length ? <span>Select a source.</span> :
+                <span className={`metric match match-${minimum > 0 ? band : "any"}`}>
+                  <Gauge size={16} aria-hidden="true" />{minimum > 0 ? label : "Any match"}
+                </span>}
+            </div>
           </div>
         </fieldset>
         <div className="settings-actions">

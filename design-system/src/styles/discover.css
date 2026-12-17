@@ -72,7 +72,7 @@
 }
 .project-settings::backdrop { background: var(--scrim); }
 .project-settings form { display: grid; gap: var(--space-lg); }
-.project-settings header, .score-row { display: flex; align-items: center; gap: var(--space-md); }
+.project-settings header { display: flex; align-items: center; gap: var(--space-md); }
 .project-settings header { justify-content: space-between; }
 .project-settings .tooltip-bottom { left: auto; right: 0; transform: none; }
 .project-settings fieldset { position: relative; min-width: 0; border: none; margin: 0; padding: 0; }
@@ -85,12 +85,11 @@
 .source-set > .source-options { clear: both; }
 .select-all:hover:not([aria-disabled="true"]) { text-decoration-color: var(--ink); }
 .select-all[aria-disabled="true"] { color: var(--text-muted); text-decoration: none; cursor: default; }
+.project-settings .score-set > legend { float: left; line-height: var(--target-min); margin: 0; }
 .score-result {
-  display: flex; align-items: center; gap: var(--space-md);
-  min-height: 40px; margin-top: var(--space-sm);
+  display: flex; align-items: center; min-height: var(--control-md);
+  font-size: var(--type-label-size); color: var(--error);
 }
-.score-result .settings-preview { flex: 1 1 auto; order: 0; flex-basis: auto; }
-.score-result .metric { min-width: 148px; }
 .match-any { color: var(--text); background: var(--subtle); }
 .project-settings legend { padding: 0; margin-bottom: var(--space-sm); font-weight: 500; }
 .source-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-sm); }
@@ -104,14 +103,18 @@
 .source-options label:hover { border-color: var(--ink); }
 .source-options input { order: 1; margin-left: auto; accent-color: var(--primary); width: 16px; height: 16px; }
 .source-options .platform-logo { margin: 0; flex: none; }
-.score-row { flex-wrap: wrap; }
+.score-row {
+  clear: both; display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-sm) var(--space-md); align-items: center;
+}
+.score-result { grid-column: 1 / -1; }
 .score-field { min-height: var(--control-md); cursor: text; border-color: var(--field-border); font-size: var(--type-reading-size); color: var(--text); }
 .score-field input { width: 4ch; background: transparent; color: var(--ink); border: none; font-variant-numeric: tabular-nums; }
 .score-field:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .score-field input:focus { outline: none; }
 .score-field:has([aria-invalid="true"]) { border-color: var(--error); }
 .score-presets {
-  flex: 1 0 60%; display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: var(--control-md); border: 1px solid var(--border); border-radius: var(--radius-md);
 }
 .score-presets button {
@@ -124,7 +127,9 @@
 .score-presets button:hover { background: var(--ghost-hover); }
 .score-presets button:focus-visible { outline-offset: -2px; }
 .score-presets [aria-pressed="true"] { background: var(--info-tint); color: var(--info); font-weight: 500; }
-.settings-preview { font-size: var(--type-meta-size); color: var(--text); }
+.settings-preview {
+  float: right; line-height: var(--target-min); font-variant-numeric: tabular-nums;
+  padding-right: var(--space-xs); font-size: var(--type-meta-size); color: var(--text); }
 .settings-preview strong { color: var(--ink); }
 .settings-actions { padding-top: var(--space-lg); border-top: 1px solid var(--border); }
 .settings-actions .button:first-child { margin-right: auto; }
@@ -132,11 +137,13 @@
   .project-settings { padding: var(--space-lg); }
   .settings-actions .button { padding-inline: var(--space-sm); font-size: var(--type-meta-size); }
   .source-options label { padding-inline: var(--space-sm); gap: var(--space-xs); font-size: var(--type-label-size); }
-  .score-presets { order: 1; flex-basis: 100%; }
-  .settings-preview { order: 2; flex-basis: 100%; }
+  .score-presets { grid-column: 1 / -1; grid-row: 2; }
+  .score-result { grid-column: 2; grid-row: 1; }
+  .settings-preview > span > span { display: none; }
 }
 @media (max-width: 359px) {
   .project-settings { padding: var(--space-md); }
+  .settings-preview > span { display: none; }
   .source-options label { padding-inline: var(--space-xs); }
 }
 
