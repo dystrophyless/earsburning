@@ -138,6 +138,12 @@ class GraphTests(unittest.TestCase):
         self.assertNotIn("private_placeholder", json.dumps(state))
         self.assertTrue(json.loads(state["outputs"]["qa"])[0]["evidence"])
 
+    def test_bearer_value_is_private(self):
+        self.start()
+        state = self.advance(lambda *args: dict(verdict="reject",
+                             summary="Authorization: Bearer private_placeholder", tokens=2, cost_usd=0))
+        self.assertNotIn("private_placeholder", json.dumps(state))
+
     def test_candidate_timeout_is_a_failed_check(self):
         import subprocess
         with patch("orchestrator.checks.subprocess.run",

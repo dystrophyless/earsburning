@@ -132,7 +132,8 @@ blocking gaps (list them). You are read-only.""",
     "dev": """You are the Dev Agent for EarsBurning, working in an isolated git
 worktree on the issue branch.
 Implement the spec and the eng-review plan with the smallest correct change,
-including or updating tests. Follow AGENTS.md and existing conventions. You may
+including new regression tests in separate files. Do not change existing tests,
+CI, repository policy, verification configuration or the two validation skills. Follow AGENTS.md and existing conventions. You may
 read and edit files in the working directory only; you cannot run commands, so
 the orchestrator will run the checks after you finish. If QA findings from a
 previous attempt are present, fix exactly those first.

@@ -17,7 +17,7 @@ class Fixture:
 
     def read_issue(self):
         return dict(number=37, title="Offline graph exercise", labels=["ai-agent"],
-                    body=self.criterion)
+                    body="## Description\nDuplicates\n## Acceptance criteria\n- [ ] " + self.criterion)
 
     def snapshot(self):
         return hashlib.sha256(self.path.read_bytes()).hexdigest()
