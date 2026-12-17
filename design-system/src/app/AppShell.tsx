@@ -4,16 +4,17 @@ import { AppLink } from "./link";
 import { MenuButton, type MenuItem } from "./Menu";
 import { useLandmarks } from "./scope";
 
-export type AppSection = "feed" | "signals" | "product" | "settings";
+export type AppSection = "feed" | "signals" | "product" | "billing" | "settings";
 
 const sections: { id: AppSection; label: string; icon: IconName }[] = [
   { id: "feed", label: "Feed", icon: "feed" },
   { id: "signals", label: "Brand Signals", icon: "popular" },
   { id: "product", label: "Product", icon: "product" },
+  { id: "billing", label: "Billing", icon: "billing" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 
-export const defaultHrefs: Record<AppSection, string> = { feed: "/feed", signals: "/signals", product: "/product", settings: "/settings" };
+export const defaultHrefs: Record<AppSection, string> = { feed: "/feed", signals: "/signals", product: "/product", billing: "/billing", settings: "/settings" };
 
 export interface ShellProduct { id: string; name: string }
 
@@ -109,6 +110,7 @@ export function AppShell({ current, account, products, productId, onProductChang
   };
 
   const profileItems: MenuItem[] = [
+    { id: "billing", label: "Billing", icon: "billing", href: href.billing },
     { id: "settings", label: "Settings", icon: "settings", href: href.settings },
     ...(onSignOut ? [{ id: "sign-out", label: "Sign out", icon: "signOut" as const, divider: true, onSelect: onSignOut }] : []),
   ];
