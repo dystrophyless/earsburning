@@ -109,6 +109,19 @@ class PlanTests(unittest.TestCase):
         rows = [dict(criterion=CRITERIA[0], verdict="FAIL", evidence="x"), dict(verdict="PASS", evidence="y")]
         self.assertEqual(tasks.reopen(plan, status, CRITERIA, json.dumps(rows), 1), ["fix-1"])
 
+    def test_rows_without_evidence_use_the_fix_path(self):
+        plan = [card("api", ["api.py"]), card("ui", ["ui.ts"], criteria=(2,))]
+        status = {"api": "done", "ui": "done"}
+        rows = [dict(criterion=CRITERIA[0], verdict="FAIL", evidence="x"), dict(criterion=CRITERIA[1], verdict="PASS")]
+        self.assertEqual(tasks.reopen(plan, status, CRITERIA, json.dumps(rows), 1), ["fix-1"])
+
+    def test_reopened_task_gets_its_own_finding_even_after_long_evidence(self):
+        report = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="x" * 20000),
+                  dict(criterion=CRITERIA[1], verdict="FAIL", evidence="lost on restart")]
+        text = tasks.findings(report, CRITERIA, card("ui", ["ui.ts"], criteria=(2,)))
+        self.assertEqual(json.loads(text), [dict(criterion=CRITERIA[1], evidence="lost on restart")])
+        self.assertEqual(json.loads(tasks.findings(report, CRITERIA, card("api", ["api.py"]))), [])
+
     def test_malformed_dependency_is_a_plan_error(self):
         with self.assertRaises(ValueError):
             tasks.parse(block(card("a", ["a.py"], criteria=(1, 2)), card("b", ["b.py"], [["a"]])), CRITERIA)
@@ -266,6 +279,8 @@ class GraphWaveTests(unittest.TestCase):
         self.assertEqual(state["stage"], "await_dev")
         self.assertEqual([e.get("tasks") for e in journal.history() if e["stage"] == "dev"],
                          [["a", "b"], ["b"]])
+        retry = workspace.contexts[-1]
+        self.assertEqual(json.loads(retry["outputs"]["qa"]), [dict(criterion=CRITERIA[1], evidence="lost on restart")])
 
     def test_invalid_plan_returns_to_architect(self):
         workspace = Workspace(self.root, [card("a", ["a.py"])])  # criterion 2 uncovered
