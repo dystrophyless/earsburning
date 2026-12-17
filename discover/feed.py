@@ -278,9 +278,11 @@ class Store:
                 kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
         return kept
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None):
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
-        scorer: optional callable (store, product, items) run after a complete snapshot is saved."""
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        retry_errors: propagate a source failure after saving the feed status for queue redelivery.
+        """
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
@@ -291,8 +293,9 @@ class Store:
             except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError) as error:
                 failed.append((source, error))
         # Only named sources are isolated; an unnamed failure keeps the whole previous snapshot.
+        errors = [error for _, error in failed]
         if any(getattr(source, "prefix", None) is None for source, _ in failed):
-            failed = list(sources)
+            failed = [(source, None) for source in sources]
         if len(failed) < len(sources):
             items = [i for found in results for i in found]
             if failed:
@@ -303,6 +306,8 @@ class Store:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
+            if retry_errors:
+                raise errors[0]
         else:
             stamp = now()
             with closing(connect(self.path)) as db, db:
