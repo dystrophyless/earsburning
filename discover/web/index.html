@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Discover</title>
+  <link rel="stylesheet" href="/web/app.css">
+  <script src="/web/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <h1>Discover</h1>
+    <span id="who" class="muted"></span>
+    <button id="signout" type="button" hidden>Sign out</button>
+  </header>
+  <main>
+    <p id="status" class="status" role="status" aria-live="polite">Loading…</p>
+
+    <section id="auth" hidden>
+      <form id="auth-form" class="panel" novalidate>
+        <h2 id="auth-title">Sign in</h2>
+        <label>Email <input id="email" name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <p id="auth-error" class="error" role="alert"></p>
+        <button id="auth-submit" type="submit">Sign in</button>
+        <button id="auth-toggle" type="button" class="link">Create an account</button>
+      </form>
+    </section>
+
+    <section id="feed" hidden>
+      <p id="feed-meta" class="muted"></p>
+      <ul id="cards" class="cards"></ul>
+    </section>
+  </main>
+</body>
+</html>
