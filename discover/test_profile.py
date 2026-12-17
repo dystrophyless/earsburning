@@ -75,6 +75,21 @@ class ModelAdapterTests(unittest.TestCase):
         with self.assertRaises(ModelError):
             Model("m1", "k", post=lambda *a: {"content": []}).complete("s", "u")
 
+    def test_cut_off_or_refused_replies_are_not_parsed(self):
+        partial = {"content": [{"type": "text", "text": '{"capabilities": ["a"'}]}
+        for reason, message in (("max_tokens", "output budget"), ("refusal", "declined")):
+            with self.assertRaises(ModelError) as caught:
+                Model("m1", "k", post=lambda *a, r=reason: {**partial, "stop_reason": r}).complete("s", "u")
+            self.assertIn(message, str(caught.exception))
+        ok = Model("m1", "k", post=lambda *a: {**partial, "stop_reason": "end_turn"})
+        self.assertEqual(ok.complete("s", "u"), partial["content"][0]["text"])
+
+    def test_default_output_budget_is_large(self):
+        seen = {}
+        Model("m1", "k", post=lambda u, h, body, t: seen.update(body) or {"content": [{"type": "text", "text": "x"}]}
+              ).complete("s", "u")
+        self.assertEqual(seen["max_tokens"], 16000)
+
 
 class DraftTests(unittest.TestCase):
     def test_parse_draft_normalizes_and_tags_source(self):
