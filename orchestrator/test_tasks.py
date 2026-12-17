@@ -65,6 +65,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(tasks.outside(task, tasks.delta({}, {"a.py": b"1"})), [])
         self.assertEqual(tasks.outside(task, tasks.delta({}, {"a.py": b"1", "b.py": b"2"})), ["b.py"])
         self.assertEqual(tasks.outside(task, tasks.delta({"b.py": b"1"}, {"b.py": b"1"})), [])
+        self.assertEqual(tasks.outside(task, tasks.delta({}, {"A.py": b"1"})), ["A.py"])
 
     def test_wave_never_shares_a_file(self):
         plan = [card("a", ["x.py"]), card("fix-1", ["x.py", "y.py"])]
@@ -119,7 +120,7 @@ class PlanTests(unittest.TestCase):
         report = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="x" * 20000),
                   dict(criterion=CRITERIA[1], verdict="FAIL", evidence="lost on restart")]
         text = tasks.findings(report, CRITERIA, card("ui", ["ui.ts"], criteria=(2,)))
-        self.assertEqual(json.loads(text), [dict(criterion=CRITERIA[1], evidence="lost on restart")])
+        self.assertEqual(json.loads(text), [dict(criterion=2, evidence="lost on restart")])
         self.assertEqual(json.loads(tasks.findings(report, CRITERIA, card("api", ["api.py"]))), [])
 
     def test_findings_keep_every_row_and_valid_json(self):
@@ -128,9 +129,14 @@ class PlanTests(unittest.TestCase):
         report.append(dict(criterion="three", verdict="FAIL", evidence="MARKER"))
         text = tasks.findings(report, criteria, card("t", ["t.py"], criteria=(1, 2, 3)))
         rows = json.loads(text)
-        self.assertEqual([r["criterion"] for r in rows], criteria)
+        self.assertEqual([r["criterion"] for r in rows], [1, 2, 3])
         self.assertEqual(rows[2]["evidence"], "MARKER")
         self.assertLessEqual(len(text), tasks.QA_CHARS + 2)
+        huge = ["short criterion", '"' * 6100]
+        report = [dict(criterion=c, verdict="FAIL", evidence="e" * 5000) for c in huge]
+        text = tasks.findings(report, huge, card("t", ["t.py"], criteria=(1, 2)))
+        self.assertLessEqual(len(text), tasks.QA_CHARS + 2)
+        self.assertTrue(all(r["evidence"] for r in json.loads(text)))
 
     def test_malformed_dependency_is_a_plan_error(self):
         with self.assertRaises(ValueError):
@@ -290,7 +296,7 @@ class GraphWaveTests(unittest.TestCase):
         self.assertEqual([e.get("tasks") for e in journal.history() if e["stage"] == "dev"],
                          [["a", "b"], ["b"]])
         retry = workspace.contexts[-1]
-        self.assertEqual(json.loads(retry["outputs"]["qa"]), [dict(criterion=CRITERIA[1], evidence="lost on restart")])
+        self.assertEqual(json.loads(retry["outputs"]["qa"]), [dict(criterion=2, evidence="lost on restart")])
 
     def test_invalid_plan_returns_to_architect(self):
         workspace = Workspace(self.root, [card("a", ["a.py"])])  # criterion 2 uncovered
@@ -404,7 +410,7 @@ class BbWaveTests(unittest.TestCase):
 
     def test_stored_report_drops_extra_fields_and_needs_a_failed_row(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        extra = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="ok", debug="password=synthetic-example"),
+        extra = [dict(criterion=CRITERIA[0], verdict="PASS", evidence="ok", debug={"password": "synthetic-example"}),
                  dict(criterion=CRITERIA[1], verdict="FAIL", evidence="lost")]
         all_pass = [dict(criterion=c, verdict="PASS", evidence="blocker noted") for c in CRITERIA]
         for name, report, expect in (("extra", extra, ["criterion", "evidence", "verdict"]), ("pass", all_pass, None)):
@@ -416,5 +422,6 @@ class BbWaveTests(unittest.TestCase):
                 journal.start(workspace.read_issue(), Budget(1000, 5), "fixture")
                 state = run(journal, workspace, workspace, workspace.checks, "fixture", max_steps=5)
                 self.assertNotIn("synthetic-example", json.dumps(state))
+                self.assertNotIn("debug", state["outputs"]["qa"])
                 stored = state.get("qa_report")
                 self.assertEqual(sorted(stored[0]) if stored else None, expect)
