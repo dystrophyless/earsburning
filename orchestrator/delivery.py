@@ -220,6 +220,14 @@ class Delivery:
     def tree_path(self) -> Path:
         return self.tree
 
+    @staticmethod
+    def read(tree: Path, name: str):
+        """Current bytes of a file in a task copy, or None if it does not exist."""
+        path = tree / name
+        require(not PRIVATE.search(name) and ".." not in Path(name).parts
+                and not path.is_symlink() and path.resolve().is_relative_to(tree.resolve()), "Refusing linked paths")
+        return path.read_bytes() if path.is_file() else None
+
     @contextmanager
     def isolate(self):
         """A private worktree for one task, holding the current candidate changes."""

@@ -149,6 +149,9 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     batch = tasks.ready(state["tasks"], state["task_status"])
     if not batch:
         return "escalate", "No runnable task"
+    fixed = spec_chars(state, issue)
+    if any(tasks.size(task, delivery.tree_path(), fixed) > tasks.CONTEXT_TOKENS for task in batch):
+        return "escalate", "A task outgrew one context window"
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
     if share_tokens <= 0 or share_usd < 0.0001:
         return "budget_exhausted", "No remaining allowance for the next wave"
@@ -161,7 +164,10 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
         with delivery.isolate() as copy:
             before = delivery.changes(copy)
             result = agent.at(copy)("dev", context, share_usd, share_tokens, budget.seconds)
-            return result, tasks.delta(before, delivery.changes(copy))
+            try:
+                return result, tasks.delta(before, delivery.changes(copy), lambda n: delivery.read(copy, n))
+            except Exception as exc:  # keep the result so its usage and evidence are recorded
+                return result, exc
 
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
         futures = [pool.submit(one, task) for task in batch]
@@ -176,6 +182,8 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
             state["cost_usd"] = round(state["cost_usd"] + result["cost_usd"], 10)
             if state["mode"] == "bb":
                 executions.append(verify_bb(state, "dev", result))
+            if isinstance(changes, Exception):
+                raise changes
             outcomes.append((task, result, changes))
         except Exception as exc:
             errors.append(exc)
