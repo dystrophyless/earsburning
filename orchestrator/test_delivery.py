@@ -234,7 +234,18 @@ class LocalGitTests(unittest.TestCase):
         self.assertEqual(path, "pulls")
         self.posts.append(json.loads(data))
         return {"html_url": "https://example.invalid/pr/1", "base": {"ref": "main"},
+                "user": {"login": os.environ.get("EB_AGENT_LOGIN")},
                 "head": {"sha": self.git("-C", str(self.tree), "rev-parse", "HEAD")}}
+
+    def test_product_commit_uses_verified_identity_without_config_changes(self):
+        ident = f"Ramung55 <{delivery.PRODUCT_EMAIL}>"
+        with patch.dict(os.environ, EB_GIT_TRANSPORT="product-https", GH_TOKEN="fixture",
+                        EB_AGENT_LOGIN="Ramung55", EB_AGENT_IDENT=ident):
+            result = self.item.publish("Offline check", self.item.snapshot())
+        self.assertEqual(self.pushes, [("origin", f"{result['sha']}:refs/heads/{self.item.branch}")])
+        self.assertEqual(self.git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", result["sha"]),
+                         f"{ident}\n{ident}")
+        self.assertEqual(self.git("config", "user.email"), "offline@example.invalid")
 
     def test_task_copy_holds_candidate_and_returns_only_its_changes(self):
         (self.tree / "new.txt").write_bytes(b"candidate\n")
