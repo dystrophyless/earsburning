@@ -83,6 +83,37 @@ class Auth:
             db.execute("DELETE FROM login_failures WHERE email=?", (email,))
             return email, self._session(db, email)
 
+    def change_password(self, token, current, new):
+        """Replace the password of the session's account and revoke its other sessions.
+
+        Returns True on success, False when the session is unknown or the current
+        password is wrong. ValueError for an invalid new password, Locked after
+        repeated wrong current passwords (shared with sign-in failures).
+        """
+        found = self.lookup(token)
+        if found is None:
+            return False
+        if not isinstance(current, str) or not isinstance(new, str) or len(current) > 1024:
+            raise ValueError("Invalid input")
+        if len(new) < 8 or len(new) > 1024:
+            raise ValueError("Invalid password")
+        email, now = found[0], self.clock()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            failures = db.execute("SELECT COUNT(*) FROM login_failures WHERE email=? AND at>?",
+                                  (email, now - LOCK_SECONDS)).fetchone()[0]
+            if failures >= LOCK_FAILURES:
+                raise Locked(email)
+            salt, digest = db.execute("SELECT salt, hash FROM users WHERE email=?", (email,)).fetchone()
+            if not hmac.compare_digest(_hash(current, salt), digest):
+                db.execute("DELETE FROM login_failures WHERE at<=?", (now - LOCK_SECONDS,))
+                db.execute("INSERT INTO login_failures VALUES (?, ?)", (email, now))
+                return False
+            salt = secrets.token_bytes(16)
+            db.execute("UPDATE users SET salt=?, hash=? WHERE email=?", (salt, _hash(new, salt), email))
+            db.execute("DELETE FROM login_failures WHERE email=?", (email,))
+            db.execute("DELETE FROM sessions WHERE email=? AND token<>?", (email, _token_hash(token)))
+        return True
+
     def lookup(self, token):
         """Return (email, account) for a live session token, else None."""
         if not isinstance(token, str) or not token or len(token) > 128:

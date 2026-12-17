@@ -1,14 +1,17 @@
 # Discover search demo
 
-Run from the repository root with Python 3.11+ and no extra packages.
+Run from the repository root with Python 3.11+ and no extra packages. The
+page is the [earsburning app](../app/README.md); build it once with Node 22.
 
 ## Getting started
 
+    (cd design-system && npm ci)
+    (cd app && npm ci && npm run build)
     python -m discover --auth --sources hn,stackexchange,lemmy
 
 Open http://127.0.0.1:8767/, create an account, enter a product name and up to
-ten search phrases, and the feed fills in as the sources answer. Use "Edit
-search" to change the phrases later. Data lives in `.runs/discover.sqlite3`;
+ten search phrases, and the feed fills in as the sources answer. Change the
+phrases later under Product. Data lives in `.runs/discover.sqlite3`;
 pass `--db` for another file and `--port` for another port. With `--auth` the
 positional product is optional; without it a product is still required, as in
 the examples below.
@@ -112,23 +115,32 @@ feed turns unavailable or stale and keeps the last snapshot. Offline tests:
 
 ## Screen
 
-Open http://127.0.0.1:8767/ for the feed page. It is plain HTML, CSS and
-JavaScript from `discover/web` with no build step and no external assets.
-The page calls `/api/auth/me`: on 401 it shows sign-in and sign-up, otherwise
-the feed with a sign-out button. If the server has no sign-in routes, the feed
-opens directly. Cards show the title as plain text, platform, community,
-posted time, an "Open original" link and Pass, Watch and Ready buttons that
-call the decision API. Loading, pending, empty, stale (last success shown,
-actions disabled), unavailable and session-ended states have distinct
-messages. Only `/`, `/web/index.html`, `/web/app.js` and `/web/app.css` are
-served, with `X-Content-Type-Options: nosniff` and a `default-src 'self'`
-Content-Security-Policy; any other `/web/` path returns 404.
+The page is the earsburning app in [`app/`](../app/README.md), a React build
+the server hands out from `app/dist`. Build it once with Node 22, then start
+the server:
+
+    cd app && npm ci && npm run build && cd ..
+    python -m discover --auth
+
+The server answers `/`, `/login`, `/signup`, `/verify`, `/feed`, `/product`
+and `/settings` with `index.html` and the app picks the screen. Files under
+`app/dist` are served only with a known type and a path inside `app/dist`;
+`/assets/` files are content-hashed and cached for a year, everything else is
+revalidated. Every page response carries `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer` and a `default-src 'self'`
+Content-Security-Policy. Other paths, including `/index.html` and unknown
+`/api/` routes, return 404. Without a build the client routes return 503 with
+the build command.
+
+The plain page from before the app stays at `/classic` (files in
+`discover/web`, served as `/web/app.js` and `/web/app.css`). It still has
+product profile onboarding and pass reasons, which the app does not have yet.
 
 ## Decisions
 
-Each item carries `decision` (`pass`, `watch`, `ready` or null), `decided`
-(UTC time of the latest decision or null) and `reason` (null unless the
-latest decision is a pass with a reason). Save one with:
+Each item carries `decision` (`pass`, `watch`, `ready`, `replied` or null),
+`decided` (UTC time of the latest decision or null) and `reason` (null unless
+the latest decision is a pass with a reason). Save one with:
 
     POST /api/discover/decisions
     Content-Type: application/json
@@ -187,12 +199,15 @@ or headers. Add `--secure-cookies` when the server sits behind HTTPS.
 | `POST /api/auth/login` | JSON `{email, password}` | 200 `{"email"}`, sets cookie | 401 bad credentials, 429 locked |
 | `POST /api/auth/logout` | none | 204, clears cookie and session | none |
 | `GET /api/auth/me` | none | 200 `{"email"}` | 401 |
+| `POST /api/auth/password` | JSON `{current, new}` | 204, other sessions of the account end | 400 new password not 8 to 1024 characters or malformed body, 401 no session or wrong current password, 429 locked |
 
 The cookie is `eb_session=<token>; HttpOnly; SameSite=Strict; Path=/`, plus
 `Secure` with `--secure-cookies`. Sessions last 7 days. Error bodies are JSON
 `{"error": "..."}`; unknown email and wrong password give the same 401.
 After 5 failed logins for one email within 15 minutes, logins for that email
-return 429 until the window passes.
+return 429 until the window passes. Wrong current passwords on
+`/api/auth/password` count towards the same limit. A password change keeps
+the session that made it and ends every other session of the account.
 
 Emails are stored in lowercase. Each user gets an opaque account name such as
 `u0123456789abcdef`. Passwords are stored as PBKDF2-SHA256 with a random
@@ -242,7 +257,7 @@ Verify and Send a new code, then continues to product setup. Tests in
 
 Run offline tests from the repository root:
 
-    python -B -m unittest discover.test_feed discover.test_decisions discover.test_decisions_http discover.test_accounts discover.test_accounts_http discover.test_web
+    python -B -m unittest discover.test_feed discover.test_decisions discover.test_decisions_http discover.test_accounts discover.test_accounts_http discover.test_web discover.test_password
 
 On 17 Dec 2026 at 12:22 UTC, `python -B -m discover smoke67 CRM "project management" --once`
 returned 12 distinct threads. The classifier marked [one request candidate](https://news.ycombinator.com/item?id=50930585),
