@@ -13,6 +13,8 @@ class Host:
     def __init__(self, tree):
         self.tree = tree
         self.calls = []
+        self.environments = [dict(id="env_test", projectId="proj_test", hostId="host_local",
+                                  path=str(tree), status="ready")]
         self.child = "thr_test"
         self.children = []
         self.follow = False  # mirror the spawn arguments, for fallback scenarios
@@ -40,6 +42,8 @@ class Host:
 
     def __call__(self, *args, **kwargs):
         self.calls.append(args)
+        if args[:2] == ("environment", "list"):
+            return self.environments
         if args[:2] == ("provider", "models"):
             return self.catalog.get(args[2], [])
         if args[:3] == ("pool", "account", "list"):
@@ -106,6 +110,68 @@ class BBTests(unittest.TestCase):
                             ("--permission-mode", "accept-edits")]:
             self.assertEqual(spawn[spawn.index(name) + 1], value)
         self.assertNotIn("private demo", str(self.host.calls))
+
+    def test_registered_worktree_uses_id_even_from_another_checkout(self):
+        self.host.environments.append(dict(self.host.environments[0], id="env_parent",
+                                           path=str(self.tree.parent)))
+        with patch.dict(os.environ, BB_ENVIRONMENT_ID="env_parent"):
+            self.invoke()
+        spawn = next(args for args in self.host.calls if args[1] == "spawn")
+        self.assertEqual(spawn[spawn.index("--environment") + 1], "env_test")
+
+    def test_unregistered_worktree_uses_path(self):
+        self.host.environments[0]["path"] = str(self.tree.parent)
+        self.host.environments.append(dict(self.host.environments[0], id="env_remote",
+                                           hostId="host_other", path=str(self.tree)))
+        self.invoke()
+        spawn = next(args for args in self.host.calls if args[1] == "spawn")
+        self.assertEqual(spawn[spawn.index("--environment") + 1], str(self.tree))
+
+    def test_ambiguous_checkout_stops_before_spawn(self):
+        self.host.environments.append(dict(self.host.environments[0], id="env_duplicate"))
+        with self.assertRaises(RuntimeError):
+            self.invoke()
+        self.assertFalse(self.host.children)
+
+    def test_child_environment_must_match_registered_id(self):
+        self.host.show["thread"]["environmentId"] = "env_other"
+        with self.assertRaisesRegex(RuntimeError, "Incorrect bb environment"):
+            self.invoke()
+
+    def test_windows_claude_evidence_without_snapshot(self):
+        session = "12345678-1234-1234-1234-123456789abc"
+        prompt = "Dispatch abc\r\nprivate demo"
+        events = self.host("thread", "log", "thr_test")
+        for event in events:
+            event["data"]["providerThreadId"] = session
+        events[0]["data"]["input"] = [{"text": prompt}]
+        events[3]["data"]["contextWindowUsage"] = {"estimated": True}
+        answer = events[2]["data"]["item"]["text"]
+        spec = bb.candidates(bb.routes()["pm"])[0]
+        folder = self.tree / ".claude" / "projects" / "test"
+        folder.mkdir(parents=True)
+        path = folder / (session + ".jsonl")
+
+        def replay():
+            with patch.object(Path, "home", return_value=self.tree):
+                return bb.outcome(events, "thr_test", spec, "pm", "Dispatch abc", tree=self.tree)
+
+        with self.assertRaises(RuntimeError):
+            replay()
+        for field in ("prompt", "answer", "session", "tree", "model", None):
+            with self.subTest(field=field):
+                base = dict(sessionId="wrong" if field == "session" else session,
+                            cwd=str(self.tree.parent if field == "tree" else self.tree))
+                user = dict(base, type="user", message=dict(content="old" if field == "prompt" else prompt))
+                text = dict(type="text", text="old" if field == "answer" else answer)
+                model = "other" if field == "model" else spec["model"]
+                reply = dict(base, type="assistant", message=dict(model=model, content=[text]))
+                path.write_text(json.dumps(user) + "\n" + json.dumps(reply), encoding="utf-8")
+                if field:
+                    with self.assertRaises(RuntimeError):
+                        replay()
+                else:
+                    self.assertEqual(replay()["verdict"], "pass")
 
     def test_policy_drift_before_dispatch(self):
         path = self.tree / "roles.json"
