@@ -10,29 +10,34 @@ Discover V1 needs fresh Reddit posts in which people ask for a product. Reddit h
 - Reddit returns a JavaScript challenge page to HTML listing and search requests.
 - The free Arctic Shift archive answers subreddit listings with about 8 hours of lag, but its keyword search timed out.
 
-Reddit's Data API terms require a written agreement for commercial use. The owner decided to collect for all users without one, the way comparable products do. The owner also decided not to bypass bot protection and not to use logged-in user cookies.
+Reddit's Data API terms require a written agreement for commercial use. The owner decided to collect for all users without one. The owner also decided not to bypass bot protection and not to use logged-in user cookies.
 
 ## Decision
 
-- The #155 collector is the only path from Reddit into the feed. A per-account feed source reads its stored posts and never raises on a Reddit outage. The search.json feed source, the HTML feed source and the server monitor are removed, and the monitor's tables are dropped.
-- The collector reads through one transport interface: community listing plus optional search, paged newest first, raising reasoned failures. One factory builds the chain in a fixed order: our page retrieval and parser first, then the Arctic Shift API. Failover happens per request. Older-page tokens go to Arctic Shift.
-- The page source sends ordinary unauthenticated GETs only. It detects a challenge page and reports it as failure reason `challenge`. It never runs scripts, submits forms or follows redirects.
-- Phrases and competitors are matched locally against collected posts. Reddit-wide search is best effort.
-- Source health (state, failures, back-off after 429) is stored per source and shared across products. It is visible through a status command. A live-check command probes each source on its own.
+- **Single path.** The #155 collector is the only path from Reddit into the feed. A per-account feed source reads stored posts only. The search.json feed source, the HTML feed source and the monitor code are removed. The monitor's tables are left untouched and unused.
+- **One transport interface.** Community listing plus optional search, paged newest first, raising reasoned failures. One factory builds the chain in a fixed order: our page retrieval and parser, then the Arctic Shift API. Failover happens per request. Older-page tokens go to Arctic Shift.
+- **No challenge bypass.** The page source sends ordinary unauthenticated GETs only. It reports a challenge page as reason `challenge`. It never runs scripts, submits forms or follows redirects.
+- **No silent gaps.** Fetched posts are kept when a later page fails. Unfinished ranges are stored per channel and filled on later cycles. Ranges served by the archive are re-read for 12 hours to absorb its lag.
+- **Removal wins.** Deletion markers from either source are applied before watermark filtering. Tombstones keep a lagging source from restoring a removed post.
+- **Scheduling.** One scheduler thread collects all confirmed products. It serves due products oldest-first, caps each product cycle at 40 requests, shares source pacing within a tick, and counts the 15-minute cadence from cycle start. Source health and the one-hour back-off after the first HTTP 429 live in a shared table.
+- **Matching and visibility.** Phrases and competitors are matched locally. Reddit-wide search is best effort. A status command and a live-check command make the collector observable.
 
 ## Alternatives
 
-- **Official Reddit API first.** This needs a commercial agreement the owner has not pursued. The owner excluded an API slot from this Issue.
-- **Arctic Shift alone.** Simpler, but posts would always be about 8 hours behind. The owner chose to try fresh pages first.
-- **Passing Reddit's challenge** with a script runner or a headless browser. Rejected because it circumvents an access-control measure, and Reddit litigates against this.
-- **Keeping the monitor as a separate worker.** Two stores and two rule sets would keep drifting. The feed would also not see its matches.
-- **Running collection in a separate worker thread** instead of inside the feed refresh. This would decouple timing but add a second scheduler. Posts would then reach the feed one refresh later. It can be revisited if refresh latency becomes a problem.
+- **Official Reddit API.** This needs a commercial agreement. The owner excluded it from this Issue.
+- **Arctic Shift alone.** Simpler, but posts would always be about 8 hours behind.
+- **Passing Reddit's challenge** with a script runner or a headless browser. Rejected because it circumvents an access-control measure.
+- **Keeping the monitor as a separate worker.** Two stores and two rule sets.
+- **Collecting inside the feed refresh.** Sequential accounts and a poll that waits after finishing let one long backfill delay everyone.
+- **A worker pool per account.** It breaks shared pacing toward each source. It can be added after V1.
+- **Dropping the monitor tables.** That would destroy configured community selections without an owner decision.
 
 ## Consequences
 
-- One store, one rule set and one place to debug Reddit. Replacing a source is a new transport class plus a one-line change in the factory.
-- Freshness: about 15 minutes when Reddit pages answer, about 8 hours through Arctic Shift.
+- One store, one rule set and one place to debug Reddit. Replacing a source is a new transport plus a one-line change in the factory.
+- Freshness: about 15 minutes when Reddit pages answer, about 8 hours through Arctic Shift. Archive stretches are re-read for 12 hours.
 - New dependency on a free third-party service with no SLA. Profile phrases reach Arctic Shift through search.
+- Single-thread capacity is about 22 products per 15 minutes per source. Beyond that, cycles run late in due order and a worker pool becomes necessary.
 - Terms-of-service risk is accepted by owner decision and recorded in the source-access note.
-- A Reddit outage no longer stales the whole feed. Alerting is still missing until the AI On-Call Responder exists.
-- First backfills slow down that account's feed refresh.
+- A Reddit outage no longer stales the whole feed. Alerting waits for the AI On-Call Responder.
+- Unused monitor tables remain in existing databases until an owner-approved purge.
