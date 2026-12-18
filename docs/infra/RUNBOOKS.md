@@ -33,3 +33,83 @@ Record incident times in UTC, along with the last change, release and affected r
 - **Detect.** Check the AWS bill or Cost Explorer daily by service and usage type for spend above the [FinOps baseline](finops.md). Use the pilot tags where billing supports them and allow for reporting lag.
 - **Diagnose.** Compare task count and public IPv4 hours, ALB LCU usage and traffic, CloudWatch ingestion, DynamoDB requests and backups, and CodeBuild/ECR/S3 usage against the last normal period. Correlate the increase with releases, retries or an approved load window.
 - **Recover.** End the triggering test or revert a release that drives excess requests or logging. Confirm target tracking returns the service toward one task when CPU drops. For a persistent compute spike, review a temporary capacity cap and restore it when traffic and health are stable. Terraform ignores direct changes to desired count, so use the managed scaling bounds for a lasting cap. Recheck task and target health, usage stabilizing and the next billing update. Retain data and state.
+
+## Production SLOs and alerts
+
+Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard, the alarms below and the alert path: alarm -> SNS topic `earsburning-prod-alerts` -> Lambda `earsburning-prod-alerts` -> the team Telegram bot. Alarms also notify on recovery (`OK`). All alarms use 60-second periods, so a breach reaches the phone in under two minutes after its evaluation window.
+
+| SLO | Target | Alarm | Fires when |
+| --- | --- | --- | --- |
+| Availability | at least one healthy app target at all times; 99.5% monthly | `earsburning-prod-down` | `HealthyHostCount` minimum < 1 for 1 minute (missing data counts as down) |
+| Errors | 5xx below 5% of requests | `earsburning-prod-5xx` | (target 5xx + ALB 5xx) / requests > 5% for 2 of 2 minutes |
+| Latency | p95 `TargetResponseTime` at most 1 s | `earsburning-prod-p95-latency` | p95 > 1 s for 3 of 3 minutes |
+
+Alarms exist only while `app_release` is set. The dashboard shows requests per minute, p50/p95/p99 latency, 5xx counts and rate, healthy targets and running tasks, database connections and the app's own latency metric from ADOT.
+
+**Logs and traces.** The app writes one JSON object per request to `/earsburning/app` with `ts`, `level`, `msg`, `trace_id`, `span_id`, `user_id` (a keyed hash, never the email), `method`, `path` (no query string), `status` and `duration_ms`. The trace id comes from the ALB's `X-Amzn-Trace-Id` or an incoming `traceparent`. The ADOT sidecar forwards spans to X-Ray and the `app_latency` metric to the `earsburning/App` namespace. To follow one request, open its trace in X-Ray, or query Logs Insights: `fields @timestamp, status, duration_ms, path | filter trace_id = "<id>"`.
+
+**Set up the Telegram secret once.** Terraform creates only the empty secret container. With an operator session, write the existing bot's token and the team chat id without saving them in shell history or files:
+
+```sh
+read -rs BOT_TOKEN; read -r CHAT_ID
+aws secretsmanager put-secret-value --region eu-central-1 --secret-id earsburning-alerts-telegram \
+  --secret-string "$(printf '{"bot_token":"%s","chat_id":"%s"}' "$BOT_TOKEN" "$CHAT_ID")"
+unset BOT_TOKEN CHAT_ID
+```
+
+**Send a test alert.** Force an alarm state; CloudWatch returns it to the real state at the next evaluation, which also sends an `OK` message:
+
+```sh
+aws cloudwatch set-alarm-state --region eu-central-1 --alarm-name earsburning-prod-5xx \
+  --state-value ALARM --state-reason "Test alert from the runbook"
+```
+
+If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsburning-prod-alerts` log group for secret or Telegram errors, then the SNS subscription.
+
+**AI on-call hook.** Set the Terraform variable `oncall_hook_url` to an HTTPS endpoint of the read-only on-call responder. The Lambda POSTs `{"alarm": <CloudWatch alarm JSON>}` to it before alerting and appends the returned `summary` to the Telegram message. A failing or slow hook (20 s timeout) never blocks the alert.
+
+**Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
+
+**AI on-call responder (#208).** Lambda `earsburning-prod-oncall` (`infra/pilot/oncall.tf`, code in `infra/pilot/oncall_lambda/handler.py`) is invoked by the alert Lambda for every alarm notification (`ONCALL_FUNCTION`; `ONCALL_HOOK_URL` remains as a fallback). Within about 17 seconds it reads the last 15 minutes of evidence: Logs Insights on `/earsburning/app` (top errors, 5xx paths, slow requests with trace ids), X-Ray slow and faulty trace summaries, the alarm metric, the ECS service deployments with the release SHA from the task definition image tag, and the last five commits on `main` from the public GitHub API. Emails, tokens, cookies, long hex or base64 strings and query strings are redacted before any model call. If the Terraform variable `oncall_model_secret_arn` points to a secret with JSON `{"model_id": "...", "key": "...", "url": "<optional>"}`, the model returns a packet (suspected root cause, affected endpoint, recent commit summary, recommended rollback or fix, confidence); otherwise the Telegram message carries a deterministic evidence summary. The summary is capped at about 1500 characters and a failed responder never blocks the alert.
+
+*Read-only scope.* The role may only run `logs:StartQuery`, `GetQueryResults` and `FilterLogEvents` on the app log group, `xray:GetTraceSummaries` and `BatchGetTraces`, `cloudwatch:GetMetricData` and `DescribeAlarms`, `ecs:DescribeServices` and `DescribeTaskDefinition`, `secretsmanager:GetSecretValue` on the optional model secret, and write its own log stream. It never rolls back or changes anything; the operator decides from the recommendation. A unit test fails if a write verb appears in its policy.
+
+*Trigger a test diagnosis.* Invoke the responder directly with a sample alarm:
+
+```sh
+aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"alarm": {"AlarmName": "earsburning-prod-5xx", "NewStateValue": "ALARM"}}' out.json && cat out.json
+```
+
+Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
+
+## Chaos drills
+
+Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
+
+## Threads and X sources
+
+Issues #192 and #212. The code collects Threads and X on a shared schedule: one budget per platform per UTC day in PostgreSQL, so every app and worker task draws from it. Production collects neither until `social_sources` is set.
+
+Enable:
+
+1. Owner prepares the accounts. Meta app: `threads_basic` and `threads_keyword_search`, a Threads tester, a long-lived token. Without App Review, search returns only the tester's own posts. X: a Bearer Token, funded credits and a spend cap in the developer console. The console cap is the outer guard.
+2. Set the secret values out of band, never in a logged command line:
+   - `earsburning/prod/threads-token`: `{"access_token": "<token>", "expires_at": "<ISO time with zone>"}`. A bare token is accepted and treated as expiring 60 days after first use.
+   - `earsburning/prod/x-bearer`: the Bearer Token as a plain string.
+3. Apply with `social_sources = "threads,x"` (or one of them) and, if needed, `x_daily_cap` (default 200 billed Post reads per day). Roll out a release that contains #192 and migration `0002`.
+
+Alarms go to the production alert topic:
+
+| Alarm | Meaning | Action |
+| --- | --- | --- |
+| `earsburning-prod-source_secret_missing` | An enabled source has no readable secret. The task exits at startup. | Set the secret value, or remove the source from `social_sources`. |
+| `earsburning-prod-threads_token_renewal_failed` | Renewal within 7 days of expiry failed. The current token stays in use and renewal retries hourly. | Generate a new long-lived token and replace the secret before `expires_at`. |
+| `earsburning-prod-threads_credential_rejected` | Meta rejected the token (401 or 403). The service reloads the secret. | Check the token, tester and permissions. |
+| `earsburning-prod-x_credential_rejected` | X rejected the Bearer Token. | Regenerate it and replace the secret. |
+| `earsburning-prod-x_daily_cap_reached` | The daily X budget is spent. X pauses until 00:00 UTC, the other sources continue. | Expected under load. Raise `x_daily_cap` only with a matching console cap. |
+
+Status: `python -m discover --source-status --db "$EB_DATABASE_URL"` in a one-off task prints each source's last success and last error.
+
+Disable: set `social_sources = ""` and apply. Posts already collected stay in the feeds.

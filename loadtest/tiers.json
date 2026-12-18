@@ -1,0 +1,29 @@
+{
+  "assumptions": {
+    "concurrency": 0.10,
+    "session_seconds": 60,
+    "note": "Little's Law: L = lambda * W. L = users * concurrency; W = assumed session_seconds. Each protocol iteration is one session. Allocate ceil(lambda * W * 1.25) protocol VUs."
+  },
+  "personas": {
+    "reader":  {"weight": 0.60, "requests": 7,  "label": "Readers: browse the feed"},
+    "creator": {"weight": 0.25, "requests": 7,  "label": "Creators/mutators: decide on posts"},
+    "power":   {"weight": 0.10, "requests": 9,  "label": "Search/filter power users: fast feed reloads and route hops"},
+    "async":   {"weight": 0.05, "requests": 10, "label": "Async-heavy: bursts of writes, then poll for results"}
+  },
+  "tiers": {
+    "1K":   {"users": 1000,   "browser_vus": 1, "burst": false},
+    "5K":   {"users": 5000,   "browser_vus": 1, "burst": false},
+    "10K":  {"users": 10000,  "browser_vus": 2, "burst": false},
+    "25K":  {"users": 25000,  "browser_vus": 2, "burst": true},
+    "50K":  {"users": 50000,  "browser_vus": 3, "burst": true},
+    "75K":  {"users": 75000,  "browser_vus": 3, "burst": true},
+    "100K": {"users": 100000, "browser_vus": 4, "burst": true}
+  },
+  "durations": {
+    "ramp": "2m",
+    "hold": "5m",
+    "burst_ramp": "1m",
+    "burst_hold": "2m",
+    "ramp_down": "30s"
+  }
+}
