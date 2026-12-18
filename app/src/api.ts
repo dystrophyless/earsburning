@@ -66,6 +66,20 @@ export interface ProfileDraftRequest {
   url?: string;
   product?: string;
   description?: string;
+  exclude_host?: string;
+}
+
+export type DraftStatus = "ready" | "needs_details" | "model_unavailable";
+export type CompetitorSearchStatus = "found" | "empty" | "failed" | "not_run";
+
+export interface CompetitorSuggestion {
+  name: string;
+  url: string;
+}
+
+export interface CompetitorSearch {
+  status: CompetitorSearchStatus;
+  items: CompetitorSuggestion[];
 }
 
 /** POST /api/discover/profile/draft: a model draft, or null when no model is configured or it failed. */
@@ -74,6 +88,8 @@ export interface ProfileDraftResult {
   page_failed: boolean;
   model: boolean;
   model_failed?: boolean;
+  draft_status: DraftStatus;
+  competitor_search: CompetitorSearch;
   draft: Partial<Record<ProfileList, ProfileItem[]>> | null;
   /** The product name and description the model read from the page or description, when it drafted. */
   details: { product: string; description: string } | null;
