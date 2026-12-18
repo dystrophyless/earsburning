@@ -12,8 +12,8 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | **Kill-the-Prompt** | **Documented** (`#11`, `#151` / PR #153 merged) | Static shortlist reproducible by a prompt; recurring state (reopened threads, failed-source visibility, persistent `watch` decisions) requires stateful tracking. Live Discover run returned 20 cards, kept `watch` across restart/refresh (10/10 tests), and surfaced failed Reddit access as `unavailable`/`stale`. | [kill-the-prompt/part-1-4.md](kill-the-prompt/part-1-4.md), [snapshot.md](kill-the-prompt/snapshot.md), [replay.md](kill-the-prompt/replay.md) | Scheduled-prompt side counts in `snapshot.md` `[Pending owner input]`; single-session snapshot only. |
 | 2 | **100+ Market Pain Mining** | **Documented** (`#17`, `#19`, `#21`, `#25`) | **100** distinct 1–3 star Hootsuite reviews (66 billing/cancellation, 0/100 direct Discover/Monitor/Showcase); **102** cross-vendor reviews across 11 vendors (**11** direct monitoring accounts across 5 vendors); **121** Sprout Social records (64 non-invited; 7 listening); **14** EmbedSocial use problems. | [market-pain/README.md](market-pain/README.md), [competitor-pain/README.md](competitor-pain/README.md), [sprout.md](competitor-pain/sprout.md), [bazzly/README.md](bazzly/README.md) | Bazzly (Track A reference) had only 1/13 qualifying rated reviews; single-competitor threshold met via Hootsuite/Sprout Social. |
-| 3 | **Fake-Door Landing (`suite-v2`)** | **Live & Recorded** (`#36`, `#183` / PR #184 merged) | **8** qualified visitors → **8** saw pricing → **6** clicked & chose a plan → **6** confirmed a displayed monthly total ($0 due: Starter $19 × 2, Starter+X $48 × 1, Pro $39 × 1, Pro+X $68 × 1, Pro+2 products $69 × 1). All 6 confirmations came from 20 hand-distributed links. | [pilot-results.md](pilot-results.md), [landing-plan.md](landing-plan.md), [docs/infra/pilot.md](../infra/pilot.md) | Below D14.4 threshold (n < 20 qualified visitors; no verdict). Fresh `pilot/ops.py report` after 17 Dec 18:41 UTC+5 & link cohort register `[Pending owner input]`. |
-| 4 | **100+ Cold Emails** | **Executed & Recorded** (`#183` / PR #184 merged) | **112** personal emails sent to founders found in public tool-choice threads (17 Dec 2026, 15:51–18:13 UTC+5) → **2** qualified visits (1.8%), **0** plan clicks, **0** confirmations as of 18:41 UTC+5 (0.5–2.8 h post-send). | [pilot-results.md](pilot-results.md) | Manual email reply count (positive / neutral / negative / bounce) and post-17-Dec visits over the 14-day window `[Pending owner input]`. |
+| 3 | **Fake-Door Landing (`suite-v2`)** | **Live & Recorded** (`#36`, `#183` / PR #184 merged; updated 18 Dec 2026) | **8** qualified visitors → **8** saw pricing → **6** clicked & chose a plan → **6** confirmed a displayed monthly total ($0 due: Starter $19 ×2, Starter+X $48 ×1, Pro $39 ×1, Pro+X $68 ×1, Pro+2 extra products $69 ×1; preferred network: X ×1; excluded untagged/test opens: 0). All 6 confirmations came from 20 warm personal outreach links (30% of invites, 6/6 visitors). | [pilot-results.md](pilot-results.md), [landing-plan.md](landing-plan.md), [docs/infra/pilot.md](../infra/pilot.md) | Below D14.4 threshold (n < 20 qualified visitors; no verdict). Window remains open until `2026-12-31 04:48 UTC`. Confirmations are priced intent, not payments. |
+| 4 | **100+ Cold Emails** | **Complete (Negative Result)** (`#183` / PR #184 merged; full 18 Dec 2026 results) | **112** personalized ICP emails sent (17 Dec 2026, 15:51–18:13 UTC+5) → **105–109** est. delivered (**3** hard bounces, **4** soft bounces), **4** human replies (≈3.7% of delivered), **3** auto-replies, **2 / 112** landing visits (1.8%), **2** saw pricing, **0** plan clicks, **0** confirmations, **0** positive replies / early-access requests. | [pilot-results.md](pilot-results.md) | Method complete; negative conversion result. Open rate not measured (no tracking pixels by design). One reply surfaced a cheaper substitute (ForumScout, $19). |
 
 ---
 
@@ -49,38 +49,65 @@
 
 **Artifacts:** [Pilot results](pilot-results.md) (`#183`, PR `#184` merged), [landing plan & D14 rules](landing-plan.md) (`#31`), [pilot operations](../infra/pilot.md) (`#36`).
 
-- **Offer tested:** Starter $19/month or Pro $39/month, optional X add-on +$29/month ($48 / $68), extra products +$15/month each, with **$0 due** (explicit priced-intent confirmation, no card or charge).
-- **Measurement window:** Opened 17 Dec 2026 09:48 UTC+5, closes 31 Dec 2026 09:48 UTC+5 (capped at 100 qualified visitors). Last recorded snapshot from `python pilot/ops.py report`: **17 Dec 2026 18:41 UTC+5**.
-- **Aggregate funnel (all 132 invitations — 20 hand-distributed + 112 emails):**
-  - Qualified visitors: **8** (6 hand-distributed, 2 email)
-  - Saw pricing: **8** (6 hand-distributed, 2 email)
-  - Clicked a plan: **6** (6 hand-distributed, 0 email)
-  - Chose a plan: **6** (6 hand-distributed, 0 email)
-  - Changed options: **3** (3 hand-distributed, 0 email)
-  - Confirmed a displayed monthly total: **6** (6 hand-distributed, 0 email)
-- **First confirmation by configuration:** Starter $19 (2), Starter + X $48 (1), Pro $39 (1), Pro + X $68 (1), Pro + two extra products $69 (1).
-- **Strict evidence limits:**
-  1. **No conversion verdict:** n = 8 qualified visitors is below the D14.4 minimum of 20 qualified visitors.
-  2. **Intent ≠ payment:** Confirmations show priced intent at $0 due, not orders, signups, or revenue.
-  3. **Cohort register required:** Recipients of the 20 hand-distributed links are not yet classified in a cohort register; any non-founder visits would overstate the 6/8 rate.
-- **Pending slot:** Fresh `python pilot/ops.py report` aggregate counts after 17 Dec 18:41 UTC+5 and founder-only cohort breakdown `[Pending owner input]`.
+- **Offer tested:** Starter $19/month or Pro $39/month, optional X add-on +$29/month ($48 / $68), extra products +$15/month each. Every confirmation screen states `"Due today $0 … You won't be charged"` and `"No order was placed"`. Events are recorded per hashed invitation in the pilot DynamoDB table; untagged visits are excluded.
+- **Measurement window:** Cohort cap 100 qualified visitors; window ends `2026-12-31 04:48 UTC` (31 Dec 2026 09:48 UTC+5).
+- **Official pilot report (`python pilot/ops.py report`, as of 18 Dec 2026):**
+  - `qualified_visitors`: **8**; `pricing_seen`: **8**; `pricing_clicked`: **6**; `chose_plan`: **6**; `confirmed_any`: **6**
+  - First confirmed plan: **Starter 3**, **Pro 3**
+  - First confirmed monthly price (USD): **$19 ×2**, **$39 ×1**, **$48 ×1**, **$68 ×1**, **$69 ×1**
+  - With X add-on: **2**; with extra products: **1**; preferred network: **X ×1**
+  - Excluded untagged/test opens: **0**
+- **Channel split:**
+
+| Channel | Invites | Opened | Saw pricing | Chose plan | Confirmed priced intent |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold email (Method 4 below) | 112 | 2 | 2 | 0 | 0 |
+| Warm personal outreach (sent manually) | 20 | 6 | 6 | 6 | 6 |
+
+- **Interpretation & limits:**
+  1. **Channel split:** Warm, personally invited contacts converted strongly (6/6 visitors confirmed a priced plan, 30% of 20 invites), while cold ICP email converted 0/112.
+  2. **No conversion verdict:** n = 8 qualified visitors is below the D14.4 minimum of 20 qualified visitors; the measurement window remains open until 31 Dec 2026.
+  3. **Intent ≠ payment:** Confirmations measure priced intent at $0 due, not orders, signups, or revenue.
 
 ---
 
 ## Method 4 · 100+ Cold Emails (112 Founder Outreach Emails)
 
-**Artifact:** [Pilot results](pilot-results.md) (`#183`, PR `#184` merged).
+**Artifact:** [Pilot results](pilot-results.md) (`#183`, PR `#184` merged) + owner 18 Dec 2026 inbox & DynamoDB audit.
 
-- **Execution:** **112 personal emails** sent on 17 Dec 2026 (15:51–18:13 UTC+5) to founders identified in public tool-choice threads, each with an isolated tracking link to `earsburning.app` (`suite-v2`).
-- **Observed early funnel (as of 17 Dec 2026 18:41 UTC+5, 0.5–2.8 hours after sending):**
-  - Emails sent: **112**
-  - Qualified landing visits: **2** (1.8%)
-  - Saw pricing: **2**
-  - Clicked a plan: **0**
-  - Confirmed a displayed monthly total: **0**
-- **Pending slots `[Pending owner input]`:**
-  - Manual inbox reply count (total replies, positive/interested, objections, unsubscribes, bounces) — tracked by hand outside page telemetry.
-  - Updated email-channel visits, plan clicks, and confirmations from `python pilot/ops.py report` after the initial 2.8-hour snapshot.
+- **Audience (ICP):** Founders/cofounders of small online software products (SaaS, dev tools, AI and productivity apps) who publicly recommended their own product in replies to `"which tool / any recommendations / alternative to X"` requests, or wrote that they find customers by replying on Reddit/HN manually. Excluded: Shopify app developers, agencies, large companies, direct competitors.
+- **Lead sourcing (read-only research; self-published business emails only, no guessing or enrichment):**
+  - Round 1: Hacker News (Ask HN threads) + dev.to — **79** leads, **51** with a self-published business email.
+  - Round 2: Reddit, HN, Shopify Community, n8n forum — **56** leads, **50** with email (**30** Shopify app developers later excluded as off-ICP).
+  - Round 3: strict core audience (3+ self-recommendations in the last 60 days) — **7** leads, **6** with email (**1** competitor excluded).
+  - Round 4: Reddit/X/Threads (incl. `"MRR"` build-in-public search) — **36** leads, **36** with email (33 Reddit, 2 X, 1 HN; 15 with 2+ self-recommendations).
+  - Final ICP send list after filtering and deduplication: **112 unique recipients**.
+- **Execution:** One personalized plain-text email per recipient sent from the founder's Gmail on 17 Dec 2026 (15:51–18:13 UTC+5), throttled to 1 email/minute, referencing the recipient's public reply, linking a unique 30-day invitation URL to the priced page (Starter $48/mo, Pro $68/mo, $0 due, no order placed), with an explicit `"Reply 'stop'"` opt-out line.
+- **Results (as of 18 Dec 2026; funnel from pilot DynamoDB table, reply counts from read-only IMAP classified manually):**
+
+| Metric | Value |
+| --- | --- |
+| Emails sent | 112 |
+| Hard bounces | 3 (2 address not found, 1 misconfigured recipient server) |
+| Soft bounces (delayed, Gmail retrying) | 4 |
+| Delivered (est.) | 105–109 |
+| Open rate | not measured (no tracking pixels by design) |
+| Human replies | 4 (≈3.7% of delivered) |
+| Auto-replies | 3 |
+| Landing click-through (opened personal link) | 2 / 112 (1.8%) |
+| Saw pricing | 2 |
+| Chose a plan | 0 |
+| Confirmed priced intent | 0 |
+| Demo/call booked | 0 |
+| Positive replies / early-access requests | 0 |
+
+- **Human replies (anonymized):**
+  1. Founder of an e-signature tool: already uses ForumScout for the same job ($19 lowest plan, also covers LinkedIn); values AI keyword/interest filtering to avoid irrelevant posts → competitor at a lower price point.
+  2. Founder of a job-feed site: non-profit public-service project minimizing expenses; would consider if generating revenue.
+  3. Cofounder of a merchant-of-record platform: not a fit right now.
+  4. Cofounder of a database tool: confused by the message, negative tone.
+- **Interpretation:** Cold email to strangers in the ICP produced low engagement (1.8% CTR, 0 conversions, 0 positive replies). One reply surfaced a cheaper substitute (ForumScout, $19) whose differentiator is noise filtering — consistent with the noise pain from interviews. The result is negative, and the method is complete.
+- **Data provenance & privacy:** Raw lead lists, send logs, invitation codes, names, email addresses, and raw reply texts remain private outside the repository.
 
 ---
 
