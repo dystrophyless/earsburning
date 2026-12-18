@@ -12,6 +12,7 @@ import os
 import traceback
 import sys
 import tempfile
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -25,6 +26,7 @@ from discover.__main__ import handler  # noqa: E402
 from discover.auth import Auth  # noqa: E402
 from discover.feed import Store  # noqa: E402
 from discover.mailer import FakeMailer  # noqa: E402
+from discover.pages import PageError  # noqa: E402
 from discover.verify import Verifier  # noqa: E402
 
 EMAIL, PASSWORD, NEW_PASSWORD = "founder@example.com", "correct horse", "battery staple"
@@ -41,12 +43,21 @@ def source(product, terms):
             for i, (key, title, excerpt) in enumerate(POSTS)]
 
 
+def fetch_page(url):
+    """The product page the server reads in onboarding: one address fails, one is slow, the rest answer."""
+    if "unreadable" in url:
+        raise PageError("Could not fetch the page")
+    if "slow" in url:
+        time.sleep(2)
+    return "Planner is a shared content calendar for small teams."
+
+
 def serve(db, mailer):
     auth = Auth(db)
     verifier = Verifier(db, mailer)
     owner = Store(db, account="owner")
     app = handler(owner, None, auth=auth, verifier=verifier, options=dict(sources=[source]),
-                  source_names=["hn"], app_dir=ROOT / "dist")
+                  source_names=["hn"], fetch_page=fetch_page, app_dir=ROOT / "dist")
     server = ThreadingHTTPServer(("127.0.0.1", 0), app)
     app.log_message = lambda *args: None
     # The browser drops keep-alive connections when the test closes it; that is not a failure.
@@ -131,31 +142,80 @@ def main():
                     for path in ("/feed", "/product", "/settings", "/"):
                         page.goto(base + path)
                         expect(page).to_have_url(base + "/onboarding")
-                        expect(page.get_by_role("heading", level=1)).to_have_text("Tell us about your product")
+                        expect(page.get_by_role("heading", level=1)).to_have_text("Find conversations about your product")
                 step("a new account stays on onboarding until it has a product", gated)
 
                 def onboarding():
-                    page.get_by_role("button", name="Build my profile").click()
-                    expect(page.get_by_text("Enter your website address.")).to_be_visible()
-                    page.get_by_role("button", name="I don't have a website").click()
-                    page.get_by_role("button", name="Build my profile").click()
+                    # Step 1 checks the address and keeps it after a page that can't be read.
+                    url = page.get_by_label("Product website")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
+                    expect(url).to_be_focused()
+                    url.fill("not a website")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
+                    url.fill("unreadable.example")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    failed = page.get_by_role("alert").filter(has_text="We couldn't read this page.")
+                    expect(failed).to_be_visible()
+                    expect(failed.get_by_role("button", name="Try again")).to_be_visible()
+                    expect(failed.get_by_role("button", name="Describe my product")).to_be_visible()
+                    expect(url).to_have_value("https://unreadable.example")
+
+                    # A bare domain gets https://; the wait replaces the form, then step 2 opens without AI.
+                    url.fill("slow.example")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Preparing your product profile")
+                    expect(page.get_by_text("slow.example", exact=True)).to_be_visible()
+                    expect(page.get_by_role("button", name="Preparing your profile…")).to_be_visible()
+                    expect(page.get_by_label("Product website")).to_have_count(0)
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile", timeout=10000)
+                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
+                    expect(page.get_by_text("Automatic drafting is unavailable.", exact=False)).to_be_visible()
+                    expect(page.get_by_text("Drafted with AI", exact=False)).to_have_count(0)
+                    # Optional competitors show only the Add button; audience stays folded away.
+                    expect(page.get_by_label("Competitors 1", exact=True)).to_have_count(0)
+                    expect(page.get_by_role("button", name="Add competitor")).to_be_visible()
+                    expect(page.get_by_role("button", name="Add audience")).to_be_hidden()
+
+                    page.get_by_role("button", name="Save and start my feed").click()
+                    expect(page.get_by_text("Fix the highlighted fields, then save again.")).to_be_visible()
+                    expect(page.get_by_text("Enter your product's name.")).to_be_visible()
+                    expect(page.get_by_text("Add at least one search phrase.")).to_be_visible()
+                    expect(page.get_by_label("Product name")).to_be_focused()
+                    expect(page).to_have_url(base + "/onboarding")
+                    page.get_by_label("Product name").fill("Planner")
+                    page.get_by_label("Capabilities 1", exact=True).fill("Plans posts on a shared calendar")
+
+                    # Back keeps the address and the edits; the same address returns without a new draft.
+                    page.get_by_role("button", name="Back").click()
+                    expect(page.get_by_label("Product website")).to_have_value("https://slow.example")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_label("Capabilities 1", exact=True)).to_have_value("Plans posts on a shared calendar")
+
+                    # Describing the product instead asks before a new draft replaces the edits.
+                    page.get_by_role("button", name="Back").click()
+                    page.get_by_role("button", name="Describe my product instead").click()
+                    page.get_by_role("button", name="Draft my profile").click()
                     expect(page.get_by_text("Enter your product's name.")).to_be_visible()
                     page.get_by_label("Product name").fill("Planner")
-                    page.get_by_role("button", name="Build my profile").click()
-                    expect(page.get_by_text("Add a sentence about what it does and who it is for.")).to_be_visible()
-                    page.get_by_label("What it does and who it is for").fill("A shared content calendar for small teams.")
-                    page.get_by_role("button", name="Build my profile").click()
-                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
-                    expect(page.get_by_text("Fill in your profile.")).to_be_visible()
+                    page.get_by_label("What does it do, and who is it for?").fill("A shared content calendar for small teams.")
+                    page.get_by_role("button", name="Draft my profile").click()
+                    expect(page.get_by_text("Replace your edited profile?")).to_be_visible()
+                    page.get_by_role("button", name="Keep my edits").click()
+                    expect(page.get_by_label("Capabilities 1", exact=True)).to_have_value("Plans posts on a shared calendar")
                     expect(page.get_by_label("Product name")).to_have_value("Planner")
-                    expect(page.get_by_label("Competitors 1", exact=True)).to_be_visible()
-                    page.get_by_role("button", name="Save and open my feed").click()
-                    expect(page.get_by_text("Fix the highlighted fields, then save again.")).to_be_visible()
-                    expect(page).to_have_url(base + "/onboarding")
-                    page.get_by_label("What your product does 1", exact=True).fill("Plans posts on a shared calendar")
+
+                    page.get_by_role("button", name="Add competitor").click()
+                    expect(page.get_by_label("Competitors 1", exact=True)).to_be_focused()
+                    page.get_by_label("Competitors 1", exact=True).fill("Buffer")
                     page.get_by_label("Search phrases 1", exact=True).fill("content calendar")
+                    expect(page.get_by_text("1/10")).to_be_visible()
                     page.get_by_label("Communities 1", exact=True).fill("r/smallbusiness")
-                    page.get_by_role("button", name="Save and open my feed").click()
+                    page.get_by_text("Audience · Optional").click()
+                    expect(page.get_by_role("button", name="Add audience")).to_be_visible()
+                    page.get_by_role("button", name="Save and start my feed").click()
                     expect(page).to_have_url(base + "/feed")
                 step("onboarding needs details and a profile, then opens the feed", onboarding)
 
