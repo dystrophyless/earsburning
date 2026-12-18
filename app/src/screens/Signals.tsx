@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AppLink, Badge, Button, buttonClass, Card, EmptyState, IconButton, Notice, MARK_COLORS, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import { AppLink, Button, buttonClass, Card, EmptyState, IconButton, Notice, MARK_COLORS, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
 import { ChoiceMenu, Hint } from "@ds/ui/ChoiceMenu";
 import { api, ApiError, type SignalCount, type SignalPost, type Signals, type Tone } from "../api";
 import { minutesSince } from "../feed-model";
 
 const PENDING_POLL = 3000;
 const READY_POLL = 5 * 60000;
-const ALL = "__all";
+const ALL = "";
 const SHOWN = 3;
 const MAX = 15;
 const TONE_LABEL: Record<Tone, string> = { positive: "Positive", neutral: "Neutral", negative: "Negative" };
 type ToneFilter = "all" | Tone;
+type MentionSort = "latest" | "oldest";
 
 type Load = { status: "loading" } | { status: "no-product" } | { status: "error"; message: string } | { status: "ok"; data: Signals };
 
@@ -20,6 +21,7 @@ export function SignalsScreen() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [filter, setFilter] = useState<string>(ALL);
   const [tone, setTone] = useState<ToneFilter>("all");
+  const [sort, setSort] = useState<MentionSort>("latest");
   const [managing, setManaging] = useState(false);
 
   const fetchSignals = useCallback(async () => {
@@ -96,7 +98,8 @@ export function SignalsScreen() {
     body = (
       <div className="signals-body">
         <MentionComparison counts={data.counts} competitors={data.competitors} />
-        <Mentions data={data} filter={filter} onFilter={setFilter} tone={tone} onTone={setTone} />
+        <Mentions data={data} filter={data.competitors.includes(filter) ? filter : ALL} onFilter={setFilter}
+          tone={tone} onTone={setTone} sort={sort} onSort={setSort} />
       </div>
     );
   }
@@ -118,21 +121,22 @@ export function SignalsScreen() {
   );
 }
 
-/** Your product first, then competitors by count; thin neutral bars proportional to share. */
+/** Your product first, then competitors by count with bars proportional to share. */
 function MentionComparison({ counts, competitors }: { counts: SignalCount[]; competitors: string[] }) {
   const [all, setAll] = useState(false);
   const brand = counts.find((c) => c.brand);
-  const rivals = counts.filter((c) => !c.brand).sort((a, b) => b.count - a.count);
+  const rivals = counts.filter((c) => !c.brand).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const shown = all ? rivals : rivals.slice(0, SHOWN);
   const capped = counts.some((c) => c.capped);
+  const hasMentions = counts.some((c) => c.count > 0);
   const row = (c: SignalCount) => (
     <li key={c.name} className={`signals-row${c.brand ? " is-brand" : ""}`}>
-      <span className="signals-name">
-        {!c.brand && <span className={`signals-dot bar-${colorOf(competitors, c.name)}`} aria-hidden="true" />}
-        {c.name}{c.brand && <Badge tone="neutral">Your product</Badge>}
+      <span className="signals-name t-body">
+        <span className={`signals-dot${c.brand ? "" : ` bar-${colorOf(competitors, c.name)}`}`} aria-hidden="true" />
+        <span>{c.name}{c.brand && <><wbr /><span className="signals-owner t-meta"> (you)</span></>}</span>
       </span>
       <span className="signals-num tnum">{c.count}{c.capped ? "+" : ""}<span className="visually-hidden"> mentions</span></span>
-      <span className="signals-num tnum">{c.share.toFixed(1)}%<span className="visually-hidden"> share</span></span>
+      <span className="signals-num tnum">{hasMentions ? `${c.share.toFixed(1)}%` : "—"}<span className="visually-hidden"> share</span></span>
       <span className="signals-bar" aria-hidden="true">
         <span className={c.brand ? undefined : `bar-${colorOf(competitors, c.name)}`} style={{ width: `${c.share}%` }} />
       </span>
@@ -164,48 +168,65 @@ function MentionComparison({ counts, competitors }: { counts: SignalCount[]; com
   );
 }
 
-function Mentions({ data, filter, onFilter, tone, onTone }: {
+function Mentions({ data, filter, onFilter, tone, onTone, sort, onSort }: {
   data: Signals; filter: string; onFilter: (f: string) => void; tone: ToneFilter; onTone: (t: ToneFilter) => void;
+  sort: MentionSort; onSort: (s: MentionSort) => void;
 }) {
-  const byName = useMemo(() => (filter === ALL ? data.items : data.items.filter((p) => p.matched.includes(filter))), [data.items, filter]);
+  const section = useRef<HTMLElement>(null);
+  const byName = useMemo(() => {
+    const unique = new Map(data.items.map((post) => [post.id, post]));
+    return [...unique.values()].filter((post) => filter === ALL || post.matched.includes(filter));
+  }, [data.items, filter]);
   const count = (t: Tone) => byName.filter((p) => p.tone === t).length;
-  const posts = tone === "all" ? byName : byName.filter((p) => p.tone === tone);
-  const scope = filter === ALL ? "your competitors" : filter;
+  const posts = byName.filter((p) => tone === "all" || p.tone === tone).sort((a, b) => {
+    const chronological = Date.parse(a.posted) - Date.parse(b.posted);
+    return (sort === "oldest" ? chronological : -chronological) || a.id.localeCompare(b.id);
+  });
+  const scope = filter === ALL ? (data.competitors.length === 1 ? data.competitors[0] : "your competitors") : filter;
+  const marks = marksFor(data.competitors, filter === ALL ? data.competitors : [filter]);
   return (
-    <section className="signals-mentions" aria-labelledby="signals-feed">
-      <div className="signals-head">
-        <h2 className="t-title" id="signals-feed">Competitor mentions</h2>
-        {data.competitors.length > 1 && (
-          <ChoiceMenu label="Competitor" value={filter} onChange={onFilter}
-            options={[{ id: ALL, label: "All competitors" }, ...data.competitors.map((c) => ({ id: c, label: c }))]} />
-        )}
-      </div>
-      {byName.length > 0 && (
-        <div className="feed-controls"><Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
+    <section className="signals-mentions" ref={section} aria-labelledby="signals-feed">
+      <h2 className="t-title" id="signals-feed">Competitor mentions</h2>
+      <div className="feed-controls">
+        <Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
           { id: "all", label: "All", count: byName.length },
           { id: "positive", label: "Positive", count: count("positive") },
           { id: "neutral", label: "Neutral", count: count("neutral") },
           { id: "negative", label: "Negative", count: count("negative") },
-        ]} /></div>
-      )}
-      <div id="tone-panel">
-      {posts.length ? (
-        <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={marksFor(data.competitors, filter === ALL ? data.competitors : [filter])} />)}</div>
-      ) : byName.length ? (
-        <EmptyState title={`No ${TONE_LABEL[tone as Tone].toLowerCase()} mentions of ${scope}.`} icon="search"
-          actions={<Button onClick={() => onTone("all")}>Show all mentions</Button>}>
-          Try another tone.
-        </EmptyState>
-      ) : filter !== ALL ? (
-        <EmptyState title={`No posts mentioning ${filter} in these results.`} icon="search"
-          actions={<Button onClick={() => onFilter(ALL)}>Show all competitors</Button>}>
-          {data.partial ? "Only the newest results were checked." : `Nothing in the last ${data.window_days} days.`}
-        </EmptyState>
-      ) : (
-        <EmptyState title={`No competitor mentions in the last ${data.window_days} days.`} icon="search">
-          We check again every 15 minutes.
-        </EmptyState>
-      )}
+        ]} />
+        <div className="feed-tools">
+          {data.competitors.length > 1 && (
+            <ChoiceMenu bounded label="Filter by competitor" value={filter} onChange={onFilter} options={[
+              { id: ALL, label: "All competitors" },
+              ...[...data.competitors].sort((a, b) => a.localeCompare(b)).map((c) => ({ id: c, label: c })),
+            ]} />
+          )}
+          <ChoiceMenu bounded label="Sort mentions" value={sort} onChange={onSort} options={[
+            { id: "latest", label: "Latest first" }, { id: "oldest", label: "Oldest first" },
+          ]} />
+        </div>
+      </div>
+      <div className="signals-results">
+        {data.partial && <p className="t-meta signals-scope">Filters and sorting apply to the latest {data.items.length} posts.</p>}
+        <div id="tone-panel" role="tabpanel" aria-labelledby={`tone-tab-${tone}`} tabIndex={posts.length ? undefined : 0}>
+          {posts.length ? (
+            <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={marks} />)}</div>
+          ) : !data.items.length ? (
+            <EmptyState headingLevel={3} title={`No competitor mentions in the last ${data.window_days} days.`} />
+          ) : !byName.length ? (
+            <EmptyState headingLevel={3} title={`No mentions of ${filter} in these results.`}
+              actions={<Button onClick={() => {
+                onFilter(ALL);
+                section.current?.querySelector<HTMLButtonElement>(".feed-tools .choice-trigger")?.focus();
+              }}>Show all competitors</Button>} />
+          ) : tone !== "all" && (
+            <EmptyState headingLevel={3} title={`No ${TONE_LABEL[tone].toLowerCase()} mentions of ${scope}.`}
+              actions={<Button onClick={() => {
+                onTone("all");
+                section.current?.querySelector<HTMLButtonElement>("#tone-tab-all")?.focus();
+              }}>Show all tones</Button>} />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -224,7 +245,7 @@ function MentionPost({ p, marks }: { p: SignalPost; marks: { name: string; color
   const how = p.tone_by === "ai" ? "Judged by AI" : "Estimated from wording";
   const badge = (
     <Hint className={`metric tone tone-${p.tone}`} text={`${how}: ${TONE_LABEL[p.tone].toLowerCase()} about ${p.matched[0]}.`}>
-      {TONE_LABEL[p.tone]}
+      {p.matched.length > 1 ? `${TONE_LABEL[p.tone]} · ${p.matched[0]}` : TONE_LABEL[p.tone]}
     </Hint>
   );
   return <PostCard c={c} badge={badge} marks={marks} />;
