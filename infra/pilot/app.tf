@@ -4,7 +4,7 @@
 variable "app_release" {
   type        = string
   default     = ""
-  description = "Tag suffix of the scanned app-<tag> and proxy-<tag> images. Empty creates only the repository, database and secret."
+  description = "Tag suffix of the scanned app-<tag>, proxy-<tag> and pgbouncer-<tag> images. Empty disables the app service."
   validation {
     condition     = var.app_release == "" || can(regex("^[a-f0-9]{12,64}$", var.app_release))
     error_message = "Use the hexadecimal release tag pushed to the app repository."
@@ -50,6 +50,7 @@ locals {
   model      = var.model_secret_arn != "" && var.model_id != ""
   app_logs   = "${aws_cloudwatch_log_group.app.arn}:*"
   app_secret = compact([aws_secretsmanager_secret.db.arn, var.resend_secret_arn, local.model ? var.model_secret_arn : ""])
+  app_image  = local.app_on ? "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.app[0].image_digest}" : null
   app_logging = {
     logDriver = "awslogs"
     options = {
@@ -145,6 +146,7 @@ resource "aws_db_instance" "app" {
   publicly_accessible        = false
   multi_az                   = false
   backup_retention_period    = 7
+  backup_window              = "20:00-20:30"
   copy_tags_to_snapshot      = true
   deletion_protection        = true
   skip_final_snapshot        = false
@@ -206,25 +208,27 @@ resource "aws_ecs_task_definition" "app" {
   memory                   = "1024" # 512 for app and proxy, the rest for the ADOT sidecar (#195)
   execution_role_arn       = aws_iam_role.app_exec.arn
   task_role_arn            = aws_iam_role.app_task.arn # observability.tf (#195)
+  volume { name = "pgbouncer-tmp" }
   volume { name = "proxy-tmp" }
   container_definitions = jsonencode([
     {
       name                   = "app", essential = true
-      image                  = "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.app[0].image_digest}"
-      cpu                    = 192, memory = 384
+      image                  = local.app_image
+      cpu                    = 112, memoryReservation = 224
       readonlyRootFilesystem = true
-      command                = concat(["--sources", "hn,stackexchange,lemmy"], local.verify ? ["--verify-email"] : [])
+      command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [])
       environment = concat(
+        local.app_data_environment,
         local.app_otel_env, # observability.tf (#195)
-        [{ name = "EB_DATABASE_URL", value = "postgresql://discover@${aws_db_instance.app.address}:5432/discover?sslmode=verify-full&sslrootcert=/etc/ssl/rds-ca.pem" }],
         local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
         local.model ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
       )
       secrets = concat(
-        [{ name = "PGPASSWORD", valueFrom = aws_secretsmanager_secret.db.arn }],
+        [local.app_db_secret],
         local.verify ? [{ name = "RESEND_API_KEY", valueFrom = var.resend_secret_arn }] : [],
         local.model ? [{ name = "EB_MODEL_KEY", valueFrom = var.model_secret_arn }] : []
       )
+      dependsOn = local.app_pool_ready
       healthCheck = {
         command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8767/healthz', timeout=4)"]
         startPeriod = 40, interval = 30, timeout = 6, retries = 3
@@ -245,7 +249,7 @@ resource "aws_ecs_task_definition" "app" {
     {
       name                   = "proxy", essential = true
       image                  = "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.proxy[0].image_digest}"
-      cpu                    = 64, memory = 128
+      cpu                    = 32, memoryReservation = 40
       readonlyRootFilesystem = true
       portMappings           = [{ containerPort = 8080, protocol = "tcp" }]
       mountPoints            = [{ sourceVolume = "proxy-tmp", containerPath = "/tmp" }]
@@ -255,7 +259,9 @@ resource "aws_ecs_task_definition" "app" {
       ]
       logConfiguration = local.app_logging
     },
-    local.app_adot # observability.tf (#195)
+    local.app_pool_container,
+    local.app_worker_container,
+    local.app_adot, # observability.tf (#195)
   ])
   tags = local.app_tags
 }
@@ -285,7 +291,7 @@ resource "aws_ecs_service" "app" {
     container_port   = 8080
   }
   depends_on = [
-    aws_lb_listener_rule.web, aws_iam_role_policy.app_exec,
+    aws_lb_listener_rule.web, aws_iam_role_policy.app_exec, aws_iam_role_policy.app_queue,
     aws_vpc_security_group_egress_rule.app_https, aws_vpc_security_group_egress_rule.app_db
   ]
   tags = local.app_tags
