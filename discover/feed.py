@@ -8,7 +8,7 @@ import re
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from . import db as database, events, status
+from . import db as database, events, fit_cache, status
 from .db import connect
 
 
@@ -119,6 +119,7 @@ class Store:
             decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
             saved TEXT NOT NULL, reason TEXT)""")
         db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(account, product, item, seq)")
+        fit_cache.setup(db)
 
     @staticmethod
     def _migrate(db):
@@ -127,6 +128,7 @@ class Store:
             state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
             PRIMARY KEY(account, product))"""
         db.execute(feeds.format("feeds"))
+        fit_cache.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS setups (
             account TEXT PRIMARY KEY, product TEXT NOT NULL)""")
         decisions = """CREATE TABLE IF NOT EXISTS {} (
@@ -278,9 +280,11 @@ class Store:
                 kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
         return kept
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False):
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False,
+                *, fit_check=None, match_targets=None):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
         scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        fit_check: optional match stage, batched when match_targets is provided.
         retry_errors: propagate a source failure after saving the feed status for queue redelivery.
         """
         terms = self.feed(product)["terms"]
@@ -319,3 +323,8 @@ class Store:
                     scorer(self, product, items)
                 except (OSError, *database.Error, ValueError, KeyError, TypeError):
                     pass  # Scoring is retried on the next refresh and must never fail a refresh.
+            if fit_check is not None and items:
+                if match_targets is None:
+                    fit_check.refresh([(self, product)])
+                else:
+                    match_targets.append((self, product))
