@@ -526,6 +526,11 @@ def collection_sources(names, path, environ, extra=()):
             for n in names]
 
 
+def server_collects_reddit(names, queue):
+    """The server runs the Reddit collector only without a work queue; with one, the worker does (#230)."""
+    return "reddit" in names and queue is None
+
+
 def make_verifier(path, environ, error):
     """Build the Resend verifier from the environment, or call error() when it is incomplete."""
     key, sender = environ.get("RESEND_API_KEY"), environ.get("EB_MAIL_FROM")
@@ -636,7 +641,7 @@ def main():
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
         worker.start()
         Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
-        if "reddit" in names:
+        if server_collects_reddit(names, queue):
             def refresh_one(account, product):
                 Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options,
                        daemon=True).start()
