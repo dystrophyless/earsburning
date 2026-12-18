@@ -26,6 +26,17 @@ Issue [#198](https://github.com/dystrophyless/earsburning/issues/198), requireme
 
 Docker k6 1.4.0 with Chromium passed inspection for all three entry points. An isolated SQLite fixture smoke at a 0.067 sessions/s override completed two sign-in and feed-filter journeys alongside one creator session. It recorded two feed samples each for LCP, FCP and INP, with zero journey errors, protocol errors or dropped iterations. A separate single-session async smoke passed all ten API checks, including profile and product writes and confirmation that collection reached the ready state. These runs used only the local fixture network.
 
-## Dashboard evidence and tuning log
+## Local limit and tuning, 18 December 2026
 
-Pending. Attach sanitized dashboard screenshots or time-series exports for each measured tier. Add an entry for each tuned bottleneck with the failing tier, metric or trace identifying the cause, change applied, repeat-run configuration, before/after results and remaining limits.
+These runs use the production app image tagged 60abf2c177b7 with the Discover and fixture sources from 0f4d4db mounted read-only, one disposable SQLite database per tier, and k6 1.4.0 with Chromium on a Docker internal network. Docker reported 8 CPUs and 3.74 GiB of memory. The generator had a 2100 MiB limit. Each run used default rates and persona weights, 30 s ramp, 90 s hold and 30 s down. The cloud table remains separate because there was no RDS, ECS or ADOT in this network.
+
+| Tier / journal | Preflight UTC | Protocol samples in hold | RPS | p50 / p95 / p99 ms | Failed in hold | Feed LCP / FCP / INP p95 ms (samples each) |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 1K DELETE | 17:49:57 | 911 | 10.12 | 20.85 / 255.43 / 1282.64 | 0 | 1578 / 510 / 142 (9) |
+| 1K WAL | 17:55:05 | 870 | 9.67 | 26.20 / 201.33 / 747.61 | 0 | 767 / 312 / 118 (9) |
+| 5K DELETE | 18:00:08 | 890 partial | aborted | 249.57 / 5478.76 / 6572.13 | 68 | 2600 / 1107 / 165 (2) |
+| 5K WAL | 18:03:33 | 1460 partial | aborted | 51.69 / 5140.75 / 5273.24 | 85 | 824 / 441 / 161 (3) |
+
+Counts and inclusive percentiles use k6 JSON protocol completions from 30 to 120 seconds after preflight, truncated on abort. Vitals cover all feed reloads. Both 1K runs finished 199 protocol sessions with zero failed checks and nine successful browser journeys. Each recorded nine failed browser requests out of 198. All four runs reported zero dropped iterations.
+
+At 5K the fixture repeatedly logged `sqlite3.OperationalError: database is locked`. On the same database between runs, execute `PRAGMA journal_mode=WAL;` through SQLite and verify the returned mode before repeating. This lets readers proceed during writes. Overall HTTP errors including preflight fell from 68/1083 (6.28% rounded) to 85/1662 (5.11%). Overall throughput rose from 16.28 to 22.33 requests/s. The second run still logged 86 lock-error lines. Both runs crossed the 5% abort threshold and exited 99, so the durations and request mixes differ. WAL only partially mitigated contention. Stop here and use a private PostgreSQL fixture before raising the load. This limit does not measure production capacity. The [CloudWatch export](../infra/healthy-targets.csv) belongs to the separate task-kill drill.
