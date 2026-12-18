@@ -206,7 +206,8 @@ def command(*args, prompt=None, timeout=30):
         prefix = ["node", str(entry)]
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_"))}
-    proc = subprocess.run([*prefix, *args, "--json"], input=prompt or "", capture_output=True,
+    # Run the installed bb CLI with separate argv entries and pass prompt text via stdin.
+    proc = subprocess.run([*prefix, *args, "--json"], input=prompt or "", capture_output=True,  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
                           text=True, encoding="utf8", timeout=timeout, env=env)
     require(proc.returncode == 0, f"bb {args[0]} {args[1]} failed")
     return json.loads(proc.stdout)

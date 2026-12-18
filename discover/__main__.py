@@ -5,12 +5,14 @@ import json
 import logging
 import os
 import re
+import time
 from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import db as database, feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
+from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit, scoring, social,
+               social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
@@ -18,7 +20,9 @@ from .fit_contract import FitCheckError
 from .fit_openrouter import OpenRouterClient
 from .mailer import MailError, ResendMailer
 from .model import Model
+from .telemetry import Telemetry, new_span_id, trace_context
 from .verify import TooMany, Verifier
+from .work_queue import QueueUnavailable, WorkQueue
 
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
@@ -45,21 +49,31 @@ CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 
 MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
 
 
-def refresh_all(store, product, **options):
+def refresh_all(store, product, queue=None, **options):
     """Refresh the process product and every account that saved a product through setup."""
-    fit_check = options.get("fit_check")
+    fit_check = options.get("fit_check") if queue is None else None
     targets = []
     if fit_check is not None:
         options["match_targets"] = targets
+
+    def refresh(scoped, current):
+        if queue is None:
+            scoped.refresh(current, **options)
+        else:
+            try:
+                queue.enqueue(scoped.account, current)
+            except QueueUnavailable:
+                print("Scheduled collection could not be queued", flush=True)
+
     if product is not None:
-        store.refresh(product, **options)
+        refresh(store, product)
     if not isinstance(store, Store):
         return
     for account in Store.setup_accounts(store.path):
         scoped = Store(store.path, account=account)
         current = scoped.current()
         if current is not None and (account, current) != (store.account, product):
-            scoped.refresh(current, **options)
+            refresh(scoped, current)
     if fit_check is not None:
         fit_check.refresh(targets)
 
@@ -70,13 +84,48 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None):
     options = options or {}
     provider = provider or scoring.RuleProvider()
     fit_check = options.get("fit_check") or FitCheck(provider)
     app_dir = Path(app_dir).resolve()
 
     class Feed(BaseHTTPRequestHandler):
+        account = None
+        status = None
+
+        def handle_one_request(self):
+            if telemetry is None:
+                return super().handle_one_request()
+            start = (time.monotonic_ns(), time.time_ns())
+            self.account, self.status, self.command = None, None, None
+            try:
+                super().handle_one_request()
+            finally:
+                if self.command:
+                    trace_id, parent = trace_context(getattr(self, "headers", None) or {})
+                    telemetry.request(self.command, self.path, self.status, start, trace_id, new_span_id(),
+                                      parent, self.account)
+
+        def send_response(self, code, message=None):
+            self.status = code
+            super().send_response(code, message)
+
+        def log_request(self, code="-", size="-"):
+            if telemetry is None:
+                super().log_request(code, size)
+
+        def log_message(self, format, *args):
+            if telemetry is None:
+                return super().log_message(format, *args)
+            telemetry.log("warn", format % args if args else format)
+
+        def lookup(self):
+            """Session (email, account) or None; remembers the account for the request log."""
+            found = auth.lookup(self.token())
+            self.account = found[1] if found is not None else None
+            return found
+
         def send_json(self, status, obj=None, cookie=None):
             body = b"" if obj is None else json.dumps(obj).encode()
             self.send_response(status)
@@ -160,7 +209,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             """Store for this request, or None after sending 401."""
             if auth is None:
                 return store
-            found = auth.lookup(self.token())
+            found = self.lookup()
             if found is None:
                 self.send_json(401, {"error": "Sign in required"})
                 return None
@@ -177,7 +226,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_body(200 if ok else 503, b"ok\n" if ok else b"database unavailable\n",
                                       "text/plain; charset=utf-8", "no-store")
             if auth is not None and self.path == "/api/auth/me":
-                found = auth.lookup(self.token())
+                found = self.lookup()
                 if found is None:
                     return self.send_json(401, {"error": "Sign in required"})
                 if verifier is None:
@@ -217,6 +266,16 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             saved = profile.ProfileStore(scoped.path, scoped.account).get()
             self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
+        def refresh_product(self, scoped, product, result):
+            if queue is not None:
+                try:
+                    queue.enqueue(scoped.account, product)
+                except QueueUnavailable:
+                    return self.send_json(503, {"error": "Saved, but collection could not be queued. Try again."})
+            else:
+                Thread(target=scoped.refresh, args=(product,), kwargs=options, daemon=True).start()
+            self.send_json(200, result)
+
         def put_profile(self, scoped):
             data = self.read_json(PROFILE_LIMIT)
             if data is None:
@@ -226,8 +285,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
-            Thread(target=scoped.refresh, args=(saved["product"],), kwargs=options, daemon=True).start()
-            self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
+            self.refresh_product(scoped, saved["product"],
+                                 {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -246,8 +305,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 name, terms = scoped.setup(data.get("product"), data.get("phrases"))
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
-            Thread(target=scoped.refresh, args=(name,), kwargs=options, daemon=True).start()
-            self.send_json(200, {"product": name, "phrases": terms, "sources": list(source_names)})
+            self.refresh_product(scoped, name, {"product": name, "phrases": terms, "sources": list(source_names)})
 
         def do_POST(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -324,7 +382,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             return self.send_json(200, {"email": result[0]}, cookie=result[1])
 
         def password_post(self):
-            if auth.lookup(self.token()) is None:
+            if self.lookup() is None:
                 return self.send_json(401, {"error": "Sign in required"})
             data = self.read_json()
             if data is None:
@@ -340,7 +398,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             return self.send_json(204)
 
         def verify_post(self):
-            found = auth.lookup(self.token())
+            found = self.lookup()
             if found is None:
                 return self.send_json(401, {"error": "Sign in required"})
             email = found[0]
@@ -365,6 +423,64 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(400, {"error": "Wrong code"})
             return self.send_json(200, {"email": email, "verified": True})
     return Feed
+
+
+SECRET_IDS = {"threads": "THREADS_TOKEN_SECRET_ID", "x": "X_BEARER_SECRET_ID"}
+TOKEN_HOLDERS = {}
+
+
+def tagged(source, name):
+    """Name a source so a failure keeps its previous posts and is recorded in source status."""
+    def collect(product, terms):
+        return source(product, terms)
+    collect.prefix = getattr(source, "prefix", name)
+    return collect
+
+
+def load_token(platform, environ):
+    """Read the platform token from Secrets Manager when its secret ID is configured."""
+    secret_id = environ.get(SECRET_IDS[platform])
+    if not secret_id:
+        return
+    client = aws_secrets.Client(environ=environ)
+    if platform == "threads":
+        holder = social_schedule.ThreadsToken(
+            client, secret_id, window_days=float(environ.get("EB_THREADS_RENEW_DAYS") or 7)).load()
+    else:
+        value = client.get(secret_id).strip()
+        holder = lambda: value  # noqa: E731
+    TOKEN_HOLDERS[platform] = holder
+    social.PROVIDERS[platform] = holder
+
+
+def scheduled(platform, path, extra, environ):
+    prefix = "EB_X_" if platform == "x" else "EB_THREADS_"
+    cap, interval = environ.get(prefix + "DAILY_CAP"), environ.get(prefix + "INTERVAL_SECONDS")
+    holder = TOKEN_HOLDERS.get(platform)
+    renewing = isinstance(holder, social_schedule.ThreadsToken)
+    return social_schedule.Scheduler(
+        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None, extra=extra,
+        before_tick=holder.maybe_renew if renewing else None,
+        on_rejected=holder.reload if renewing else None).source()
+
+
+def check_tokens(names, environ):
+    """Load each enabled social token; log source_secret_missing and raise ValueError on failure."""
+    for name in names:
+        if name in social.TOKENS:
+            try:
+                load_token(name, environ)
+                social.token_for(name)
+            except (ValueError, aws_secrets.SecretError) as error:
+                secret = environ.get(SECRET_IDS[name]) or social.TOKENS[name]
+                events.emit("source_secret_missing", source=name, secret=secret, reason=type(error).__name__)
+                raise ValueError(str(error)) from None
+
+
+def collection_sources(names, path, environ, extra=()):
+    """Named sources for a long-running collector; Threads and X go through the shared schedule."""
+    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS else tagged(SOURCES[n], n)
+            for n in names]
 
 
 def make_verifier(path, environ, error):
@@ -396,7 +512,10 @@ def main():
                         help="SQLite file path, or a postgresql:// URL (default: EB_DATABASE_URL); "
                              "PostgreSQL reads the password from PGPASSWORD")
     parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
-    parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
+    parser.add_argument("--sources", default=os.environ.get("EB_SOURCES") or "hn",
+                        help="comma-separated: " + ",".join(SOURCES) + " (default: EB_SOURCES or hn)")
+    parser.add_argument("--source-status", action="store_true",
+                        help="print each source's last success and last error as JSON and exit")
     parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
                         help="comma-separated Stack Exchange sites")
     parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
@@ -405,6 +524,9 @@ def main():
                         help="send a one-time code through Resend before a new account can use Discover")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
+    if args.source_status:
+        print(json.dumps(status.read(args.db if database.is_postgres(args.db) else Path(args.db)), indent=2))
+        return
     if args.verify_email and not args.auth:
         parser.error("--verify-email requires --auth")
     if args.verify_email and (not os.environ.get("RESEND_API_KEY") or not os.environ.get("EB_MAIL_FROM")):
@@ -421,21 +543,22 @@ def main():
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
     try:
-        for name in names:
-            if name in social.TOKENS:
-                social.token_for(name)
+        check_tokens(names, os.environ)
     except ValueError as error:
         parser.error(str(error))
     provider = scoring.provider_from_env(os.environ)
     fit_check = make_fit_check(args.fit_check, provider, os.environ)
     options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
     if names != ["hn"]:
-        options["sources"] = [SOURCES[n] for n in names]
+        options["sources"] = [tagged(SOURCES[n], n) for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     if not database.is_postgres(args.db):
         args.db = Path(args.db)
         args.db.parent.mkdir(parents=True, exist_ok=True)
+    migrate.require_current(args.db)
+    queue_url = os.environ.get("QUEUE_URL")
+    queue = WorkQueue.connect(queue_url) if queue_url and not args.once else None
     try:
         store = Store(args.db, account=args.account)
     except ValueError as e:
@@ -444,22 +567,31 @@ def main():
         if args.terms:
             store.configure(args.product, args.terms)
         try:
-            store.refresh(args.product, **options)
+            if queue is None:
+                store.refresh(args.product, **options)
+            else:
+                store.feed(args.product)  # Verify the product is configured before enqueueing.
+                queue.enqueue(store.account, args.product)
         except KeyError:
             parser.error("Supply search terms on the first run for this product")
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
+    if any(n in social.TOKENS for n in names):
+        # The long-running service shares one budget and queue per platform across instances.
+        extra = [(args.account, args.product)] if args.product is not None else []
+        options["sources"] = collection_sources(names, args.db, os.environ, extra)
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
-    app = handler(store, args.product, auth=auth, secure=args.secure_cookies,
+    app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
-                  model=Model.from_env(os.environ), provider=provider)
+                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ))
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
-        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=options, daemon=True)
+        collection = dict(options, queue=queue)
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
         worker.start()
-        Thread(target=refresh_all, args=(store, None), kwargs=options, daemon=True).start()
+        Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

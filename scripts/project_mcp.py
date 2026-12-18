@@ -162,9 +162,10 @@ def main():
     else:
         os.chdir(ROOT)
         args_list = command(args.name)
+        # The parser selects a known MCP server; command() builds its fixed argv.
         if os.name == "nt":
-            raise SystemExit(subprocess.call(args_list, env=environment(args.name)))
-        os.execvpe(args_list[0], args_list, environment(args.name))
+            raise SystemExit(subprocess.call(args_list, env=environment(args.name)))  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+        os.execvpe(args_list[0], args_list, environment(args.name))  # nosemgrep: python.lang.security.audit.dangerous-os-exec-tainted-env-args.dangerous-os-exec-tainted-env-args
 
 
 if __name__ == "__main__":

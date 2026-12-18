@@ -211,6 +211,7 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
         have = {tuple(r) for r in db.execute(
             "SELECT id, basis FROM post_scores WHERE account=? AND product=? AND provider=?",
             (account, product, provider.name))}
+        db.commit()  # Release the server connection while waiting on model calls.
         todo = [i for i in items if (i["id"], basis(i, profile)) not in have][:MAX_PER_REFRESH]
         for item in todo:
             started = clock()

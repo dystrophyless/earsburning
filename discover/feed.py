@@ -8,8 +8,7 @@ import re
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from . import fit_cache
-from . import db as database
+from . import db as database, events, fit_cache, status
 from .db import connect
 
 
@@ -266,21 +265,53 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None, fit_check=None, match_targets=None):
+    def _kept(self, product, failed):
+        """Previous items of failed named sources, so one failing source keeps its posts in the feed."""
+        with closing(connect(self.path)) as db:
+            row = db.execute("SELECT items FROM feeds WHERE account=? AND product=?",
+                             (self.account, product)).fetchone()
+        previous = json.loads(row[0]) if row else []
+        kept = []
+        for source, error in failed:
+            prefix = getattr(source, "prefix", None)
+            events.emit("source_failed", source=prefix or "unnamed", reason=type(error).__name__)
+            if prefix:
+                status.record(self.path, prefix, type(error).__name__)
+                kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
+        return kept
+
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False,
+                *, fit_check=None, match_targets=None):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
         scorer: optional callable (store, product, items) run after a complete snapshot is saved.
-        fit_check: optional match stage, batched when match_targets is provided."""
+        fit_check: optional match stage, batched when match_targets is provided.
+        retry_errors: propagate a source failure after saving the feed status for queue redelivery.
+        """
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
-        try:
-            items = sorted((i for source in sources for i in source(product, terms)),
-                           key=lambda item: item["posted"], reverse=True)
-        except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
+        results, failed = [], []
+        for source in sources:
+            try:
+                results.append(list(source(product, terms)))
+            except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError) as error:
+                failed.append((source, error))
+        # Only named sources are isolated; an unnamed failure keeps the whole previous snapshot.
+        errors = [error for _, error in failed]
+        if any(getattr(source, "prefix", None) is None for source, _ in failed):
+            failed = [(source, None) for source in sources]
+        if len(failed) < len(sources):
+            items = [i for found in results for i in found]
+            if failed:
+                items += self._kept(product, failed)
+            items.sort(key=lambda item: item["posted"], reverse=True)
+        if len(failed) == len(sources):
             with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
+            if retry_errors:
+                raise errors[0]
         else:
             stamp = now()
             with closing(connect(self.path)) as db, db:
