@@ -8,7 +8,7 @@ import unittest
 
 from discover import feed, reddit_collect as rc, reddit_fetch
 from discover.profile import ProfileStore
-from discover.reddit_sources import ArcticShiftTransport, Failover, Health, JsonGetter, PageTransport
+from discover.reddit_sources import Failover, Health, MonidClient, MonidTransport, PageTransport
 from discover.test_reddit_chain import NOW, profile_data
 
 
@@ -20,7 +20,7 @@ class Truncated:
         return False
 
     def read(self, limit):
-        raise IncompleteRead(b'{"data": [')
+        raise IncompleteRead(b'{"status": "COMP')
 
 
 class Challenged:
@@ -29,15 +29,15 @@ class Challenged:
 
 
 class RobustnessTests(unittest.TestCase):
-    def test_scheduler_survives_a_truncated_archive_body(self):
+    def test_scheduler_survives_a_truncated_monid_body(self):
         path = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / "d.sqlite")
         feed.Store(path, account="ann").setup("Planner", ["scheduling tool"])
         ProfileStore(path, "ann").confirm(profile_data())
 
         def factory(db, clock):
-            getter = JsonGetter(opener=lambda request, timeout: Truncated(), sleep=lambda s: None,
-                                clock=lambda: 0, jitter=lambda a, b: 0)
-            return Failover([PageTransport(Challenged()), ArcticShiftTransport(getter)], Health(db, clock), clock)
+            client = MonidClient(key="k", opener=lambda request, timeout: Truncated(), sleep=lambda s: None,
+                                 clock=lambda: 0, jitter=lambda a, b: 0)
+            return Failover([PageTransport(Challenged()), MonidTransport(client)], Health(db, clock), clock)
         scheduler = rc.Scheduler(path, factory, clock=lambda: NOW, idle=0.01, gap=0.01)
         stop = threading.Event()
         thread = threading.Thread(target=scheduler.run, args=(stop,), daemon=True)
@@ -76,35 +76,29 @@ class RobustnessTests(unittest.TestCase):
             def listings(self, phrases, communities):
                 sent.append(1)
                 raise reddit_fetch.Unavailable("challenge", reason="challenge")
-        lines = rc.live_check("saas", "crm", [lambda: PageTransport(Pages()), lambda: ArcticShiftTransport(
-            JsonGetter(opener=lambda r, timeout: Truncated(), sleep=lambda s: None, clock=lambda: 0,
-                       jitter=lambda a, b: 0))])
+        lines = rc.live_check("saas", "crm", [lambda: PageTransport(Pages()), lambda: MonidTransport(
+            MonidClient(key="k", opener=lambda r, timeout: Truncated(), sleep=lambda s: None, clock=lambda: 0,
+                        jitter=lambda a, b: 0))])
         self.assertEqual(len(sent), 2)
         self.assertEqual([(line["source"], line["page"], line["reason"]) for line in lines], [
             ("pages", "community", "challenge"), ("pages", "search", "challenge"),
-            ("arctic_shift", "community", "connection"), ("arctic_shift", "search", "connection")])
+            ("monid", "community", "connection"), ("monid", "search", "connection")])
 
-    def test_live_check_with_default_classes_makes_real_requests(self):
+    def test_live_check_by_default_asks_monid_for_both_lines(self):
         from unittest import mock
         sent = []
 
-        class Pages:
-            def listings(self, phrases, communities):
-                sent.append("pages")
-                raise reddit_fetch.Unavailable("challenge", reason="challenge")
-
         def opener(request, timeout):
-            sent.append("archive")
+            sent.append(request.full_url)
             return Truncated()
-        getter = lambda: JsonGetter(opener=opener, sleep=lambda s: None, clock=lambda: 0,  # noqa: E731
-                                    jitter=lambda a, b: 0)
-        with mock.patch.object(rc, "PageTransport", lambda: PageTransport(Pages())), \
-                mock.patch.object(rc, "ArcticShiftTransport", type("A", (ArcticShiftTransport,), {
-                    "__init__": lambda self: ArcticShiftTransport.__init__(self, getter())})):
+        real = MonidClient
+        with mock.patch.dict("os.environ", {"MONID_API_KEY": "k"}), \
+                mock.patch("discover.reddit_sources.MonidClient",
+                           lambda: real(opener=opener, sleep=lambda s: None, clock=lambda: 0, jitter=lambda a, b: 0)):
             lines = rc.live_check("saas", "crm")
-        self.assertEqual(len(sent), 2 + 2 * 2)  # two page requests, two archive lines with one retry each
-        self.assertFalse(any(str(line["reason"]).startswith("error:") for line in lines))
-        self.assertEqual([line["reason"] for line in lines], ["challenge", "challenge", "connection", "connection"])
+        self.assertEqual(len(sent), 2 * 2)  # two lines, one retry each
+        self.assertEqual([(line["source"], line["reason"]) for line in lines],
+                         [("monid", "connection"), ("monid", "connection")])
 
     def test_a_non_network_error_reports_its_own_reason(self):
         class Broken:

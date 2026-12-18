@@ -8,8 +8,9 @@ from urllib.error import HTTPError, URLError
 from discover import reddit, reddit_sources as rs
 
 FIXTURES = Path(__file__).parent / "fixtures"
-LISTING = (FIXTURES / "arctic_shift_listing.json").read_bytes()
-SEARCH = (FIXTURES / "arctic_shift_search.json").read_bytes()
+LISTING = (FIXTURES / "monid_listing.json").read_bytes()
+SEARCH = (FIXTURES / "monid_search.json").read_bytes()
+RUNNING = b'{"runId": "01CCCCCCCCCCCCCCCCCCCCCCCC", "status": "RUNNING"}'
 PAGE = (FIXTURES / "reddit_listing.html").read_bytes()
 PAGE_GONE = (FIXTURES / "reddit_listing_gone.html").read_bytes()
 CHALLENGE = (FIXTURES / "reddit_challenge.html").read_bytes()
@@ -65,19 +66,23 @@ def reddit_fetch_pages(opener):
     return reddit_fetch.Pages(opener=opener, sleep=lambda s: None)
 
 
-def arctic_transport(*script, sleeps=None):
+def monid_transport(*script, sleeps=None, budget=None, key="test-key"):
     opener = Opener(*script, kind="application/json")
-    getter = rs.JsonGetter(opener=opener, sleep=(sleeps.append if sleeps is not None else lambda s: None),
-                           clock=lambda: 0.0, jitter=lambda a, b: 0.5)
-    return rs.ArcticShiftTransport(getter), opener
+    client = rs.MonidClient(key=key, opener=opener, sleep=(sleeps.append if sleeps is not None else lambda s: None),
+                            clock=lambda: 0.0, jitter=lambda a, b: 0.5)
+    return rs.MonidTransport(client, budget), opener
 
 
-def failover(pages, arctic, now=1000):
+def sent(request):
+    return json.loads(request.data)
+
+
+def failover(*transports, now=1000):
     db = sqlite3.connect(":memory:")
     clock = [now]
     health = rs.Health(db, lambda: clock[0])
     health.setup()
-    return rs.Failover([pages, arctic], health, lambda: clock[0]), health, clock, db
+    return rs.Failover(list(transports), health, lambda: clock[0]), health, clock, db
 
 
 class FailingStub:
@@ -94,59 +99,266 @@ class FailingStub:
     search = community
 
 
-class PageFailureFailoverTests(unittest.TestCase):
-    def check(self, script):
-        pages, p_open = pages_transport(*script)
-        arctic, _ = arctic_transport(LISTING)
-        chain, health, _, _ = failover(pages, arctic)
-        raws, token = chain.community("SaaS")
-        self.assertEqual(chain.last_source, "arctic_shift")
+class MonidRequestTests(unittest.TestCase):
+    def test_community_asks_for_the_newest_posts_under_a_price_cap(self):
+        monid, opener = monid_transport(LISTING)
+        raws, token = monid.community("SaaS")
+        request = opener.requests[0]
+        self.assertEqual(request.full_url, "https://api.monid.ai/v1/run")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+        self.assertNotIn("cookie", {k.lower() for k in request.headers})
+        body = sent(request)
+        self.assertEqual((body["provider"], body["endpoint"]), ("anyapi", "/reddit.subreddit_posts"))
+        self.assertEqual(body["input"]["body"], {"subreddit": "SaaS", "sort": "new", "limit": 100,
+                                                 "max_cost_usd": rs.LISTING_PRICE})
+        self.assertEqual(body["maxCost"], rs.LISTING_PRICE)
+        self.assertEqual(token, "cursor:cur_page2")
+
+    def test_search_is_one_page_of_the_newest_reddit_wide_titles_of_the_month(self):
+        monid, opener = monid_transport(SEARCH)
+        raws, token = monid.search("alternative to Calendly", "before:1797497000")
+        body = sent(opener.requests[0])
+        self.assertEqual((body["provider"], body["endpoint"], body["maxCost"]),
+                         ("litescrape", "/reddit/search", rs.SEARCH_PRICE))
+        self.assertEqual(body["input"], {"queryParams": {"q": "alternative to Calendly", "sort": "new",
+                                                         "time": "month", "limit": 100}})
+        by_id = {r["id"]: r for r in raws}
+        self.assertEqual(set(by_id), {"m3b001", "m3b002", "m3b004"})  # the u_ profile post is dropped
+        self.assertEqual(by_id["m3b001"]["permalink"], "/r/smallbusiness/comments/m3b001/post/")
+        self.assertEqual(by_id["m3b001"]["created_utc"], 1797415200.0)
+        self.assertEqual(by_id["m3b001"]["selftext"], "")
+        self.assertTrue(by_id["m3b004"]["removed_by_category"])
+        self.assertTrue(all("author" not in r for r in raws))
+        self.assertIsNone(token)
+
+    def test_a_cursor_token_continues_and_a_before_token_restarts_from_the_newest_page(self):
+        monid, opener = monid_transport(LISTING)
+        monid.community("SaaS", "cursor:cur_page2")
+        monid.community("SaaS", "before:1797497000")
+        self.assertEqual(sent(opener.requests[0])["input"]["body"]["cursor"], "cur_page2")
+        self.assertNotIn("cursor", sent(opener.requests[1])["input"]["body"])
+
+    def test_a_running_job_is_polled_until_it_completes(self):
+        sleeps = []
+        monid, opener = monid_transport(RUNNING, LISTING, sleeps=sleeps)
+        raws, _ = monid.community("SaaS")
         self.assertTrue(raws)
-        rows = {r["source"]: r for r in health.rows()}
-        self.assertEqual(rows["pages"]["state"], "failing")
-        self.assertEqual(rows["arctic_shift"]["state"], "ready")
-        return rows["pages"]["reason"]
+        self.assertEqual(opener.requests[1].full_url, "https://api.monid.ai/v1/runs/01CCCCCCCCCCCCCCCCCCCCCCCC")
+        self.assertEqual(opener.requests[1].get_method(), "GET")
+        self.assertEqual(sleeps, [2.0])
 
-    def test_403(self):
-        self.assertEqual(self.check([http_error(403)]), "403")
+    def test_a_job_that_never_completes_times_out(self):
+        ticks = iter(range(0, 1000, 50))
+        opener = Opener(RUNNING, kind="application/json")
+        client = rs.MonidClient(key="k", opener=opener, sleep=lambda s: None, clock=lambda: next(ticks))
+        with self.assertRaises(rs.SourceFailure) as caught:
+            rs.MonidTransport(client).community("SaaS")
+        self.assertEqual(caught.exception.reason, "timeout")
 
-    def test_429(self):
-        self.assertEqual(self.check([http_error(429)]), "429")
-
-    def test_timeout(self):
-        self.assertEqual(self.check([TimeoutError()]), "timeout")
-
-    def test_connection(self):
-        self.assertEqual(self.check([URLError("down")]), "connection")
-
-    def test_unreadable(self):
-        self.assertEqual(self.check([b"   "]), "unreadable")
-
-    def test_challenge(self):
-        self.assertEqual(self.check([CHALLENGE]), "challenge")
+    def test_a_missing_key_sends_nothing(self):
+        monid, opener = monid_transport(LISTING, key="")
+        with self.assertRaises(rs.SourceFailure) as caught:
+            monid.community("SaaS")
+        self.assertEqual(caught.exception.reason, "key")
+        self.assertEqual(opener.requests, [])
 
 
-class BackoffTests(unittest.TestCase):
+class MonidResponseTests(unittest.TestCase):
+    def test_gone_raws_profile_posts_and_no_author(self):
+        monid, _ = monid_transport(LISTING)
+        raws, _ = monid.community("SaaS")
+        by_id = {r["id"]: r for r in raws}
+        self.assertEqual(set(by_id), {"m3a001", "m3a002", "m3a003", "m3a005"})  # the u_ profile post is dropped
+        self.assertIsNone(by_id["m3a001"]["removed_by_category"])
+        self.assertEqual(by_id["m3a001"]["permalink"], "/r/SaaS/comments/m3a001/post/")
+        self.assertEqual(by_id["m3a001"]["created_utc"], 1797500000.0)
+        self.assertTrue(by_id["m3a002"]["removed_by_category"])    # deleted author
+        self.assertTrue(by_id["m3a003"]["removed_by_category"])    # [removed] title
+        self.assertTrue(all("author" not in r for r in raws))
+
+    def test_bad_shapes_are_unreadable(self):
+        def run(output):
+            return json.dumps({"status": "COMPLETED", "cost": {"value": 0.0003}, "output": output}).encode()
+        for body in (b"not json", run(5), run({"data": {"posts": 5}}),
+                     run({"data": {"posts": [{"id": "BAD ID", "subreddit": "SaaS", "permalink": "/r/SaaS/x"}]}}),
+                     run({"data": {"posts": [{"id": "a1", "subreddit": "SaaS", "permalink": "/r/SaaS/x"}]}})):
+            monid, _ = monid_transport(body)
+            with self.assertRaises(rs.SourceFailure) as caught:
+                monid.community("SaaS")
+            self.assertEqual(caught.exception.reason, "unreadable")
+
+    def test_a_completed_run_with_a_provider_error_is_a_failure_with_its_reason(self):
+        for code, reason in ((400, "unreadable"), (429, "429"), (502, "connection"), (402, "budget")):
+            body = json.dumps({"status": "COMPLETED", "cost": {"value": 0}, "output": None,
+                               "providerResponse": {"httpStatus": code, "error": {"code": "x"}}}).encode()
+            monid, _ = monid_transport(body)
+            with self.assertRaises(rs.SourceFailure) as caught:
+                monid.search("anything")
+            self.assertEqual(caught.exception.reason, reason)
+
+    def test_bad_search_shapes_are_unreadable(self):
+        def run(posts):
+            return json.dumps({"status": "COMPLETED", "cost": {"value": 0.00015}, "output": {"posts": posts}}).encode()
+        for body in (run(5), run([5]), run([{"id": "t3_a1", "published_at": "yesterday"}]),
+                     run([{"id": "t3_BAD", "subreddit": "SaaS", "link": "https://www.reddit.com/r/SaaS/x"}])):
+            monid, _ = monid_transport(body)
+            with self.assertRaises(rs.SourceFailure) as caught:
+                monid.search("x")
+            self.assertEqual(caught.exception.reason, "unreadable")
+
+    def test_a_failed_run_is_a_connection_failure(self):
+        monid, _ = monid_transport(b'{"status": "FAILED"}')
+        with self.assertRaises(rs.SourceFailure) as caught:
+            monid.community("SaaS")
+        self.assertEqual(caught.exception.reason, "connection")
+
+
+class MonidErrorTests(unittest.TestCase):
+    def reason(self, *script, requests=1):
+        monid, opener = monid_transport(*script)
+        with self.assertRaises(rs.SourceFailure) as caught:
+            monid.community("SaaS")
+        self.assertEqual(len(opener.requests), requests)
+        self.assertEqual(caught.exception.source, "monid")
+        return caught.exception.reason
+
+    def test_mapping(self):
+        self.assertEqual(self.reason(http_error(429)), "429")
+        self.assertEqual(self.reason(http_error(401)), "key")
+        self.assertEqual(self.reason(http_error(402)), "budget")
+        self.assertEqual(self.reason(http_error(400)), "unreadable")
+        self.assertEqual(self.reason(http_error(408), requests=2), "timeout")
+        self.assertEqual(self.reason(http_error(502), requests=2), "connection")
+        self.assertEqual(self.reason(TimeoutError(), requests=2), "timeout")
+        self.assertEqual(self.reason(URLError("down"), requests=2), "connection")
+
+    def test_retry_after_server_error_sleeps_with_jitter(self):
+        sleeps = []
+        monid, opener = monid_transport(http_error(503), LISTING, sleeps=sleeps)
+        monid.community("a")
+        self.assertEqual(len(opener.requests), 2)
+        self.assertEqual(sleeps, [1.5])
+
+
+class BudgetTests(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.clock = [1797500000]
+        self.budget = rs.Budget(self.db, lambda: self.clock[0], limit_usd=0.001)
+        self.budget.setup()
+
+    def test_spending_is_counted_and_the_cap_stops_requests_until_the_next_day(self):
+        monid, opener = monid_transport(LISTING, budget=self.budget)
+        monid.community("a")
+        monid.community("b")
+        monid.community("c")
+        self.assertEqual(self.budget.spent(), 3 * 320)
+        with self.assertRaises(rs.SourceFailure) as caught:
+            monid.community("d")
+        self.assertEqual(caught.exception.reason, "budget")
+        self.assertEqual(len(opener.requests), 3)
+        self.clock[0] += 86400
+        monid.community("d")
+        self.assertEqual(len(opener.requests), 4)
+
+    def test_the_daily_limit_comes_from_the_environment(self):
+        from unittest import mock
+        with mock.patch.dict("os.environ", {"MONID_DAILY_USD": "2.5"}):
+            self.assertEqual(rs.Budget(self.db).limit, 2_500_000)
+        with mock.patch.dict("os.environ", {"MONID_DAILY_USD": "oops"}):
+            self.assertEqual(rs.Budget(self.db).limit, round(rs.DAILY_USD * 1_000_000))
+
+    def test_a_budget_stop_skips_monid_for_the_rest_of_the_chain(self):
+        monid, opener = monid_transport(LISTING, budget=rs.Budget(self.db, lambda: self.clock[0], limit_usd=0))
+        chain, health, _, _ = failover(monid)
+        with self.assertRaises(rs.SourceFailure) as caught:
+            chain.community("a")
+        self.assertEqual(caught.exception.reason, "budget")
+        with self.assertRaises(rs.SourceFailure):
+            chain.search("b")
+        self.assertEqual(opener.requests, [])
+        self.assertEqual(health.rows()[0]["reason"], "budget")
+
+
+class FailoverTests(unittest.TestCase):
+    def test_monid_answers_and_health_is_ready(self):
+        monid, _ = monid_transport(LISTING)
+        chain, health, _, _ = failover(monid)
+        raws, token = chain.community("SaaS")
+        self.assertTrue(raws)
+        self.assertEqual((chain.last_source, chain.last_lagging), ("monid", False))
+        self.assertEqual(health.rows()[0]["state"], "ready")
+
+    def test_a_page_failure_falls_over_to_monid(self):
+        for script, reason in (([http_error(403)], "403"), ([TimeoutError()], "timeout"),
+                               ([b"   "], "unreadable"), ([CHALLENGE], "challenge")):
+            pages, _ = pages_transport(*script)
+            monid, _ = monid_transport(LISTING)
+            chain, health, _, _ = failover(pages, monid)
+            chain.community("SaaS")
+            rows = {r["source"]: r for r in health.rows()}
+            self.assertEqual((rows["pages"]["reason"], rows["monid"]["state"]), (reason, "ready"))
+
+    def test_a_token_skips_a_source_that_cannot_continue(self):
+        pages, p_open = pages_transport(PAGE)
+        monid, m_open = monid_transport(LISTING)
+        chain, _, _, _ = failover(pages, monid)
+        chain.community("SaaS", "cursor:cur_page2")
+        self.assertEqual((len(p_open.requests), len(m_open.requests)), (0, 1))
+
     def test_first_429_is_one_request_and_blocks_for_an_hour(self):
-        arctic, opener = arctic_transport(http_error(429))
-        chain, health, clock, db = failover(FailingStub(), arctic)
+        monid, opener = monid_transport(http_error(429))
+        chain, health, clock, db = failover(monid)
         with self.assertRaises(rs.SourceFailure):
             chain.community("SaaS")
         self.assertEqual(len(opener.requests), 1)
-        # A new chain within the hour sends nothing.
-        again = rs.Failover([FailingStub(), arctic], rs.Health(db, lambda: clock[0]), lambda: clock[0])
         clock[0] += 3599
-        with self.assertRaises(rs.SourceFailure):
+        again = rs.Failover([monid], rs.Health(db, lambda: clock[0]), lambda: clock[0])
+        with self.assertRaises(rs.SourceFailure) as caught:
             again.community("SaaS")
-        self.assertEqual(len(opener.requests), 1)
-        # After the hour it asks again.
+        self.assertEqual((caught.exception.reason, len(opener.requests)), ("429", 1))
         clock[0] += 2
         opener.script = [LISTING]
-        opener.kind = "application/json"
-        later = rs.Failover([FailingStub(), arctic], rs.Health(db, lambda: clock[0]), lambda: clock[0])
+        later = rs.Failover([monid], rs.Health(db, lambda: clock[0]), lambda: clock[0])
         later.community("SaaS")
         self.assertEqual(len(opener.requests), 2)
-        self.assertEqual(later.last_source, "arctic_shift")
+
+    def test_every_source_failing_raises(self):
+        monid, _ = monid_transport(http_error(401))
+        chain, health, _, _ = failover(FailingStub("challenge"), monid)
+        with self.assertRaises(rs.SourceFailure) as caught:
+            chain.community("SaaS")
+        self.assertEqual((caught.exception.source, caught.exception.reason), ("failover", "key"))
+        self.assertIsInstance(caught.exception, reddit.Unavailable)
+        self.assertEqual({r["source"] for r in health.rows()}, {"pages", "monid"})
+
+    def test_log_has_source_reason_time_and_no_query_or_key(self):
+        monid, _ = monid_transport(http_error(502), key="secret-key")
+        chain, _, _, _ = failover(monid, now=1234)
+        with self.assertLogs("discover.reddit", level="WARNING") as logs:
+            with self.assertRaises(rs.SourceFailure):
+                chain.search("secret phrase about Acme")
+        text = "\n".join(logs.output)
+        for part in ("source=monid", "reason=connection", "at=1234"):
+            self.assertIn(part, text)
+        for secret in ("secret phrase", "Acme", "secret-key"):
+            self.assertNotIn(secret, text)
+
+    def test_health_counts_failures_and_resets(self):
+        db = sqlite3.connect(":memory:")
+        health = rs.Health(db, lambda: 50)
+        health.setup()
+        health.failed("pages", "403")
+        health.failed("pages", "timeout")
+        row = health.rows()[0]
+        self.assertEqual((row["failures"], row["reason"], row["backoff_until"]), (2, "timeout", None))
+        health.ok("pages")
+        row = health.rows()[0]
+        self.assertEqual((row["state"], row["failures"], row["success"]), ("ready", 0, 50))
+        health.failed("pages", "429")
+        self.assertTrue(health.blocked("pages"))
+
 
 
 class PageTransportTests(unittest.TestCase):
@@ -188,130 +400,6 @@ class PageTransportTests(unittest.TestCase):
             pages.community("SaaS")
         self.assertEqual(caught.exception.reason, "unreadable")
 
-
-class ArcticShiftTests(unittest.TestCase):
-    def test_before_token_goes_straight_to_arctic_shift(self):
-        pages, p_open = pages_transport(PAGE)
-        arctic, a_open = arctic_transport(LISTING)
-        chain, _, _, _ = failover(pages, arctic)
-        chain.community("SaaS", "before:1797497000")
-        self.assertEqual(p_open.requests, [])
-        self.assertEqual(len(a_open.requests), 1)
-        self.assertIn("before=1797497000", a_open.requests[0].full_url)
-        self.assertIn("subreddit=SaaS", a_open.requests[0].full_url)
-        self.assertEqual(chain.last_source, "arctic_shift")
-
-    def test_search_query_parameters(self):
-        arctic, opener = arctic_transport(SEARCH)
-        raws, token = arctic.search("alternative to Calendly")
-        url = opener.requests[0].full_url
-        self.assertIn("query=alternative+to+Calendly", url)
-        self.assertIn("limit=100", url)
-        self.assertIn("sort=desc", url)
-        self.assertNotIn("before=", url)
-        self.assertIsNone(token)
-
-    def test_gone_raws_and_no_author(self):
-        arctic, _ = arctic_transport(LISTING)
-        raws, token = arctic.community("SaaS")
-        by_id = {r["id"]: r for r in raws}
-        self.assertIsNone(by_id["c3a001"]["removed_by_category"])
-        self.assertTrue(by_id["c3a002"]["removed_by_category"])    # deleted author
-        self.assertEqual(by_id["c3a003"]["removed_by_category"], "moderator")
-        self.assertTrue(by_id["c3a004"]["removed_by_category"])    # [removed] title
-        self.assertIsNone(by_id["c3a005"]["removed_by_category"])
-        self.assertTrue(all("author" not in r for r in raws))
-        self.assertIsNone(token)
-
-    def test_token_only_for_full_page(self):
-        data = {"data": [dict(id=f"p{i:03d}", title="t", selftext="", subreddit="SaaS",
-                              permalink="/r/SaaS/comments/x/", created_utc=2000000000.0 - i,
-                              removed_by_category=None) for i in range(100)]}
-        arctic, _ = arctic_transport(json.dumps(data).encode())
-        raws, token = arctic.community("SaaS")
-        self.assertEqual(len(raws), 100)
-        self.assertEqual(token, "before:%d" % int(2000000000.0 - 99))
-
-    def test_bad_shapes_are_unreadable(self):
-        for body in (b"not json", b'{"data": 5}', b'{"data": [{"id": "BAD ID"}]}',
-                     b'{"data": [{"id": "a1", "title": "t"}]}'):
-            arctic, _ = arctic_transport(body)
-            with self.assertRaises(rs.SourceFailure) as caught:
-                arctic.community("SaaS")
-            self.assertEqual(caught.exception.reason, "unreadable")
-
-
-class FailureAndLogTests(unittest.TestCase):
-    def test_both_failing_raises(self):
-        arctic, _ = arctic_transport(http_error(403))
-        chain, health, _, _ = failover(FailingStub("challenge"), arctic)
-        with self.assertRaises(rs.SourceFailure) as caught:
-            chain.community("SaaS")
-        self.assertEqual(caught.exception.source, "failover")
-        self.assertEqual(caught.exception.reason, "403")
-        self.assertIsInstance(caught.exception, reddit.Unavailable)
-        self.assertEqual({r["source"] for r in health.rows()}, {"pages", "arctic_shift"})
-
-    def test_log_has_source_reason_time_and_no_query(self):
-        arctic, _ = arctic_transport(LISTING)
-        chain, _, _, _ = failover(FailingStub("challenge"), arctic, now=1234)
-        with self.assertLogs("discover.reddit", level="WARNING") as logs:
-            chain.search("secret phrase about Acme")
-            chain.community("PrivateCommunity")
-        text = "\n".join(logs.output)
-        self.assertIn("source=pages", text)
-        self.assertIn("reason=challenge", text)
-        self.assertIn("at=1234", text)
-        for secret in ("secret phrase", "Acme", "PrivateCommunity"):
-            self.assertNotIn(secret, text)
-        # The page source is stopped after the first challenge, so only one failure is logged.
-        self.assertEqual(len(logs.output), 1)
-
-    def test_health_counts_failures_and_resets(self):
-        db = sqlite3.connect(":memory:")
-        health = rs.Health(db, lambda: 50)
-        health.setup()
-        health.failed("pages", "403")
-        health.failed("pages", "timeout")
-        row = health.rows()[0]
-        self.assertEqual((row["failures"], row["reason"], row["backoff_until"]), (2, "timeout", None))
-        health.ok("pages")
-        row = health.rows()[0]
-        self.assertEqual((row["state"], row["failures"], row["success"]), ("ready", 0, 50))
-        health.failed("pages", "429")
-        self.assertTrue(health.blocked("pages"))
-
-
-class RequestHygieneTests(unittest.TestCase):
-    def test_headers_and_pacing(self):
-        sleeps = []
-        arctic, opener = arctic_transport(LISTING, sleeps=sleeps)
-        arctic.community("a")
-        arctic.community("b")
-        pages, p_open = pages_transport(PAGE)
-        pages.community("SaaS")
-        for request in opener.requests + p_open.requests:
-            names = {k.lower() for k in request.headers}
-            self.assertNotIn("cookie", names)
-            self.assertNotIn("authorization", names)
-            self.assertIn("earsburning", request.get_header("User-agent"))
-        self.assertEqual(opener.requests[0].get_header("User-agent"), reddit.USER_AGENT)
-        self.assertEqual(opener.requests[0].get_header("Accept"), "application/json")
-        self.assertEqual(sleeps, [2.0])  # the second request waits out min_delay
-
-    def test_retry_after_server_error_sleeps_with_jitter(self):
-        sleeps = []
-        arctic, opener = arctic_transport(http_error(503), LISTING, sleeps=sleeps)
-        arctic.community("a")
-        self.assertEqual(len(opener.requests), 2)
-        self.assertIn(1.5, sleeps)
-
-    def test_429_is_not_retried(self):
-        arctic, opener = arctic_transport(http_error(429), LISTING)
-        with self.assertRaises(rs.SourceFailure) as caught:
-            arctic.community("a")
-        self.assertEqual(caught.exception.reason, "429")
-        self.assertEqual(len(opener.requests), 1)
 
 
 if __name__ == "__main__":

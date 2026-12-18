@@ -7,9 +7,9 @@ import tempfile
 import unittest
 from urllib.error import HTTPError
 
-from discover import feed, reddit_collect as rc, reddit_fetch
+from discover import feed, reddit_collect as rc
 from discover.profile import ProfileStore
-from discover.reddit_sources import ArcticShiftTransport, Failover, Health, JsonGetter, PageTransport
+from discover.reddit_sources import Budget, Failover, Health, MonidClient, MonidTransport
 from discover.test_reddit_chain import NOW, Source, profile_data, raw
 
 
@@ -46,7 +46,7 @@ class SchedulerTests(unittest.TestCase):
                             self.clock)
 
     def factory(self, db, clock):
-        return Source("arctic_shift", [raw("a1", NOW - 5000)])
+        return Source("archive", [raw("a1", NOW - 5000)])
 
     def status(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -58,7 +58,7 @@ class SchedulerTests(unittest.TestCase):
 
         def factory(db, clock):
             order.append(None)
-            return Source("arctic_shift", [raw("a1", NOW - 5000)])
+            return Source("archive", [raw("a1", NOW - 5000)])
         scheduler = self.scheduler(factory)
         self.assertEqual(scheduler.step(), 2.0)
         self.clock.now += 2
@@ -86,7 +86,7 @@ class SchedulerTests(unittest.TestCase):
         starts = {"ann": [], "bob": []}
 
         def factory(db, clock):
-            return Slow(self.clock, 700, "arctic_shift", [raw("a1", NOW - 5000)])
+            return Slow(self.clock, 700, "archive", [raw("a1", NOW - 5000)])
         scheduler = self.scheduler(factory)
         while self.clock.now < NOW + 9000:
             wait = scheduler.step()
@@ -101,13 +101,13 @@ class SchedulerTests(unittest.TestCase):
         self.assertGreater(starts["bob"][0], starts["ann"][0])
 
     def test_a_failed_product_is_rescheduled_and_does_not_starve_the_next(self):
-        down = Source("arctic_shift", [])
+        down = Source("archive", [])
         down.fail = "connection"
         calls = []
 
         def factory(db, clock):
             calls.append(None)
-            return down if len(calls) == 1 else Source("arctic_shift", [raw("a1", NOW - 5000)])
+            return down if len(calls) == 1 else Source("archive", [raw("a1", NOW - 5000)])
         scheduler = self.scheduler(factory)
         scheduler.step()
         status = self.status()
@@ -121,17 +121,13 @@ class SchedulerTests(unittest.TestCase):
         scheduler.step()
         self.assertEqual(len(calls), 3)
 
-    def chain(self, opener, archive_posts=()):
-        class Pages:
-            def listings(self, phrases, communities):
-                raise reddit_fetch.Unavailable("challenge", reason="challenge")
-
+    def chain(self, opener):
         def factory(db, clock):
-            getter = JsonGetter(opener=opener, sleep=lambda s: None, clock=lambda: 0, jitter=lambda a, b: 0)
-            return Failover([PageTransport(Pages()), ArcticShiftTransport(getter)], Health(db, clock), clock)
+            client = MonidClient(key="k", opener=opener, sleep=lambda s: None, clock=lambda: 0, jitter=lambda a, b: 0)
+            return Failover([MonidTransport(client, Budget(db, clock))], Health(db, clock), clock)
         return factory
 
-    def test_an_archive_429_back_off_spares_the_next_product_for_the_hour(self):
+    def test_a_monid_429_back_off_spares_the_next_product_for_the_hour(self):
         sent = []
 
         def opener(request, timeout):
@@ -142,17 +138,24 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(self.status()["ann"]["state"], "unavailable")
         scheduler.step()
-        self.assertEqual(len(sent), 1)  # bob's cycle sent nothing to the archive
+        self.assertEqual(len(sent), 1)  # bob's cycle sent nothing to Monid
         self.clock.now = NOW + 3601
         scheduler.step()
         self.assertEqual(len(sent), 2)
 
-    def test_a_product_answered_only_by_the_archive_reports_that_source(self):
-        body = json.dumps({"data": [dict(id="a1", title="A post", selftext="", subreddit="smallbusiness",
-                                          permalink="/r/smallbusiness/comments/a1/x/", created_utc=NOW - 5000,
-                                          removed_by_category=None)]}).encode()
+    def test_the_production_shape_collects_and_records_spending(self):
+        listing = {"status": "COMPLETED", "cost": {"value": 0.0003}, "output": {"data": {"nextCursor": None, "posts": [
+            dict(id="a1", title="A post", selftext="", subreddit="smallbusiness",
+                 permalink="/r/smallbusiness/comments/a1/x/", createdUtc=NOW - 5000, author="x")]}}}
+        search = {"status": "COMPLETED", "cost": {"value": 0.00015}, "providerResponse": {"httpStatus": 200},
+                  "output": {"posts": [dict(id="t3_s1", title="A scheduling tool?", subreddit="smallbusiness",
+                                            link="https://www.reddit.com/r/smallbusiness/comments/s1/x/",
+                                            published_at="2027-01-15T07:00:00+00:00", author="/u/x")]}}
 
         class Response:
+            def __init__(self, body):
+                self.body = json.dumps(body).encode()
+
             def __enter__(self):
                 return self
 
@@ -160,13 +163,20 @@ class SchedulerTests(unittest.TestCase):
                 return False
 
             def read(self, limit):
-                return body
-        scheduler = self.scheduler(self.chain(lambda request, timeout: Response()))
+                return self.body
+
+        def opener(request, timeout):
+            return Response(search if json.loads(request.data)["provider"] == "litescrape" else listing)
+        scheduler = self.scheduler(self.chain(opener))
         scheduler.step()
         scheduler.step()
         status = self.status()
-        self.assertEqual((status["bob"]["source"], status["bob"]["state"]), ("arctic_shift", "ready"))
-        self.assertEqual(status["ann"]["source"], "arctic_shift")
+        self.assertEqual((status["bob"]["source"], status["bob"]["state"]), ("monid", "ready"))
+        self.assertEqual(status["ann"]["source"], "monid")
+        with closing(sqlite3.connect(self.path)) as db:
+            # two products, one community listing and one phrase search each
+            self.assertEqual(db.execute("SELECT micro FROM collected_spend").fetchone()[0], 2 * (300 + 150))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM collected_posts WHERE id='reddit:s1'").fetchone()[0], 2)
 
 
 if __name__ == "__main__":
