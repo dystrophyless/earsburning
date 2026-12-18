@@ -1,8 +1,7 @@
 /*
  * Turns /api/discover items into the design-system Conversation the feed post renders.
- * Nothing here is invented: posts without a fit check carry no requirements, so the
- * badge reads "Not checked yet", and sources report no reactions or replies.
  */
+import { fitOf } from "@ds/discover/fit";
 import type { Conversation, Outcome, View } from "@ds/discover/fixtures";
 import type { Decision, Feed, FeedItem } from "./api";
 
@@ -38,7 +37,8 @@ export function toConversation(item: FeedItem, feed: Feed, now = Date.now()): Co
     // Sources keep no author and no reactions or replies.
     metrics: { minutes: minutesSince(item.posted, now) },
     url: item.url,
-    // Unset until the fit check (#145) runs: the badge reads "Not checked yet".
+    // The shared helper supplies the unchecked state for older servers.
+    match: fitOf({ match: item.match }),
     replies: stale
       ? { kind: "unknown", reason: `Sources couldn't be checked since ${clock(feed.last_success)}.` }
       : { kind: "open" },
