@@ -23,7 +23,7 @@ class LocalSkillsTests(unittest.TestCase):
         lock = json.loads((scripts / "skills-lock.json").read_text(encoding="utf8"))
         source = root / ".agents" / "skills"
         self.assertNotIn("superpowers", lock)
-        for name in ("eb-groom-issue", "eb-qa-evidence"):
+        for name in ("eb-groom-issue", "eb-qa-evidence", "eb-redteam-qa"):
             shutil.copytree(source / name, self.skills / name)
         shutil.copytree(root / ".claude" / "skills", self.checkout / ".claude" / "skills",
                         ignore=shutil.ignore_patterns("gstack"))
@@ -39,7 +39,7 @@ class LocalSkillsTests(unittest.TestCase):
     def test_claude_entries_point_at_tracked_skills(self):
         entries = self.checkout / ".claude" / "skills"
         names = sorted(path.parent.name for path in entries.glob("*/SKILL.md"))
-        self.assertEqual(names, ["eb-groom-issue", "eb-qa-evidence"])
+        self.assertEqual(names, ["eb-groom-issue", "eb-qa-evidence", "eb-redteam-qa"])
         for name in names:
             text = (entries / name / "SKILL.md").read_text(encoding="utf8")
             self.assertIn(f"name: {name}\n", text)
