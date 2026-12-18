@@ -1,0 +1,6 @@
+# PostgreSQL driver for the production Discover image (Linux, CPython 3.13, x86_64).
+# Install with: pip install --require-hashes -r discover/requirements-postgres.txt
+psycopg==3.3.10 \
+    --hash=sha256:a0c6910e905c0bf28ece8a5c6374ecacdb21c32938dc376090add4b59b433440
+psycopg-binary==3.3.10 \
+    --hash=sha256:af0800674809826be11e4889307d910e8a668debbcf0fbbb5e27d815e2ad1595
