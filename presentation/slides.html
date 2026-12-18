@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>earsburning · final presentation</title>
+<!-- Source of final_presentation.pdf (#246). Render: chrome --headless --print-to-pdf=final_presentation.pdf slides.html -->
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { font-family: Inter, "Segoe UI", Arial, sans-serif; color: #404040; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-feature-settings: "tnum"; }
+.slide { width: 1280px; height: 720px; padding: 48px 64px 40px; position: relative; overflow: hidden; page-break-after: always; break-after: page; background: #fff; display: flex; flex-direction: column; }
+.slide:last-child { page-break-after: auto; break-after: auto; }
+.kicker { font-size: 15px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #C42400; margin-bottom: 6px; }
+h1 { font-size: 40px; line-height: 1.12; color: #171717; margin: 0 0 18px; letter-spacing: -.01em; }
+h2 { font-size: 20px; color: #171717; margin: 0 0 8px; }
+p, li { font-size: 18px; line-height: 1.4; }
+ul { margin: 0; padding-left: 22px; }
+li { margin-bottom: 6px; }
+.foot { position: absolute; left: 64px; right: 64px; bottom: 16px; display: flex; justify-content: space-between; font-size: 12px; color: #6B6B6B; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+.card { border: 1px solid #E5E5E5; border-radius: 12px; padding: 16px 18px; background: #F7F7F7; }
+.big { font-size: 44px; font-weight: 800; color: #171717; line-height: 1; }
+.big small { font-size: 18px; font-weight: 600; color: #6B6B6B; }
+.label { font-size: 14px; color: #6B6B6B; margin-top: 6px; line-height: 1.3; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #E5E5E5; vertical-align: top; }
+th { color: #171717; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+td.n, th.n { text-align: right; }
+.pending { color: #C42400; font-weight: 600; }
+.tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #FFEDE8; color: #C42400; }
+.tag.live { background: #E7F6EC; color: #1E7A3C; }
+pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13.5px; line-height: 1.35; background: #18181B; color: #F0F0F0; border-radius: 10px; padding: 14px 16px; margin: 0; white-space: pre; }
+.shot { width: 100%; border: 1px solid #E5E5E5; border-radius: 10px; display: block; }
+.cap { font-size: 12px; color: #6B6B6B; margin-top: 4px; }
+.title { justify-content: center; background: #171717; color: #fff; }
+.title h1 { color: #fff; font-size: 64px; }
+.title p { color: #D4D4D4; font-size: 24px; max-width: 900px; }
+.title .kicker { color: #FF8566; }
+.title .foot { color: #A3A3A3; }
+.flow { display: flex; gap: 8px; align-items: stretch; flex-wrap: nowrap; margin: 6px 0 14px; }
+.flow div { flex: 1; background: #F7F7F7; border: 1px solid #E5E5E5; border-radius: 10px; padding: 10px; font-size: 14px; line-height: 1.3; text-align: center; color: #171717; }
+.flow div b { display: block; font-size: 15px; color: #C42400; }
+.flow span { align-self: center; color: #A3A3A3; font-size: 20px; }
+.arch { display:flex; flex-direction:column; gap:4px; }
+.arch .row { display:flex; gap:8px; }
+.arch .b { flex:1; border:1px solid #E5E5E5; background:#F7F7F7; border-radius:8px; padding:7px 10px; font-size:14px; font-weight:600; color:#171717; text-align:center; line-height:1.25; }
+.arch .b small { display:block; font-weight:400; font-size:11.5px; color:#6B6B6B; }
+.arch .b.edge { background:#FFEDE8; border-color:#FFC9BB; }
+.arch .b.live { background:#E7F6EC; border-color:#B9E3C6; }
+.arch .b.alert { background:#18181B; color:#fff; border-color:#18181B; }
+.arch .b.alert small { color:#D4D4D4; }
+.arch .b.ci { font-size:12.5px; font-weight:500; background:#fff; }
+.arch .arrow { text-align:center; color:#A3A3A3; font-size:11px; line-height:1; }
+.diagram { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; line-height: 1.3; background: #F7F7F7; color: #171717; border: 1px solid #E5E5E5; border-radius: 10px; padding: 12px 14px; margin: 0; white-space: pre; }
+</style>
+</head>
+<body>
+
+<!-- 0 · Title · 0:15 -->
+<section class="slide title">
+  <div class="kicker">Final defense · 18 December 2026</div>
+  <h1>earsburning</h1>
+  <p>A feed of public posts where people ask for a product like yours, with a verified fit check and an AI reply draft that the founder posts personally.</p>
+  <p style="font-size:18px">Four blocks in 7 minutes: product → architecture and AI process → demo → infrastructure and load.</p>
+  <div class="foot"><span>earsburning.app · github.com/dystrophyless/earsburning</span><span>0:00–0:15</span></div>
+</section>
+
+<!-- 1 · Product origin and validation · 1:30 -->
+<section class="slide">
+  <div class="kicker">1 · Product origin and validation</div>
+  <h1>Founders already answer "which tool?" threads by hand</h1>
+  <div class="grid3" style="margin-bottom:18px">
+    <div class="card"><div class="big">12<small>/15</small></div><div class="label">core interviewees recalled a public request for a tool like theirs</div></div>
+    <div class="card"><div class="big">9<small>/12</small></div><div class="label">answered personally; 2 of 9 linked a reply to a sale</div></div>
+    <div class="card"><div class="big">15<small>/15</small></div><div class="label">spend $0 on dedicated search today, so price stays open</div></div>
+  </div>
+  <div class="grid2">
+    <div>
+      <h2>Top pains</h2>
+      <ul>
+        <li>Noisy alerts still need manual filtering</li>
+        <li>A relevant topic hides a product mismatch (missing integration, paid-only feature)</li>
+        <li>Replies cannot be tied to paying customers</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What changed the product</h2>
+      <ul>
+        <li>Ordinary Ask HN search: 8 eligible pairs vs 1 for our first ranking → keep search as the control</li>
+        <li>A saved ChatGPT prompt reproduced many decisions → V1 must <b>verify evidence per requirement</b></li>
+        <li>11 studies → narrow to Discover only</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: docs/product/cusdev-synthesis.md (#7), discover/README.md (#9), kill-the-prompt (#11), research-synthesis.md (#27)</span><span>0:15–1:15</span></div>
+</section>
+
+<!-- 1b · Results · 0:45 -->
+<section class="slide">
+  <div class="kicker">1 · Results: Starter/Pro pricing pilot on earsburning.app</div>
+  <h1>6 of 8 qualified visitors confirmed a monthly total</h1>
+  <div class="grid2">
+    <div>
+      <table>
+        <tr><th>Step</th><th class="n">All</th><th class="n">20 hand links</th><th class="n">112 emails</th></tr>
+        <tr><td>Qualified visitors</td><td class="n">8</td><td class="n">6</td><td class="n">2</td></tr>
+        <tr><td>Saw pricing</td><td class="n">8</td><td class="n">6</td><td class="n">2</td></tr>
+        <tr><td>Clicked a plan</td><td class="n">6</td><td class="n">6</td><td class="n">0</td></tr>
+        <tr><td>Confirmed a displayed total</td><td class="n"><b>6</b></td><td class="n">6</td><td class="n">0</td></tr>
+      </table>
+      <p style="font-size:15px;margin-top:12px">Starter $19 · Pro $39 · X +$29 · extra product +$15, $0 due. First confirmations: Starter 3, Pro 3; $19 to $69 per month.</p>
+    </div>
+    <div>
+      <h2>Honest reading</h2>
+      <ul>
+        <li><b>No verdict yet:</b> our rule needs ≥ 20 qualified visitors</li>
+        <li>All 6 came from hand-distributed links; recipients are not yet in a cohort register</li>
+        <li>Cold email: 2 visits (1.8%), no plan click in the first hours</li>
+        <li>Confirmation = priced intent, not revenue</li>
+        <li>Window closes 31 Dec 2026, report re-runs then</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Source: docs/product/pilot-results.md (#183), python pilot/ops.py report, last event 17 Dec 18:41 UTC+5</span><span>1:15–2:00</span></div>
+</section>
+
+<!-- 2 · Architecture · 0:45 -->
+<section class="slide">
+  <div class="kicker">2 · App architecture</div>
+  <h1>One Discover server behind a React app</h1>
+  <div class="flow">
+    <div><b>App</b>React · Vite · TS<br>design system</div><span>→</span>
+    <div><b>Auth</b>email + password<br>+ emailed code</div><span>→</span>
+    <div><b>Onboarding</b>URL → model drafts<br>product profile</div><span>→</span>
+    <div><b>Collectors</b>HN · Stack Exchange · Lemmy<br>Reddit · X · Threads · LinkedIn · G2 (Monid, $ cap)</div><span>→</span>
+    <div><b>Fit check</b>DeepSeek V4.1 Flash<br>via OpenRouter</div><span>→</span>
+    <div><b>Feed</b>decisions · reply draft<br>founder posts</div>
+  </div>
+  <div class="grid2">
+    <div>
+      <h2>Fit check: the model proposes, code decides</h2>
+      <ul>
+        <li>Model lists buyer requirements and matches them to the account's dated product facts</li>
+        <li>Code drops requirements without a verbatim post quote; unverified fact quotes count as unknown</li>
+        <li>Match % = confirmed / retained; a mandatory contradiction caps it at 49%</li>
+        <li>Price caps $0.10 in / $0.50 out per 1M tokens, cached per input version</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Data and runtime</h2>
+      <ul>
+        <li>PostgreSQL 17 (RDS) with forward-only migrations, PgBouncer</li>
+        <li>SQS queue + dead-letter queue for collection and checks</li>
+        <li>Per-account isolation of products, feed and decisions</li>
+        <li>earsburning never posts on any platform</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: app/README.md (#152), discover/README.md, ADR 0003 (#224), #189, #196, #239</span><span>2:00–2:45</span></div>
+</section>
+
+<!-- 2b · AI process · 1:00 -->
+<section class="slide">
+  <div class="kicker">2 · AI development process</div>
+  <h1>From a phone message to a reviewed PR</h1>
+  <div class="flow">
+    <div><b>Telegram</b>owner text or voice</div><span>→</span>
+    <div><b>Intake</b>labeled Issue</div><span>→</span>
+    <div><b>PM / planner</b>spec · plan · ≤12 tasks</div><span>→</span>
+    <div><b>Reviewer</b>different model</div><span>→</span>
+    <div><b>Dev</b>≤3 parallel worktrees</div><span>→</span>
+    <div><b>QA</b>every criterion</div><span>→</span>
+    <div><b>PR + DEV</b>human merges</div>
+  </div>
+  <div class="grid2">
+    <div>
+      <table>
+        <tr><th>Phone request</th><th>PR</th><th>Shipped</th></tr>
+        <tr><td>#51 progress notifications</td><td>#81</td><td>17 Dec 13:34 UTC</td></tr>
+        <tr><td>#68 /budget by stage</td><td>#89</td><td>17 Dec 15:11 UTC</td></tr>
+        <tr><td>#88 "12 345" token format</td><td>#92</td><td>17 Dec 15:48 UTC</td></tr>
+      </table>
+      <p style="font-size:14px;margin-top:10px">131 Issues · 116 PRs (101 merged) · every PR passes Project policy, Agent checks and Security. Graph runner → Markdown orchestrator (ADR 0001 → 0002).</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>Run (Issue → PR)</th><th class="n">Tokens</th><th class="n">$ / feature</th></tr>
+        <tr><td>#76 → #84</td><td class="n">997 209*</td><td class="n">$2.02</td></tr>
+        <tr><td>#88 (escalated at PM)</td><td class="n">524 486*</td><td class="n">$7.83</td></tr>
+        <tr><td>#134 → #135</td><td class="n">2 767 775</td><td class="n">$27.68</td></tr>
+        <tr><td>#129 → #162</td><td class="n">9 959 920*</td><td class="n">$99.60</td></tr>
+      </table>
+      <p style="font-size:13px;margin-top:8px">Runner's flat budget estimate from <code>/budget</code> code on recorded journals. * usage partly unknown (lower bound). PM dominated spend → planner split (#110) and Markdown orchestrator (#166).</p>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: presentation/dev-info.md, docs/agents/GRAPH.md, PRs #81 #89 #92</span><span>2:45–3:45</span></div>
+</section>
+
+<!-- 3 · Demo · 1:30 -->
+<section class="slide">
+  <div class="kicker">3 · Most important feature</div>
+  <h1>Discover feed + verified fit check + AI draft</h1>
+  <div class="grid2" style="gap:24px">
+    <div>
+      <img class="shot" src="assets/fit.png" alt="Feed with 100%, 67% and 49% match badges and the tooltip of the 49% card">
+      <div class="cap">Badge tooltip: "Weak match. Asks for LinkedIn on the free plan, but your product facts contradict it (LinkedIn publishing on paid plans only). 4 of 5 requirements confirmed."</div>
+      <ul style="font-size:15px;margin-top:8px">
+        <li>One feed across sources; each card links to the original post</li>
+        <li>4 of 5 confirmed = 80%, but a contradicted <b>mandatory</b> requirement caps it at <b>49%</b></li>
+      </ul>
+    </div>
+    <div>
+      <img class="shot" src="assets/draft.png" alt="Reply field filled by Draft with AI with Copy and open post">
+      <div class="cap">Draft with AI fills an editable field. earsburning never posts: Copy &amp; open post, the founder replies on the platform.</div>
+      <ul style="font-size:15px;margin-top:8px">
+        <li>The draft states the paid-plan caveat instead of overselling</li>
+        <li>Skip / Reply decisions persist across reloads, per account</li>
+      </ul>
+    </div>
+  </div>
+  <div class="cap" style="margin-top:6px">Local run, 18 Dec 2026: real server, app and match code; posts, product facts and model replies are fixtures and test stubs.</div>
+  <div class="foot"><span>Demo flow: PRD V1-2, V1-4, V1-7 · #224, #218, #152</span><span>3:45–5:15</span></div>
+</section>
+
+<!-- 4 · Infra diagram · 0:50 -->
+<section class="slide">
+  <div class="kicker">4 · Infrastructure</div>
+  <h1>AWS eu-central-1, all as Terraform</h1>
+  <div class="grid2" style="grid-template-columns: 1.45fr 1fr">
+<div class="arch">
+      <div class="row"><div class="b edge">Route 53 · earsburning.app<small>ACM certificate, DNS-validated</small></div></div>
+      <div class="arrow">▼ HTTP → 301 → HTTPS</div>
+      <div class="row"><div class="b edge">Application Load Balancer<small>TLS 1.2/1.3 · HSTS · host and path rules</small></div></div>
+      <div class="arrow">▼</div>
+      <div class="row">
+        <div class="b live">ECS Fargate: landing + pilot<small>LIVE</small></div>
+        <div class="b">ECS Fargate: app task<small>nginx rate limit · app · PgBouncer · ADOT · autoscale 1–6</small></div>
+        <div class="b">Cloud Map<small>service discovery</small></div>
+      </div>
+      <div class="arrow">▼</div>
+      <div class="row">
+        <div class="b">RDS PostgreSQL 17<small>encrypted · private · daily backups</small></div>
+        <div class="b">SQS + DLQ<small>worker container</small></div>
+        <div class="b">X-Ray · CloudWatch<small>dashboard · SLO alarms</small></div>
+      </div>
+      <div class="arrow" style="text-align:right;padding-right:60px">▼ alarm</div>
+      <div class="row"><div class="b alert">SNS → Lambda → Telegram on the owner's phone<small>+ read-only AI on-call diagnostic packet</small></div></div>
+      <div class="row" style="margin-top:10px"><div class="b ci">GitHub Actions → OIDC → ECR (immutable, scan on push) → approval → migrations → rolling deploy → smoke → auto-rollback</div></div>
+      <div class="cap">Green = live on AWS today. Other boxes are merged Terraform that passes CI and waits for the first production apply.</div>
+    </div>
+    <div>
+      <h2>Evidence</h2>
+      <ul style="font-size:16px">
+        <li><span class="tag live">LIVE</span> SSL Labs <b>A+</b> on both apex endpoints, 17 Dec 04:46 UTC; HTTP→HTTPS 301; HSTS 1 year</li>
+        <li><span class="tag live">LIVE</span> Trivy, Gitleaks, Semgrep, Terraform validate on every PR</li>
+        <li><span class="tag">CODE</span> OTel collector, SLO alarms → Telegram, AI on-call; alert proof <span class="pending">pending</span></li>
+        <li><span class="tag">CODE</span> Chaos drills: task kill, upstream 503; results <span class="pending">pending</span></li>
+        <li><b>FinOps:</b> $42.02/mo pilot idle · $70.04 at 3 tasks · ~$71 with the production app</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: docs/infra/README.md, tls-proof.md, chaos-drills.md, finops.md</span><span>5:15–6:05</span></div>
+</section>
+
+<!-- 4b · Load · 0:55 -->
+<section class="slide">
+  <div class="kicker">4 · Load test 1K → 100K users</div>
+  <h1>k6 protocol + browser suite, seven tiers</h1>
+  <div class="grid2" style="grid-template-columns: 1.3fr 1fr">
+    <div>
+      <table>
+        <tr><th class="n">Users</th><th class="n">Sessions</th><th class="n">Target RPS</th><th>Measured p95 / errors</th></tr>
+        <tr><td class="n">1,000</td><td class="n">100</td><td class="n">12.25</td><td class="pending"><!-- LOAD-1K -->pending</td></tr>
+        <tr><td class="n">5,000</td><td class="n">500</td><td class="n">61.25</td><td class="pending">pending</td></tr>
+        <tr><td class="n">10,000</td><td class="n">1,000</td><td class="n">122.50</td><td class="pending">pending</td></tr>
+        <tr><td class="n">25,000</td><td class="n">2,500</td><td class="n">306.25</td><td class="pending">pending</td></tr>
+        <tr><td class="n">50,000</td><td class="n">5,000</td><td class="n">612.50</td><td class="pending">pending</td></tr>
+        <tr><td class="n">75,000</td><td class="n">7,500</td><td class="n">918.75</td><td class="pending">pending</td></tr>
+        <tr><td class="n">100,000</td><td class="n">10,000</td><td class="n">1,225.00</td><td class="pending">pending</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2>Model</h2>
+      <ul style="font-size:16px">
+        <li>10% of users in session at peak, 60 s think time</li>
+        <li>7.35 requests per session (reader, creator, search, async mix)</li>
+        <li>Runs only against an isolated fixture deployment; production is blocked; $30 budget</li>
+      </ul>
+      <h2 style="margin-top:14px">Measured so far</h2>
+      <ul style="font-size:16px">
+        <li>Local fixture smoke, k6 1.4.0 + Chromium: 0 journey, protocol or dropped-iteration errors</li>
+        <li>AWS tiers need operator credentials; numbers will be added only from real runs</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Sources: docs/load-testing/REPORT.md, loadtest/ (#198)</span><span>6:05–7:00</span></div>
+</section>
+
+</body>
+</html>
