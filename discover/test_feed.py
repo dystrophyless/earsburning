@@ -97,5 +97,9 @@ class FeedTests(unittest.TestCase):
             thread = Thread(target=server.handle_request)
             thread.start()
             with urlopen(f"http://127.0.0.1:{server.server_port}/api/discover", timeout=3) as r:
-                self.assertEqual(json.load(r), self.store.feed("demo"))
+                served = json.load(r)
+            self.assertEqual(served.pop("provider"), "rules")
+            for item in served["items"]:
+                self.assertEqual(item.pop("fit")["verdict"], "unknown")  # no confirmed profile here
+            self.assertEqual(served, self.store.feed("demo"))
             thread.join()

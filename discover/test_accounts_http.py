@@ -92,7 +92,7 @@ class AccountCliTests(unittest.TestCase):
         self.db = os.path.join(self.dir.name, "sub", "d.sqlite")
         original = Store.refresh
         patcher = mock.patch.object(Store, "refresh", autospec=True,
-                                    side_effect=lambda s, p: original(s, p, lambda term: [hit("123")]))
+                                    side_effect=lambda s, p, **kw: original(s, p, lambda term: [hit("123")]))
         patcher.start()
         self.addCleanup(patcher.stop)
 
