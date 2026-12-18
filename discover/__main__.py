@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reddit_sources,
                reply, scoring, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
+from .billing import FEATURES, Billing, BillingError
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
 from .fit_contract import FitCheckError
@@ -30,7 +31,7 @@ SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_
            **dict.fromkeys(social.PLATFORMS)}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/billing", "/billing/plans", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -89,8 +90,9 @@ def poll(store, product, stop, interval, **options):
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None):
+            reply_limiter=None, draft_limiter=None, billing=None):
     options = options or {}
+    billing = billing or Billing(None)
     reply_limiter = reply_limiter or reply.Limiter()
     draft_limiter = draft_limiter or reply.Limiter()
     provider = provider or scoring.RuleProvider()
@@ -225,6 +227,60 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return None
             return Store(auth.path, account=found[1])
 
+        def identity(self):
+            """(account, email) for billing, or None after sending 401/403."""
+            if auth is None:
+                return store.account, ""
+            found = self.lookup()
+            if found is None:
+                self.send_json(401, {"error": "Sign in required"})
+                return None
+            if verifier is not None and verifier.pending(found[0]):
+                self.send_json(403, {"error": "verify"})
+                return None
+            return found[1], found[0]
+
+        def get_billing(self):
+            who = self.identity()
+            if who is None:
+                return
+            try:
+                invoices, error = billing.invoices(who[0]), None
+                next_payment = billing.next_payment(who[0])
+            except BillingError as e:
+                invoices, error, next_payment = [], str(e), None
+            self.send_json(200, {"plan": billing.current_plan(invoices), "plans": billing.plans(),
+                                 "features": list(FEATURES), "invoices": invoices,
+                                 "configured": billing.configured, "server": billing.server, "error": error,
+                                 "next_payment": next_payment})
+
+        def get_invoice(self, order_id):
+            who = self.identity()
+            if who is None:
+                return
+            try:
+                url = billing.invoice_url(who[0], order_id)
+            except BillingError as e:
+                return self.send_json(404 if str(e) == "Unknown invoice" else 502, {"error": str(e)})
+            if url is None:
+                return self.send_json(202, {"error": "The invoice is being generated. Try again in a moment."})
+            self.send_json(200, {"url": url})
+
+        def post_checkout(self):
+            who = self.identity()
+            if who is None:
+                return
+            data = self.read_json()
+            plan = data.get("plan") if isinstance(data, dict) else None
+            if not isinstance(plan, str):
+                return self.send_json(400, {"error": "Choose a plan"})
+            return_url = f"http://127.0.0.1:{self.server.server_port}/billing?paid=1"
+            try:
+                url = billing.checkout(plan, who[0], who[1], return_url)
+            except BillingError as e:
+                return self.send_json(502 if "provider" in str(e) else 400, {"error": str(e)})
+            self.send_json(200, {"url": url})
+
         def do_GET(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
@@ -241,6 +297,10 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
             if not self.path.startswith("/api/"):
                 return self.static(urlsplit(self.path).path)
+            if self.path == "/api/billing":
+                return self.get_billing()
+            if self.path.startswith("/api/billing/invoice?id="):
+                return self.get_invoice(self.path.split("=", 1)[1])
             if self.path == "/api/discover/product":
                 return self.get_product()
             if self.path == "/api/discover/profile":
@@ -319,6 +379,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(403)
             if auth is not None and self.path.startswith("/api/auth/"):
                 return self.auth_post()
+            if self.path == "/api/billing/checkout":
+                return self.post_checkout()
             if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft", "/api/discover/reply/draft"):
                 return self.send_error(404)
             scoped = self.account_store()
@@ -605,7 +667,8 @@ def main():
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
-                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ))
+                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
+                  billing=Billing.from_env(os.environ))
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue)
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
