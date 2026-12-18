@@ -15,9 +15,23 @@ variable "sources" {
   type    = string
   default = "hn"
 }
+variable "monid_daily_usd" {
+  description = "Daily Monid spending cap in US dollars for Reddit collection (#230)."
+  type        = number
+  default     = 1
+  validation {
+    condition     = var.monid_daily_usd >= 0 && var.monid_daily_usd <= 20
+    error_message = "monid_daily_usd must be between 0 and 20."
+  }
+}
 variable "x_daily_cap" {
   type    = number
   default = 200
+}
+variable "model_id" {
+  type        = string
+  default     = "deepseek/deepseek-v4.1-flash-1214"
+  description = "OpenRouter model for AI profile and reply drafts (#218)."
 }
 data "aws_caller_identity" "current" {}
 data "aws_lb" "pilot" { name = local.pilot }
@@ -143,6 +157,14 @@ resource "aws_secretsmanager_secret" "threads" {
 resource "aws_secretsmanager_secret" "x" {
   name = "earsburning/dev/x-bearer"
 }
+# OpenRouter API key for AI profile and reply drafts (#218). Read at runtime, so DEV starts without a value.
+resource "aws_secretsmanager_secret" "openrouter" {
+  name = "earsburning/dev/openrouter-key"
+}
+# Monid API key for Reddit collection (#230). Read at runtime; without a value Reddit reports reason "key".
+resource "aws_secretsmanager_secret" "monid" {
+  name = "earsburning/dev/monid-key"
+}
 resource "aws_iam_role" "task" {
   name               = "${local.name}-task"
   assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] })
@@ -151,7 +173,7 @@ resource "aws_iam_role_policy" "task" {
   name = "social-secrets"
   role = aws_iam_role.task.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.threads.arn, aws_secretsmanager_secret.x.arn] },
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.threads.arn, aws_secretsmanager_secret.x.arn, aws_secretsmanager_secret.openrouter.arn, aws_secretsmanager_secret.monid.arn] },
     { Effect = "Allow", Action = "secretsmanager:PutSecretValue", Resource = aws_secretsmanager_secret.threads.arn }
   ] })
 }
@@ -205,7 +227,11 @@ resource "aws_ecs_task_definition" "dev" {
       { name = "EB_X_DAILY_CAP", value = tostring(var.x_daily_cap) },
       { name = "AWS_REGION", value = local.region },
       { name = "THREADS_TOKEN_SECRET_ID", value = aws_secretsmanager_secret.threads.arn },
-      { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn }
+      { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn },
+      { name = "OPENROUTER_SECRET_ID", value = aws_secretsmanager_secret.openrouter.arn },
+      { name = "MONID_SECRET_ID", value = aws_secretsmanager_secret.monid.arn },
+      { name = "MONID_DAILY_USD", value = tostring(var.monid_daily_usd) },
+      { name = "EB_MODEL_ID", value = var.model_id }
     ] : [],
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group = aws_cloudwatch_log_group.dev.name, awslogs-region = local.region, awslogs-stream-prefix = "dev"

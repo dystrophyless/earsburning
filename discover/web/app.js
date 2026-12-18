@@ -279,7 +279,6 @@
   async function draftProfile() {
     const note = $("setup-draft-note");
     const name = $("setup-product").value.trim();
-    if (!name) return (note.textContent = "Enter a product name first.");
     $("setup-draft").disabled = true;
     note.textContent = "Drafting…";
     const { status, body } = await sendJson("POST", "/api/discover/profile/draft", {
@@ -295,6 +294,12 @@
       return;
     }
     fillLists(body.draft);
+    if (body.details) {
+      if (!name && body.details.product) $("setup-product").value = body.details.product;
+      if (!$("setup-description").value.trim() && body.details.description) {
+        $("setup-description").value = body.details.description;
+      }
+    }
     $("setup-confirm").checked = false;
     note.textContent =
       (body.page_failed ? "The page could not be read, so the draft uses your description. " : "") +

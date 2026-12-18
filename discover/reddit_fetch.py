@@ -16,7 +16,23 @@ AGENT = "earsburning-Discover/1.0 (+https://github.com/dystrophyless/earsburning
 
 
 class Unavailable(OSError):
-    """The caller should keep the previous successful snapshot."""
+    """The caller should keep the previous successful snapshot.
+
+    ``reason`` is one of "403", "429", "timeout", "connection", "unreadable", "challenge".
+    """
+
+    def __init__(self, *args, reason="connection"):
+        super().__init__(*args)
+        self.reason = reason
+
+
+def is_challenge(html):
+    """True for Reddit's bot-check page: no posts, and a challenge script or solution form."""
+    if "shreddit-post" in html or "search-post-unit" in html:
+        return False
+    form = re.search(r"<form\b", html, re.I) and re.search(
+        r"<input\b[^>]*\bname\s*=\s*[\"']?solution\b", html, re.I)
+    return "js_challenge" in html or bool(form)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -42,7 +58,7 @@ class Pages:
 
     def _get(self, url):
         if self.limited:
-            raise Unavailable("Reddit rate limit reached")
+            raise Unavailable("Reddit rate limit reached", reason="429")
         request = Request(url, headers={"User-Agent": AGENT, "Accept": "text/html"})
         for attempt in range(3):
             if self.started:
@@ -51,27 +67,32 @@ class Pages:
             try:
                 with self.open(request, timeout=10) as response:
                     if response.status != 200 or response.headers.get_content_type() != "text/html":
-                        raise Unavailable("Unexpected Reddit response")
+                        raise Unavailable("Unexpected Reddit response", reason="unreadable")
                     data = response.read(MAX_BYTES + 1)
                     if len(data) > MAX_BYTES or not data.strip():
-                        raise Unavailable("Oversized or empty Reddit response")
-                    return data.decode("utf-8")
+                        raise Unavailable("Oversized or empty Reddit response", reason="unreadable")
+                    html = data.decode("utf-8")
+                    if is_challenge(html):
+                        raise Unavailable("Reddit returned a challenge page", reason="challenge")
+                    return html
             except HTTPError as error:
                 error.close()
                 if error.code == 429:
                     self.limited = True
                 if not 500 <= error.code < 600:
-                    raise Unavailable(f"Reddit HTTP {error.code}") from error
-                failure = error
+                    raise Unavailable(f"Reddit HTTP {error.code}",
+                                      reason="429" if error.code == 429 else "403") from error
+                failure, reason = error, "connection"
             except Unavailable:
                 raise
             except UnicodeError as error:
-                raise Unavailable("Invalid Reddit encoding") from error
+                raise Unavailable("Invalid Reddit encoding", reason="unreadable") from error
             except (HTTPException, OSError) as error:
                 failure = error
+                reason = "timeout" if isinstance(error, TimeoutError) else "connection"
             if attempt < 2:
                 self.sleep(2 ** attempt + random.random())
-        raise Unavailable("Reddit unavailable after three attempts") from failure
+        raise Unavailable("Reddit unavailable after three attempts", reason=reason) from failure
 
     def listings(self, phrases, communities=()):
         urls = {}
