@@ -431,6 +431,13 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(403)
             if auth is not None and self.path.startswith("/api/auth/"):
                 return self.auth_post()
+            if self.path == "/api/billing/webhook":
+                length = self.headers.get("Content-Length", "")
+                if not re.fullmatch("[0-9]{1,7}", length) or not 0 < int(length) <= 1_048_576:
+                    return self.send_json(400)
+                raw = self.rfile.read(int(length))
+                status = billing.webhook(self.headers, raw) if len(raw) == int(length) else 400
+                return self.send_json(status, {"accepted": status == 200})
             if self.path == "/api/billing/checkout":
                 return self.post_checkout()
             if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft", "/api/discover/reply/draft"):

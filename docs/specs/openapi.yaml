@@ -750,6 +750,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/billing/webhook:
+    post:
+      summary: Authenticate and acknowledge a Polar notification
+      description: Verify HMAC-SHA256 over the ID, timestamp and raw body within five minutes. Orders remain authoritative.
+      security: []
+      parameters:
+      - name: webhook-id
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: webhook-timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: webhook-signature
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  minLength: 1
+      responses:
+        '200':
+          description: Signed notification accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted]
+                properties:
+                  accepted:
+                    type: boolean
+        '400':
+          description: Invalid body or size.
+        '401':
+          description: Signature or timestamp rejected.
+        '503':
+          description: Webhook secret unavailable.
   /api/billing/checkout:
     post:
       summary: Create a Polar checkout URL
