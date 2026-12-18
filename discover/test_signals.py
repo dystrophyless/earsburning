@@ -18,9 +18,9 @@ NOW = 1_800_000_000
 
 
 def hit(key, title=None, text="", story=None, age=3600):
-    h = {"objectID": str(key), "created_at_i": NOW - age}
+    h = {"objectID": str(key), "created_at_i": NOW - age, "author": "pg"}
     if title:
-        h.update(title=title, story_text=text)
+        h.update(title=title, story_text=text, points=12, num_comments=3)
     else:
         h.update(title=None, story_title=story, comment_text=text)
     return h
@@ -61,8 +61,19 @@ class UnitTests(unittest.TestCase):
         both = next(i for i in result["items"] if i["id"] == "hn:3")
         self.assertEqual(both["matched"], ["Buffer", "Hootsuite"])
         comment = next(i for i in result["items"] if i["id"] == "hn:4")
-        self.assertEqual((comment["title"], comment["community"]), ("Comment on: Tools", "Comment"))
-        self.assertNotIn("text", comment)
+        self.assertEqual((comment["title"], comment["community"], comment["author"]), ("Tools", "Comment", "pg"))
+        self.assertNotIn("reactions", comment)
+        self.assertEqual((both["reactions"], both["responses"]), (12, 3))
+        self.assertFalse({"text", "body"} & set(comment))
+        self.assertTrue(result["partial"])  # Hootsuite has more results than were checked
+
+    def test_passage_starts_near_the_mention(self):
+        body = " ".join(["word"] * 100) + " we switched to Buffer last year " + " ".join(["tail"] * 400)
+        text = signals.passage(body, "Buffer")
+        self.assertTrue(text.startswith("\u2026"))
+        self.assertLess(text.index("Buffer"), 120)
+        self.assertLessEqual(len(text), signals.EXCERPT_MAX + 1)
+        self.assertEqual(signals.passage("Buffer is fine", "Buffer"), "Buffer is fine")
 
     def test_no_mentions_share_zero(self):
         result = signals.collect("Nobody", [], fake, now=NOW)
