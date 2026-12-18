@@ -34,6 +34,10 @@
 .signals-names { list-style: none; margin: 0; padding: 0; display: grid; }
 .signals-names li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: 2px 0 2px var(--space-sm); border-bottom: 1px solid var(--border); }
 .signals-add { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-xs); }
+.metric.tone { font-weight: 500; white-space: nowrap; }
+.tone-positive { color: var(--success); background: var(--success-tint); }
+.tone-negative { color: var(--error); background: var(--error-tint); }
+.tone-neutral { color: var(--text); background: var(--tray); font-weight: 400; }
 .signals-dialog .settings-actions { justify-content: flex-end; }
 .signals-dialog .settings-actions .button:first-child { margin-right: 0; }
 @media (max-width: 599.98px) {

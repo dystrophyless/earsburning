@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AppLink, Badge, Button, buttonClass, Card, EmptyState, IconButton, Notice, PostCard, Skeleton, TextField, Tray, TrayHead, useFeedback } from "@ds";
-import { ChoiceMenu } from "@ds/ui/ChoiceMenu";
-import { api, ApiError, type SignalCount, type SignalPost, type Signals } from "../api";
+import { AppLink, Badge, Button, buttonClass, Card, EmptyState, IconButton, Notice, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import { ChoiceMenu, Hint } from "@ds/ui/ChoiceMenu";
+import { api, ApiError, type SignalCount, type SignalPost, type Signals, type Tone } from "../api";
 import { minutesSince } from "../feed-model";
 
 const PENDING_POLL = 3000;
@@ -9,6 +9,8 @@ const READY_POLL = 5 * 60000;
 const ALL = "__all";
 const SHOWN = 3;
 const MAX = 15;
+const TONE_LABEL: Record<Tone, string> = { positive: "Positive", neutral: "Neutral", negative: "Negative" };
+type ToneFilter = "all" | Tone;
 
 type Load = { status: "loading" } | { status: "no-product" } | { status: "error"; message: string } | { status: "ok"; data: Signals };
 
@@ -17,6 +19,7 @@ export function SignalsScreen() {
   const { toast } = useFeedback();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [filter, setFilter] = useState<string>(ALL);
+  const [tone, setTone] = useState<ToneFilter>("all");
   const [managing, setManaging] = useState(false);
 
   const fetchSignals = useCallback(async () => {
@@ -96,7 +99,7 @@ export function SignalsScreen() {
     body = (
       <div className="signals-body">
         <MentionComparison counts={data.counts} />
-        <Mentions data={data} filter={filter} onFilter={setFilter} />
+        <Mentions data={data} filter={filter} onFilter={setFilter} tone={tone} onTone={setTone} />
       </div>
     );
   }
@@ -158,8 +161,13 @@ function MentionComparison({ counts }: { counts: SignalCount[] }) {
   );
 }
 
-function Mentions({ data, filter, onFilter }: { data: Signals; filter: string; onFilter: (f: string) => void }) {
-  const posts = useMemo(() => (filter === ALL ? data.items : data.items.filter((p) => p.matched.includes(filter))), [data.items, filter]);
+function Mentions({ data, filter, onFilter, tone, onTone }: {
+  data: Signals; filter: string; onFilter: (f: string) => void; tone: ToneFilter; onTone: (t: ToneFilter) => void;
+}) {
+  const byName = useMemo(() => (filter === ALL ? data.items : data.items.filter((p) => p.matched.includes(filter))), [data.items, filter]);
+  const count = (t: Tone) => byName.filter((p) => p.tone === t).length;
+  const posts = tone === "all" ? byName : byName.filter((p) => p.tone === tone);
+  const scope = filter === ALL ? "your competitors" : filter;
   return (
     <section className="signals-mentions" aria-labelledby="signals-feed">
       <div className="signals-head">
@@ -169,8 +177,22 @@ function Mentions({ data, filter, onFilter }: { data: Signals; filter: string; o
             options={[{ id: ALL, label: "All competitors" }, ...data.competitors.map((c) => ({ id: c, label: c }))]} />
         )}
       </div>
+      {byName.length > 0 && (
+        <Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
+          { id: "all", label: "All", count: byName.length },
+          { id: "positive", label: "Positive", count: count("positive") },
+          { id: "neutral", label: "Neutral", count: count("neutral") },
+          { id: "negative", label: "Negative", count: count("negative") },
+        ]} />
+      )}
+      <div id="tone-panel">
       {posts.length ? (
-        <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} />)}</div>
+        <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={filter === ALL ? data.competitors : [filter]} />)}</div>
+      ) : byName.length ? (
+        <EmptyState title={`No ${TONE_LABEL[tone as Tone].toLowerCase()} mentions of ${scope}.`} icon="search"
+          actions={<Button onClick={() => onTone("all")}>Show all mentions</Button>}>
+          Try another tone.
+        </EmptyState>
       ) : filter !== ALL ? (
         <EmptyState title={`No posts mentioning ${filter} in these results.`} icon="search"
           actions={<Button onClick={() => onFilter(ALL)}>Show all competitors</Button>}>
@@ -181,18 +203,24 @@ function Mentions({ data, filter, onFilter }: { data: Signals; filter: string; o
           We check again every 15 minutes.
         </EmptyState>
       )}
+      </div>
     </section>
   );
 }
 
-function MentionPost({ p }: { p: SignalPost }) {
+function MentionPost({ p, marks }: { p: SignalPost; marks: string[] }) {
   const c = {
     id: p.id, title: p.title, platform: p.platform, community: p.community, author: p.author, url: p.url,
     post: p.excerpt ? [p.excerpt] : [],
     metrics: { minutes: minutesSince(p.posted), reactions: p.reactions, responses: p.responses },
   };
-  const label = p.matched.length > 2 ? `${p.matched.slice(0, 2).join(", ")} +${p.matched.length - 2}` : p.matched.join(", ");
-  return <PostCard c={c} badge={<span className="metric match match-unchecked" title={`Mentions ${p.matched.join(", ")}`}>{label}</span>} />;
+  const how = p.tone_by === "ai" ? "Judged by AI" : "Estimated from wording";
+  const badge = (
+    <Hint className={`metric tone tone-${p.tone}`} text={`${how}: ${TONE_LABEL[p.tone].toLowerCase()} about ${p.matched[0]}.`}>
+      {TONE_LABEL[p.tone]}
+    </Hint>
+  );
+  return <PostCard c={c} badge={badge} marks={marks} />;
 }
 
 /** Edit the whole list, saved once, in the same dialog style as Feed preferences. */

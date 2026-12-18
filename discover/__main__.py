@@ -76,7 +76,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
             brand_signals=None):
     options = options or {}
-    brand_signals = brand_signals or signals.Signals()
+    brand_signals = brand_signals or signals.Signals(model=model)
     provider = provider or scoring.RuleProvider()
     app_dir = Path(app_dir).resolve()
 
