@@ -2,7 +2,6 @@
 
 import re
 from dataclasses import dataclass, replace
-from heapq import merge
 from typing import Literal, TypedDict
 
 from . import scoring
@@ -10,13 +9,8 @@ from .fit_contract import FitCheckError, FitClient, HardRuleFinding, Requirement
 from .profile import LISTS
 
 
-EVALUATOR_VERSION = "4"
-_ATTACHED_QUERY = re.compile(r"""\?(?=\S)[^\s)\]>"'\x60]*""")
-# Apostrophes can occur in query values. Quotes that cannot occur in a URL,
-# angle brackets and whitespace separate tokens.
-_TEXT_TOKEN = re.compile(r'[^\s<>"`]+')
-_WRAPPED_DESTINATION = re.compile(r"(?:[^?#()]*\])?\(")
-_MARKDOWN_LINK = re.compile(r"\[[^\[\]]*\]\(")
+EVALUATOR_VERSION = "5"
+_ATTACHED_QUERY = re.compile(r"\?\S+")
 _NEUTRAL_REASONS = {
     "no_requirements": "The post names no requirement to check against your product facts.",
     "not_checked": "Not checked against your product facts yet.",
@@ -42,70 +36,13 @@ class _PostField:
     positions: tuple[int | None, ...]
 
 
-def _closing_parenthesis(text, start, end):
-    depth = 1
-    for pos in range(start, end):
-        if text[pos] == "(":
-            depth += 1
-        elif text[pos] == ")":
-            depth -= 1
-            if depth == 0:
-                return pos
-    return end
-
-
-def _token_spans(text):
-    for token in _TEXT_TOKEN.finditer(text):
-        pending = [token.span()]
-        while pending:
-            start, end = pending.pop()
-            if start >= end:
-                continue
-            wrapped = _WRAPPED_DESTINATION.match(text, start, end) or _MARKDOWN_LINK.match(text, start, end)
-            if wrapped:
-                close = _closing_parenthesis(text, wrapped.end(), end)
-                pending.append((close + 1, end))
-                if wrapped.group() == "(":
-                    # A prose wrapper can contain multiple Markdown links.
-                    pending.append((wrapped.end(), close))
-                else:
-                    yield wrapped.end(), close
-                continue
-            link = _MARKDOWN_LINK.search(text, start, end)
-            if link and "?" not in text[start:link.start()]:
-                yield start, link.start()
-                pending.append((link.start(), end))
-            else:
-                yield start, end
-
-
-def _url_query_spans(text):
-    for start, end in _token_spans(text):
-        fragment = text.find("#", start, end)
-        if fragment != -1:
-            end = fragment
-        query = text.find("?", start, end)
-        if query <= start or query + 1 == end:
-            continue
-        if any(marker in text[start:query] for marker in "/.:["):
-            # Closing prose delimiters may share a token with the URL.
-            end = _closing_parenthesis(text, query + 1, end)
-            bracket = text.find("]", query + 1, end)
-            if bracket != -1:
-                end = bracket
-            if text[end - 1] == "'":
-                end -= 1
-            yield query, end
-
-
 def _surviving_characters(text):
+    # Remove everything from an attached question mark to the next whitespace.
+    # Keep original indices for the hard-rule evidence mapping.
     start = 0
-    # Scan the whole source for attached question marks. URL recognition can
-    # extend a removal through apostrophes or balanced parentheses in a value.
-    attached = (match.span() for match in _ATTACHED_QUERY.finditer(text))
-    for query_start, query_end in merge(attached, _url_query_spans(text)):
-        yield from range(start, query_start)
-        start = max(start, query_end)
+    for match in _ATTACHED_QUERY.finditer(text):
+        yield from range(start, match.start())
+        start = match.end()
     yield from range(start, len(text))
 
 
