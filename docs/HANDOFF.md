@@ -8,6 +8,8 @@ Snapshot taken 18 December 2026 after merge of #170 for #166 (main `9ee5fab`). A
 2. Check [open Issues](https://github.com/dystrophyless/earsburning/issues) and [PRs](https://github.com/dystrophyless/earsburning/pulls). Compare the assigned branch, remote head and CI. Read the latest PR body, follow-up comments and any `docs/specs/features/issue-N/` artifacts. Continue the existing Issue, branch and PR.
 3. A feature request from the owner follows [the engineering process](agents/PROCESS.md): the chat session orchestrates role threads. For a running job on the Python graph use [operator recovery](agents/GRAPH.md#recovery). Never resend a phone request or retry a pending external action just because the conversation ended. A policy change can invalidate a pinned run. Keep its original checkout and ledger until reconciled.
 
+Discover #249 propagates request traces through SQL, SQS, worker and HTTP. Verify collector delivery separately.
+
 ## Merged since the previous snapshot
 
 - **Discover V1:** scope set to a request feed with a fit check per post (#97, PR #142). Merged:

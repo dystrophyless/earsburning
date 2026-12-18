@@ -18,12 +18,12 @@ class FakeSQS:
         self.messages, self.deleted = [], []
         self.fail_send = False
 
-    def send_message(self, *, QueueUrl, MessageBody):
+    def send_message(self, *, QueueUrl, MessageBody, MessageAttributes):
         if self.fail_send:
             raise OSError("offline")
-        self.messages.append({"Body": MessageBody, "ReceiptHandle": str(len(self.messages)), "MessageId": "job"})
+        self.messages.append({"MessageAttributes": MessageAttributes, "Body": MessageBody, "ReceiptHandle": str(len(self.messages)), "MessageId": "job"})
 
-    def receive_message(self, *, QueueUrl, WaitTimeSeconds, MaxNumberOfMessages):
+    def receive_message(self, *, QueueUrl, WaitTimeSeconds, MaxNumberOfMessages, MessageAttributeNames):
         return {"Messages": self.messages[:1]}
 
     def delete_message(self, *, QueueUrl, ReceiptHandle):
@@ -42,7 +42,8 @@ class QueueTests(unittest.TestCase):
 
     def test_http_saves_then_queues_collection(self):
         self.client.fail_send = True
-        app = handler(self.store, None, queue=self.queue)
+        from discover.telemetry import Telemetry
+        app = handler(self.store, None, queue=self.queue, telemetry=Telemetry({}))
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -52,15 +53,37 @@ class QueueTests(unittest.TestCase):
         payload = json.dumps({"product": "Planner", "phrases": ["scheduling"]})
         for fail_send, status in [(True, 503), (False, 200)]:
             self.client.fail_send = fail_send
-            conn.request("PUT", "/api/discover/product", payload, {"Content-Type": "application/json"})
+            conn.request("PUT", "/api/discover/product", payload, {"Content-Type": "application/json",
+                         "X-Amzn-Trace-Id": "Root=1-12345678-" + "a" * 24})
             response = conn.getresponse()
             self.assertEqual(response.status, status)
             response.read()
             self.assertEqual(self.store.feed("Planner")["state"], "pending")
         self.assertEqual(json.loads(self.client.messages[0]["Body"]),
                          {"version": 1, "account": "ann", "product": "Planner"})
-        consume_one(self.queue, lambda account, product:
-                    collect(self.path, {"sources": [FakeSource()]}, account, product))
+        from discover.telemetry import current
+        from discover import db
+        from discover.live import Client
+        from io import BytesIO
+        from contextlib import closing
+        trace = "12345678" + "a" * 24
+        statements, headers = [], []
+
+        def opener(request, timeout):
+            headers.append(request.get_header("Traceparent"))
+            return BytesIO(b"{}")
+
+        def refresh(account, product):
+            with closing(db.connect(self.path)) as conn:
+                conn.set_trace_callback(statements.append)
+                conn.execute("SELECT 1")
+            Client("test", opener=opener).get("https://example.org")
+            collect(self.path, {"sources": [FakeSource()]}, account, product)
+
+        consume_one(self.queue, refresh)
+        self.assertIsNone(current.get())
+        self.assertIn("trace_id=" + trace, statements[0])
+        self.assertEqual(headers[0].split("-")[1], trace)
         self.assertEqual(self.store.feed("Planner")["state"], "ready")
         self.assertEqual(self.client.deleted, ["0"])
 
