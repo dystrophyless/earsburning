@@ -44,14 +44,11 @@ export function SignalsScreen() {
   const head = (
     <header className="feed-head">
       <div className="signals-head">
-        <div>
-          <h1 className="t-h3">Brand Signals</h1>
-          <p className="t-meta">Hacker News · Last 30 days</p>
-        </div>
+        <h1 className="t-h3">Brand Signals</h1>
         {data && <Button variant="ghost" onClick={() => setManaging(true)}>Manage competitors</Button>}
       </div>
       {data?.state === "stale" && (
-        <Notice tone="neutral" icon="alert" title="Hacker News couldn't be reached.">Showing results from the last successful check.</Notice>
+        <Notice tone="neutral" icon="alert" title="Sources couldn't be reached.">Showing results from the last successful check.</Notice>
       )}
     </header>
   );
@@ -60,7 +57,7 @@ export function SignalsScreen() {
   if (load.status === "loading" || data?.state === "pending") {
     body = (
       <div className="feed-loading">
-        <p className="t-meta" role="status">Checking Hacker News…</p>
+        <p className="t-meta" role="status">Looking for mentions…</p>
         <div className="signals-compare-skeleton" aria-hidden="true"><Skeleton width="30%" /><Skeleton /><Skeleton width="85%" /><Skeleton width="60%" /></div>
         {[0, 1].map((i) => (
           <div className="post post-skeleton" key={i} aria-hidden="true">
@@ -84,7 +81,7 @@ export function SignalsScreen() {
     );
   } else if (data.state === "unavailable") {
     body = (
-      <EmptyState title="Hacker News couldn't be reached." icon="alert" actions={<Button onClick={() => void fetchSignals()}>Check again</Button>}>
+      <EmptyState title="Sources couldn't be reached." icon="alert" actions={<Button onClick={() => void fetchSignals()}>Check again</Button>}>
         We'll try again in 15 minutes.
       </EmptyState>
     );
@@ -113,7 +110,7 @@ export function SignalsScreen() {
           onSave={async (next) => {
             await api.saveCompetitors(next);
             if (!next.includes(filter)) setFilter(ALL);
-            toast({ text: "Competitors saved. Checking Hacker News…" });
+            toast({ text: "Competitors saved. Looking for mentions…" });
             await fetchSignals();
           }} />
       )}
@@ -145,6 +142,7 @@ function MentionComparison({ counts, competitors }: { counts: SignalCount[]; com
     <Tray aria-labelledby="signals-share">
       <TrayHead>
         <h2 className="t-title" id="signals-share">Share of voice</h2>
+        <span className="t-meta signals-period">Last 30 days</span>
       </TrayHead>
       <Card>
         <div className="signals-row signals-cols t-meta" aria-hidden="true">
@@ -183,12 +181,12 @@ function Mentions({ data, filter, onFilter, tone, onTone }: {
         )}
       </div>
       {byName.length > 0 && (
-        <Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
+        <div className="feed-controls"><Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
           { id: "all", label: "All", count: byName.length },
           { id: "positive", label: "Positive", count: count("positive") },
           { id: "neutral", label: "Neutral", count: count("neutral") },
           { id: "negative", label: "Negative", count: count("negative") },
-        ]} />
+        ]} /></div>
       )}
       <div id="tone-panel">
       {posts.length ? (
