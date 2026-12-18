@@ -55,6 +55,15 @@ Discover #249 propagates request traces through SQL, SQS, worker and HTTP. Verif
 
 Live-run evidence (private ledgers stay out of Git): the #51 run stopped `budget_exhausted` at PM after 438,849 tokens, a flat estimate of $4.39. The #68 run passed PM, then stopped at engineering review. #71 fixed it. Later managed runs reached a PR: #84 for #76, #135 for #134 and #162 for #129. Per-stage costs are in [FinOps](agents/FINOPS.md).
 
+## Not finished at the 19 December 2026 evidence update
+
+- **Deploy production** has not run. It needs the operator IAM bootstrap in [the operator handoff](infra/README.md#operator-handoff-18-december-2026).
+- **Load above 1K** has not run. It needs an isolated PostgreSQL fixture ([report](load-testing/REPORT.md)).
+- **Phone-to-Dev #266:** Intake passed ([screenshots](../presentation/evidence/telegram-phone-intake-266.png)), but the PM stage was interrupted. The cause is hidden by `PhoneError`. Do not clear the run's receipts.
+- **Red-team RT-1 to RT-3** from [the report](agents/redteam-report.md) have no Issue yet.
+
+Real Telegram screenshots (SLO test alert #247, Phone-to-Dev and `/budget` for #266) are in [presentation/evidence/](../presentation/evidence/) (#267). No alert delivery latency was measured.
+
 ## Keep the snapshot current
 
 The orchestrator updates the matching row in the PR of each change that alters project state, as [the process](agents/PROCESS.md) requires. A full refresh goes through its own labeled Issue. Each workstream keeps its own PR or Issue current with head SHA, completed work, commands and results, blockers, owner decisions and the next safe action. Prefer newer verified evidence over this snapshot. Before submission check linked Issues, public history and secrets, defense files and the Moodle text file containing the public repository URL.

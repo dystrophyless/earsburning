@@ -41,9 +41,15 @@ Qualys SSL Labs on **17 Dec 2026, 04:46:56 UTC**: both apex endpoints **A+**, TL
 | --- | --- | --- |
 | Traces, metrics, logs through an ADOT collector to X-Ray and CloudWatch; JSON logs with `trace_id` and a hashed `user_id` | Code and unit tests | [telemetry.py](../discover/telemetry.py), #195 |
 | Dashboard `earsburning-prod`, protected portal `obs.earsburning.app` behind AWS sign-in | Code | #194, #195 |
-| SLO alarms → SNS → Lambda → Telegram | Code and unit tests; first test alert pending the Telegram secret | [runbook](../docs/infra/RUNBOOKS.md#production-slos-and-alerts), #195 |
+| SLO alarms → SNS → Lambda → Telegram | Code and unit tests; test alert received in Telegram (screenshot below) | [runbook](../docs/infra/RUNBOOKS.md#production-slos-and-alerts), #195 |
 | AI on-call responder: read-only diagnostic packet attached to each alert | Code and unit tests | #208 |
-| Alert proof (Telegram screenshot with delivery time) | <!-- ALERT-PROOF --> Pending | #195, #208 |
+| Alert proof | Telegram screenshot below: test alarm and OK with the on-call summary. No delivery latency was measured, so none is claimed | #195, #208, #247 |
+
+Production SLO test alert #247 as received in Telegram: ALARM at 2026-12-18 17:46:43 UTC and OK at 17:47:33 UTC. Each message carries the AI on-call responder's diagnosis (alarm, 5xx rate series, deploy state, recent `main` commits). The second image is an earlier run (runbook test #195, ALARM 17:01:17 UTC).
+
+| Test #247 (17:46 UTC) | Earlier run (runbook test #195) |
+| --- | --- |
+| <img src="evidence/telegram-slo-alert-test-1746utc.png" alt="Telegram: earsburning-prod-5xx ALARM and OK with on-call summary, test 247" width="280"> | <img src="evidence/telegram-slo-alert-oncall.png" alt="Telegram: earlier earsburning-prod-5xx ALARM and OK with on-call summary" width="280"> |
 
 ## Load test 1K → 100K users
 
@@ -70,7 +76,7 @@ Measured so far: a local SQLite fixture smoke with Docker k6 1.4.0 and Chromium 
 | Task kill | ECS replaces the only app task in under 5 minutes; `earsburning-prod-down` alarms within 2 minutes and sends OK on recovery | <!-- CHAOS-KILL --> Pending |
 | Upstream 503 | With every source returning 503, collection reports the source unavailable, pages keep HTTP 200, the 5xx alarm stays OK | Pending |
 
-Postmortem from a real incident on standing DEV ([handoff](../docs/HANDOFF.md), #164, #185): the first standing DEV run rolled back to zero tasks because both non-root containers failed to read staged files. Impact: DEV only, no users. Cause: the staged files were not readable by the non-root container user. Fix: #185 corrects the staged permissions. Follow-up: one rerun on the unchanged PR #168 to confirm, then close or narrow #62 and #140.
+Postmortem from a real incident on standing DEV ([handoff](../docs/HANDOFF.md), #164, #185): the first standing DEV run rolled back to zero tasks because the non-root containers could not read staged files. DEV only, no users. Fix: #185. Follow-up: one rerun on PR #168, then close or narrow #62 and #140.
 
 Restore drill: [procedure](../docs/infra/backup-restore-drill.md) written (#196), first drill pending.
 
