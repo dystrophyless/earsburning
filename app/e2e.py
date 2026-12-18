@@ -8,6 +8,7 @@ database. A fake mailer records the code instead of sending email and a fake
 source returns fixed posts, so nothing leaves the machine.
 """
 
+import json
 import os
 import traceback
 import sys
@@ -26,6 +27,7 @@ from discover.__main__ import handler  # noqa: E402
 from discover.auth import Auth  # noqa: E402
 from discover.feed import Store  # noqa: E402
 from discover.mailer import FakeMailer  # noqa: E402
+from discover.model import Model  # noqa: E402
 from discover.pages import PageError  # noqa: E402
 from discover.verify import Verifier  # noqa: E402
 
@@ -44,20 +46,103 @@ def source(product, terms):
 
 
 def fetch_page(url):
-    """The product page the server reads in onboarding: one address fails, one is slow, the rest answer."""
+    """The product page the server reads in onboarding: one address fails, one is slow, one is sparse."""
     if "unreadable" in url:
         raise PageError("Could not fetch the page")
     if "slow" in url:
-        time.sleep(2)
+        time.sleep(1.5)
+    if "sparse" in url:
+        return "Coming soon."
     return "Planner is a shared content calendar for small teams."
 
 
-def serve(db, mailer):
+def make_model(state):
+    """Return a Model with a local post transport stubbing both complete and openrouter:web_search."""
+    def post(url, headers, body, timeout):
+        if "tools" in body:
+            mode = state["search_mode"]
+            if mode == "failed":
+                raise RuntimeError("competitor search failed")
+            if mode == "empty":
+                return {
+                    "choices": [{
+                        "message": {
+                            "role": "assistant",
+                            "content": json.dumps({"competitors": []}),
+                            "annotations": [{"type": "url_citation", "url_citation": {
+                                "url": "https://example.com/search", "title": "Search",
+                            }}],
+                        },
+                        "finish_reason": "stop",
+                    }]
+                }
+            return {
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps({
+                            "competitors": [
+                                {"name": "Planner Self", "url": "https://www.sparse.example/about"},
+                                {"name": "Buffer", "url": "https://buffer.com"},
+                                {"name": "Buffer", "url": "https://buffer.com/pricing"},
+                                {"name": "Hootsuite", "url": "https://hootsuite.com"},
+                            ]
+                        }),
+                        "annotations": [
+                            {"type": "url_citation", "url_citation": {
+                                "url": "https://www.sparse.example/about", "title": "Sparse",
+                            }},
+                            {"type": "url_citation", "url_citation": {
+                                "url": "https://buffer.com", "title": "Buffer",
+                            }},
+                            {"type": "url_citation", "url_citation": {
+                                "url": "https://hootsuite.com", "title": "Hootsuite",
+                            }},
+                        ],
+                    },
+                    "finish_reason": "stop",
+                }]
+            }
+        if state["fail_next_complete"]:
+            state["fail_next_complete"] = False
+            raise RuntimeError("model unavailable")
+        user_msg = body["messages"][-1]["content"]
+        if "Coming soon." in user_msg:
+            draft = {
+                "product": "",
+                "description": "",
+                "capabilities": [],
+                "limits": [],
+                "plans": [],
+                "audience": [],
+                "competitors": [],
+                "phrases": [],
+                "communities": [],
+            }
+        else:
+            draft = {
+                "product": "Planner",
+                "description": "A shared content calendar for small teams.",
+                "capabilities": ["Shared content calendar", "Post scheduling"],
+                "limits": ["No video editing"],
+                "plans": [],
+                "audience": ["Small marketing teams"],
+                "competitors": [],
+                "phrases": ["content calendar", "social media scheduler", "team post planner"],
+                "communities": ["smallbusiness", "marketing", "socialmedia", "entrepreneur", "SaaS"],
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": json.dumps(draft)}, "finish_reason": "stop"}]}
+
+    return Model("e2e-model", "e2e-key", post=post)
+
+
+def serve(db, mailer, model_state):
     auth = Auth(db)
     verifier = Verifier(db, mailer)
     owner = Store(db, account="owner")
-    app = handler(owner, None, auth=auth, verifier=verifier, options=dict(sources=[source]),
-                  source_names=["hn"], fetch_page=fetch_page, app_dir=ROOT / "dist")
+    app = handler(owner, None, auth=auth, verifier=verifier, model=make_model(model_state),
+                  options=dict(sources=[source]), source_names=["hn"], fetch_page=fetch_page,
+                  app_dir=ROOT / "dist")
     server = ThreadingHTTPServer(("127.0.0.1", 0), app)
     app.log_message = lambda *args: None
     # The browser drops keep-alive connections when the test closes it; that is not a failure.
@@ -80,7 +165,8 @@ def main():
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         mailer = FakeMailer()
-        server = serve(os.path.join(tmp, "e2e.sqlite3"), mailer)
+        model_state = {"fail_next_complete": False, "search_mode": "found"}
+        server = serve(os.path.join(tmp, "e2e.sqlite3"), mailer, model_state)
         base = f"http://127.0.0.1:{server.server_port}"
         with sync_playwright() as p:
             browser = launch(p)
@@ -135,89 +221,171 @@ def main():
                     page.get_by_label("Code").first.fill(code)
                     page.get_by_role("button", name="Confirm email").click()
                     expect(page).to_have_url(base + "/onboarding")
-                    expect(page.get_by_text("Step 1 of 2")).to_be_visible()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Welcome! Let's find your first buyers")
                 step("the emailed code opens onboarding", enter_code)
 
                 def gated():
                     for path in ("/feed", "/product", "/settings", "/"):
                         page.goto(base + path)
                         expect(page).to_have_url(base + "/onboarding")
-                        expect(page.get_by_role("heading", level=1)).to_have_text("Find conversations about your product")
+                        expect(page.get_by_role("heading", level=1)).to_have_text("Welcome! Let's find your first buyers")
                 step("a new account stays on onboarding until it has a product", gated)
 
                 def onboarding():
-                    # Step 1 checks the address and keeps it after a page that can't be read.
-                    url = page.get_by_label("Product website")
-                    page.get_by_role("button", name="Draft my profile").click()
+                    # S1 validates the URL and stays on S1 on unreadable or sparse pages (needs_details).
+                    url = page.get_by_label("Product URL")
+                    page.get_by_role("button", name="Analyze my product").click()
                     expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
                     expect(url).to_be_focused()
                     url.fill("not a website")
-                    page.get_by_role("button", name="Draft my profile").click()
+                    page.get_by_role("button", name="Analyze my product").click()
                     expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
+                    expect(page.get_by_role("button", name="No website? Describe your product instead")).to_be_visible()
+
+                    # Unreadable page -> needs_details with retry and Describe my product.
                     url.fill("unreadable.example")
-                    page.get_by_role("button", name="Draft my profile").click()
+                    page.get_by_role("button", name="Analyze my product").click()
                     failed = page.get_by_role("alert").filter(has_text="We couldn't read this page.")
                     expect(failed).to_be_visible()
                     expect(failed.get_by_role("button", name="Try again")).to_be_visible()
                     expect(failed.get_by_role("button", name="Describe my product")).to_be_visible()
                     expect(url).to_have_value("https://unreadable.example")
+                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
+                    failed.get_by_role("button", name="Try again").click()
+                    expect(failed).to_be_visible()
 
-                    # A bare domain gets https://; the wait replaces the form, then step 2 opens without AI.
-                    url.fill("slow.example")
-                    page.get_by_role("button", name="Draft my profile").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Preparing your product profile")
-                    expect(page.get_by_text("slow.example", exact=True)).to_be_visible()
-                    expect(page.get_by_role("button", name="Preparing your profile…")).to_be_visible()
-                    expect(page.get_by_label("Product website")).to_have_count(0)
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile", timeout=10000)
-                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
-                    expect(page.get_by_text("Automatic drafting is unavailable.", exact=False)).to_be_visible()
-                    expect(page.get_by_text("Drafted with AI", exact=False)).to_have_count(0)
-                    # Optional competitors show only the Add button; audience stays folded away.
-                    expect(page.get_by_label("Competitors 1", exact=True)).to_have_count(0)
-                    expect(page.get_by_role("button", name="Add competitor")).to_be_visible()
-                    expect(page.get_by_role("button", name="Add audience")).to_be_hidden()
+                    # Edit URL to a sparse page -> needs_details stays on S1.
+                    url.fill("https://www.sparse.example/app?ref=1")
+                    page.get_by_role("button", name="Analyze my product").click()
+                    sparse = page.get_by_role("alert").filter(
+                        has_text="We couldn't find enough product details on this page.",
+                    )
+                    expect(sparse).to_be_visible()
+                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
 
-                    page.get_by_role("button", name="Save and start my feed").click()
-                    expect(page.get_by_text("Fix the highlighted fields, then save again.")).to_be_visible()
+                    # Switch to short 2-field input; send exclude_host from the last submitted URL.
+                    sparse.get_by_role("button", name="Describe my product").click()
+                    expect(page.get_by_label("Product URL")).to_have_count(0)
+                    page.get_by_role("button", name="Analyze my product").click()
                     expect(page.get_by_text("Enter your product's name.")).to_be_visible()
-                    expect(page.get_by_text("Add at least one search phrase.")).to_be_visible()
-                    expect(page.get_by_label("Product name")).to_be_focused()
-                    expect(page).to_have_url(base + "/onboarding")
+                    expect(page.get_by_text("Add a sentence about what it does and who it is for.")).to_be_visible()
                     page.get_by_label("Product name").fill("Planner")
-                    page.get_by_label("Capabilities 1", exact=True).fill("Plans posts on a shared calendar")
+                    page.get_by_label("What does it do, and who is it for?").fill(
+                        "A shared content calendar for small teams.",
+                    )
 
-                    # Back keeps the address and the edits; the same address returns without a new draft.
-                    page.get_by_role("button", name="Back").click()
-                    expect(page.get_by_label("Product website")).to_have_value("https://slow.example")
-                    page.get_by_role("button", name="Draft my profile").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
-                    expect(page.get_by_label("Capabilities 1", exact=True)).to_have_value("Plans posts on a shared calendar")
-
-                    # Describing the product instead asks before a new draft replaces the edits.
-                    page.get_by_role("button", name="Back").click()
-                    page.get_by_role("button", name="Describe my product instead").click()
-                    page.get_by_role("button", name="Draft my profile").click()
-                    expect(page.get_by_text("Enter your product's name.")).to_be_visible()
-                    page.get_by_label("Product name").fill("Planner")
-                    page.get_by_label("What does it do, and who is it for?").fill("A shared content calendar for small teams.")
-                    page.get_by_role("button", name="Draft my profile").click()
-                    expect(page.get_by_text("Replace your edited profile?")).to_be_visible()
-                    page.get_by_role("button", name="Keep my edits").click()
-                    expect(page.get_by_label("Capabilities 1", exact=True)).to_have_value("Plans posts on a shared calendar")
+                    # model_unavailable retains fields and allows retry.
+                    model_state["fail_next_complete"] = True
+                    with page.expect_request("**/api/discover/profile/draft") as draft_req:
+                        page.get_by_role("button", name="Analyze my product").click()
+                    assert draft_req.value.post_data_json == {
+                        "product": "Planner",
+                        "description": "A shared content calendar for small teams.",
+                        "exclude_host": "www.sparse.example",
+                    }, draft_req.value.post_data_json
+                    unavail = page.get_by_role("alert").filter(
+                        has_text="Automatic profile drafting is temporarily unavailable.",
+                    )
+                    expect(unavail).to_be_visible()
                     expect(page.get_by_label("Product name")).to_have_value("Planner")
+                    expect(page.get_by_label("What does it do, and who is it for?")).to_have_value(
+                        "A shared content calendar for small teams.",
+                    )
+                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
 
-                    page.get_by_role("button", name="Add competitor").click()
-                    expect(page.get_by_label("Competitors 1", exact=True)).to_be_focused()
-                    page.get_by_label("Competitors 1", exact=True).fill("Buffer")
-                    page.get_by_label("Search phrases 1", exact=True).fill("content calendar")
-                    expect(page.get_by_text("1/10")).to_be_visible()
-                    page.get_by_label("Communities 1", exact=True).fill("r/smallbusiness")
-                    page.get_by_text("Audience · Optional").click()
-                    expect(page.get_by_role("button", name="Add audience")).to_be_visible()
-                    page.get_by_role("button", name="Save and start my feed").click()
+                    # Retry opens S2 only when ready, with prefilled editable fields and found competitors.
+                    model_state["search_mode"] = "found"
+                    unavail.get_by_role("button", name="Try again").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
+                    expect(page.get_by_text("Drafted with AI from your description")).to_be_visible()
+                    expect(page.get_by_label("Product name")).to_have_value("Planner")
+                    expect(page.get_by_label("What it does and who it's for")).to_have_value(
+                        "A shared content calendar for small teams.",
+                    )
+                    expect(page.get_by_role("heading", name="Automatic discovery settings")).to_be_visible()
+                    expect(page.get_by_text("2 capabilities")).to_be_visible()
+                    expect(page.get_by_text("3 search phrases")).to_be_visible()
+                    expect(page.get_by_text("5 communities")).to_be_visible()
+                    expect(page.get_by_text("1 audience")).to_be_visible()
+
+                    # Own domain (www.sparse.example) was excluded and duplicates were collapsed.
+                    suggested = page.locator('[data-competitor-group="suggested"]')
+                    expect(suggested.get_by_role("button", name="Planner Self")).to_have_count(0)
+                    expect(suggested.get_by_role("button", name="Buffer")).to_have_count(1)
+                    expect(suggested.get_by_role("button", name="Hootsuite")).to_have_count(1)
+                    expect(page.locator('[data-competitor-empty="selected"]')).to_be_visible()
+
+                    # Select and return competitors (+ Name <-> Name x), check link and no duplicates.
+                    suggested.get_by_role("button", name="Buffer").click()
+                    selected = page.locator('[data-competitor-group="selected"]')
+                    buffer_link = selected.get_by_role("link", name="Buffer")
+                    expect(buffer_link).to_be_visible()
+                    expect(buffer_link).to_have_attribute("href", "https://buffer.com/")
+                    expect(buffer_link).to_have_attribute("target", "_blank")
+                    expect(selected.get_by_role("button", name="Remove Buffer")).to_be_visible()
+                    expect(suggested.get_by_role("button", name="Buffer")).to_have_count(0)
+
+                    suggested.get_by_role("button", name="Hootsuite").click()
+                    expect(page.locator('[data-competitor-empty="suggested"]')).to_be_visible()
+                    selected.get_by_role("button", name="Remove Hootsuite").click()
+                    expect(suggested.get_by_role("button", name="Hootsuite")).to_have_count(1)
+                    expect(selected.get_by_role("link", name="Buffer")).to_have_count(1)
+
+                    # Edit description on S2, then go Back to test waiting state, empty, and failed search states.
+                    page.get_by_label("What it does and who it's for").fill(
+                        "A shared content calendar for small teams and agencies.",
+                    )
+                    page.get_by_role("button", name="Back").click()
+                    page.get_by_role("button", name="Use my website instead").click()
+
+                    model_state["search_mode"] = "empty"
+                    url.fill("slow.example")
+                    page.get_by_role("button", name="Analyze my product").click()
+                    expect(page.get_by_text("Replace your edited profile?")).to_be_visible()
+                    page.get_by_role("button", name="Draft again").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Analyzing your product…")
+                    expect(page.get_by_text("slow.example", exact=True)).to_be_visible()
+                    expect(page.get_by_role("button", name="Analyzing…")).to_be_visible()
+                    expect(page.get_by_label("Product URL")).to_have_count(0)
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile", timeout=10000)
+                    expect(page.get_by_text("Drafted with AI from slow.example")).to_be_visible()
+                    expect(page.get_by_text(
+                        "No competitor suggestions were found for your product. You can continue without selecting any.",
+                    )).to_be_visible()
+
+                    page.get_by_role("button", name="Back").click()
+                    model_state["search_mode"] = "failed"
+                    url.fill("search-fail.example")
+                    page.get_by_role("button", name="Analyze my product").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_text(
+                        "Competitor search couldn't finish right now. You can still confirm your profile and start your feed.",
+                    )).to_be_visible()
+
+                    # Return to found state, select Buffer, and confirm only by button.
+                    page.get_by_role("button", name="Back").click()
+                    model_state["search_mode"] = "found"
+                    url.fill("planner.example")
+                    page.get_by_role("button", name="Analyze my product").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page).to_have_url(base + "/onboarding")
+                    page.locator('[data-competitor-group="suggested"]').get_by_role("button", name="Buffer").click()
+                    with page.expect_request(
+                        lambda r: r.url.endswith("/api/discover/profile") and r.method == "PUT",
+                    ) as save_req:
+                        page.get_by_role("button", name="Save and start my feed").click()
+                    saved_body = save_req.value.post_data_json
+                    assert saved_body["confirmed"] is True, saved_body
+                    assert saved_body["product"] == "Planner", saved_body
+                    assert saved_body["url"] == "https://planner.example", saved_body
+                    assert saved_body["competitors"] == [{"text": "Buffer", "source": "founder"}], saved_body
+                    assert len(saved_body["capabilities"]) == 2, saved_body
+                    assert len(saved_body["phrases"]) == 3, saved_body
+                    assert len(saved_body["communities"]) == 5, saved_body
+                    assert len(saved_body["audience"]) == 1, saved_body
                     expect(page).to_have_url(base + "/feed")
-                step("onboarding needs details and a profile, then opens the feed", onboarding)
+                step("onboarding covers S1, S2 states, competitors, and opens the feed", onboarding)
 
                 def home():
                     for path in ("/", "/login", "/signup", "/onboarding"):
@@ -348,6 +516,36 @@ def main():
                     page.goto(base + "/feed")
                     expect(page).to_have_url(base + "/login")
                 step("the profile menu signs out and the feed needs sign-in again", profile_menu)
+
+                def empty_competitors_confirm():
+                    page.get_by_role("link", name="Create an account").click()
+                    expect(page).to_have_url(base + "/signup")
+                    page.get_by_label("Email").fill("founder2@example.com")
+                    page.get_by_label("Password", exact=True).fill(PASSWORD)
+                    page.get_by_role("button", name="Continue").click()
+                    expect(page).to_have_url(base + "/verify")
+                    assert len(mailer.sent) == 2 and mailer.sent[1][0] == "founder2@example.com", mailer.sent
+                    page.get_by_label("Code").first.fill(mailer.sent[1][1])
+                    page.get_by_role("button", name="Confirm email").click()
+                    expect(page).to_have_url(base + "/onboarding")
+
+                    model_state["search_mode"] = "empty"
+                    page.get_by_label("Product URL").fill("empty-comp.example")
+                    page.get_by_role("button", name="Analyze my product").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_text(
+                        "No competitor suggestions were found for your product. You can continue without selecting any.",
+                    )).to_be_visible()
+                    with page.expect_request(
+                        lambda r: r.url.endswith("/api/discover/profile") and r.method == "PUT",
+                    ) as save_req:
+                        page.get_by_role("button", name="Save and start my feed").click()
+                    assert save_req.value.post_data_json["competitors"] == [], save_req.value.post_data_json
+                    expect(page).to_have_url(base + "/feed")
+                    page.get_by_role("button", name="Account menu").click()
+                    page.get_by_role("menu", name="Account menu").get_by_role("menuitem", name="Sign out").click()
+                    expect(page).to_have_url(base + "/login")
+                step("confirming onboarding with empty competitors saves [] and opens the feed", empty_competitors_confirm)
 
                 step("no console errors", lambda: (_ for _ in ()).throw(AssertionError(errors)) if errors else None)
             except Exception:
