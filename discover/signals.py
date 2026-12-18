@@ -17,7 +17,6 @@ from urllib.request import urlopen
 
 from . import db as database
 from .db import connect
-from .feed import excerpt
 
 WINDOW_DAYS = 30
 TTL = 15 * 60
@@ -25,6 +24,8 @@ MAX_COMPETITORS = 15
 NAME_MAX = 80
 HITS = 100
 FEED_MAX = 100
+EXCERPT_MAX = 1200
+LEAD = 80
 
 
 def clean_names(names):
@@ -66,20 +67,38 @@ def _plain(html):
     return " ".join(unescape(re.sub("<[^>]*>", " ", html or "")).split())
 
 
+def passage(body, name, limit=EXCERPT_MAX, lead=LEAD):
+    """Up to limit characters of body starting shortly before the first whole-word mention of name."""
+    found = re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", body, re.I)
+    start = 0
+    if found and found.start() > lead:
+        start = body.rfind(" ", 0, found.start() - lead) + 1
+    text = body[start:]
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + "\u2026"
+    return ("\u2026" + text) if start else text
+
+
 def _post(hit):
     """A feed item for one Algolia hit, or None when it is malformed."""
     key = str(hit.get("objectID", ""))
     if not re.fullmatch("[0-9]{1,16}", key) or not isinstance(hit.get("created_at_i"), int):
         return None
-    if hit.get("title"):
-        title, body, kind = hit["title"].strip(), _plain(hit.get("story_text")), "Story"
+    story = hit.get("title")
+    if story:
+        title, body, kind = story.strip(), _plain(hit.get("story_text")), "Story"
     else:
-        story = (hit.get("story_title") or "").strip()
-        title, body, kind = (f"Comment on: {story}" if story else "Comment"), _plain(hit.get("comment_text")), "Comment"
-    return dict(id="hn:" + key, title=title, platform="Hacker News", community=kind,
+        title, body, kind = (hit.get("story_title") or "Hacker News thread").strip(), _plain(hit.get("comment_text")), "Comment"
+    post = dict(id="hn:" + key, title=title, platform="Hacker News", community=kind,
                 url="https://news.ycombinator.com/item?id=" + key,
                 posted=datetime.fromtimestamp(hit["created_at_i"], timezone.utc).isoformat(),
-                excerpt=excerpt(body), text=f"{hit.get('title') or ''} {body}", matched=[])
+                body=body, text=f"{story or ''} {body}", matched=[])
+    if isinstance(hit.get("author"), str) and re.fullmatch(r"[\w-]{1,40}", hit["author"]):
+        post["author"] = hit["author"]
+    # Algolia reports points and comment counts for stories only; comments leave both unset.
+    if story and isinstance(hit.get("points"), int) and isinstance(hit.get("num_comments"), int):
+        post["reactions"], post["responses"] = hit["points"], hit["num_comments"]
+    return post
 
 
 def collect(brand, competitors, fetch=search, now=None):
@@ -103,10 +122,14 @@ def collect(brand, competitors, fetch=search, now=None):
     total = sum(c["count"] for c in counts)
     for c in counts:
         c["share"] = round(100 * c["count"] / total, 1) if total else 0.0
-    items = sorted(posts.values(), key=lambda p: p["posted"], reverse=True)[:FEED_MAX]
+    ordered = sorted(posts.values(), key=lambda p: p["posted"], reverse=True)
+    items = ordered[:FEED_MAX]
     for item in items:
+        # Show the passage that names the competitor, so the reader can judge the mention.
+        item["excerpt"] = passage(item.pop("body"), item["matched"][0])
         del item["text"]
-    return dict(counts=counts, items=items)
+    partial = len(ordered) > FEED_MAX or any(c["capped"] for c in counts if not c["brand"])
+    return dict(counts=counts, items=items, partial=partial)
 
 
 class Competitors:
@@ -164,7 +187,7 @@ class Signals:
             else:
                 self._run(account, entry, brand, competitors)
         with self.lock:
-            result = entry["result"] or dict(counts=[], items=[])
+            result = entry["result"] or dict(counts=[], items=[], partial=False)
             return dict(brand=brand, competitors=list(competitors), window_days=WINDOW_DAYS,
                         state=entry["state"], checked=entry["checked"], refreshing=entry["running"], **result)
 

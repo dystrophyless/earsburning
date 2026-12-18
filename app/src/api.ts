@@ -103,6 +103,12 @@ export interface SignalPost {
   community: string;
   url: string;
   posted: string;
+  /** Set when the source reports one. */
+  author?: string;
+  /** Points and comments; Hacker News reports them for stories only. */
+  reactions?: number;
+  responses?: number;
+  /** The passage that names the first matched competitor. */
   excerpt: string;
   /** Competitors named in the post. */
   matched: string[];
@@ -117,6 +123,8 @@ export interface Signals {
   refreshing: boolean;
   counts: SignalCount[];
   items: SignalPost[];
+  /** More posts exist than were checked or returned, so a filter can miss some. */
+  partial: boolean;
 }
 
 export class ApiError extends Error {
