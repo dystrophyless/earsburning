@@ -1,4 +1,5 @@
 """Consume Discover collection jobs. SQS retries messages left unacknowledged."""
+import argparse
 import json
 import logging
 import os
@@ -7,7 +8,7 @@ from functools import partial
 from threading import Event, Thread
 
 from . import migrate, scoring
-from .__main__ import SOURCES, check_tokens, collection_sources
+from .__main__ import SOURCES, check_tokens, collection_sources, make_fit_check
 from .feed import Store
 from .work_queue import WorkQueue
 
@@ -55,6 +56,9 @@ def consume_one(queue, refresh):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fit-check", action="store_true", help="check requests against confirmed product facts")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     path = os.environ["EB_DATABASE_URL"]
     migrate.require_current(path)
@@ -68,8 +72,10 @@ def main():
     except ValueError as error:
         raise SystemExit(str(error)) from None
     # Threads and X share one daily budget and phrase queue with every other collector.
+    provider = scoring.provider_from_env(os.environ)
     options = {"sources": collection_sources(names, path, os.environ),
-               "scorer": scoring.scorer(scoring.provider_from_env(os.environ))}
+               "scorer": scoring.scorer(provider),
+               "fit_check": make_fit_check(args.fit_check, provider, os.environ)}
     stop = Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     refresh = partial(collect, path, options)
