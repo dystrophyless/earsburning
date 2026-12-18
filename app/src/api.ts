@@ -3,6 +3,8 @@
  * the HttpOnly session cookie; the server keeps it SameSite=Strict.
  */
 
+import type { MatchSummary } from "@ds/discover/fit";
+
 export type FeedState = "pending" | "ready" | "empty" | "unavailable" | "stale";
 export type Decision = "pass" | "watch" | "ready" | "replied";
 
@@ -18,6 +20,8 @@ export interface FeedItem {
   intent?: string;
   matched_terms: string[];
   excerpt?: string;
+  /** Verified match summary from the feed. Older servers may omit it. */
+  match?: MatchSummary;
   decision: Decision | null;
   decided: string | null;
 }
@@ -57,6 +61,13 @@ export interface ProfileDetails {
   description: string;
 }
 
+/** What the founder sends to draft a profile: a website or a description; the name is optional. */
+export interface ProfileDraftRequest {
+  url?: string;
+  product?: string;
+  description?: string;
+}
+
 /** POST /api/discover/profile/draft: a model draft, or null when no model is configured or it failed. */
 export interface ProfileDraftResult {
   page: boolean;
@@ -64,6 +75,13 @@ export interface ProfileDraftResult {
   model: boolean;
   model_failed?: boolean;
   draft: Partial<Record<ProfileList, ProfileItem[]>> | null;
+  /** The product name and description the model read from the page or description, when it drafted. */
+  details: { product: string; description: string } | null;
+}
+
+/** POST /api/discover/reply/draft: an AI reply draft for one feed post. */
+export interface ReplyDraft {
+  text: string;
 }
 
 export type ProfileList = "capabilities" | "limits" | "plans" | "audience" | "competitors" | "phrases" | "communities";
@@ -182,9 +200,10 @@ export const api = {
   product: () => call<Product>("GET", "/api/discover/product"),
   saveProduct: (product: string, phrases: string[]) => call<Product>("PUT", "/api/discover/product", { product, phrases }),
   feed: () => call<Feed>("GET", "/api/discover"),
-  draftProfile: (details: ProfileDetails) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
+  draftProfile: (details: ProfileDraftRequest) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
   saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
   signals: () => call<Signals>("GET", "/api/discover/signals"),
   saveCompetitors: (competitors: string[]) => call<{ competitors: string[] }>("PUT", "/api/discover/competitors", { competitors }),
+  draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
   decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
 };

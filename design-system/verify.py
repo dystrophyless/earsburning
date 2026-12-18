@@ -424,7 +424,7 @@ def keyboard_and_mobile(browser, base):
     page.reload()
     page.wait_for_selector(".feed")
     badge = post(page, "c3").locator(".post-head .match")
-    check(badge.inner_text().strip() == "50% match" and "match-weak" in badge.get_attribute("class"), f"a misfit caps the badge at Weak ({badge.inner_text()!r})")
+    check(badge.inner_text().strip() == "49% match" and "match-weak" in badge.get_attribute("class"), f"a misfit caps the badge at Weak ({badge.inner_text()!r})")
     badge.scroll_into_view_if_needed()
     page.wait_for_timeout(150)
     badge.focus()

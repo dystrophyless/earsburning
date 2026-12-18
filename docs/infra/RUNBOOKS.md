@@ -113,3 +113,21 @@ Alarms go to the production alert topic:
 Status: `python -m discover --source-status --db "$EB_DATABASE_URL"` in a one-off task prints each source's last success and last error.
 
 Disable: set `social_sources = ""` and apply. Posts already collected stay in the feeds.
+
+## Reddit through Monid
+
+Issues #187 and #230. Reddit posts come from Monid, a paid data marketplace: each community's newest posts every 15 minutes and Reddit-wide searches at most hourly. Spending is counted per UTC day in the database and stops at `monid_daily_usd` (default $1) across every task. Neither environment collects Reddit until it is enabled.
+
+DEV first:
+
+1. Set the value of `earsburning/dev/monid-key` to the Monid API key as a plain string, out of band and never in a logged command line.
+2. Apply `infra/standing` with `reddit` added to `sources` (for example `sources = "hn,reddit"`) and, if needed, `monid_daily_usd`. The web container runs the Reddit collector because DEV has no work queue.
+3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit request failed source=monid reason=key` means the secret is empty or unreadable, and `reason=budget` means the daily cap is spent.
+
+Production, after the first production release:
+
+1. Set the value of `earsburning/prod/monid-key` the same way.
+2. Apply `infra/pilot` with `reddit_enabled = true` and, if needed, `monid_daily_usd`. Collection sources then include `reddit`; the SQS worker runs the Reddit collector and refreshes each product whose posts changed. The web container does not collect Reddit when a queue is configured.
+3. Run the same status check in a one-off task.
+
+Disable: remove `reddit` from `sources` or set `reddit_enabled = false` and apply. Posts already collected stay in the feeds. To pause spending without an apply, set `monid_daily_usd` to 0.

@@ -35,11 +35,12 @@ variable "mail_from" {
 variable "model_secret_arn" {
   type        = string
   default     = ""
-  description = "Secrets Manager ARN holding the model API key for profile drafts. Empty disables drafts."
+  description = "Secrets Manager ARN holding the OpenRouter API key for AI profile and reply drafts (#218). Empty disables them."
 }
 variable "model_id" {
-  type    = string
-  default = ""
+  type        = string
+  default     = "deepseek/deepseek-v4.1-flash-1214"
+  description = "OpenRouter model for AI profile and reply drafts (#218)."
 }
 
 locals {
@@ -145,7 +146,7 @@ resource "aws_db_instance" "app" {
   vpc_security_group_ids     = [aws_security_group.db.id]
   publicly_accessible        = false
   multi_az                   = false
-  backup_retention_period    = 7
+  backup_retention_period    = var.db_backup_retention_days
   backup_window              = "20:00-20:30"
   copy_tags_to_snapshot      = true
   deletion_protection        = true
@@ -226,7 +227,7 @@ resource "aws_ecs_task_definition" "app" {
       secrets = concat(
         [local.app_db_secret],
         local.verify ? [{ name = "RESEND_API_KEY", valueFrom = var.resend_secret_arn }] : [],
-        local.model ? [{ name = "EB_MODEL_KEY", valueFrom = var.model_secret_arn }] : []
+        local.model ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : []
       )
       dependsOn = local.app_pool_ready
       healthCheck = {

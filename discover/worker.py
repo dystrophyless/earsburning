@@ -1,4 +1,5 @@
 """Consume Discover collection jobs. SQS retries messages left unacknowledged."""
+import argparse
 import json
 import logging
 import os
@@ -6,8 +7,8 @@ import signal
 from functools import partial
 from threading import Event, Thread
 
-from . import migrate, scoring
-from .__main__ import SOURCES, check_tokens, collection_sources
+from . import migrate, reddit_collect, scoring
+from .__main__ import SOURCES, check_tokens, collection_sources, make_fit_check
 from .feed import Store
 from .work_queue import WorkQueue
 
@@ -22,6 +23,25 @@ def collect(path, options, account, product):
         return  # The account has moved on to a different product.
     if product in store.products():
         store.refresh(product, retry_errors=True, **options)
+
+
+def start_reddit(names, path, refresh, stop, scheduler=reddit_collect.Scheduler, thread=Thread):
+    """Run the Reddit collector beside the queue when reddit is a collection source (#230).
+
+    Each product whose stored posts changed is refreshed at once; a failed refresh is logged
+    and the next queue job or collection cycle tries again. Returns the thread or None.
+    """
+    if "reddit" not in names:
+        return None
+
+    def refresh_one(account, product):
+        try:
+            refresh(account, product)
+        except Exception as error:  # noqa: BLE001 - a failed refresh must not stop collection
+            LOG.warning("Reddit feed refresh failed (%s)", type(error).__name__)
+    worker = thread(target=scheduler(path, on_update=refresh_one).run, args=(stop,), daemon=True)
+    worker.start()
+    return worker
 
 
 def consume_one(queue, refresh):
@@ -55,6 +75,9 @@ def consume_one(queue, refresh):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fit-check", action="store_true", help="check requests against confirmed product facts")
+    args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     path = os.environ["EB_DATABASE_URL"]
     migrate.require_current(path)
@@ -68,11 +91,14 @@ def main():
     except ValueError as error:
         raise SystemExit(str(error)) from None
     # Threads and X share one daily budget and phrase queue with every other collector.
+    provider = scoring.provider_from_env(os.environ)
     options = {"sources": collection_sources(names, path, os.environ),
-               "scorer": scoring.scorer(scoring.provider_from_env(os.environ))}
+               "scorer": scoring.scorer(provider),
+               "fit_check": make_fit_check(args.fit_check, provider, os.environ)}
     stop = Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     refresh = partial(collect, path, options)
+    start_reddit(names, path, refresh, stop)
     while not stop.is_set():
         try:
             consume_one(queue, refresh)

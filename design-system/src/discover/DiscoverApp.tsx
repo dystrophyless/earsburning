@@ -95,7 +95,7 @@ function Discover() {
   const visible = [...groups[filter]].sort((a, b) => {
     if (sort === "newest") return a.metrics.minutes - b.metrics.minutes;
     if (sort === "responses") return (b.metrics.responses ?? -1) - (a.metrics.responses ?? -1);
-    return relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements));
+    return relevance(fitOf(b)) - relevance(fitOf(a));
   });
   useEffect(() => {
     clearCopy();

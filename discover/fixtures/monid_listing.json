@@ -1,0 +1,78 @@
+{
+ "runId": "01AAAAAAAAAAAAAAAAAAAAAAAA",
+ "provider": "anyapi",
+ "endpoint": "/reddit.subreddit_posts",
+ "status": "COMPLETED",
+ "cost": {
+  "value": 0.00032,
+  "currency": "USD"
+ },
+ "output": {
+  "found": true,
+  "data": {
+   "nextCursor": "cur_page2",
+   "posts": [
+    {
+     "author": "dana",
+     "createdUtc": 1797500000,
+     "id": "m3a001",
+     "numComments": 0,
+     "score": 1,
+     "permalink": "/r/SaaS/comments/m3a001/post/",
+     "selftext": "Body of m3a001",
+     "subreddit": "SaaS",
+     "title": "Looking for a scheduling tool for my clinic",
+     "url": "https://www.reddit.com/r/SaaS/comments/m3a001/post/"
+    },
+    {
+     "author": "[deleted]",
+     "createdUtc": 1797499000,
+     "id": "m3a002",
+     "numComments": 0,
+     "score": 1,
+     "permalink": "/r/SaaS/comments/m3a002/post/",
+     "selftext": "Body of m3a002",
+     "subreddit": "SaaS",
+     "title": "Anyone use Calendly alternatives?",
+     "url": "https://www.reddit.com/r/SaaS/comments/m3a002/post/"
+    },
+    {
+     "author": "dana",
+     "createdUtc": 1797498000,
+     "id": "m3a003",
+     "numComments": 0,
+     "score": 1,
+     "permalink": "/r/SaaS/comments/m3a003/post/",
+     "selftext": "",
+     "subreddit": "SaaS",
+     "title": "[removed]",
+     "url": "https://www.reddit.com/r/SaaS/comments/m3a003/post/"
+    },
+    {
+     "author": "dana",
+     "createdUtc": 1797497500,
+     "id": "m3a004",
+     "numComments": 0,
+     "score": 1,
+     "permalink": "/user/someone/comments/m3a004/post/",
+     "selftext": "Body",
+     "subreddit": "u_someone",
+     "title": "My own profile post",
+     "url": "https://www.reddit.com/r/u_someone/comments/m3a004/post/"
+    },
+    {
+     "author": "dana",
+     "createdUtc": 1797497000,
+     "id": "m3a005",
+     "numComments": 0,
+     "score": 1,
+     "permalink": "/r/SaaS/comments/m3a005/post/",
+     "selftext": "Body of m3a005",
+     "subreddit": "SaaS",
+     "title": "Best booking app for a salon?",
+     "url": "https://www.reddit.com/r/SaaS/comments/m3a005/post/"
+    }
+   ]
+  }
+ }
+}
