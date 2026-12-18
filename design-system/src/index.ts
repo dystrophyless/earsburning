@@ -7,7 +7,7 @@ export * from "./ui";
 export * from "./app";
 export { applyTheme, readTheme, type ThemeChoice } from "./theme";
 export { FeedPost, type FeedPostHandle, type PostActions, type CopyResult } from "./discover/FeedPost";
-export { PostCard, PostReading, highlight } from "./discover/PostCard";
+export { PostCard, PostReading, highlight, MARK_COLORS, type PostMark } from "./discover/PostCard";
 export { Match, PostMetrics, ageLabel, matchBand } from "./discover/PostMetrics";
 export { PlatformLogo, platformName } from "./discover/platforms";
 export { FeedPreferences, readPreferences, matches, DEFAULT_MINIMUM, DEFAULT_SOURCES, type Preferences } from "./discover/FeedPreferences";
