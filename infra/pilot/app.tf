@@ -43,12 +43,23 @@ variable "model_id" {
   description = "OpenRouter model for AI profile and reply drafts (#218)."
 }
 
+variable "fit_check" {
+  type        = bool
+  default     = false
+  description = "Run the Discover fit check (#224) in the web app and the queue worker with the drafts OpenRouter key (#226). Needs model_secret_arn and model_id."
+  validation {
+    condition     = !var.fit_check || (var.model_secret_arn != "" && var.model_id != "")
+    error_message = "fit_check needs model_secret_arn and model_id: the fit check uses the drafts OpenRouter key."
+  }
+}
+
 locals {
   app_name   = "earsburning-app"
   app_on     = var.app_release != ""
   app_tags   = { Issue = "189", Stage = "production" }
   verify     = var.resend_secret_arn != ""
   model      = var.model_secret_arn != "" && var.model_id != ""
+  fit        = var.fit_check && local.model
   app_logs   = "${aws_cloudwatch_log_group.app.arn}:*"
   app_secret = compact([aws_secretsmanager_secret.db.arn, var.resend_secret_arn, local.model ? var.model_secret_arn : ""])
   app_image  = local.app_on ? "${aws_ecr_repository.app.repository_url}@${data.aws_ecr_image.app[0].image_digest}" : null
@@ -217,7 +228,7 @@ resource "aws_ecs_task_definition" "app" {
       image                  = local.app_image
       cpu                    = 112, memoryReservation = 224
       readonlyRootFilesystem = true
-      command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [])
+      command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [], local.fit ? ["--fit-check"] : [])
       environment = concat(
         local.app_data_environment,
         local.app_otel_env, # observability.tf (#195)

@@ -51,11 +51,11 @@ locals {
     cpu                    = 80, memoryReservation = 128
     readonlyRootFilesystem = true
     entryPoint             = ["python", "-B"]
-    command                = ["-m", "discover.worker"]
+    command                = concat(["-m", "discover.worker"], local.fit ? ["--fit-check"] : [])
     environment = concat(local.app_data_environment, [
       { name = "EB_COLLECTION_SOURCES", value = local.collection_sources }
     ])
-    secrets          = [local.app_db_secret]
+    secrets          = concat([local.app_db_secret], local.fit ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : [])
     dependsOn        = local.app_pool_ready
     logConfiguration = local.app_logging
   }
