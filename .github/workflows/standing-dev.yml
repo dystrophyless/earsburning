@@ -1,0 +1,101 @@
+name: Standing DEV
+on:
+  status:
+  workflow_run:
+    workflows: ["Agent checks", "Project policy", "Security"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      revision:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  eligible:
+    outputs:
+      approved: ${{ steps.gate.outputs.approved }}
+    if: >-
+      github.repository == 'dystrophyless/earsburning' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'status' && github.event.context == 'earsburning/independent-qa' && github.event.state == 'success') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      deployments: write
+      statuses: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AWS_DEFAULT_REGION: eu-central-1
+      AWS_ROLE_ARN: ${{ vars.DEV_ROLE_ARN }}
+      CANDIDATE: ${{ inputs.revision || github.event.workflow_run.head_sha || github.event.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check QA and CI before assuming DEV role
+        id: gate
+        run: |
+          python -B - <<'PY'
+          import os, re
+          from infra.standing.deploy import api, check, enqueue
+          sha = os.environ["CANDIDATE"]
+          if not re.fullmatch("[a-f0-9]{40}", sha):
+              raise SystemExit(1)
+          prs = [p for p in api(f"commits/{sha}/pulls") if p["state"] == "open" and p["head"]["sha"] == sha]
+          if len(prs) != 1:
+              raise SystemExit(0)
+          try:
+              check(prs[0]["number"], sha)
+          except ValueError:
+              if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+                  raise
+              raise SystemExit(0)
+          enqueue(sha)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              print("approved=true", file=f)
+          PY
+  deploy:
+    needs: eligible
+    if: needs.eligible.outputs.approved == 'true'
+    concurrency:
+      group: standing-dev
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+      statuses: read
+      checks: read
+      deployments: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AWS_DEFAULT_REGION: eu-central-1
+      AWS_ROLE_ARN: ${{ vars.DEV_ROLE_ARN }}
+      CANDIDATE: ${{ inputs.revision || github.event.workflow_run.head_sha || github.event.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Release to DEV
+        run: |
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/dev-oidc"
+          umask 077
+          trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE"' EXIT
+          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
+          export REGISTRY
+          REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-central-1.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          python -B -m infra.standing.deploy --drain

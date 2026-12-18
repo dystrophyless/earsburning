@@ -1,12 +1,14 @@
 """Shared JSON client for keyless public APIs (Stack Exchange, Lemmy)."""
 import gzip
 import json
+from .telemetry import traced_open
 import random
 import re
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from . import fault
 from .reddit import USER_AGENT, Unavailable, excerpt as _excerpt
 
 __all__ = ["Client", "Unavailable", "excerpt"]
@@ -21,7 +23,7 @@ class Client:
     """Timeouts, minimum delay, retries with exponential backoff and jitter."""
 
     def __init__(self, name, timeout=10, retries=3, backoff=1.0, min_delay=1.0,
-                 opener=urlopen, sleep=time.sleep, clock=time.monotonic, jitter=random.uniform):
+                 opener=fault.guarded(urlopen), sleep=time.sleep, clock=time.monotonic, jitter=random.uniform):
         self.name, self.timeout, self.retries, self.backoff, self.min_delay = name, timeout, retries, backoff, min_delay
         self.opener, self.sleep, self.clock, self.jitter = opener, sleep, clock, jitter
         self.last, self.hold = None, 0.0
@@ -39,7 +41,7 @@ class Client:
             self._wait()
             try:
                 request = Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
-                with self.opener(request, timeout=self.timeout) as r:
+                with traced_open(self.opener, request, timeout=self.timeout) as r:
                     raw = r.read(4_000_000)
                     if raw[:2] == b"\x1f\x8b":
                         raw = gzip.decompress(raw)

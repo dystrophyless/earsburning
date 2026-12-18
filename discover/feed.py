@@ -5,14 +5,22 @@ from html import unescape
 from http.client import HTTPException
 import json
 import re
-import sqlite3
+import threading
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from . import db as database, events, fit_cache, status
+from .db import connect
 
-DECISIONS = ("pass", "watch", "ready")
+
+DECISIONS = ("pass", "watch", "ready", "replied")
 PASS_REASONS = ("not_request", "no_fit", "too_late", "advertising", "other")
 ACCOUNT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+
+
+def excerpt(text, limit=500):
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
 
 
 def now():
@@ -70,7 +78,8 @@ def collect(product, terms, fetch):
                                  platform="Hacker News", community="Ask HN",
                                  url="https://news.ycombinator.com/item?id=" + key,
                                  posted=datetime.fromtimestamp(hit["created_at_i"], timezone.utc).isoformat(),
-                                 intent=classify(text, term), matched_terms=[])
+                                 intent=classify(text, term), matched_terms=[],
+                                 excerpt=excerpt(body))
             elif rows[key]["intent"] == "uncertain":
                 rows[key]["intent"] = classify(text, term)
             if term not in rows[key]["matched_terms"]:
@@ -78,12 +87,24 @@ def collect(product, terms, fetch):
     return sorted(rows.values(), key=lambda item: item["posted"], reverse=True)
 
 
+_LOCKS, _LOCKS_GUARD = {}, threading.Lock()
+
+
+def _refresh_lock(path, account, product):
+    """One lock per (database, account, product); a single process only."""
+    key = (str(path), account, product)
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.Lock())
+
+
 class Store:
     def __init__(self, path, account="owner"):
         if not isinstance(account, str) or not ACCOUNT_RE.fullmatch(account):
             raise ValueError("Invalid account")
         self.path, self.account = path, account
-        db = sqlite3.connect(path, isolation_level=None)
+        if database.once(path, "feed", self._create_postgres):
+            return
+        db = connect(path, isolation_level=None)
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -96,19 +117,37 @@ class Store:
             db.close()
 
     @staticmethod
+    def _create_postgres(db):
+        """The current schema in one step; PostgreSQL databases never had the older SQLite layouts."""
+        db.execute("""CREATE TABLE IF NOT EXISTS feeds (
+            account TEXT NOT NULL, product TEXT NOT NULL, terms TEXT NOT NULL,
+            state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
+            PRIMARY KEY(account, product))""")
+        db.execute("CREATE TABLE IF NOT EXISTS setups (account TEXT PRIMARY KEY, product TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
+            product TEXT NOT NULL, item TEXT NOT NULL,
+            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
+            saved TEXT NOT NULL, reason TEXT)""")
+        db.execute("CREATE INDEX IF NOT EXISTS decisions_item ON decisions(account, product, item, seq)")
+        fit_cache.setup(db)
+
+    @staticmethod
     def _migrate(db):
         feeds = """CREATE TABLE IF NOT EXISTS {} (
             account TEXT NOT NULL, product TEXT NOT NULL, terms TEXT NOT NULL,
             state TEXT DEFAULT 'pending', checked TEXT, success TEXT, items TEXT DEFAULT '[]',
             PRIMARY KEY(account, product))"""
         db.execute(feeds.format("feeds"))
+        fit_cache.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS setups (
             account TEXT PRIMARY KEY, product TEXT NOT NULL)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS decisions (
+        decisions = """CREATE TABLE IF NOT EXISTS {} (
             seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL DEFAULT 'owner',
             product TEXT NOT NULL, item TEXT NOT NULL,
-            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready')),
-            saved TEXT NOT NULL)""")
+            decision TEXT NOT NULL CHECK (decision IN ('pass','watch','ready','replied')),
+            saved TEXT NOT NULL)"""
+        db.execute(decisions.format("decisions"))
         if "account" not in {r[1] for r in db.execute("PRAGMA table_info(feeds)")}:
             db.execute("DROP TABLE IF EXISTS feeds_new")
             db.execute(feeds.format("feeds_new"))
@@ -120,11 +159,21 @@ class Store:
             db.execute("ALTER TABLE decisions ADD COLUMN account TEXT NOT NULL DEFAULT 'owner'")
         if "reason" not in {r[1] for r in db.execute("PRAGMA table_info(decisions)")}:
             db.execute("ALTER TABLE decisions ADD COLUMN reason TEXT")
+        schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='decisions'").fetchone()[0]
+        widened = re.sub(r"(CHECK\s*\(\s*decision\s+IN\s*\([^)]*)\)", r"\1,'replied')", schema, count=1)
+        if "'replied'" not in schema and widened != schema:
+            # SQLite cannot widen a CHECK constraint: copy every column into a table whose
+            # definition differs only in the allowed decisions.
+            db.execute("DROP TABLE IF EXISTS decisions_new")
+            db.execute(re.sub(r"^CREATE TABLE\s+(IF NOT EXISTS\s+)?\"?decisions\"?", "CREATE TABLE decisions_new", widened))
+            db.execute("INSERT INTO decisions_new SELECT * FROM decisions")
+            db.execute("DROP TABLE decisions")
+            db.execute("ALTER TABLE decisions_new RENAME TO decisions")
         db.execute("DROP INDEX IF EXISTS decisions_item")
         db.execute("CREATE INDEX decisions_item ON decisions(account, product, item, seq)")
 
     def products(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return [r[0] for r in db.execute(
                 "SELECT product FROM feeds WHERE account=? ORDER BY product", (self.account,))]
 
@@ -132,7 +181,7 @@ class Store:
         terms = list(dict.fromkeys(" ".join(q.split()) for q in terms if q.strip()))
         if not product.strip() or not 1 <= len(terms) <= 8 or any(len(q) > 80 for q in terms):
             raise ValueError("Supply a product and 1 to 8 short search phrases")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(connect(self.path)) as db, db:
             db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
@@ -141,12 +190,12 @@ class Store:
     @staticmethod
     def setup_accounts(path):
         """Accounts that saved a product through setup."""
-        with closing(sqlite3.connect(path)) as db:
+        with closing(connect(path)) as db:
             return [r[0] for r in db.execute("SELECT account FROM setups ORDER BY account")]
 
     def current(self):
         """The product this account saved through setup, or None."""
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT product FROM setups WHERE account=?", (self.account,)).fetchone()
         return row and row[0]
 
@@ -162,7 +211,7 @@ class Store:
         if any(not 1 <= len(q) <= 100 for q in terms):
             raise ValueError("Each search phrase must have 1 to 100 characters")
         product, terms = product.strip(), list(dict.fromkeys(terms))
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(connect(self.path)) as db, db:
             db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
@@ -172,7 +221,7 @@ class Store:
         return product, terms
 
     def feed(self, product):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT terms,state,checked,success,items FROM feeds WHERE account=? AND product=?",
                              (self.account, product)).fetchone()
             latest = {item: (decision, saved, reason) for item, decision, saved, reason in db.execute(
@@ -193,7 +242,7 @@ class Store:
             raise ValueError("Unknown decision")
         if reason is not None and (decision != "pass" or reason not in PASS_REASONS):
             raise ValueError("Unknown reason")
-        db = sqlite3.connect(self.path, isolation_level=None)
+        db = connect(self.path, isolation_level=None)
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
@@ -222,27 +271,87 @@ class Store:
         return found
 
     def history(self, product, item):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return [dict(decision=d, saved=s, reason=r) for d, s, r in db.execute(
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None):
-        """sources: callables (product, terms) -> items; default is Ask HN via fetch."""
+    def _kept(self, product, failed):
+        """Previous items of failed named sources, so one failing source keeps its posts in the feed."""
+        with closing(connect(self.path)) as db:
+            row = db.execute("SELECT items FROM feeds WHERE account=? AND product=?",
+                             (self.account, product)).fetchone()
+        previous = json.loads(row[0]) if row else []
+        kept = []
+        for source, error in failed:
+            prefix = getattr(source, "prefix", None)
+            events.emit("source_failed", source=prefix or "unnamed", reason=type(error).__name__)
+            if prefix:
+                status.record(self.path, prefix, type(error).__name__)
+                kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
+        return kept
+
+    def _read(self, source, product, terms):
+        if getattr(source, "per_account", False):
+            return source(product, terms, account=self.account)
+        return source(product, terms)
+
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False,
+                *, fit_check=None, match_targets=None):
+        """sources: callables (product, terms) -> items; default is Ask HN via fetch.
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        fit_check: optional match stage, batched when match_targets is provided.
+        retry_errors: propagate a source failure after saving the feed status for queue redelivery.
+        Sources marked per_account receive account=. Refreshes of one (database, account, product)
+        read and write their snapshot one at a time, so a later refresh reads only after the earlier
+        one wrote. The match stage runs after the lock is released, so a slow check never holds the
+        next refresh. The lock covers a single process only.
+        """
+        with _refresh_lock(self.path, self.account, product):
+            items = self._refresh(product, fetch, sources, scorer, retry_errors)
+        if fit_check is not None and items:
+            if match_targets is None:
+                fit_check.refresh([(self, product)])
+            else:
+                match_targets.append((self, product))
+
+    def _refresh(self, product, fetch, sources, scorer, retry_errors):
+        """Read the sources and save one snapshot. Returns the saved items, or None when every source failed."""
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
-        try:
-            items = sorted((i for source in sources for i in source(product, terms)),
-                           key=lambda item: item["posted"], reverse=True)
-        except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError):
-            with closing(sqlite3.connect(self.path)) as db, db:
+        results, failed = [], []
+        for source in sources:
+            try:
+                results.append(list(self._read(source, product, terms)))
+            except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError) as error:
+                failed.append((source, error))
+        # Only named sources are isolated; an unnamed failure keeps the whole previous snapshot.
+        errors = [error for _, error in failed]
+        if any(getattr(source, "prefix", None) is None for source, _ in failed):
+            failed = [(source, None) for source in sources]
+        if len(failed) < len(sources):
+            items = [i for found in results for i in found]
+            if failed:
+                items += self._kept(product, failed)
+            items.sort(key=lambda item: item["posted"], reverse=True)
+        if len(failed) == len(sources):
+            with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
+            if retry_errors:
+                raise errors[0]
+            return None
         else:
             stamp = now()
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(connect(self.path)) as db, db:
                 db.execute("""UPDATE feeds SET state=?, checked=?, success=?, items=?
                     WHERE account=? AND product=? AND terms=?""",
                            ("ready" if items else "empty", stamp, stamp, json.dumps(items), *params))
+            if scorer is not None and items:
+                try:
+                    scorer(self, product, items)
+                except (OSError, *database.Error, ValueError, KeyError, TypeError):
+                    pass  # Scoring is retried on the next refresh and must never fail a refresh.
+            return items

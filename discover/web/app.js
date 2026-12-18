@@ -145,6 +145,21 @@
     return node;
   }
 
+  const TOP = 10;
+
+  function fitBlock(fit) {
+    const box = el("div", "fit");
+    const label = String(fit.label || "Unknown");
+    const badge = el("span", "badge fit-" + String(fit.verdict || "unknown").replace(/[^a-z_]/g, ""), label);
+    box.append(badge, el("span", null, " " + String(fit.reason || "")));
+    const fact = fit.fact;
+    if (fact && typeof fact === "object") {
+      box.append(el("div", "muted", "Fact: " + fact.name + " (" + fact.kind + "), source: " + fact.source +
+        ", dated " + fact.dated));
+    }
+    return box;
+  }
+
   function card(item, readOnly) {
     const li = el("li", "card");
     li.dataset.key = item.productId + ":" + item.id;
@@ -164,6 +179,7 @@
       meta.append(a);
     }
     li.append(meta);
+    if (item.fit && typeof item.fit === "object") li.append(fitBlock(item.fit));
     const actions = el("div", "actions");
     for (const [value, label] of DECISIONS) {
       const b = el("button", null, label);
@@ -195,7 +211,19 @@
 
   function render(feed, readOnly) {
     const items = Array.isArray(feed.items) ? feed.items : [];
-    $("cards").replaceChildren(...items.map((item) => card(item, readOnly)));
+    // The server sorts by request x fit with a freshness boost; show the top and let the founder expand the rest.
+    const cards = items.map((item) => card(item, readOnly));
+    $("cards").replaceChildren(...cards.slice(0, TOP));
+    if (cards.length > TOP) {
+      const more = el("li", "more");
+      const button = el("button", null, "Show " + (cards.length - TOP) + " more");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        more.replaceWith(...cards.slice(TOP));
+      });
+      more.append(button);
+      $("cards").append(more);
+    }
     const when = feed.last_success ? "Last successful search " + relative(feed.last_success) : "";
     $("feed-meta").textContent = [items.length + " discussions", when].filter(Boolean).join(" · ");
     show("feed");
@@ -251,7 +279,6 @@
   async function draftProfile() {
     const note = $("setup-draft-note");
     const name = $("setup-product").value.trim();
-    if (!name) return (note.textContent = "Enter a product name first.");
     $("setup-draft").disabled = true;
     note.textContent = "Drafting…";
     const { status, body } = await sendJson("POST", "/api/discover/profile/draft", {
@@ -263,10 +290,22 @@
     if (status === 401) return showAuth("Your session ended. Sign in again.");
     if (!body || status !== 200) return (note.textContent = (body && body.error) || "Could not draft. Fill the profile by hand.");
     if (!body.draft) {
-      note.textContent = "The model could not draft a profile. Fill it in by hand.";
+      if (body.draft_status === "needs_details") {
+        note.textContent = body.page_failed
+          ? "Could not read that page. Add a short description or fill the profile by hand."
+          : "Not enough product details yet. Add a short description or fill the profile by hand.";
+      } else {
+        note.textContent = "The model could not draft a profile. Fill it in by hand.";
+      }
       return;
     }
     fillLists(body.draft);
+    if (body.details) {
+      if (!name && body.details.product) $("setup-product").value = body.details.product;
+      if (!$("setup-description").value.trim() && body.details.description) {
+        $("setup-description").value = body.details.description;
+      }
+    }
     $("setup-confirm").checked = false;
     note.textContent =
       (body.page_failed ? "The page could not be read, so the draft uses your description. " : "") +

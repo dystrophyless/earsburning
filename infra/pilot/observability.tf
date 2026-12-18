@@ -1,0 +1,258 @@
+# Production observability (#195): ADOT sidecar for traces and metrics, the
+# earsburning-prod dashboard, SLO alarms and the SNS -> Telegram alert relay.
+
+variable "oncall_hook_url" {
+  type        = string
+  default     = ""
+  description = "Optional HTTPS hook of the read-only AI on-call responder. Empty sends alarms straight to Telegram."
+}
+
+locals {
+  obs_tags   = { Issue = "195", Stage = "production" }
+  alb_dim    = aws_lb.pilot.arn_suffix
+  app_tg_dim = aws_lb_target_group.app.arn_suffix
+
+  # Sidecar appended to the app task in app.tf. The app sends OTLP/HTTP spans to
+  # 4318 and a StatsD latency metric to 8125; spans go to X-Ray, metrics to CloudWatch.
+  app_adot = {
+    name    = "adot", essential = false
+    image   = "public.ecr.aws/aws-observability/aws-otel-collector:v0.51.0"
+    cpu     = 0, memory = 192
+    command = ["--config=env:AOT_CONFIG_CONTENT"]
+    environment = [{ name = "AOT_CONFIG_CONTENT", value = yamlencode({
+      receivers = {
+        otlp   = { protocols = { http = { endpoint = "127.0.0.1:4318" } } }
+        statsd = { endpoint = "127.0.0.1:8125", aggregation_interval = "60s" }
+      }
+      processors = { batch = { timeout = "5s" } }
+      exporters = {
+        awsxray = { region = "eu-central-1" }
+        awsemf = {
+          region                  = "eu-central-1", namespace = "earsburning/App"
+          log_group_name          = aws_cloudwatch_log_group.app.name, log_stream_name = "metrics"
+          dimension_rollup_option = "NoDimensionRollup"
+        }
+      }
+      service = { pipelines = {
+        traces  = { receivers = ["otlp"], processors = ["batch"], exporters = ["awsxray"] }
+        metrics = { receivers = ["statsd"], exporters = ["awsemf"] }
+      } }
+    }) }]
+    logConfiguration = local.app_logging
+  }
+  # Environment for the app container: where the sidecar listens.
+  app_otel_env = [
+    { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4318" },
+    { name = "EB_STATSD", value = "127.0.0.1:8125" }
+  ]
+}
+
+# Task role for the app task: only X-Ray writes and EMF metrics into the app log group.
+resource "aws_iam_role" "app_task" {
+  name               = "${local.app_name}-task"
+  assume_role_policy = local.trust_ecs
+  tags               = local.obs_tags
+}
+resource "aws_iam_role_policy" "app_task" {
+  role = aws_iam_role.app_task.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = ["xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets"], Resource = "*" },
+    { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"], Resource = local.app_logs }
+  ] })
+}
+
+# Dashboard
+resource "aws_cloudwatch_dashboard" "prod" {
+  dashboard_name = "earsburning-prod"
+  dashboard_body = jsonencode({ widgets = concat([
+    { type = "metric", x = 0, y = 0, width = 12, height = 6, properties = {
+      title   = "Requests per minute", region = "eu-central-1", stat = "Sum", period = 60, view = "timeSeries"
+      metrics = [["AWS/ApplicationELB", "RequestCount", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim]]
+    } },
+    { type = "metric", x = 12, y = 0, width = 12, height = 6, properties = {
+      title = "Target response time (s)", region = "eu-central-1", period = 60, view = "timeSeries"
+      metrics = [for p in ["p50", "p95", "p99"] :
+      ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = p, label = p }]]
+      annotations = { horizontal = [{ label = "p95 SLO", value = 1 }] }
+    } },
+    { type = "metric", x = 0, y = 6, width = 12, height = 6, properties = {
+      title = "5xx", region = "eu-central-1", period = 60, view = "timeSeries"
+      metrics = [
+        ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = "Sum", id = "t5", label = "target 5xx" }],
+        ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", local.alb_dim, { stat = "Sum", id = "e5", label = "ALB 5xx" }],
+        ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = "Sum", id = "req", visible = false }],
+        [{ expression = "100*(FILL(t5,0)+FILL(e5,0))/MAX([req,1])", label = "5xx rate %", id = "rate", yAxis = "right" }]
+      ]
+    } },
+    { type = "metric", x = 12, y = 6, width = 12, height = 6, properties = {
+      title = "Healthy targets and running tasks", region = "eu-central-1", period = 60, view = "timeSeries"
+      metrics = [
+        ["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = "Minimum", label = "healthy targets" }],
+        ["AWS/ECS", "CPUUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "SampleCount", label = "running tasks (CPU samples)" }]
+      ]
+    } },
+    { type = "metric", x = 0, y = 12, width = 12, height = 6, properties = {
+      title   = "Database connections", region = "eu-central-1", stat = "Maximum", period = 60, view = "timeSeries"
+      metrics = [["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", aws_db_instance.app.identifier]]
+    } },
+    { type = "metric", x = 12, y = 12, width = 12, height = 6, properties = {
+      title   = "App latency from ADOT (ms)", region = "eu-central-1", period = 60, view = "timeSeries"
+      metrics = [["earsburning/App", "app_latency", { stat = "p95", label = "p95 (all statuses)" }]]
+    } }
+    ], local.app_on ? [{ type = "alarm", x = 0, y = 18, width = 24, height = 3, properties = {
+      title  = "SLO alarms"
+      alarms = [for a in concat(aws_cloudwatch_metric_alarm.down, aws_cloudwatch_metric_alarm.errors, aws_cloudwatch_metric_alarm.latency) : a.arn]
+  } }] : []) })
+}
+
+# Alerts: CloudWatch alarm -> SNS -> Lambda -> Telegram.
+resource "aws_sns_topic" "alerts" {
+  name = "earsburning-prod-alerts"
+  tags = local.obs_tags
+}
+resource "aws_secretsmanager_secret" "alerts" {
+  name                    = "earsburning-alerts-telegram"
+  description             = "JSON {\"bot_token\": ..., \"chat_id\": ...} for production alerts; value set out of band."
+  recovery_window_in_days = 7
+  tags                    = local.obs_tags
+}
+
+locals {
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  # Alarms exist only while the app service runs (app_release set).
+  alarm_count = local.app_on ? 1 : 0
+}
+
+resource "aws_cloudwatch_metric_alarm" "down" {
+  count               = local.alarm_count
+  alarm_name          = "earsburning-prod-down"
+  alarm_description   = "Production app has no healthy target behind the ALB (1 min). Runbook: Production SLOs and alerts."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HealthyHostCount"
+  dimensions          = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim }
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+  tags                = local.obs_tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "errors" {
+  count               = local.alarm_count
+  alarm_name          = "earsburning-prod-5xx"
+  alarm_description   = "More than 5% of production requests failed with 5xx for 2 consecutive minutes."
+  evaluation_periods  = 2
+  datapoints_to_alarm = 2
+  threshold           = 5
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+  metric_query {
+    id          = "rate"
+    expression  = "100*(FILL(t5,0)+FILL(e5,0))/IF(FILL(req,0)>0, FILL(req,0), 1)"
+    label       = "5xx rate %"
+    return_data = true
+  }
+  dynamic "metric_query" {
+    for_each = {
+      t5  = { name = "HTTPCode_Target_5XX_Count", dims = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim } }
+      e5  = { name = "HTTPCode_ELB_5XX_Count", dims = { LoadBalancer = local.alb_dim } }
+      req = { name = "RequestCount", dims = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim } }
+    }
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "AWS/ApplicationELB"
+        metric_name = metric_query.value.name
+        dimensions  = metric_query.value.dims
+        period      = 60
+        stat        = "Sum"
+      }
+    }
+  }
+  tags = local.obs_tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "latency" {
+  count               = local.alarm_count
+  alarm_name          = "earsburning-prod-p95-latency"
+  alarm_description   = "Production p95 target response time above 1 s for 3 consecutive minutes."
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "TargetResponseTime"
+  dimensions          = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim }
+  extended_statistic  = "p95"
+  period              = 60
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 1
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+  tags                = local.obs_tags
+}
+
+# Relay Lambda
+data "archive_file" "alert_lambda" {
+  type        = "zip"
+  source_file = "${path.module}/alert_lambda/handler.py"
+  output_path = "${path.module}/.terraform/alert_lambda.zip"
+}
+resource "aws_cloudwatch_log_group" "alert_lambda" {
+  name              = "/aws/lambda/earsburning-prod-alerts"
+  retention_in_days = 14
+  tags              = local.obs_tags
+}
+resource "aws_iam_role" "alert_lambda" {
+  name = "earsburning-prod-alerts"
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{
+    Action = "sts:AssumeRole", Effect = "Allow", Principal = { Service = "lambda.amazonaws.com" }
+  }] })
+  tags = local.obs_tags
+}
+resource "aws_iam_role_policy" "alert_lambda" {
+  role = aws_iam_role.alert_lambda.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.alert_lambda.arn}:*" },
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.alerts.arn }
+  ] })
+}
+resource "aws_lambda_function" "alerts" {
+  function_name    = "earsburning-prod-alerts"
+  role             = aws_iam_role.alert_lambda.arn
+  runtime          = "python3.12"
+  handler          = "handler.handler"
+  filename         = data.archive_file.alert_lambda.output_path
+  source_code_hash = data.archive_file.alert_lambda.output_base64sha256
+  timeout          = 45
+  memory_size      = 128
+  environment {
+    variables = {
+      ALERT_SECRET_ARN = aws_secretsmanager_secret.alerts.arn
+      ONCALL_HOOK_URL  = var.oncall_hook_url
+      ONCALL_FUNCTION  = aws_lambda_function.oncall.function_name
+    }
+  }
+  depends_on = [aws_iam_role_policy.alert_lambda, aws_iam_role_policy.alert_invokes_oncall, aws_cloudwatch_log_group.alert_lambda]
+  tags       = local.obs_tags
+}
+resource "aws_lambda_permission" "alerts" {
+  statement_id  = "AllowSns"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.alerts.function_name
+  principal     = "sns.amazonaws.com"
+  source_arn    = aws_sns_topic.alerts.arn
+}
+resource "aws_sns_topic_subscription" "alerts" {
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "lambda"
+  endpoint  = aws_lambda_function.alerts.arn
+}
+
+output "alerts_topic" { value = aws_sns_topic.alerts.arn }
+output "alerts_secret" { value = aws_secretsmanager_secret.alerts.arn }

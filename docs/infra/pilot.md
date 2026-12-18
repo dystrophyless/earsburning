@@ -61,6 +61,181 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 - Chrome against the public ALB confirmed Pro with X at $68/month without page errors. A separate QA invitation confirmed Starter with X at $48/month. Invalid pricing returned 400 and a mismatched origin returned 403. A repeated confirmation counted once. CloudWatch received pilot_latency via ADOT. The private report had zero qualified participants.
 - Local checks covered five unit and integration tests, 12 monthly price combinations, four viewport widths, Chrome with Waitress, Ruff, Terraform validation and five repository workflow tests. Gitleaks checked the Git history and staged changes.
 
+## earsburning app on production (#189)
+
+`infra/pilot/app.tf` serves the earsburning app (sign-in, sign-up, onboarding, feed and its API) on earsburning.app next to the pilot landing. The HTTPS listener keeps `/`, `/index.html`, `/events/*` and `/healthz` on the pilot service (priority 5) and forwards every other path for the apex to the app target group (priority 10). The landing links Sign In to `/login` and Get Started to `/signup`. Until `app_release` is set, priority 10 still forwards to the pilot, so the first apply changes no routing.
+
+- **Service.** `earsburning-app` runs one Fargate task with four read-only containers. Nginx proxies to Discover on loopback, PgBouncer pools database connections, and a worker runs collection from Hacker News, Stack Exchange and Lemmy. Terraform resolves all three image tags to immutable ECR digests. The execution role pulls images, writes `/earsburning/app` logs and reads the configured secrets. A non-essential `adot` collector sidecar forwards traces to X-Ray and app metrics to CloudWatch (#195); the task role writes only X-Ray traces, EMF metrics into `/earsburning/app` and the collection queue. See [production SLOs and alerts](RUNBOOKS.md#production-slos-and-alerts).
+- **Database.** Private PostgreSQL 17 accepts 5432 from the app security group. The web app and worker use PgBouncer at `127.0.0.1:6432`. The pooler verifies the RDS hostname and certificate with the bundled Frankfurt trust chain and uses transaction pooling. ECS injects `PGPASSWORD` from `earsburning-app-db`. The one-off migration task uses the same secret and connects directly using verified TLS. Daily backups run at 20:00–20:30 UTC, outside Frankfurt's default maintenance block, and are retained for `db_backup_retention_days` days: 1 while the AWS account is on the free plan, which allows no more, and 7 after a plan upgrade (#236). See the [RDS maintenance windows](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_UpgradeDBInstance.Maintenance.html) and [restore drill](backup-restore-drill.md).
+- **Collection.** Saving a product or profile and scheduled refreshes enqueue work. The worker acknowledges completed or superseded jobs. Source or database failures leave messages for redelivery, and SQS moves them to `earsburning-app-collection-dlq` after five receives. Monitor queue age, DLQ depth, worker logs and task memory after rollout. At-least-once delivery can repeat a collection. The queue role is scoped to the collection queue.
+- **Scaling and discovery (#215).** Target tracking keeps `earsburning-app` between 1 and 6 tasks: average CPU 60% or 1,000 ALB requests per task per minute, scale-out after 60 s, scale-in after 300 s. Terraform ignores the desired count after creation. Each task registers as `app.pilot.earsburning.internal` in Cloud Map. Every task carries its own PgBouncer and worker, so six tasks stay within the `db.t4g.micro` connection limit. At 0.25 vCPU and 1 GB per task the scaling ceiling adds about $11 per task-month, so about $55/month above the single-task estimate when pinned at six tasks.
+- **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` (an OpenRouter API key; `model_id` defaults to `deepseek/deepseek-v4.1-flash-1214`) to enable AI profile and reply drafts. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files. See [Discover fit check](#discover-fit-check-226) for how the worker uses the drafts key.
+
+### First release
+
+1. With the reviewed plan and a temporary operator session, generate a password locally without printing it, for example `export TF_VAR_db_password="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"`. Plan and apply with `app_release` empty. This creates the repository, log group, security groups, secret and database. Review that no pilot resource, domain record, certificate or table changes, apart from the added ALB egress rule.
+2. From the merged main revision, build the three images below for linux/amd64. Scan the images with Trivy (HIGH and CRITICAL fail), push the three tags, and check all ECR scans before continuing. Set `RELEASE` to the same short commit SHA for all three images and `REPO` to the `app_repository` Terraform output.
+3. Follow the migration gate below. After applying the approved service plan, wait for the target group to report healthy. Verify `/`, `/login`, `/signup`, `/healthz`, and a disposable sign-up through onboarding to `/feed`. Confirm that the worker refreshes the feed and that the account survives a forced new deployment.
+
+```sh
+docker build --platform linux/amd64 -f infra/app/Dockerfile -t "$REPO:app-$RELEASE" .
+docker build --platform linux/amd64 -f infra/app/Proxyfile -t "$REPO:proxy-$RELEASE" infra/app
+docker build --platform linux/amd64 -f infra/app/Pgbouncerfile -t "$REPO:pgbouncer-$RELEASE" infra/app
+```
+
+### Migration gate for every release
+
+Run the following in Bash with AWS CLI v2 and jq after the images pass scanning. Use the existing production Terraform backend, keep the deployed settings and add `app_release=$RELEASE`. Keep the password variable unset if its version is unchanged. Serialize releases so another operator cannot change the revision mid-deploy. Review the targeted plan before applying it. It registers the migrate revision and may reconcile its dependencies. Stop if the plan would change a running service, database or routing unexpectedly.
+
+```bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=eu-central-1
+CLUSTER=earsburning-pilot
+tf() { terraform -chdir=infra/pilot "$@"; }
+
+tf plan -var="app_release=$RELEASE" -target=aws_ecs_task_definition.app_migrate -out=migrate.tfplan
+# Apply after review.
+tf apply migrate.tfplan
+MIGRATE_ARN=$(tf output -raw app_migration_task_arn)
+NETWORK=$(tf output -json app_task_network)
+
+RUN=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
+  --task-definition "$MIGRATE_ARN" --network-configuration "$NETWORK" --output json)
+TASK=$(jq -er 'select((.failures | length) == 0 and (.tasks | length) == 1) | .tasks[0].taskArn' <<< "$RUN")
+aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK"
+RESULT=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --output json)
+jq -e '(.failures | length) == 0 and
+       ([.tasks[].containers[] | select(.name == "migrate") | .exitCode] == [0])' <<< "$RESULT"
+
+tf plan -var="app_release=$RELEASE" -out=app-deploy.tfplan
+# Apply only this reviewed plan, generated after the successful migration.
+tf apply app-deploy.tfplan
+aws ecs wait services-stable --cluster "$CLUSTER" --services earsburning-app
+EXPECTED=$(tf output -raw app_service_task_arn)
+ACTIVE=$(aws ecs describe-services --cluster "$CLUSTER" --services earsburning-app \
+  --query 'services[0].taskDefinition' --output text)
+test "$ACTIVE" = "$EXPECTED"
+```
+
+If registration, launch, wait or verification fails, stop before deployment. Inspect the stopped-task reason and the `ecs/migrate/<task-id>` stream in `/earsburning/app`. Resolve the failure before rerunning the gate. The runner applies SQL and records its number in the same transaction. Keep migrations append-only and compatible with the currently running revision during rollout. To correct a released schema change, add a new migration.
+
+### Rollback and rotation
+
+For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
+
+### Discover fit check (#226)
+
+In `infra/pilot`, the boolean `fit_check` defaults to `false`. Turning it on adds `--fit-check` to the web app and the queue worker. ECS also injects `OPENROUTER_API_KEY` into the worker through `model_secret_arn`, the reference to the drafts secret `earsburning/prod/openrouter-key`. The plan fails if either `model_secret_arn` or `model_id` is empty. AI profile and reply drafts share this key with the fit check, so spend and revocation affect both.
+
+To provision the key, create `earsburning/prod/openrouter-key` in Secrets Manager if it is missing. For the initial value or a rotation, load the owner-provided key from a private file outside the checkout. With AWS CLI v2 from Bash, set `KEY_FILE` to that file's path and run:
+
+```bash
+aws secretsmanager put-secret-value --region eu-central-1 \
+  --secret-id earsburning/prod/openrouter-key --secret-string "file://$KEY_FILE"
+```
+
+Keep the key out of terminal output, Terraform variables and logs. Run a normal production deploy after rotation. ECS injects the new value when tasks start, so the running tasks need to be replaced.
+
+#### Switch on
+
+The Platform, SRE & Load Lead follows these steps after owner approval.
+
+1. Run a normal **Deploy production** from a `main` revision that includes PR #225, with `fit_check` off. The migrate task applies `0003_fit_matches.sql` before the service deploy. A migration failure stops the release.
+2. If `model_secret_arn` is missing from `PROD_TF_VARS`, use the drafts ARN in an owner-approved administrator plan and apply targeted at `aws_iam_role_policy.app_exec`. Apply only a reviewed plan whose sole change is the execution role policy. The app service continues running on the previous task definition. Without this apply, the deploy guard stops a release that would change the policy with `Administrator apply required`.
+3. Add `"fit_check": true` to `PROD_TF_VARS`, along with `model_secret_arn` if it was missing. Use a non-empty `model_id` or its default.
+4. Run a normal **Deploy production**.
+
+The fit check cost about $0.00014 per post on the #225 sample. Each refresh checks at most 100 posts. The cache checks a post once per product facts version. Outbound HTTPS on port 443 already permits access to `openrouter.ai`.
+
+#### Verify the rollout
+
+After the service stabilizes, read its active task definition. Limit the output to the `app` and `worker` commands and their secret names. Confirm both commands contain `--fit-check` and the worker has an `OPENROUTER_API_KEY` secret reference.
+
+```bash
+ACTIVE=$(aws ecs describe-services --region eu-central-1 \
+  --cluster earsburning-pilot --services earsburning-app \
+  --query 'services[0].taskDefinition' --output text)
+aws ecs describe-task-definition --region eu-central-1 --task-definition "$ACTIVE" \
+  --query "taskDefinition.containerDefinitions[?name=='app' || name=='worker'].{Container:name,Command:command,SecretNames:secrets[].name}" \
+  --output json
+```
+
+Use an existing owner or team account with confirmed product facts. Trigger a refresh without creating an account or seeding data. Check `GET /api/discover` for a checked percentage. In `/earsburning/app`, confirm the per-attempt logs show the provider, tokens and cost and contain no key, post text or facts.
+
+#### Switch off or recover a release
+
+Set `"fit_check": false` in `PROD_TF_VARS` and run a normal deploy. Discover cards return to "Not checked yet" with the "fit check is off" tooltip. Drafts continue to work and the execution role retains the drafts secret permission.
+
+Automatic rollback uses the current `PROD_TF_VARS` with the previous image release. For manual recovery, use the current settings in the administrator's variables file with the chosen previous image release. Both keep `--fit-check` while `fit_check` is true. To turn it off, explicitly set `"fit_check": false` in `PROD_TF_VARS` (or in the administrator's variables file for manual recovery) and redeploy.
+
+While `fit_check` is true, deploy or roll back only to a release that includes #225. Older releases reject `--fit-check` and fail to start. If the step 4 deploy fails and rolls back, the step 1 release runs with the fit check on. Fix forward, or switch it off and redeploy.
+
+## Production deploys from GitHub (#206)
+
+### One-time administrator bootstrap
+
+1. Start with the existing encrypted Terraform state bucket and the account's GitHub OIDC provider for `https://token.actions.githubusercontent.com` with audience `sts.amazonaws.com`. The standing DEV deployment uses the same provider. Bootstrap the pilot using [First release](#first-release) if needed. Reconcile `infra/pilot` with the current configuration and keep a healthy app release with all three immutable ECR tags. The automated release needs that baseline for rollback.
+2. Use a temporary AWS administrator session and a temporary `GITHUB_TOKEN` for an authorized repository administrator. The GitHub provider needs access to manage environments and Actions variables. Supply the state bucket output and the numeric GitHub IDs of the required reviewers. The subject below matches the immutable format used by standing DEV. Use `repo:dystrophyless/earsburning` as the prefix only when the repository emits the legacy subject. Select the matching format without changing repository-wide OIDC settings or adding a second provider. See the [GitHub OIDC subject formats](https://docs.github.com/en/actions/reference/security/oidc).
+
+   ```bash
+   terraform -chdir=infra/cicd init -backend-config="bucket=$STATE_BUCKET"
+   terraform -chdir=infra/cicd plan -out=cicd.tfplan \
+     -var="state_bucket=$STATE_BUCKET" \
+     -var='github_subject=repo:dystrophyless@211993896/earsburning@1495246269' \
+     -var="production_reviewer_ids=$PRODUCTION_REVIEWER_IDS"
+   # After reviewing the plan:
+   terraform -chdir=infra/cicd apply cicd.tfplan
+   ```
+
+   Set `PRODUCTION_REVIEWER_IDS` to a JSON list of numeric user IDs. If the production environment or its branch policy and variables already exist, import them into this root before applying. Remove the local plan and unset the temporary token after bootstrap.
+3. Verify that the GitHub `production` environment allows only the `main` branch, requires reviewers, prevents self-review and disallows admin bypass. The dispatching user needs a separate eligible reviewer.
+
+| Where | Setting | Value |
+| --- | --- | --- |
+| `production` environment variables | `PROD_DEPLOY_ROLE_ARN`, `PROD_STATE_BUCKET` | Created by `infra/cicd` from the deploy role and the existing state bucket. |
+| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https`, `db_password_version`, and any configured mail or model settings. Set `fit_check` and `model_secret_arn` together when enabling the Discover fit check. Omit `app_release` and `db_password`. |
+| Repository variables | `TF_PLAN_ROLE_ARN`, `TF_PLAN_PILOT_STATE_BUCKET`, `TF_PLAN_STANDING_STATE_BUCKET` | Created by `infra/cicd`. The plan runs on pull requests from branches in this repository that change `infra/`. |
+| Repository secrets | `TF_PLAN_PILOT_VARS`, `TF_PLAN_STANDING_VARS` | JSON objects with the relevant deployed inputs. Include the running `app_release` and pilot `image_tag` when configured, and `alert_email` for standing DEV. To see the switch-on changes in a PR plan, the owner adds `"fit_check": true` and the drafts `model_secret_arn` to `TF_PLAN_PILOT_VARS`. The plan summary lists each changed resource address and its actions. Omit `db_password`. |
+
+Routine releases use OIDC and the existing ECS execution role to inject application secrets. Keep database creation and rotation in the administrator workflow. The deploy role writes the pilot state and its lock, publishes to `earsburning-app`, registers app and migration task definitions, launches migrations in `earsburning-pilot` and updates only the app service. Broad grants cover ECR authorization, regional ECS deregistration and discovery APIs without practical per-resource scoping. DNS and ACM refresh permissions cover hosted-zone and certificate IDs in the account. See the [ECS IAM action reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticcontainerservice.html).
+
+The PR plan role reads the pilot and standing state objects and the AWS metadata required to refresh them. Some inventory APIs require account-wide reads. The role has no state writes or secret-value API access. State can still contain sensitive values. Repository write access and workflow changes are part of the trust boundary for same-repository PRs. Keep write-token access disabled for fork PR workflows.
+
+### Deploy and rollback
+
+1. In GitHub Actions, run **Deploy production** from `main` with the full SHA of a commit on `main`. The runner builds all three Linux amd64 images and requires a clean Trivy CRITICAL scan before the production job can proceed. After reviewing the requested SHA, approve the production job. The first 12 SHA characters form the release suffix.
+2. The job checks that Terraform and ECS agree on the current app task and verifies the three rollback image digests against ECR. If older state has no release output, it recovers the release from the running task's image digests. It then publishes the new tags and applies a saved plan for the migration task. The app service apply runs after the migration container exits successfully. These targeted plans reject dependency changes. Use a reviewed administrator apply for infrastructure changes.
+3. The job waits for ECS to stabilize on the expected task definition and retries the HTTPS checks on the apex health and login paths and the app and API hosts. A failed service apply, stabilization check or smoke check triggers a saved apply for the recorded release and repeats the checks. The original run remains failed. Find the previous release and rollback result in the run summary. Keep all three images for each rollback candidate.
+4. If rollback fails or the run is canceled after the service apply begins, use administrator access to inspect ECS and Terraform state before retrying. Recover with a reviewed pilot plan for the known-good `app_release` and repeat the health checks. Keep applied SQL migrations in place and preserve compatibility with both app revisions during rollout.
+
+## Production hosts and mail authentication (#194)
+
+`infra/pilot/hosts.tf` adds the production hosts to the same ALB. A second ACM certificate (DNS-validated, attached to the HTTPS listener by SNI) covers app, api and obs, so the issued apex certificate is not replaced.
+
+| Host | Purpose | Routing |
+| --- | --- | --- |
+| earsburning.app | Landing and app | Priorities 5 and 10 (unchanged) |
+| www.earsburning.app | Alias | 301 to the apex |
+| app.earsburning.app | Production frontend | Priority 30, all paths to the app target group (pilot until `app_release` is set) |
+| api.earsburning.app | Production API | Priority 31, all paths to the app target group |
+| obs.earsburning.app | Observability entry | Priority 32, a fixed page that forwards to the CloudWatch dashboard `obs_dashboard` (default `earsburning-prod`). It shows no data; the console requires an AWS IAM sign-in. |
+
+The HTTP listener redirects every host to HTTPS on the same host with 301. The HTTPS listener uses `ELBSecurityPolicy-TLS13-1-2-Res-2021-06` (TLS 1.2 and 1.3 only) and adds `Strict-Transport-Security: max-age=31536000` to every response.
+
+Mail for sign-in codes (Resend): `send.earsburning.app` and `rsend.earsburning.app` are CNAMEs to the Resend targets in `resend_send_target` and `resend_rsend_target`, which carry bounces and SPF. DKIM (`resend._domainkey`) holds the public key from `resend_dkim_public_key`. `_dmarc.earsburning.app` publishes `p=none` from `dmarc_policy`, with an optional `rua` from `dmarc_rua`; move to `quarantine` after reviewing reports. These records were first published by hand, and were imported into state once with `terraform import` (#242).
+
+Live checks after apply:
+
+```sh
+for h in app api obs; do curl -sI "http://$h.earsburning.app/" | grep -iE '^(HTTP|location)'; done
+for h in app api obs; do curl -sI "https://$h.earsburning.app/healthz" | grep -iE '^(HTTP|strict-transport)'; done
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_1 </dev/null  # must fail
+openssl s_client -connect app.earsburning.app:443 -servername api.earsburning.app -tls1_2 </dev/null | grep -E 'subject|Verify return'
+curl -s https://obs.earsburning.app/ | grep -o 'console.aws.amazon.com[^"]*'
+dig +short MX send.earsburning.app; dig +short TXT send.earsburning.app
+dig +short TXT resend._domainkey.earsburning.app; dig +short TXT _dmarc.earsburning.app
+```
+
 ## Remaining project requirements
 
 See the [public TLS proof](tls-proof.md), [incident runbooks](RUNBOOKS.md) and [monthly cost estimate](finops.md) for the running pilot.

@@ -4,6 +4,8 @@
 
 **One documented proof, one conditional study, three methods required.** A founder can reproduce the static shortlist with ordinary tools. The part that survives a single prompt is following a changing conversation or permission across time and acting on the right version. A configured assistant with the same access, a ledger and an operator can do that too. We have no proof of incremental willingness to pay.
 
+The [one-session snapshot](snapshot.md) compares a scheduled prompt with the live feed. The feed keeps decisions and shows a failed source as stale. It returned no fresher requests, and the prompt side is pending.
+
 ## What would the buyer lose?
 
 The [separate ranking and drafting replay](queue.md) found a smaller advantage from sorting daily arrivals than from sorting a full backlog. No buyer assessed the drafts. The [final direct competitor screen](https://github.com/dystrophyless/earsburning/blob/d035666e8d86ea0b706a13a0b5163bfc28dc6c9e/docs/product/competitor-pain/expanded.md) found 14 use problems for EmbedSocial, seven with concrete consequences. No new method qualifies.
@@ -31,15 +33,15 @@ The [free research connection](https://www.bazzly.ai/help/connecting-chatgpt-and
 
 ## Course evidence register
 
-The brief requires at least three distinct methods. The linked companion studies are pinned to their research revisions. This register does not assume they have merged.
+The brief requires at least three distinct methods. For the consolidated summary across all four executed methods—including merged fake-door pilot and cold-email results—see [Part 1.4 consolidated evidence](../part-1-4-evidence.md).
 
-| Method | What exists | Count |
+| Method | What exists | Status |
 | --- | --- | --- |
-| Kill the Prompt | [Inputs and failure rules](protocol.md), [recount](README.md#recount), [paired histories](replay.md) and live retrieval above | Documented for the recurring job |
-| Market pain mining | [Hootsuite](https://github.com/dystrophyless/earsburning/blob/700e00e920ca0c76406a5ccfc3f8cb733cbc01a7/docs/product/market-pain/README.md) has 100 distinct 1–3 star reports in 147 positions, including 66 billing or cancellation problems. Zero direct examples of the three jobs. | Conditional on accepting this separate large competitor |
-| Priced smoke test | A [pricing model](../pricing-strategy.md) exists. No public offer with measured high-intent actions. | Open |
+| Kill the Prompt | [Inputs and failure rules](protocol.md), [recount](README.md#recount), [paired histories](replay.md), live ChatGPT runs above and [one-session Discover snapshot](snapshot.md) (#151, PR #153 merged) | Documented for the recurring job; prompt side of snapshot pending |
+| Market pain mining | [Hootsuite](../market-pain/README.md) has 100 distinct 1–3 star reports in 147 positions (66 billing/cancellation, 0/100 direct jobs); [cross-vendor study](../competitor-pain/README.md) retained 102 across 11 vendors (11 monitoring); [Sprout Social](../competitor-pain/sprout.md) retained 121 (64 non-invited). | Documented (single-competitor threshold conditional on accepting Hootsuite/Sprout Social vs. Bazzly) |
+| Priced smoke test (fake-door landing) | Live `suite-v2` offer on `earsburning.app` (#36, [pilot-results.md](../pilot-results.md), #183 merged; 18 Dec report): 8 qualified visitors, 6 confirmations at $0 due (6/6 from 20 warm personal outreach links; 0/2 from cold email). | Executed; below D14.4 20-visitor verdict threshold (window closes 31 Dec 2026) |
+| Distribution (100+ cold emails) | 112 personalized ICP founder emails sent 17 Dec 2026 ([part-1-4-evidence.md](../part-1-4-evidence.md)): 105–109 est. delivered (3 hard, 4 soft bounces), 4 human replies (≈3.7%), 3 auto-replies, 2/112 visits (1.8%), 0 plan clicks, 0 confirmations, 0 positive replies. | Complete (negative conversion result) |
 | Concierge pilot | [Review form](../publishing-alerts/review.html) prepared. No outcome delivered to five real users with feedback on value and failures. | Open |
-| Distribution | No $20–$50 ad experiment or 100 targeted contacts with funnel results. | Open |
 | Payment proof | No three qualifying letters of intent, deposits or active weekly design partnerships. Research follow-up permissions do not qualify. | Open |
 
 [Bazzly](https://github.com/dystrophyless/earsburning/blob/a6787d4cc4e2d7b113df62e54b268991e70b4958/docs/product/bazzly/README.md) remains the selected Track A competitor. Only one of 13 reviews qualified. The [cross-vendor study](https://github.com/dystrophyless/earsburning/blob/0a6d07183121dbb5c1fc802326607aea3d567b0f/docs/product/competitor-pain/README.md) retained 102 across 11 vendors, including 11 about monitoring. Pooling vendors cannot satisfy a single-competitor minimum. These studies count at most once together. If the exact Track A reference is required, two additional methods remain. Otherwise one remains. No acceptance by the course assessor is assumed.
