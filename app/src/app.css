@@ -87,6 +87,30 @@
 }
 @media (max-width: 560px) { .prices { --curve: 15px; } .prices tbody th svg { display: none; } }
 
+/* Dark treatment for the billing pricing table (#238). */
+html[data-theme="dark"] .billing-pricing { --ink: inherit; --dim: #a1a1aa; }
+html[data-theme="dark"] .billing-pricing .btn.primary { background: var(--primary); color: var(--on-primary); }
+html[data-theme="dark"] .billing-pricing .btn.primary:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-1px); }
+html[data-theme="dark"] .billing-pricing .btn.primary:active:not(:disabled) { background: var(--text); transform: translateY(1px); }
+html[data-theme="dark"] .billing-pricing .btn.primary:disabled { opacity: .55; cursor: not-allowed; }
+html[data-theme="dark"] .billing-pricing .btn.primary:focus-visible,
+html[data-theme="dark"] .billing-pricing .channel:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html[data-theme="dark"] .billing-pricing .billing-current { background: var(--closed-tint); color: var(--closed); box-shadow: inset 0 0 0 1px var(--secondary-border); }
+html[data-theme="dark"] .billing-pricing .prices { --edge: var(--secondary-border); --rule: var(--border); --accent: #ff956a; color: var(--ink); background: var(--surface); }
+html[data-theme="dark"] .billing-pricing .prices tr > :last-child { border-inline-color: var(--accent); background: #281d18; border-top-color: #463127; }
+html[data-theme="dark"] .billing-pricing .prices thead th:last-child { border-top-color: var(--accent); background: linear-gradient(180deg, #3a2117, #291d18); }
+html[data-theme="dark"] .billing-pricing .prices strong { color: var(--ink); }
+html[data-theme="dark"] .billing-pricing .prices .pro-name svg path { fill: #ff5c35; }
+html[data-theme="dark"] .billing-pricing .prices tbody th { color: var(--text); }
+html[data-theme="dark"] .billing-pricing .prices tbody th svg { color: var(--dim); }
+html[data-theme="dark"] .billing-pricing .prices tbody tr:hover > * { background-color: #2b2b2f; }
+html[data-theme="dark"] .billing-pricing .prices tbody tr:hover > :last-child { background-color: #34231b; }
+html[data-theme="dark"] .billing-pricing .prices tfoot td:last-child { border-bottom-color: var(--accent); background: linear-gradient(180deg, #281d18, #331f17); }
+html[data-theme="dark"] .billing-pricing .channel { color: var(--ink); }
+html[data-theme="dark"] .billing-pricing .channel[aria-label="Telegram"] path { fill: var(--on-primary); }
+html[data-theme="dark"] .billing-pricing .channel::after { background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-pop); }
+html[data-theme="dark"] .billing-pricing .offer-note { color: var(--dim); }
+
 /* /billing summary row and the bare /billing/plans page. */
 .billing-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-lg); }
 .plans-page { max-width: 880px; margin: 0 auto; padding: var(--space-lg) var(--space-xl) var(--space-xl); display: grid; gap: var(--space-lg); }
