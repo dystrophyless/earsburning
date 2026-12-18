@@ -1,4 +1,4 @@
-﻿UI: required
+UI: required
 
 ## Approved screen
 
