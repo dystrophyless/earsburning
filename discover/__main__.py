@@ -303,6 +303,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 ok = database.ping(auth.path if auth is not None else store.path)
                 return self.send_body(200 if ok else 503, b"ok\n" if ok else b"database unavailable\n",
                                       "text/plain; charset=utf-8", "no-store")
+            if auth is not None and self.path == "/api/auth/referral":
+                who = self.identity()
+                if who is None:
+                    return
+                return self.send_json(200, {"ref": auth.referral_code(who[0])})
             if auth is not None and self.path == "/api/auth/me":
                 found = self.lookup()
                 if found is None:
@@ -518,7 +523,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             email, password = data.get("email"), data.get("password")
             if self.path == "/api/auth/signup":
                 try:
-                    email, token = auth.signup(email, password)
+                    email, token = auth.signup(email, password, data)
                 except ValueError:
                     return self.send_json(400, {"error": "Invalid email or password"})
                 except KeyError:

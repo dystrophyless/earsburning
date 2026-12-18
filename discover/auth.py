@@ -45,13 +45,25 @@ class Auth:
             token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL)")
 
+        db.execute("""CREATE TABLE IF NOT EXISTS referral_codes (
+    account TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS signup_attribution (
+    account TEXT PRIMARY KEY, ref TEXT, utm_source TEXT, utm_medium TEXT,
+    utm_campaign TEXT, utm_term TEXT, utm_content TEXT)""")
+
+    def referral_code(self, account):
+        with closing(connect(self.path)) as db, db:
+            db.execute("INSERT INTO referral_codes VALUES (?, ?) ON CONFLICT (account) DO NOTHING",
+                       (account, secrets.token_urlsafe(16)))
+            return db.execute("SELECT code FROM referral_codes WHERE account=?", (account,)).fetchone()[0]
+
     def _session(self, db, email):
         token = secrets.token_urlsafe(32)
         db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
                    (_token_hash(token), email, self.clock() + SESSION_SECONDS))
         return token
 
-    def signup(self, email, password):
+    def signup(self, email, password, attribution=None):
         """Return (email, token). ValueError on invalid input, KeyError if taken."""
         if not isinstance(email, str) or not isinstance(password, str):
             raise ValueError("Invalid input")
@@ -62,10 +74,24 @@ class Auth:
         digest = _hash(password, salt)
         with closing(connect(self.path)) as db, db:
             try:
+                account = "u" + secrets.token_hex(8)
                 db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
-                           (email, "u" + secrets.token_hex(8), salt, digest, self.clock()))
+                           (email, account, salt, digest, self.clock()))
             except database.IntegrityError:
                 raise KeyError("Email taken") from None
+            if attribution:
+                ref = attribution.get("ref")
+                if not isinstance(ref, str) or len(ref) > 64 or not db.execute(
+                        "SELECT 1 FROM referral_codes WHERE code=?", (ref,)).fetchone():
+                    ref = None
+                tags = []
+                for name in ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"):
+                    value = attribution.get(name)
+                    tags.append(value.strip() if isinstance(value, str) and len(value) <= 128
+                                and value.isprintable() and value.strip() else None)
+                if ref or any(tags):
+                    db.execute("INSERT INTO signup_attribution VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               (account, ref, *tags))
             return email, self._session(db, email)
 
     def login(self, email, password):

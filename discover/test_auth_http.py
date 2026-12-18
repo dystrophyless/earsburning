@@ -67,6 +67,26 @@ class AuthHttpTests(unittest.TestCase):
     def account(self, email):
         return Store(self.path, account=self.auth.account(email))
 
+    def test_referral_signup(self):
+        from contextlib import closing
+        from discover.db import connect
+
+        port = self.serve()
+        _, token = self.auth.signup("inviter@example.org", "password1")
+        path = "/api/auth/referral"
+        self.assertEqual(self.request(port, "GET", path)[0], 401)
+        status, body, _ = self.request(port, "GET", path, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request(port, "GET", path, token=token)[1], body)
+        payload = {"email": "new@example.org", "password": "password1", "ref": body["ref"],
+                   "utm_source": "share", "utm_medium": "referral", "utm_campaign": "invite",
+                   "utm_term": [], "utm_content": "x" * 129}
+        self.assertEqual(self.request(port, "POST", "/api/auth/signup", payload)[0], 201)
+        self.auth.signup("other@example.org", "password1", {"ref": "unknown"})
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT * FROM signup_attribution").fetchall(), [
+                (self.auth.account(payload["email"]), body["ref"], "share", "referral", "invite", None, None)])
+
     def test_signup_me_logout_login(self):
         port = self.serve()
         status, body, cookie = self.request(port, "POST", "/api/auth/signup",
