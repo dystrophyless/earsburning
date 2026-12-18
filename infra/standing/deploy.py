@@ -69,8 +69,15 @@ def build(sha, repo):
             file = root / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(subprocess.check_output(["git", "cat-file", "blob", obj]))
+            os.chmod(file, 0o644)
+            for directory in file.parents:
+                if directory == root:
+                    break
+                os.chmod(directory, 0o755)
         config = (ROOT / "nginx.conf").read_text().replace("REVISION", sha)
-        (root / "nginx.conf").write_text(config)
+        staged_config = root / "nginx.conf"
+        staged_config.write_text(config)
+        os.chmod(staged_config, 0o644)
         for name, recipe in [("web", "Dockerfile"), ("proxy", "Proxyfile")]:
             run("docker", "build", "--provenance=false", "--network=none", "-f", str(ROOT / recipe),
                 "-t", repo + ":" + name, tmp)
