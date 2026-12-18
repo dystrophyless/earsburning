@@ -245,3 +245,44 @@ The course owner confirmed on 17 December 2026 that [earsburning.app](https://ea
 The [temporary DEV preview](../../infra/dev/README.md) for #62 served the pilot at dev.earsburning.app in a separate VPC with disposable SQLite storage. After the local operator stopped, the stack was removed manually. CloudFormation reported DELETE_COMPLETE, the DEV DNS record was absent and the production health check returned HTTP 200. This test did not establish permanent staging.
 
 Persistent separated environments and ingress routes, observability portal, HA capacity, route-specific distributed rate limits, full traces and correlated logs, alerts, load and chaos tests, restore drill and an observed certificate renewal remain outside this pilot. There is no automated PR plan runner or GitHub OIDC deployment role yet. Terraform ran using an interactive temporary administrator session with root privileges. Replace that provisioning path with a scoped role before routine deployments. Registrar delegation was changed in Name.com. AWS DNS records are in Terraform. Never give a CI job the interactive account credentials.
+
+## Repair the production refresh permissions (#273)
+
+Run [50377421122](https://github.com/dystrophyless/earsburning/actions/runs/50377421122) stopped at EC2 VPC attribute discovery before migration. After merging, use a fresh PowerShell session in the updated checkout with Terraform 1.13.5 on PATH and the existing administrator login. Confirm the AWS account, state bucket and repository first. Approve only **0 to add, 1 to change, 0 to destroy**, with an in-place update of `aws_iam_role_policy.deploy`. Stop on any other diff. The command does not start a release.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$env:AWS_PROFILE = 'earsburning'
+$env:AWS_DEFAULT_REGION = 'eu-central-1'
+$repo = (git remote get-url origin) -replace '^.*github\.com[:/]', '' -replace '\.git$', ''
+$meta = gh api "repos/$repo" | ConvertFrom-Json
+if (!$meta.id -or !$meta.owner.id) { throw 'Check origin and GitHub login' }
+$env:TF_VAR_production_reviewer_ids = "[$($meta.owner.id)]"
+$env:TF_VAR_github_subject = "repo:$($meta.owner.login)@$($meta.owner.id)/$($meta.name)@$($meta.id)"
+$bucket = aws s3api list-buckets --query 'Buckets[?starts_with(Name, `earsburning-pilot-state-`)].Name' --output text
+if ($bucket -notmatch '^earsburning-pilot-state-[a-z0-9]+$') { throw 'Check state bucket' }
+$env:TF_VAR_state_bucket = $bucket
+$env:GITHUB_TOKEN = gh auth token
+try {
+    $session = aws configure export-credentials --profile earsburning --format process | ConvertFrom-Json
+    if (!$session.AccessKeyId) { throw 'Renew AWS login' }
+    $env:AWS_ACCESS_KEY_ID = $session.AccessKeyId
+    $env:AWS_SECRET_ACCESS_KEY = $session.SecretAccessKey
+    $env:AWS_SESSION_TOKEN = $session.SessionToken
+    terraform -chdir=infra/cicd init -backend-config="bucket=$bucket"
+    if ($LASTEXITCODE) { throw 'init failed' }
+    terraform -chdir=infra/cicd apply '-target=aws_iam_role_policy.deploy'
+    if ($LASTEXITCODE) { throw 'apply failed' }
+} finally {
+    $session = $null
+    $env:GITHUB_TOKEN = $env:AWS_ACCESS_KEY_ID = $env:AWS_SECRET_ACCESS_KEY = $env:AWS_SESSION_TOKEN = $null
+}
+```
+
+### Evidence and limits
+
+On 19 December 2026 the live role returned implicit deny for DescribeVpcAttribute. A full operator plan against the pilot S3 state and running release with WAF and budget enabled recorded 88 distinct AWS provider operations. The diagnostic plan used an ephemeral test value for the required write-only database input. It proposed 1 addition, 4 changes and 1 destruction and was discarded. Never apply that diagnostic plan. The migration target without a database input also reported missing write-only arguments. Resolve that separate configuration issue before retrying deployment.
+
+The provider calls mapped to 87 distinct IAM actions including the dependent [ALB permission for WAF](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awswafv2.html). [Budget descriptions](https://docs.aws.amazon.com/service-authorization/latest/reference/list_awsbudgetservice.html) share ViewBudget. S3 HeadBucket and HeadObject require ListBucket and GetObject. The two simulations used the rendered candidate alone and as additional policy on the live deploy role. Each allowed 89 read checks and implicitly denied GetSecretValue, SendMessage, PutRolePolicy, AssociateWebACL and ModifyDBInstance on the corresponding pilot resources. Cloud Map tag listing and SNS subscription attribute reads returned implicit deny with specific resource ARNs in the simulator and allowed with regional wildcard scope. IAM Access Analyzer returned no findings. The preview policy rendered identically.
+
+An operator plan plus IAM simulation cannot establish that the OIDC role has completed a deployment. After apply, verify both release plans through the protected workflow. To roll back, review the previous inline policy and apply the same target from the prior revision. This restores the original discovery failure.
