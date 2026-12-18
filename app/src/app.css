@@ -29,6 +29,16 @@
 .signals-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--subtle); overflow: hidden; }
 .signals-bar > span { display: block; height: 100%; background: var(--text-muted); }
 .signals-row.is-brand .signals-bar > span { background: var(--ink); }
+.signals-bar { height: 6px; border-radius: 3px; }
+.signals-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+:is(.signals-bar > span, .signals-dot).bar-0 { background: var(--mark-0-solid); }
+:is(.signals-bar > span, .signals-dot).bar-1 { background: var(--mark-1-solid); }
+:is(.signals-bar > span, .signals-dot).bar-2 { background: var(--mark-2-solid); }
+:is(.signals-bar > span, .signals-dot).bar-3 { background: var(--mark-3-solid); }
+:is(.signals-bar > span, .signals-dot).bar-4 { background: var(--mark-4-solid); }
+:is(.signals-bar > span, .signals-dot).bar-5 { background: var(--mark-5-solid); }
+:is(.signals-bar > span, .signals-dot).bar-6 { background: var(--mark-6-solid); }
+:is(.signals-bar > span, .signals-dot).bar-7 { background: var(--mark-7-solid); }
 .signals-note { margin: var(--space-md) 0 0; }
 .signals-rows + .button { margin-top: var(--space-sm); }
 .signals-names { list-style: none; margin: 0; padding: 0; display: grid; }

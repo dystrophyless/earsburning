@@ -9,13 +9,18 @@ const EXCERPT_LINES = 2;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Wrap whole-word, case-insensitive matches of any name in <mark>. */
-export function highlight(text: string, names: readonly string[] = []): ReactNode {
-  const wanted = names.filter((n) => n.trim());
+/** A name to highlight and its colour, 0 to MARK_COLORS - 1 (.mark-N in discover.css). */
+export interface PostMark { name: string; color: number }
+export const MARK_COLORS = 8;
+
+/** Wrap whole-word, case-insensitive matches of any name in a <mark> of that name's colour. */
+export function highlight(text: string, marks: readonly PostMark[] = []): ReactNode {
+  const wanted = marks.filter((m) => m.name.trim());
   if (!wanted.length) return text;
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(${wanted.map(escape).join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+  const color = new Map(wanted.map((m) => [m.name.toLowerCase(), m.color % MARK_COLORS]));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(${wanted.map((m) => escape(m.name)).join("|")})(?![\\p{L}\\p{N}_])`, "giu");
   const parts = text.split(pattern);
-  return parts.map((part, i) => (i % 2 ? <mark key={i} className="post-mark">{part}</mark> : part));
+  return parts.map((part, i) => (i % 2 ? <mark key={i} className={`post-mark mark-${color.get(part.toLowerCase()) ?? 0}`}>{part}</mark> : part));
 }
 
 type Reading = Pick<Conversation, "title" | "platform" | "community" | "author" | "metrics" | "url" | "post" | "illustrative" | "lang">;
@@ -28,7 +33,7 @@ type Reading = Pick<Conversation, "title" | "platform" | "community" | "author" 
 export function PostReading({ c, uid, badge, titleRef, marks }: {
   c: Reading; uid: string; badge?: ReactNode; titleRef?: Ref<HTMLHeadingElement>;
   /** Names to highlight in the title and the quote. */
-  marks?: readonly string[];
+  marks?: readonly PostMark[];
 }) {
   const [expanded, setExpanded] = useState(false);
   const long = c.post.join(" ").length > 160 || c.post.length > 1;
@@ -66,7 +71,7 @@ export function PostReading({ c, uid, badge, titleRef, marks }: {
 }
 
 /** A read-only post: the Feed card without reply or decision actions. */
-export function PostCard({ c, badge, actions, marks }: { c: Reading & { id: string }; badge?: ReactNode; actions?: ReactNode; marks?: readonly string[] }) {
+export function PostCard({ c, badge, actions, marks }: { c: Reading & { id: string }; badge?: ReactNode; actions?: ReactNode; marks?: readonly PostMark[] }) {
   const uid = useId();
   return (
     <article className="post" aria-labelledby={`${uid}-title`} data-id={c.id}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AppLink, Badge, Button, buttonClass, Card, EmptyState, IconButton, Notice, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import { AppLink, Badge, Button, buttonClass, Card, EmptyState, IconButton, Notice, MARK_COLORS, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
 import { ChoiceMenu, Hint } from "@ds/ui/ChoiceMenu";
 import { api, ApiError, type SignalCount, type SignalPost, type Signals, type Tone } from "../api";
 import { minutesSince } from "../feed-model";
@@ -98,7 +98,7 @@ export function SignalsScreen() {
   } else {
     body = (
       <div className="signals-body">
-        <MentionComparison counts={data.counts} />
+        <MentionComparison counts={data.counts} competitors={data.competitors} />
         <Mentions data={data} filter={filter} onFilter={setFilter} tone={tone} onTone={setTone} />
       </div>
     );
@@ -122,7 +122,7 @@ export function SignalsScreen() {
 }
 
 /** Your product first, then competitors by count; thin neutral bars proportional to share. */
-function MentionComparison({ counts }: { counts: SignalCount[] }) {
+function MentionComparison({ counts, competitors }: { counts: SignalCount[]; competitors: string[] }) {
   const [all, setAll] = useState(false);
   const brand = counts.find((c) => c.brand);
   const rivals = counts.filter((c) => !c.brand).sort((a, b) => b.count - a.count);
@@ -130,10 +130,15 @@ function MentionComparison({ counts }: { counts: SignalCount[] }) {
   const capped = counts.some((c) => c.capped);
   const row = (c: SignalCount) => (
     <li key={c.name} className={`signals-row${c.brand ? " is-brand" : ""}`}>
-      <span className="signals-name">{c.name}{c.brand && <Badge tone="neutral">Your product</Badge>}</span>
+      <span className="signals-name">
+        {!c.brand && <span className={`signals-dot bar-${colorOf(competitors, c.name)}`} aria-hidden="true" />}
+        {c.name}{c.brand && <Badge tone="neutral">Your product</Badge>}
+      </span>
       <span className="signals-num tnum">{c.count}{c.capped ? "+" : ""}<span className="visually-hidden"> mentions</span></span>
       <span className="signals-num tnum">{c.share.toFixed(1)}%<span className="visually-hidden"> share</span></span>
-      <span className="signals-bar" aria-hidden="true"><span style={{ width: `${c.share}%` }} /></span>
+      <span className="signals-bar" aria-hidden="true">
+        <span className={c.brand ? undefined : `bar-${colorOf(competitors, c.name)}`} style={{ width: `${c.share}%` }} />
+      </span>
     </li>
   );
   return (
@@ -187,7 +192,7 @@ function Mentions({ data, filter, onFilter, tone, onTone }: {
       )}
       <div id="tone-panel">
       {posts.length ? (
-        <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={filter === ALL ? data.competitors : [filter]} />)}</div>
+        <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={marksFor(data.competitors, filter === ALL ? data.competitors : [filter])} />)}</div>
       ) : byName.length ? (
         <EmptyState title={`No ${TONE_LABEL[tone as Tone].toLowerCase()} mentions of ${scope}.`} icon="search"
           actions={<Button onClick={() => onTone("all")}>Show all mentions</Button>}>
@@ -208,7 +213,11 @@ function Mentions({ data, filter, onFilter, tone, onTone }: {
   );
 }
 
-function MentionPost({ p, marks }: { p: SignalPost; marks: string[] }) {
+/** A competitor keeps its colour by its place in the list, in the bars and in highlighted names. */
+const colorOf = (competitors: string[], name: string) => Math.max(0, competitors.indexOf(name)) % MARK_COLORS;
+const marksFor = (competitors: string[], names: string[]) => names.map((name) => ({ name, color: colorOf(competitors, name) }));
+
+function MentionPost({ p, marks }: { p: SignalPost; marks: { name: string; color: number }[] }) {
   const c = {
     id: p.id, title: p.title, platform: p.platform, community: p.community, author: p.author, url: p.url,
     post: p.excerpt ? [p.excerpt] : [],

@@ -165,8 +165,38 @@
 .coverage-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 .posts, .feed-loading { display: grid; gap: var(--space-md); }
 
-/* Names the reader looks for, e.g. a competitor in Brand Signals. Neutral: colour is kept for states. */
-.post-mark { background: var(--tray); color: var(--ink); font-weight: 600; border-radius: 3px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* Names the reader looks for, e.g. competitors in Brand Signals: one colour per name, .mark-0 to .mark-7.
+   No red or orange, which mean warm conversations and negative states. --mark-N is the tint, --mark-N-solid
+   the same hue for bars and dots. */
+:root {
+  --mark-0: #DCEBFF; --mark-0-text: #0B4DA2; --mark-0-solid: #3B82F6;
+  --mark-1: #FFEFB8; --mark-1-text: #6E4B00; --mark-1-solid: #D9A400;
+  --mark-2: #D6F3DE; --mark-2-text: #16653A; --mark-2-solid: #2F9E5B;
+  --mark-3: #ECE2FF; --mark-3-text: #5B2DB0; --mark-3-solid: #7C4DDB;
+  --mark-4: #D2F2EF; --mark-4-text: #0F5F5A; --mark-4-solid: #1A9C94;
+  --mark-5: #FCDDEE; --mark-5-text: #9C1F5E; --mark-5-solid: #D6408A;
+  --mark-6: #E8F3C6; --mark-6-text: #46600C; --mark-6-solid: #7FA318;
+  --mark-7: #E0E5F5; --mark-7-text: #33437A; --mark-7-solid: #5B6EB5;
+}
+:root[data-theme="dark"] {
+  --mark-0: rgba(59, 130, 246, .28); --mark-0-text: #A9CBFF;
+  --mark-1: rgba(217, 164, 0, .28); --mark-1-text: #F5D77A;
+  --mark-2: rgba(47, 158, 91, .3); --mark-2-text: #9BE3B5;
+  --mark-3: rgba(124, 77, 219, .32); --mark-3-text: #CDB6FF;
+  --mark-4: rgba(26, 156, 148, .3); --mark-4-text: #8EE3DC;
+  --mark-5: rgba(214, 64, 138, .3); --mark-5-text: #F7A8CF;
+  --mark-6: rgba(127, 163, 24, .3); --mark-6-text: #C9E37E;
+  --mark-7: rgba(91, 110, 181, .34); --mark-7-text: #C0CBF0;
+}
+.post-mark { color: inherit; border-radius: 3px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.mark-0 { background: var(--mark-0); color: var(--mark-0-text); }
+.mark-1 { background: var(--mark-1); color: var(--mark-1-text); }
+.mark-2 { background: var(--mark-2); color: var(--mark-2-text); }
+.mark-3 { background: var(--mark-3); color: var(--mark-3-text); }
+.mark-4 { background: var(--mark-4); color: var(--mark-4-text); }
+.mark-5 { background: var(--mark-5); color: var(--mark-5-text); }
+.mark-6 { background: var(--mark-6); color: var(--mark-6-text); }
+.mark-7 { background: var(--mark-7); color: var(--mark-7-text); }
 
 /* ── Post ────────────────────────────────────────────────────── */
 .post {
