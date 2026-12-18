@@ -56,6 +56,25 @@ paths:
             text/html:
               schema:
                 type: string
+  /api/auth/referral:
+    get:
+      summary: Get the current account's share code
+      description: Use the code in /signup?ref= with optional UTM tags.
+      responses:
+        '200':
+          description: Stable invitation code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref]
+                properties:
+                  ref:
+                    type: string
+        '401':
+          description: Sign in required.
+        '403':
+          description: Email verification required.
   /api/auth/signup:
     post:
       summary: Create an account and start a session
@@ -95,7 +114,28 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Credentials'
+              allOf:
+              - $ref: '#/components/schemas/Credentials'
+              - type: object
+                properties:
+                  ref:
+                    type: string
+                    maxLength: 64
+                  utm_source:
+                    type: string
+                    maxLength: 128
+                  utm_medium:
+                    type: string
+                    maxLength: 128
+                  utm_campaign:
+                    type: string
+                    maxLength: 128
+                  utm_term:
+                    type: string
+                    maxLength: 128
+                  utm_content:
+                    type: string
+                    maxLength: 128
   /api/auth/login:
     post:
       summary: Sign in and start a session
