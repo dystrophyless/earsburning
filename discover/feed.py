@@ -263,9 +263,11 @@ class Store:
                 """SELECT decision, saved, reason FROM decisions WHERE account=? AND product=? AND item=?
                    ORDER BY seq""", (self.account, product, item))]
 
-    def refresh(self, product, fetch=search, sources=None, scorer=None):
+    def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
-        scorer: optional callable (store, product, items) run after a complete snapshot is saved."""
+        scorer: optional callable (store, product, items) run after a complete snapshot is saved.
+        retry_errors: propagate a source failure after saving the feed status for queue redelivery.
+        """
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
@@ -277,6 +279,8 @@ class Store:
                 db.execute("""UPDATE feeds SET checked=?, state=CASE WHEN success IS NULL
                     THEN 'unavailable' ELSE 'stale' END WHERE account=? AND product=? AND terms=?""",
                            (now(), *params))
+            if retry_errors:
+                raise
         else:
             stamp = now()
             with closing(connect(self.path)) as db, db:
