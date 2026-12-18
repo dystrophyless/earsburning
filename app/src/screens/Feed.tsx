@@ -73,9 +73,9 @@ export function FeedScreen() {
     week: inView.filter((c) => c.metrics.minutes < 7 * DAY),
     month: inView.filter((c) => c.metrics.minutes < 30 * DAY),
   };
-  // Most relevant keeps the server's ranking (#145) among posts the card cannot score; the sort is stable.
+  // Stable sorting keeps the server's #145 order for ties and unnumbered posts.
   const visible = [...groups[age]].sort((a, b) => sort === "match"
-    ? relevance(fitOf(b.requirements)) - relevance(fitOf(a.requirements))
+    ? relevance(fitOf(b)) - relevance(fitOf(a))
     : a.metrics.minutes - b.metrics.minutes);
   const done = items.filter((c) => c.view === "done").length;
 
@@ -87,9 +87,13 @@ export function FeedScreen() {
     setLoad({ status: "ok", feed: { ...feed, items: feed.items.map((i) => (i.id === c.id ? { ...i, decision, decided: now } : i)) } });
     try {
       const saved = await api.decide(c.id, decision);
-      setLoad((l) => l.status === "ok"
-        ? { status: "ok", feed: { ...l.feed, items: l.feed.items.map((i) => (i.id === saved.id ? saved : i)) } }
-        : l);
+      // The decision endpoint can return an item without the match attached by GET.
+      setLoad((l) => {
+        if (l.status !== "ok") return l;
+        const items = l.feed.items.map((item) =>
+          item.id === saved.id ? { ...saved, match: saved.match ?? item.match } : item);
+        return { status: "ok", feed: { ...l.feed, items } };
+      });
       return true;
     } catch (e) {
       setLoad({ status: "ok", feed: before });

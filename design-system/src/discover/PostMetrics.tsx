@@ -2,7 +2,7 @@ import { ArrowUp, Gauge, MessageCircle } from "lucide-react";
 import { Icon } from "../ui/Icon";
 import { Hint } from "../ui/ChoiceMenu";
 import type { Conversation } from "./fixtures";
-import { fitHint, fitOf } from "./fit";
+import { fitHint, fitOf, matchLabel } from "./fit";
 import { platformName } from "./platforms";
 
 export const day = 24 * 60;
@@ -15,21 +15,11 @@ export function ageLabel(minutes: number) {
 
 export { matchBand } from "./fit";
 
-/**
- * "N% match": the share of the buyer's requirements your product facts
- * confirm, capped at Weak when one does not fit. The tooltip gives the main
- * reason. Before the fit check runs the badge says so in neutral colours.
- */
-export function Match({ c }: { c: Pick<Conversation, "requirements" | "illustrative"> }) {
-  const fit = fitOf(c.requirements);
-  const hint = fitHint(fit) + (c.illustrative ? " Illustrative example." : "");
-  if (fit.kind !== "scored") {
-    return <Hint className="metric match match-unchecked" text={hint}>
-      <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />{fit.kind === "unchecked" ? "Not checked yet" : "No requirements"}
-    </Hint>;
-  }
-  return <Hint className={`metric match match-${fit.band}`} text={hint}>
-    <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />{fit.score}% match
+export function Match({ c }: { c: Pick<Conversation, "match" | "requirements" | "illustrative"> }) {
+  const match = fitOf(c);
+  const hint = fitHint(match) + (c.illustrative ? " Illustrative example." : "");
+  return <Hint className={`metric match match-${match.band ?? "unchecked"}`} text={hint}>
+    <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />{matchLabel(match)}
   </Hint>;
 }
 
