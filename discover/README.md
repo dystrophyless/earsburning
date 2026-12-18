@@ -327,12 +327,23 @@ a product name. Drafts are never stored. Without a configured model the
 founder fills the profile by hand. Each account can request 10 model drafts
 per rolling hour (in memory, per server process); the next returns 429.
 
-`POST /api/discover/profile/draft` takes `{"url", "product", "description"}`
-(all optional strings, but a URL or a description is required) and returns
-`{"page", "page_failed", "model", "draft", "details"}`, plus `model_failed`
-when the model reply was unusable. `details` is
+`POST /api/discover/profile/draft` takes `{"url", "product", "description", "exclude_host"}`
+(all optional strings, but a URL or a description is required; `exclude_host`
+must be a bare hostname when present) and returns
+`{"page", "page_failed", "model", "draft", "details", "draft_status", "competitor_search"}`,
+plus `model_failed` when the model reply was unusable. `details` is
 `{"product": str, "description": str}` (empty strings when unknown) or `null`
-when there is no draft.
+when there is no draft. `draft_status` is `"ready"`, `"needs_details"` (for
+unreadable pages without a description, or valid JSON missing product name,
+description, capabilities, phrases, 5 to 15 communities, or at least 1 audience
+item), or `"model_unavailable"`. When `draft_status` is `"ready"`,
+`Model.search_competitors` runs an `openrouter:web_search` call (or uses an
+injected `search_competitors` hook) and returns
+`competitor_search: {"status": "found" | "empty" | "failed" | "not_run", "items": [{"name", "url"}]}`.
+Only public `http`/`https` URLs confirmed by tool citations are kept; the
+product's own domain (from `url` or `exclude_host`, ignoring case, `www.`, and
+trailing dot) is excluded, names are normalized to 1..80 characters, duplicates
+by domain or casefolded name are dropped, and at most 15 items are returned.
 
 The model is reached through OpenRouter chat completions.
 

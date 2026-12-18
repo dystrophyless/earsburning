@@ -5,13 +5,15 @@
   place-items: center;
 }
 
-/* First-run onboarding: the signed-out card layout, wide enough for the profile lists. */
-.onboarding-main { max-width: 640px; }
-.onboarding-step { margin-bottom: calc(-1 * var(--space-md)); }
-.onboarding-list { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--space-sm); }
-.onboarding-list > .field-hint { margin: calc(-1 * var(--space-xs)) 0 0; }
-.onboarding-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-xs); }
-.onboarding-row .field-label-row { display: none; }
+.onboarding-main { max-width: 480px; gap: var(--space-2xl); }
+.onboarding-main-wide { max-width: 560px; }
+.onboarding-head { display: grid; gap: var(--space-sm); text-align: center; margin-bottom: var(--space-sm); }
+.onboarding-lead { color: var(--text); text-wrap: balance; }
+.onboarding-body { width: 100%; display: grid; gap: var(--space-xl); }
+.onboarding-switch { text-align: center; }
+.onboarding-chips { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.onboarding-group { display: grid; gap: var(--space-sm); }
+.onboarding-groups { display: grid; gap: var(--space-xl); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* Brand Signals (#219): Feed's column and post cards, a compact comparison tray above them. */

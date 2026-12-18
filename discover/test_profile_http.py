@@ -151,7 +151,10 @@ class ProfileHttpTests(unittest.TestCase):
         self.assertEqual((status, body["page_failed"], body["draft"] is not None), (200, True, True))
         status, body = self.request("POST", "/api/discover/profile/draft",
                                     {"product": "P", "url": "https://example.com"}, token=token)
-        self.assertEqual(status, 400)
+        self.assertEqual(status, 200)
+        self.assertEqual((body["page"], body["page_failed"], body["draft"], body["details"], body["draft_status"],
+                          body["competitor_search"]),
+                         (False, True, None, None, "needs_details", {"status": "not_run", "items": []}))
 
     def test_garbled_model_reply_leaves_manual_path(self):
         self.start(FakeModel("sorry, no"), lambda url: "")

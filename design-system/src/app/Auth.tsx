@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Button, CodeField, PasswordField, TextField, useFeedback } from "../ui";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Button, OtpInput, PasswordField, TextField, useFeedback } from "../ui";
 import { FormError, toFailure, useFocusFirstError } from "./form";
 import { AppLink } from "./link";
 import { useLandmarks } from "./scope";
-import { CODE_LENGTH, codeError, PASSWORD_MIN, validateSignIn, validateSignUp, type Errors, type SignInField } from "./validate";
+import { CODE_LENGTH, PASSWORD_MIN, validateSignIn, validateSignUp, type Errors, type SignInField } from "./validate";
 
 /** A failure the server reported. `title` is the short headline, `text` says what to do. */
-export interface FormFailure { title: string; text?: string }
+export interface FormFailure { title: string; text?: string; kind?: "code" }
 
 /**
  * Centered card for signed-out screens: logo, one h1, the form. No sidebar,
@@ -111,26 +111,24 @@ export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signIn
   );
 }
 
-export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, error, length = CODE_LENGTH, resendCooldown = 30, changeEmailHref = "/sign-up" }: {
+export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, success, error, length = CODE_LENGTH, resendCooldown = 30, changeEmailHref = "/sign-up" }: {
   /** Where the code was sent. Shown so a typo is easy to spot. */
   email: string;
   onSubmit: (code: string) => void;
-  /** Called on Send a new code. Return a promise to keep the button busy until it settles. */
+  /** Called on Resend code. Return a promise to keep the action guarded until it settles. */
   onResend: () => void | Promise<void>;
   pending?: boolean;
   resending?: boolean;
-  /** Server failure, e.g. wrong or expired code, too many attempts. */
+  /** True once the server accepts the code; folds the OTP boxes into Verified. */
+  success?: boolean;
+  /** Server failure, e.g. wrong or expired code (`kind: "code"`), or rate limit / network error. */
   error?: FormFailure;
   length?: number;
-  /** Seconds before Send a new code becomes available, counted from mount and from each resend. */
+  /** Seconds before Resend code becomes available, counted from mount and from each resend. */
   resendCooldown?: number;
   changeEmailHref?: string;
 }) {
   const [code, setCode] = useState("");
-  const [fieldError, setFieldError] = useState<string>();
-  const [attempt, setAttempt] = useState(0);
-  const [wait, setWait] = useState(resendCooldown);
-  const [sent, setSent] = useState(false);
   const [resendFailure, setResendFailure] = useState<FormFailure>();
   // A server error is about the old code; hide it once a new code is on its way, show the next one.
   const [errorHidden, setErrorHidden] = useState(false);
@@ -138,32 +136,22 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, e
   const busy = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const { announce } = useFeedback();
-  const statusId = useId();
-  const field = useFocusFirstError({ code: fieldError }, attempt, ["code"]);
-  useEffect(() => {
-    if (wait <= 0) return;
-    const t = window.setTimeout(() => setWait((s) => s - 1), 1000);
-    return () => window.clearTimeout(t);
-  }, [wait]);
+
+  const codeRejected = Boolean(error && !errorHidden && error.kind === "code");
+  const nonCodeError = error && !errorHidden && error.kind !== "code" ? error : undefined;
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (pending) return;
-    const problem = codeError(code, length);
-    setFieldError(problem);
-    setAttempt((n) => n + 1);
-    if (!problem) onSubmit(code);
+    if (pending || success) return;
+    if (code.length === length) onSubmit(code);
   };
   const resend = async () => {
-    if (wait > 0 || resending || busy.current) return;
+    if (resending || busy.current) return;
     busy.current = true;
-    setSent(false);
     setResendFailure(undefined);
     try {
       await onResend();
-      setSent(true);
-      setWait(resendCooldown);
       setCode("");
-      setFieldError(undefined);
       setErrorHidden(true);
       formRef.current?.querySelector<HTMLInputElement>("input")?.focus();
       announce(`New code sent to ${email}.`);
@@ -177,19 +165,23 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, e
     <AuthLayout title="Check your email"
       lead={<p className="t-body">Enter the {length}-digit code we sent to <strong className="auth-email">{email}</strong>. <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink></p>}>
       <form ref={formRef} className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
-        {error && !errorHidden && <FormError title={error.title}>{error.text}</FormError>}
+        {nonCodeError && <FormError title={nonCodeError.title}>{nonCodeError.text}</FormError>}
         {resendFailure && <FormError title={resendFailure.title}>{resendFailure.text ?? "Try again in a moment."}</FormError>}
-        <CodeField ref={field("code")} readOnly={pending} label="Code" name="code" length={length} value={code} error={fieldError}
-          onChange={(v) => { setCode(v); setFieldError(undefined); }} />
-        <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Checking…" : "Confirm email"}</Button>
-        <div className="auth-resend">
-          <Button variant="ghost" size="sm" loading={resending} unavailable={wait > 0} aria-describedby={statusId} onClick={resend}>
-            Send a new code
-          </Button>
-          <span className="t-meta" id={statusId}>
-            {wait > 0 ? `${sent ? "New code sent. " : ""}Available in ${wait} s` : "Didn't get it? Check spam, then send a new code."}
-          </span>
-        </div>
+        <OtpInput
+          length={length}
+          align="center"
+          autoFocus
+          label="Email code"
+          value={code}
+          onChange={setCode}
+          onComplete={(c) => onSubmit(c)}
+          status={success ? "success" : pending ? "verifying" : codeRejected ? "error" : "idle"}
+          errorMessage={error?.title ?? "That code didn't work. Try again."}
+          clearOnError
+          onResend={() => void resend()}
+          resendIn={resendCooldown}
+        />
+        <button type="submit" className="visually-hidden" tabIndex={-1}>Confirm email</button>
       </form>
     </AuthLayout>
   );

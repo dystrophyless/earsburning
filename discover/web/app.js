@@ -290,7 +290,13 @@
     if (status === 401) return showAuth("Your session ended. Sign in again.");
     if (!body || status !== 200) return (note.textContent = (body && body.error) || "Could not draft. Fill the profile by hand.");
     if (!body.draft) {
-      note.textContent = "The model could not draft a profile. Fill it in by hand.";
+      if (body.draft_status === "needs_details") {
+        note.textContent = body.page_failed
+          ? "Could not read that page. Add a short description or fill the profile by hand."
+          : "Not enough product details yet. Add a short description or fill the profile by hand.";
+      } else {
+        note.textContent = "The model could not draft a profile. Fill it in by hand.";
+      }
       return;
     }
     fillLists(body.draft);

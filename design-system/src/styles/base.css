@@ -28,6 +28,7 @@ button { cursor: pointer; }
 
 /* Type roles. Components use these classes or the same tokens. */
 .t-display { font-size: var(--type-display-size); line-height: var(--type-display-line); letter-spacing: var(--type-display-track); }
+.t-h1 { font-size: var(--type-h1-size); line-height: var(--type-h1-line); letter-spacing: var(--type-h1-track); color: var(--ink); font-weight: 500; text-wrap: balance; }
 .t-h2 { font-size: var(--type-h2-size); line-height: var(--type-h2-line); letter-spacing: var(--type-h2-track); }
 .t-h3 { font-size: var(--type-h3-size); line-height: var(--type-h3-line); letter-spacing: var(--type-h3-track); color: var(--ink); font-weight: 500; }
 .t-title { font-size: var(--type-title-size); line-height: var(--type-title-line); color: var(--ink); font-weight: 500; }
