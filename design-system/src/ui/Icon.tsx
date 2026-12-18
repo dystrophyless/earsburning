@@ -34,6 +34,7 @@ import {
   UserCircleIcon,
   GlobeIcon,
   MoreVerticalIcon,
+  CreditCardIcon,
 } from "@hugeicons/core-free-icons";
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
@@ -72,6 +73,7 @@ export const icons = {
   account: UserCircleIcon,
   globe: GlobeIcon,
   more: MoreVerticalIcon,
+  billing: CreditCardIcon,
 } as const;
 
 export type IconName = keyof typeof icons;
