@@ -1,0 +1,9 @@
+# TLS ends at the load balancer. This sidecar gives the Discover server the
+# local Host it accepts, limits request size and rate, and adds headers.
+FROM nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+USER root
+# Pick up Alpine security fixes newer than the pinned base (brotli-libs for CVE-2026-111497, #227).
+RUN apk upgrade --no-cache brotli-libs
+COPY nginx.conf /etc/nginx/nginx.conf
+USER 101
+ENTRYPOINT ["nginx", "-g", "daemon off;"]
