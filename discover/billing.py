@@ -4,6 +4,7 @@ The access token is read once and sent only as a request header. Errors carry
 fixed messages so neither the token nor Polar responses can leak to the page.
 
 Environment:
+  POLAR_WEBHOOK_SECRET     signing secret for standard webhook deliveries
   POLAR_ACCESS_TOKEN       organization access token (sandbox token for sandbox)
   POLAR_SERVER             "sandbox" (default) or "production"
   POLAR_PRODUCT_STARTER    Polar product ID for each plan; a plan without
@@ -11,6 +12,10 @@ Environment:
   POLAR_SUCCESS_URL        where Polar returns after payment (optional)
 """
 
+import base64
+import hashlib
+import hmac
+import time
 import json
 import re
 from urllib.error import HTTPError, URLError
@@ -40,6 +45,10 @@ def _call(method, url, token, body=None, timeout=20):
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "discover-billing"}
     if data is not None:
         headers["Content-Type"] = "application/json"
+    if method == "POST":
+        # Collapse retries of the same write within a five-minute bucket.
+        material = json.dumps([url, body, int(time.time()) // 300], sort_keys=True)
+        headers["Idempotency-Key"] = hashlib.sha256(material.encode()).hexdigest()
     request = Request(url, data=data, headers=headers, method=method)
     with urlopen(request, timeout=timeout) as response:
         raw = response.read(2_000_000)
@@ -47,7 +56,8 @@ def _call(method, url, token, body=None, timeout=20):
 
 
 class Billing:
-    def __init__(self, token, server="sandbox", products=None, success_url=None, call=_call):
+    def __init__(self, token, server="sandbox", products=None, success_url=None, call=_call, webhook_secret=""):
+        self._secret = webhook_secret.encode()
         self._token = token
         self.server = server if server in SERVERS else "sandbox"
         self.base = SERVERS[self.server]
@@ -65,8 +75,29 @@ class Billing:
                     for p in PLANS}
         return cls((environ.get("POLAR_ACCESS_TOKEN") or "").strip(),
                    server=(environ.get("POLAR_SERVER") or "sandbox").strip().lower(),
-                   products=products,
+                   products=products, webhook_secret=environ.get("POLAR_WEBHOOK_SECRET", "").strip(),
                    success_url=(environ.get("POLAR_SUCCESS_URL") or "").strip() or None)
+
+    def webhook(self, headers, raw):
+        """Authenticate and acknowledge only. Entitlements always come from Polar orders."""
+        if not self._secret:
+            return 503
+        event_id = headers.get("webhook-id", "")
+        stamp = headers.get("webhook-timestamp", "")
+        if not event_id or not re.fullmatch("[0-9]{1,12}", stamp) or abs(int(time.time()) - int(stamp)) > 300:
+            return 401
+        signed = f"{event_id}.{stamp}.".encode() + raw
+        expected = b"v1," + base64.b64encode(hmac.digest(self._secret, signed, "sha256"))
+        if not any(hmac.compare_digest(expected, sig.encode())
+                   for sig in headers.get("webhook-signature", "").split()):
+            return 401
+        try:
+            event = json.loads(raw)
+        except (ValueError, RecursionError):
+            return 400
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str) or not event["type"]:
+            return 400
+        return 200
 
     @property
     def configured(self):
