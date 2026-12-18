@@ -2,6 +2,7 @@
 
 The bot token and chat id come from the Secrets Manager secret named in
 ALERT_SECRET_ARN as JSON {"bot_token": "...", "chat_id": "..."}. When
+ONCALL_FUNCTION names a Lambda, it is invoked directly (preferred); else when
 ONCALL_HOOK_URL is set, the alarm JSON is POSTed there first and the returned
 "summary" (read-only on-call analysis) is appended to the message. The hook is
 best effort: a failure never blocks the alert.
@@ -64,6 +65,28 @@ def ask_oncall(url, alarm, post=post_json):
     return str(summary)[:2000] if summary else None
 
 
+def invoke_function(name, alarm, timeout=20):
+    import boto3  # Provided by the Lambda runtime; imported lazily for tests.
+    from botocore.config import Config
+    client = boto3.client("lambda", config=Config(read_timeout=timeout, connect_timeout=3,
+                                                  retries={"max_attempts": 1}))
+    res = client.invoke(FunctionName=name, InvocationType="RequestResponse",
+                        Payload=json.dumps({"alarm": alarm}).encode())
+    return json.loads(res["Payload"].read() or b"{}")
+
+
+def ask_function(name, alarm, invoke=invoke_function):
+    """Return the responder Lambda's summary, or None when unset or failing."""
+    if not name:
+        return None
+    try:
+        reply = invoke(name, alarm)
+    except Exception:  # noqa: BLE001 - the alert must still go out
+        return None
+    summary = reply.get("summary") if isinstance(reply, dict) else None
+    return str(summary)[:2000] if summary else None
+
+
 def read_secret(arn):
     import boto3  # Provided by the Lambda runtime; imported lazily for tests.
     value = boto3.client("secretsmanager").get_secret_value(SecretId=arn)["SecretString"]
@@ -71,13 +94,14 @@ def read_secret(arn):
     return data["bot_token"], str(data["chat_id"])
 
 
-def handler(event, context, secret=read_secret, post=post_json, environ=os.environ):
+def handler(event, context, secret=read_secret, post=post_json, environ=os.environ, invoke=invoke_function):
     token, chat = secret(environ["ALERT_SECRET_ARN"])
     hook = environ.get("ONCALL_HOOK_URL", "")
     sent = 0
     for record in event.get("Records", []):
         alarm = parse(record)
-        text = format_alarm(alarm, ask_oncall(hook, alarm, post))
+        summary = ask_function(environ.get("ONCALL_FUNCTION", ""), alarm, invoke) or ask_oncall(hook, alarm, post)
+        text = format_alarm(alarm, summary)
         post(f"https://api.telegram.org/bot{token}/sendMessage",
              {"chat_id": chat, "text": text, "disable_web_page_preview": True}, 10)
         sent += 1
