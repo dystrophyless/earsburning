@@ -1,28 +1,51 @@
 # Project handoff
 
-Snapshot taken 17 December 2026 after merge of #71 (main `2ab75cf`). Submission cutoff is 23:59 UTC+5. Verify current state before acting.
+Snapshot taken 18 December 2026 after merge of #170 for #166 (main `9ee5fab`). An earlier snapshot recorded a submission cutoff of 23:59 UTC+5. Confirm the current deadline. Verify current state before acting.
 
 ## Resume in a new session
 
 1. Read [PROJECT.md](PROJECT.md) and the root AGENTS.md. Run `git status -sb`, `git remote get-url origin` and `git log -1 --oneline`.
 2. Check [open Issues](https://github.com/dystrophyless/earsburning/issues) and [PRs](https://github.com/dystrophyless/earsburning/pulls). Compare the assigned branch, remote head and CI. Read the latest PR body, follow-up comments and any `docs/specs/features/issue-N/` artifacts. Continue the existing Issue, branch and PR.
-3. For a running job use [operator recovery](agents/GRAPH.md#recovery). Never resend a phone request or retry a pending external action just because the conversation ended. A policy change can invalidate a pinned run. Keep its original checkout and ledger until reconciled.
+3. A feature request from the owner follows [the engineering process](agents/PROCESS.md): the chat session orchestrates role threads. For a running job on the Python graph use [operator recovery](agents/GRAPH.md#recovery). Never resend a phone request or retry a pending external action just because the conversation ended. A policy change can invalidate a pinned run. Keep its original checkout and ledger until reconciled.
+
+## Merged since the previous snapshot
+
+- **Discover V1:** scope set to a request feed with a fit check per post (#97, PR #142). Merged:
+  - Reddit retrieval and a server Reddit monitor (#115, #125);
+  - Threads and X search through official APIs (#123);
+  - product setup after sign-in (#121) and email one-time codes (#128);
+  - model-drafted product profile onboarding (#143);
+  - collection from profile communities, phrases and competitors (#155);
+  - pass reasons (#156);
+  - account isolation (#99) and dated product facts (#98).
+- **Research:** Reddit API access terms and cost (#154). Decision-model pilot on labeled pairs (#149).
+- **Engineering graph:**
+  - CI and per-stage cost evidence (#72, #73, #74);
+  - Telegram progress and `/budget` (#51, #68, #88);
+  - PM task repair and verdict handling (#82, #90);
+  - planner split into specification, plan and task turns (#110);
+  - PM overflow retry (#134);
+  - planner, review and Dev handoff repairs (#138).
+- **Engineering process:** chat sessions orchestrate Markdown role threads instead of the Python graph (#166, [ADR 0002](adr/0002-markdown-orchestrator.md)).
+- **DEV:** standing Discover DEV infrastructure merged with `Refs #164` (PR #172).
+- **Repository:** root README (#132) and the lowercase product name (#136).
 
 ## Priorities and evidence
 
-Merged on main: PR #44 phone Intake, #59 PRD V1, #60 SDD and handoff, #63 opt-in MCP without bundled Superpowers, #64 disposable DEV preview, #66, #69 Discover Ask HN feed, #71 Codex evidence and reviewer sources.
-
 | Work | Last observed | Next action |
 | --- | --- | --- |
-| V1 | [PRD](specs/PRD.md) revised in #97: a feed of requests with a fit check per post, all sources in the code enabled. Product demand remains unproven. | Review scope against pilot and interview evidence. Keep outreach results anonymous. |
-| Design | [#56](https://github.com/dystrophyless/earsburning/issues/56) in progress in a separate thread. | Record owner approval per feature before UI implementation. |
-| DEV | No permanent DEV. The #62 preview was verified, then removed. See the [DEV contract](agents/DEV_CONTRACT.md). | Platform owner builds a scoped deployment workflow for environment `dev` and the exact PR SHA. |
+| V1 feed | [PRD](specs/PRD.md) scoped in #97. Issue #97 is still open after PR #142 merged. Open PRs: #157 for [#144](https://github.com/dystrophyless/earsburning/issues/144) buyer requirements and card fit, #169 for [#145](https://github.com/dystrophyless/earsburning/issues/145) scoring and ranking, #148 for [#147](https://github.com/dystrophyless/earsburning/issues/147) fit check approach in the PRD. | Review and merge #148 before #157 and #169. Close #97 if PR #142 fully covered it. |
+| V1 app | PR #160 for [#152](https://github.com/dystrophyless/earsburning/issues/152) app shell. [#96](https://github.com/dystrophyless/earsburning/issues/96) architecture and OpenAPI baseline is open. Backlog #100 to #107 and #112 is open. #102, #104, #105 and #106 are deferred. | Review #160. Decide whether #96 is still needed before more backend work. |
+| Decision model | #149 pilot merged. [#165](https://github.com/dystrophyless/earsburning/issues/165) compares a model with rules on a larger labeled set. | Run #165 before relying on a model for ranking. |
+| Part 1.4 | PR #153 for [#151](https://github.com/dystrophyless/earsburning/issues/151) compares a scheduled prompt with the Discover feed. | Review and merge. |
+| Design | PR #87 for [#56](https://github.com/dystrophyless/earsburning/issues/56) design system and reference screens. | Record owner approval per feature before UI implementation. |
+| DEV | No permanent DEV. Draft PR #141 for [#140](https://github.com/dystrophyless/earsburning/issues/140) runs temporary OIDC DEV checks. PR #172 merged standing DEV on ECS Fargate for [#164](https://github.com/dystrophyless/earsburning/issues/164). Protected main installation, the first attested release and live HTTPS evidence are still pending. [#62](https://github.com/dystrophyless/earsburning/issues/62) remains open. See the [DEV contract](agents/DEV_CONTRACT.md). | Platform, SRE & Load Lead completes the pending #164 evidence. Then close or narrow #62 and #140. |
 | Pilot | [#35](https://github.com/dystrophyless/earsburning/issues/35) and [#36](https://github.com/dystrophyless/earsburning/issues/36) open. Domain is earsburning.app, agreed with the instructor. | Close from [pilot evidence](infra/pilot.md) after review. |
 | Economics | [#41](https://github.com/dystrophyless/earsburning/issues/41) open. | Document unit economics and changelog. |
-| Graph and phone | Umbrella Issues [#37](https://github.com/dystrophyless/earsburning/issues/37) and [#40](https://github.com/dystrophyless/earsburning/issues/40) stay open. [#52](https://github.com/dystrophyless/earsburning/issues/52) and [#54](https://github.com/dystrophyless/earsburning/issues/54) were folded into #60 and PRs #53 and #55 closed. In progress: [#72](https://github.com/dystrophyless/earsburning/issues/72) cost per token class and Claude fallback, [#73](https://github.com/dystrophyless/earsburning/issues/73) product checks in suite and CI, [#74](https://github.com/dystrophyless/earsburning/issues/74) CI results, [#51](https://github.com/dystrophyless/earsburning/issues/51) progress notifications. | Review and merge those PRs. Then rerun [#68](https://github.com/dystrophyless/earsburning/issues/68) `/budget` (stopped at engineering review before #71). Reconcile each run before retrying. |
+| Engineering process | [#166](https://github.com/dystrophyless/earsburning/issues/166) merged: the chat session is the orchestrator with [Markdown role files](agents/team/). The Python graph stays for the proof and Telegram. Umbrella Issues [#37](https://github.com/dystrophyless/earsburning/issues/37) and [#40](https://github.com/dystrophyless/earsburning/issues/40) are open. Open graph work: PR #162 for #129 and [#130](https://github.com/dystrophyless/earsburning/issues/130). PR #168 for [#167](https://github.com/dystrophyless/earsburning/issues/167) covers merge commits. | Adapt Telegram to the chat process in a new Issue. Check whether #52, #54, #95, #129 and #130 are still needed after #166. |
 | Skills | [Inventory](agents/SKILLS_INVENTORY.md) groups frameworks. Superpowers is removed. | Record source, purpose and demonstrated use per skill. |
 
-Live-run evidence (private ledgers stay out of Git): the #51 run stopped `budget_exhausted` at PM after 438,849 tokens, a flat estimate of $4.39. The #68 run used 42k tokens at Intake on Claude Sonnet and 299k at PM on Claude Opus, which passed, then stopped at engineering review for missing Codex model evidence, fixed by #71. No live run has yet reached Dev, a PR or CI, so costs per stage beyond PM are unmeasured.
+Live-run evidence (private ledgers stay out of Git): the #51 run stopped `budget_exhausted` at PM after 438,849 tokens, a flat estimate of $4.39. The #68 run passed PM, then stopped at engineering review. #71 fixed it. Later managed runs reached a PR: #84 for #76, #135 for #134 and #162 for #129. Their per-stage costs are not recorded in this file.
 
 ## Keep the snapshot current
 
