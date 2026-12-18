@@ -124,9 +124,27 @@ export function FeedScreen() {
       suggest: () => {
         const requestId = Math.random().toString(36).slice(2, 10);
         dispatch(key, { type: "generate", requestId });
-        const reason = "AI drafts aren't connected yet. Write the reply yourself.";
-        dispatch(key, { type: "generate-failed", requestId, reason });
-        announce(`${reason} Your text is unchanged.`);
+        // The reducer drops answers for a stopped or replaced request; announce only the current one.
+        const current = () => get(key).requestId === requestId;
+        const fallback = "The AI couldn't draft a reply. Write it yourself.";
+        void (async () => {
+          let reason = fallback;
+          try {
+            const { text } = await api.draftReply(c.id);
+            if (!current()) return;
+            if (text?.trim()) {
+              dispatch(key, { type: "generated", requestId, text });
+              announce("Draft ready.");
+              return;
+            }
+          } catch (e) {
+            if (!current()) return;
+            // A response without a server sentence (e.g. a proxy error page) keeps the fallback.
+            if (e instanceof ApiError && e.message && !e.message.startsWith("Request failed")) reason = e.message;
+          }
+          dispatch(key, { type: "generate-failed", requestId, reason });
+          announce(`${reason} Your text is unchanged.`);
+        })();
       },
       stop: () => dispatch(key, { type: "stop-generating" }),
       accept: () => dispatch(key, { type: "accept-draft" }),
