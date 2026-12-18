@@ -108,3 +108,7 @@ Reuse the refresh integration, fake-client pattern, SQLite lookup structure and 
 - End the title with `budget` and begin the excerpt with `$10`. Assert the rule span is exactly `budget\n\n$10`. Reject a model entry quoting that joined string. Deduplicate a model price entry quoting only `$10` against the rule.
 - Put the complete trigger `under$10` inside a stripped URL query. Assert #145 records that original joined-text slice, the model receives no query, a model quote using the removed text is dropped, and the rule contributes one mandatory contradiction.
 - Place a visible `under $10` immediately after a URL with a stripped query. Assert the rule offsets still index the original joined text and a verified model quote using the visible words maps to that occurrence and counts once.
+
+### Queue worker
+
+The queue worker uses the same explicit fit-check opt-in and route configuration as the web process. Each SQS delivery attempt refreshes one account and product with a budget of 20 logical checks. Workers do not share a durable budget. A redelivery reuses committed successes and may retry work without a committed result. If a worker stops after the provider charges for a call but before the cache write commits, redelivery can incur another charge. Managed PostgreSQL installations create `fit_matches` through `discover/migrations/0003_fit_matches.sql` before deploying the updated worker.
