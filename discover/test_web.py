@@ -1,113 +1,136 @@
+"""The server hands out the built app from app/dist with client routes and security headers."""
 import http.client
 import os
-import re
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
-from discover.__main__ import handler
+from discover.__main__ import CLASSIC, ROUTES, WEB, handler
 from discover.feed import Store
 
-WEB = Path(__file__).resolve().parent / "web"
+INDEX = b'<!doctype html><script type="module" src="/assets/index-abc123.js"></script>'
 
 
 def hit(key):
     return dict(objectID=key, title="Looking for a CRM tool", story_text="", created_at_i=1700000000)
 
 
-class WebTests(unittest.TestCase):
+class AppServingTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
+        root = Path(self.dir.name)
+        self.app = root / "dist"
+        (self.app / "assets").mkdir(parents=True)
+        (self.app / "brand").mkdir()
+        (self.app / "index.html").write_bytes(INDEX)
+        (self.app / "assets" / "index-abc123.js").write_bytes(b"console.log(1)")
+        (self.app / "assets" / "index-abc123.css").write_bytes(b"body{}")
+        (self.app / "assets" / "inter-latin.woff2").write_bytes(b"wOF2")
+        (self.app / "brand" / "earsburning-favicon.svg").write_bytes(b"<svg/>")
+        (self.app / "assets" / "notes.py").write_bytes(b"import os")
+        (root / "secret.txt").write_bytes(b"import secret")
         self.store = Store(os.path.join(self.dir.name, "d.sqlite"))
         self.store.configure("p", ["CRM"])
         self.store.refresh("p", lambda term: [hit("123")])
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "p"))
-        self.port = self.server.server_port
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        self.port = self.serve(self.app)
 
-    def get(self, path, host=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+    def serve(self, app_dir):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "p", app_dir=app_dir))
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_port
+
+    def get(self, path, host=None, port=None):
+        port = port or self.port
+        conn = http.client.HTTPConnection("127.0.0.1", port)
         try:
             conn.putrequest("GET", path, skip_host=True)
-            conn.putheader("Host", host or f"127.0.0.1:{self.port}")
+            conn.putheader("Host", host or f"127.0.0.1:{port}")
             conn.endheaders()
             res = conn.getresponse()
             return res.status, dict(res.getheaders()), res.read()
         finally:
             conn.close()
 
-    def assert_static(self, path, kind, name):
-        status, headers, body = self.get(path)
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Type"], kind)
+    def assert_secure(self, headers):
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
-        self.assertTrue(headers["Content-Security-Policy"].startswith("default-src 'self'"))
-        self.assertNotIn("unsafe-inline", headers["Content-Security-Policy"])
-        self.assertEqual(body, (WEB / name).read_bytes())
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        csp = headers["Content-Security-Policy"]
+        self.assertTrue(csp.startswith("default-src 'self'"))
+        self.assertNotIn("unsafe-inline", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
 
-    def test_root_serves_page_with_csp(self):
-        self.assert_static("/", "text/html; charset=utf-8", "index.html")
-        _, _, body = self.get("/")
-        self.assertIn(b'<script src="/web/app.js"', body)
-        self.assertNotIn(b"<script>", body)
-        self.assertNotIn(b"http://", body)
-        self.assertNotIn(b"https://", body)
+    def test_every_client_route_returns_the_app_page(self):
+        self.assertEqual(ROUTES, {"/", "/login", "/signup", "/verify", "/feed", "/product", "/settings"})
+        for path in sorted(ROUTES) + ["/feed?view=done", "/settings#theme"]:
+            status, headers, body = self.get(path)
+            self.assertEqual((status, body), (200, INDEX), path)
+            self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assert_secure(headers)
 
-    def test_static_files_have_types(self):
-        self.assert_static("/web/app.js", "text/javascript; charset=utf-8", "app.js")
-        self.assert_static("/web/app.css", "text/css; charset=utf-8", "app.css")
-        self.assert_static("/web/index.html", "text/html; charset=utf-8", "index.html")
+    def test_assets_have_types_and_long_caching(self):
+        for path, kind in (("/assets/index-abc123.js", "text/javascript; charset=utf-8"),
+                           ("/assets/index-abc123.css", "text/css; charset=utf-8"),
+                           ("/assets/inter-latin.woff2", "font/woff2")):
+            status, headers, body = self.get(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(headers["Content-Type"], kind)
+            self.assertEqual(headers["Cache-Control"], "public, max-age=31536000, immutable")
+            self.assertEqual(body, (self.app / path[1:]).read_bytes())
+            self.assert_secure(headers)
+        status, headers, _ = self.get("/brand/earsburning-favicon.svg")
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]),
+                         (200, "image/svg+xml", "no-cache"))
 
-    def test_unknown_static_is_404(self):
-        for path in ("/web/", "/web/missing.js", "/web/APP.JS", "/web/app.js?x=1", "/index.html"):
+    def test_unknown_paths_are_404(self):
+        for path in ("/index.html", "/assets/", "/assets/missing.js", "/assets/notes.py", "/web/index.html",
+                     "/web/missing.js", "/web/APP.JS", "/classic/", "/feeds", "/settings/", "/.env",
+                     "/assets/.hidden.js"):
             self.assertEqual(self.get(path)[0], 404, path)
 
     def test_path_traversal_rejected(self):
-        for path in ("/web/../__main__.py", "/web/..%2f__main__.py", "/web/%2e%2e/feed.py",
-                     "/web//etc/passwd", "/web/..\\__main__.py", "/../discover/__main__.py"):
+        for path in ("/assets/../../secret.txt", "/assets/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt",
+                     "//secret.txt", "/assets/..\\..\\secret.txt", "/../secret.txt", "/brand/../../secret.txt"):
             status, _, body = self.get(path)
             self.assertEqual(status, 404, path)
             self.assertNotIn(b"import", body)
 
     def test_wrong_host_rejected(self):
         self.assertEqual(self.get("/", host="evil.example")[0], 403)
-        self.assertEqual(self.get("/web/app.js", host="evil.example")[0], 403)
+        self.assertEqual(self.get("/assets/index-abc123.js", host="evil.example")[0], 403)
 
-    def test_api_route_unchanged(self):
+    def test_api_routes_unchanged(self):
         status, headers, _ = self.get("/api/discover")
         self.assertEqual(status, 200)
         self.assertEqual(headers["Content-Type"], "application/json")
+        self.assertEqual(self.get("/api/unknown")[0], 404)
+        self.assertEqual(self.get("/api/feed")[0], 404)
 
+    def test_missing_build_explains_how_to_build(self):
+        port = self.serve(Path(self.dir.name) / "nothing")
+        status, headers, body = self.get("/feed", port=port)
+        self.assertEqual(status, 503)
+        self.assertEqual(headers["Content-Type"], "text/plain; charset=utf-8")
+        self.assertIn(b"npm run build", body)
+        self.assertEqual(self.get("/assets/index-abc123.js", port=port)[0], 404)
 
-class StaticSourceTests(unittest.TestCase):
-    def test_app_js_never_parses_html(self):
-        source = (WEB / "app.js").read_text(encoding="utf-8")
-        for pattern in (r"\binnerHTML\b", r"\bouterHTML\b", r"insertAdjacentHTML", r"document\.write",
-                        r"\beval\s*\(", r"new\s+Function"):
-            self.assertIsNone(re.search(pattern, source), pattern)
-        self.assertIn("textContent", source)
-
-    def test_links_open_safely_and_no_external_assets(self):
-        source = (WEB / "app.js").read_text(encoding="utf-8")
-        self.assertIn('rel = "noopener noreferrer"', source)
-        self.assertIn('target = "_blank"', source)
-        for name in ("index.html", "app.css", "app.js"):
-            text = (WEB / name).read_text(encoding="utf-8")
-            self.assertIsNone(re.search(r"(src|href)\s*=\s*[\"']?(https?:)?//", text), name)
-            self.assertNotIn("@import", text)
-
-    def test_page_calls_existing_api_paths(self):
-        source = (WEB / "app.js").read_text(encoding="utf-8")
-        for path in ("/api/auth/me", "/api/auth/login", "/api/auth/signup", "/api/auth/logout",
-                     '"/api/discover"', "/api/discover/decisions"):
-            self.assertIn(path, source)
-        for state in ("pending", "empty", "stale", "unavailable"):
-            self.assertIn(f'case "{state}"', source)
+    def test_classic_page_is_served_with_its_files(self):
+        self.assertEqual(set(CLASSIC), {"/classic", "/web/app.js", "/web/app.css"})
+        for path, (name, kind) in CLASSIC.items():
+            status, headers, body = self.get(path)
+            self.assertEqual((status, headers["Content-Type"]), (200, kind), path)
+            self.assertEqual(body, (WEB / name).read_bytes())
+            self.assert_secure(headers)
+        _, _, page = self.get("/classic")
+        self.assertIn(b'<script src="/web/app.js"', page)
+        self.assertNotIn(b"<script>", page)
+        for path in ("/web/../__main__.py", "/web/..%2f__main__.py", "/web/%2e%2e/feed.py"):
+            self.assertEqual(self.get(path)[0], 404, path)
 
 
 if __name__ == "__main__":

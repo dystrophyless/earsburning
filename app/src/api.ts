@@ -1,0 +1,97 @@
+/*
+ * Typed client for the Discover server (discover/__main__.py). Every call sends
+ * the HttpOnly session cookie; the server keeps it SameSite=Strict.
+ */
+
+export type FeedState = "pending" | "ready" | "empty" | "unavailable" | "stale";
+export type Decision = "pass" | "watch" | "ready" | "replied";
+
+export interface FeedItem {
+  id: string;
+  productId: string;
+  title: string;
+  platform: string;
+  community: string;
+  url: string;
+  /** ISO 8601 time the post was published. */
+  posted: string;
+  intent?: string;
+  matched_terms: string[];
+  excerpt?: string;
+  decision: Decision | null;
+  decided: string | null;
+}
+
+export interface Feed {
+  productId: string;
+  terms: string[];
+  state: FeedState;
+  checked: string | null;
+  last_success: string | null;
+  items: FeedItem[];
+}
+
+export interface Product {
+  product: string;
+  phrases: string[];
+  sources: string[];
+}
+
+export interface Me {
+  email: string;
+  /** Absent when the server runs without --verify-email. */
+  verified?: boolean;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Listener = (status: 401 | 403) => void;
+let onSession: Listener = () => {};
+
+/** Called when a signed-in request finds the session gone (401) or unverified (403 verify). */
+export function onSessionLost(listener: Listener) {
+  onSession = listener;
+}
+
+/** Routes where 401 describes the request (wrong password), not a lost session. */
+const OWN_401 = new Set(["/api/auth/login", "/api/auth/password", "/api/auth/me"]);
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach earsburning. Check your connection and try again.");
+  }
+  const data = res.headers.get("Content-Type")?.startsWith("application/json") ? await res.json() : undefined;
+  if (res.ok) return data as T;
+  const message = typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
+  if (res.status === 401 && !OWN_401.has(path)) onSession(401);
+  if (res.status === 403 && data?.error === "verify") onSession(403);
+  throw new ApiError(res.status, message);
+}
+
+export const api = {
+  me: () => call<Me>("GET", "/api/auth/me"),
+  signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", { email, password }),
+  signIn: (email: string, password: string) => call<Me>("POST", "/api/auth/login", { email, password }),
+  verify: (code: string) => call<Me>("POST", "/api/auth/verify", { code }),
+  resend: () => call<void>("POST", "/api/auth/resend"),
+  signOut: () => call<void>("POST", "/api/auth/logout"),
+  changePassword: (current: string, next: string) => call<void>("POST", "/api/auth/password", { current, new: next }),
+  product: () => call<Product>("GET", "/api/discover/product"),
+  saveProduct: (product: string, phrases: string[]) => call<Product>("PUT", "/api/discover/product", { product, phrases }),
+  feed: () => call<Feed>("GET", "/api/discover"),
+  decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
+};
