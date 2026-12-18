@@ -13,3 +13,25 @@
 .onboarding-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-xs); }
 .onboarding-row .field-label-row { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Brand Signals (#219) */
+.signals-section { display: grid; gap: var(--space-md); }
+.signals-bars, .signals-chips, .signals-posts { list-style: none; margin: 0; padding: 0; }
+.signals-bars { display: grid; gap: var(--space-sm); }
+.signals-bar { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr auto; align-items: center; gap: var(--space-md); }
+.signals-name { overflow-wrap: anywhere; }
+.signals-track { height: 10px; border-radius: var(--radius-xs); background: var(--subtle); overflow: hidden; }
+.signals-track > span { display: block; height: 100%; min-width: 2px; background: var(--text-muted); border-radius: inherit; }
+.signals-bar.is-brand .signals-track > span { background: var(--brand); }
+.signals-value { color: var(--text-muted); white-space: nowrap; }
+.signals-chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.signals-chip { display: inline-flex; align-items: center; gap: 2px; padding-left: var(--space-sm); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.signals-add { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-xs); max-width: 28rem; }
+.signals-feed-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.signals-posts { display: grid; gap: var(--space-sm); }
+.signals-post { display: grid; gap: var(--space-2xs, 4px); padding: var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+.signals-post > p { margin: 0; }
+.signals-post-title { font-weight: 600; }
+.signals-excerpt { color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.signals-matched { display: flex; flex-wrap: wrap; gap: var(--space-2xs, 4px); }
+@media (max-width: 599.98px) { .signals-bar { grid-template-columns: 1fr auto; } .signals-track { grid-column: 1 / -1; grid-row: 2; } }

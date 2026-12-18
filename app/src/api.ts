@@ -85,6 +85,40 @@ export interface ProfileSaved {
   sources: string[];
 }
 
+export interface SignalCount {
+  name: string;
+  /** True for the founder's own product. */
+  brand: boolean;
+  count: number;
+  /** Percent of all counted mentions, one decimal. */
+  share: number;
+  /** More posts exist than were checked, so the count is a lower bound. */
+  capped: boolean;
+}
+
+export interface SignalPost {
+  id: string;
+  title: string;
+  platform: string;
+  community: string;
+  url: string;
+  posted: string;
+  excerpt: string;
+  /** Competitors named in the post. */
+  matched: string[];
+}
+
+export interface Signals {
+  brand: string;
+  competitors: string[];
+  window_days: number;
+  state: "pending" | "ready" | "stale" | "unavailable";
+  checked: string | null;
+  refreshing: boolean;
+  counts: SignalCount[];
+  items: SignalPost[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -137,5 +171,7 @@ export const api = {
   feed: () => call<Feed>("GET", "/api/discover"),
   draftProfile: (details: ProfileDetails) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
   saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
+  signals: () => call<Signals>("GET", "/api/discover/signals"),
+  saveCompetitors: (competitors: string[]) => call<{ competitors: string[] }>("PUT", "/api/discover/competitors", { competitors }),
   decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
 };
