@@ -69,7 +69,7 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 - **Database.** Private PostgreSQL 17 accepts 5432 from the app security group. The web app and worker use PgBouncer at `127.0.0.1:6432`. The pooler verifies the RDS hostname and certificate with the bundled Frankfurt trust chain and uses transaction pooling. ECS injects `PGPASSWORD` from `earsburning-app-db`. The one-off migration task uses the same secret and connects directly using verified TLS. Daily backups run at 20:00–20:30 UTC, outside Frankfurt's default maintenance block, and are retained for seven days. See the [RDS maintenance windows](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_UpgradeDBInstance.Maintenance.html) and [restore drill](backup-restore-drill.md).
 - **Collection.** Saving a product or profile and scheduled refreshes enqueue work. The worker acknowledges completed or superseded jobs. Source or database failures leave messages for redelivery, and SQS moves them to `earsburning-app-collection-dlq` after five receives. Monitor queue age, DLQ depth, worker logs and task memory after rollout. At-least-once delivery can repeat a collection. The queue role is scoped to the collection queue.
 - **Scaling and discovery (#215).** Target tracking keeps `earsburning-app` between 1 and 6 tasks: average CPU 60% or 1,000 ALB requests per task per minute, scale-out after 60 s, scale-in after 300 s. Terraform ignores the desired count after creation. Each task registers as `app.pilot.earsburning.internal` in Cloud Map. Every task carries its own PgBouncer and worker, so six tasks stay within the `db.t4g.micro` connection limit. At 0.25 vCPU and 1 GB per task the scaling ceiling adds about $11 per task-month, so about $55/month above the single-task estimate when pinned at six tasks.
-- **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` (an OpenRouter API key; `model_id` defaults to `deepseek/deepseek-v4.1-flash-1214`) to enable AI profile and reply drafts. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files.
+- **Optional keys.** Set `resend_secret_arn` (plus `mail_from`) to require emailed sign-up codes, and `model_secret_arn` (an OpenRouter API key; `model_id` defaults to `deepseek/deepseek-v4.1-flash-1214`) to enable AI profile and reply drafts. Without them sign-up is immediate and onboarding is filled in by hand. Create those secrets by hand in Secrets Manager; never put their values in variables files. See [Discover fit check](#discover-fit-check-226) for how the worker uses the drafts key.
 
 ### First release
 
@@ -123,6 +123,53 @@ If registration, launch, wait or verification fails, stop before deployment. Ins
 
 For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
 
+### Discover fit check (#226)
+
+In `infra/pilot`, the boolean `fit_check` defaults to `false`. Turning it on adds `--fit-check` to the web app and the queue worker. ECS also injects `OPENROUTER_API_KEY` into the worker through `model_secret_arn`, the reference to the drafts secret `earsburning/prod/openrouter-key`. The plan fails if either `model_secret_arn` or `model_id` is empty. AI profile and reply drafts share this key with the fit check, so spend and revocation affect both.
+
+To provision the key, create `earsburning/prod/openrouter-key` in Secrets Manager if it is missing. For the initial value or a rotation, load the owner-provided key from a private file outside the checkout. With AWS CLI v2 from Bash, set `KEY_FILE` to that file's path and run:
+
+```bash
+aws secretsmanager put-secret-value --region eu-central-1 \
+  --secret-id earsburning/prod/openrouter-key --secret-string "file://$KEY_FILE"
+```
+
+Keep the key out of terminal output, Terraform variables and logs. Run a normal production deploy after rotation. ECS injects the new value when tasks start, so the running tasks need to be replaced.
+
+#### Switch on
+
+The Platform, SRE & Load Lead follows these steps after owner approval.
+
+1. Run a normal **Deploy production** from a `main` revision that includes PR #225, with `fit_check` off. The migrate task applies `0003_fit_matches.sql` before the service deploy. A migration failure stops the release.
+2. If `model_secret_arn` is missing from `PROD_TF_VARS`, use the drafts ARN in an owner-approved administrator plan and apply targeted at `aws_iam_role_policy.app_exec`. Apply only a reviewed plan whose sole change is the execution role policy. The app service continues running on the previous task definition. Without this apply, the deploy guard stops a release that would change the policy with `Administrator apply required`.
+3. Add `"fit_check": true` to `PROD_TF_VARS`, along with `model_secret_arn` if it was missing. Use a non-empty `model_id` or its default.
+4. Run a normal **Deploy production**.
+
+The fit check cost about $0.00014 per post on the #225 sample. Each refresh checks at most 100 posts. The cache checks a post once per product facts version. Outbound HTTPS on port 443 already permits access to `openrouter.ai`.
+
+#### Verify the rollout
+
+After the service stabilizes, read its active task definition. Limit the output to the `app` and `worker` commands and their secret names. Confirm both commands contain `--fit-check` and the worker has an `OPENROUTER_API_KEY` secret reference.
+
+```bash
+ACTIVE=$(aws ecs describe-services --region eu-central-1 \
+  --cluster earsburning-pilot --services earsburning-app \
+  --query 'services[0].taskDefinition' --output text)
+aws ecs describe-task-definition --region eu-central-1 --task-definition "$ACTIVE" \
+  --query "taskDefinition.containerDefinitions[?name=='app' || name=='worker'].{Container:name,Command:command,SecretNames:secrets[].name}" \
+  --output json
+```
+
+Use an existing owner or team account with confirmed product facts. Trigger a refresh without creating an account or seeding data. Check `GET /api/discover` for a checked percentage. In `/earsburning/app`, confirm the per-attempt logs show the provider, tokens and cost and contain no key, post text or facts.
+
+#### Switch off or recover a release
+
+Set `"fit_check": false` in `PROD_TF_VARS` and run a normal deploy. Discover cards return to "Not checked yet" with the "fit check is off" tooltip. Drafts continue to work and the execution role retains the drafts secret permission.
+
+Automatic rollback uses the current `PROD_TF_VARS` with the previous image release. For manual recovery, use the current settings in the administrator's variables file with the chosen previous image release. Both keep `--fit-check` while `fit_check` is true. To turn it off, explicitly set `"fit_check": false` in `PROD_TF_VARS` (or in the administrator's variables file for manual recovery) and redeploy.
+
+While `fit_check` is true, deploy or roll back only to a release that includes #225. Older releases reject `--fit-check` and fail to start. If the step 4 deploy fails and rolls back, the step 1 release runs with the fit check on. Fix forward, or switch it off and redeploy.
+
 ## Production deploys from GitHub (#206)
 
 ### One-time administrator bootstrap
@@ -146,9 +193,9 @@ For an app regression, use the previous known-good release with all three images
 | Where | Setting | Value |
 | --- | --- | --- |
 | `production` environment variables | `PROD_DEPLOY_ROLE_ARN`, `PROD_STATE_BUCKET` | Created by `infra/cicd` from the deploy role and the existing state bucket. |
-| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https`, `db_password_version`, and any configured mail or model settings. Omit `app_release` and `db_password`. |
+| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https`, `db_password_version`, and any configured mail or model settings. Set `fit_check` and `model_secret_arn` together when enabling the Discover fit check. Omit `app_release` and `db_password`. |
 | Repository variables | `TF_PLAN_ROLE_ARN`, `TF_PLAN_PILOT_STATE_BUCKET`, `TF_PLAN_STANDING_STATE_BUCKET` | Created by `infra/cicd`. The plan runs on pull requests from branches in this repository that change `infra/`. |
-| Repository secrets | `TF_PLAN_PILOT_VARS`, `TF_PLAN_STANDING_VARS` | JSON objects with the relevant deployed inputs. Include the running `app_release` and pilot `image_tag` when configured, and `alert_email` for standing DEV. Omit `db_password`. |
+| Repository secrets | `TF_PLAN_PILOT_VARS`, `TF_PLAN_STANDING_VARS` | JSON objects with the relevant deployed inputs. Include the running `app_release` and pilot `image_tag` when configured, and `alert_email` for standing DEV. To see the switch-on changes in a PR plan, the owner adds `"fit_check": true` and the drafts `model_secret_arn` to `TF_PLAN_PILOT_VARS`. The plan summary lists each changed resource address and its actions. Omit `db_password`. |
 
 Routine releases use OIDC and the existing ECS execution role to inject application secrets. Keep database creation and rotation in the administrator workflow. The deploy role writes the pilot state and its lock, publishes to `earsburning-app`, registers app and migration task definitions, launches migrations in `earsburning-pilot` and updates only the app service. Broad grants cover ECR authorization, regional ECS deregistration and discovery APIs without practical per-resource scoping. DNS and ACM refresh permissions cover hosted-zone and certificate IDs in the account. See the [ECS IAM action reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticcontainerservice.html).
 
