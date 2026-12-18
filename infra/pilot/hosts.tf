@@ -4,15 +4,25 @@ variable "obs_dashboard" {
   default     = "earsburning-prod"
   description = "CloudWatch dashboard that obs.earsburning.app opens after AWS sign-in."
 }
-variable "resend_region" {
+variable "resend_send_target" {
   type        = string
-  default     = "us-east-1"
-  description = "Resend sending region; selects the feedback-smtp MX host for the send subdomain."
+  default     = "send.forge.rmta.net"
+  description = "CNAME target Resend shows for the send subdomain (bounces and SPF)."
+}
+variable "resend_rsend_target" {
+  type        = string
+  default     = "rsend-euw1.forge.rmta.net"
+  description = "CNAME target Resend shows for the rsend subdomain."
 }
 variable "resend_dkim_public_key" {
   type        = string
-  default     = ""
-  description = "Public DKIM value (p=...) shown by Resend for the domain. Empty skips the DKIM record."
+  default     = "p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC9GaIuYIqy52b7urvL8uH6uHkSHkTAfLclRVO+melEO63eL8tsKU7vmAyg0f+aorgci+K+wVuUukZnMiujQK57IX1kNABaBx+ReVY67NAGLgGtI3YGSln+g+nDwFEnZN9R+enfTjXzRaLF08NtC/NZndB04IYCiDQxG1ViVMHMUwIDAQAB"
+  description = "Public DKIM value (p=...) shown by Resend for the domain. It is public DNS data. Empty skips the DKIM record."
+}
+variable "dmarc_policy" {
+  type        = string
+  default     = "none"
+  description = "DMARC policy. The record was published with none; move to quarantine after reviewing aggregate reports."
 }
 variable "dmarc_rua" {
   type        = string
@@ -30,7 +40,7 @@ locals {
   obs_dashboard = "https://${data.aws_region.current.region}.console.aws.amazon.com/cloudwatch/home?region=${data.aws_region.current.region}#dashboards/dashboard/${var.obs_dashboard}"
   # Route 53 TXT strings are limited to 255 characters; long DKIM keys are split into quoted chunks.
   dkim  = join("\"\"", regexall(".{1,255}", trimspace(var.resend_dkim_public_key)))
-  dmarc = join("; ", compact(["v=DMARC1", "p=quarantine", var.dmarc_rua == "" ? "" : "rua=${var.dmarc_rua}", "adkim=r", "aspf=r"]))
+  dmarc = join("; ", compact(["v=DMARC1", "p=${var.dmarc_policy}", var.dmarc_rua == "" ? "" : "rua=${var.dmarc_rua}", "adkim=r", "aspf=r"]))
 }
 
 data "aws_region" "current" {}
@@ -107,34 +117,29 @@ resource "aws_lb_listener_rule" "obs" {
   }
 }
 
-# Resend sends from the send subdomain through Amazon SES (bounce MX and SPF) and signs with DKIM on the apex.
-resource "aws_route53_record" "mail_mx" {
-  zone_id = aws_route53_zone.pilot.zone_id
-  name    = "send.${local.domain}"
-  type    = "MX"
-  ttl     = 3600
-  records = ["10 feedback-smtp.${var.resend_region}.amazonses.com"]
-}
-resource "aws_route53_record" "mail_spf" {
-  zone_id = aws_route53_zone.pilot.zone_id
-  name    = "send.${local.domain}"
-  type    = "TXT"
-  ttl     = 3600
-  records = ["v=spf1 include:amazonses.com ~all"]
+# Resend routes bounces and SPF through CNAMEs on send and rsend and signs with DKIM on the apex.
+# These records were first published by hand and were imported into state without changing values (#242).
+resource "aws_route53_record" "mail_send" {
+  for_each = { send = var.resend_send_target, rsend = var.resend_rsend_target }
+  zone_id  = aws_route53_zone.pilot.zone_id
+  name     = "${each.key}.${local.domain}"
+  type     = "CNAME"
+  ttl      = 300
+  records  = [each.value]
 }
 resource "aws_route53_record" "mail_dkim" {
   count   = trimspace(var.resend_dkim_public_key) == "" ? 0 : 1
   zone_id = aws_route53_zone.pilot.zone_id
   name    = "resend._domainkey.${local.domain}"
   type    = "TXT"
-  ttl     = 3600
+  ttl     = 300
   records = [local.dkim]
 }
 resource "aws_route53_record" "mail_dmarc" {
   zone_id = aws_route53_zone.pilot.zone_id
   name    = "_dmarc.${local.domain}"
   type    = "TXT"
-  ttl     = 3600
+  ttl     = 300
   records = [local.dmarc]
 }
 
