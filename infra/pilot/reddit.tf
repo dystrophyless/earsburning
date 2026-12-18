@@ -1,4 +1,4 @@
-# Reddit collection through Monid in production (#187, #230). Enable with var.reddit_enabled
+# Monid in production: Reddit (#187, #230) and the sources in var.social_sources (#239). Enable either
 # after setting the secret value out of band; Terraform never holds it. See docs/infra/RUNBOOKS.md.
 
 variable "reddit_enabled" {
@@ -8,8 +8,8 @@ variable "reddit_enabled" {
 }
 variable "monid_daily_usd" {
   type        = number
-  default     = 1
-  description = "Daily Monid spending cap in US dollars across every instance (#230)."
+  default     = 2
+  description = "Daily Monid spending cap in US dollars across every instance and Monid source (#230, #239)."
   validation {
     condition     = var.monid_daily_usd >= 0 && var.monid_daily_usd <= 20
     error_message = "monid_daily_usd must be between 0 and 20."
@@ -24,7 +24,7 @@ resource "aws_secretsmanager_secret" "monid" {
 }
 
 resource "aws_iam_role_policy" "app_reddit" {
-  count = var.reddit_enabled ? 1 : 0
+  count = local.monid_on ? 1 : 0
   name  = "reddit-secret"
   role  = aws_iam_role.app_task.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
@@ -33,7 +33,7 @@ resource "aws_iam_role_policy" "app_reddit" {
 }
 
 locals {
-  reddit_environment = var.reddit_enabled ? [
+  monid_environment = local.monid_on ? [
     { name = "MONID_SECRET_ID", value = aws_secretsmanager_secret.monid.arn },
     { name = "MONID_DAILY_USD", value = tostring(var.monid_daily_usd) }
   ] : []
