@@ -1,6 +1,7 @@
 """Shared JSON client for keyless public APIs (Stack Exchange, Lemmy)."""
 import gzip
 import json
+from .telemetry import traced_open
 import random
 import re
 import time
@@ -40,7 +41,7 @@ class Client:
             self._wait()
             try:
                 request = Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
-                with self.opener(request, timeout=self.timeout) as r:
+                with traced_open(self.opener, request, timeout=self.timeout) as r:
                     raw = r.read(4_000_000)
                     if raw[:2] == b"\x1f\x8b":
                         raw = gzip.decompress(raw)
