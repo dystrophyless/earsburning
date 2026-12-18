@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
+from urllib.parse import urlsplit
 
 from . import feed, lemmy, pages, profile, reddit, scoring, social, stackexchange
 from .auth import SESSION_SECONDS, Auth, Locked
@@ -19,15 +20,25 @@ COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
            "threads": social.source("threads"), "x": social.source("x")}
+APP = Path(__file__).resolve().parent.parent / "app" / "dist"
+# Client-side routes of the app; each returns index.html and the app picks the screen.
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/feed", "/product", "/settings"})
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+         ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
+         ".webmanifest": "application/manifest+json"}
+ASSET_RE = re.compile(r"/(?:[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}/){0,3}[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
+# The plain page from before the app, kept at /classic until product profile
+# onboarding and pass reasons move into the app.
 WEB = Path(__file__).resolve().parent / "web"
-STATIC = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/web/index.html": ("index.html", "text/html; charset=utf-8"),
+CLASSIC = {
+    "/classic": ("index.html", "text/html; charset=utf-8"),
     "/web/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/web/app.css": ("app.css", "text/css; charset=utf-8"),
 }
 PROFILE_LIMIT = 32768
 CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
 
 
 def refresh_all(store, product, **options):
@@ -49,9 +60,10 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP):
     options = options or {}
     provider = provider or scoring.RuleProvider()
+    app_dir = Path(app_dir).resolve()
 
     class Feed(BaseHTTPRequestHandler):
         def send_json(self, status, obj=None, cookie=None):
@@ -72,17 +84,36 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             self.end_headers()
             self.wfile.write(body)
 
-        def static(self):
-            if self.path not in STATIC:
+        def static(self, path):
+            """Serve a file of the built app, or index.html for a client route."""
+            if path in CLASSIC:
+                name, kind = CLASSIC[path]
+                try:
+                    return self.send_body(200, (WEB / name).read_bytes(), kind, "no-store")
+                except OSError:
+                    return self.send_error(404)
+            if path in ROUTES:
+                file, cache = app_dir / "index.html", "no-store"
+            elif ASSET_RE.fullmatch(path) and ".." not in path and path != "/index.html":
+                file = (app_dir / path[1:]).resolve()
+                if app_dir not in file.parents or file.suffix not in TYPES:
+                    return self.send_error(404)
+                hashed = path.startswith("/assets/")
+                cache = "public, max-age=31536000, immutable" if hashed else "no-cache"
+            else:
                 return self.send_error(404)
-            name, kind = STATIC[self.path]
             try:
-                body = (WEB / name).read_bytes()
+                body = file.read_bytes()
             except OSError:
-                return self.send_error(404)
-            self.send_response(200)
+                if path not in ROUTES:
+                    return self.send_error(404)
+                return self.send_body(503, MISSING, "text/plain; charset=utf-8", "no-store")
+            self.send_body(200, body, TYPES[file.suffix], cache)
+
+        def send_body(self, status, body, kind, cache):
+            self.send_response(status)
             self.send_header("Content-Type", kind)
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", CSP)
             self.send_header("Referrer-Policy", "no-referrer")
@@ -137,8 +168,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 if verifier is None:
                     return self.send_json(200, {"email": found[0]})
                 return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
-            if self.path in STATIC or self.path.startswith("/web/"):
-                return self.static()
+            if not self.path.startswith("/api/"):
+                return self.static(urlsplit(self.path).path)
             if self.path == "/api/discover/product":
                 return self.get_product()
             if self.path == "/api/discover/profile":
@@ -246,6 +277,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if self.path == "/api/auth/logout":
                 auth.logout(self.token())
                 return self.send_json(204, cookie="")
+            if self.path == "/api/auth/password":
+                return self.password_post()
             if verifier is not None and self.path in ("/api/auth/verify", "/api/auth/resend"):
                 return self.verify_post()
             if self.path not in ("/api/auth/signup", "/api/auth/login"):
@@ -275,6 +308,22 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if result is None:
                 return self.send_json(401, {"error": "Wrong email or password"})
             return self.send_json(200, {"email": result[0]}, cookie=result[1])
+
+        def password_post(self):
+            if auth.lookup(self.token()) is None:
+                return self.send_json(401, {"error": "Sign in required"})
+            data = self.read_json()
+            if data is None:
+                return self.send_json(400, {"error": "Invalid request"})
+            try:
+                changed = auth.change_password(self.token(), data.get("current"), data.get("new"))
+            except Locked:
+                return self.send_json(429, {"error": "Too many attempts, try again later"})
+            except ValueError:
+                return self.send_json(400, {"error": "Use 8 to 1024 characters for the new password"})
+            if not changed:
+                return self.send_json(401, {"error": "Wrong current password"})
+            return self.send_json(204)
 
         def verify_post(self):
             found = auth.lookup(self.token())

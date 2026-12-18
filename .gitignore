@@ -30,3 +30,5 @@ landing/dist/
 landing/dist-ssr/
 design-system/node_modules/
 design-system/dist/
+app/node_modules/
+app/dist/
