@@ -88,27 +88,22 @@ Or run the full path with the `aws cloudwatch set-alarm-state` command above and
 
 Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
 
-## Threads and X sources
+## X, Threads, LinkedIn and G2 through Monid
 
-Issues #192 and #212. The code collects Threads and X on a shared schedule: one budget per platform per UTC day in PostgreSQL, so every app and worker task draws from it. Production collects neither until `social_sources` is set.
+Issue #239 (replacing the official APIs of #192 and #212). The code collects these sources on a shared schedule: one round-robin queue per source in PostgreSQL, and every call is charged to the same Monid daily budget as Reddit (`monid_daily_usd`, default $2). Production collects none of them until `social_sources` is set.
 
 Enable:
 
-1. Owner prepares the accounts. Meta app: `threads_basic` and `threads_keyword_search`, a Threads tester, a long-lived token. Without App Review, search returns only the tester's own posts. X: a Bearer Token, funded credits and a spend cap in the developer console. The console cap is the outer guard.
-2. Set the secret values out of band, never in a logged command line:
-   - `earsburning/prod/threads-token`: `{"access_token": "<token>", "expires_at": "<ISO time with zone>"}`. A bare token is accepted and treated as expiring 60 days after first use.
-   - `earsburning/prod/x-bearer`: the Bearer Token as a plain string.
-3. Apply with `social_sources = "threads,x"` (or one of them) and, if needed, `x_daily_cap` (default 200 billed Post reads per day). Roll out a release that contains #192 and migration `0002`.
+1. Set the value of `earsburning/prod/monid-key` (see Reddit below). One key serves every Monid source.
+2. Apply `infra/pilot` with `social_sources`, a comma-separated list of `x`, `threads`, `linkedin` and `g2` (for example `"x,threads,linkedin,g2"`). Roll out a release that contains #239 and migration `0002`. G2 reads the competitors of confirmed profiles.
 
 Alarms go to the production alert topic:
 
 | Alarm | Meaning | Action |
 | --- | --- | --- |
-| `earsburning-prod-source_secret_missing` | An enabled source has no readable secret. The task exits at startup. | Set the secret value, or remove the source from `social_sources`. |
-| `earsburning-prod-threads_token_renewal_failed` | Renewal within 7 days of expiry failed. The current token stays in use and renewal retries hourly. | Generate a new long-lived token and replace the secret before `expires_at`. |
-| `earsburning-prod-threads_credential_rejected` | Meta rejected the token (401 or 403). The service reloads the secret. | Check the token, tester and permissions. |
-| `earsburning-prod-x_credential_rejected` | X rejected the Bearer Token. | Regenerate it and replace the secret. |
-| `earsburning-prod-x_daily_cap_reached` | The daily X budget is spent. X pauses until 00:00 UTC, the other sources continue. | Expected under load. Raise `x_daily_cap` only with a matching console cap. |
+| `earsburning-prod-source_secret_missing` | A Monid source is enabled and the key is unreadable at startup. Other sources continue to refresh. | Check the secret value and task role access. |
+| `earsburning-prod-monid_key_rejected` | A Monid source has a missing or rejected key and retains its previous results. | Check the key in the Monid console and replace the secret. |
+| `earsburning-prod-monid_daily_budget_reached` | A request could not fit the shared UTC daily budget, or Monid's wallet rejected it. The event is logged once per database per UTC day. Hacker News, Stack Exchange and Lemmy continue. | Check the wallet and `monid_daily_usd`. The database budget resets at 00:00 UTC. |
 
 Status: `python -m discover --source-status --db "$EB_DATABASE_URL"` in a one-off task prints each source's last success and last error.
 
@@ -116,7 +111,7 @@ Disable: set `social_sources = ""` and apply. Posts already collected stay in th
 
 ## Reddit through Monid
 
-Issues #187 and #230. Reddit posts come from Monid, a paid data marketplace: each community's newest posts every 15 minutes and Reddit-wide searches at most hourly. Spending is counted per UTC day in the database and stops at `monid_daily_usd` (default $1) across every task. Neither environment collects Reddit until it is enabled.
+Issues #187 and #230. Reddit posts come from Monid, a paid data marketplace: each community's newest posts every 15 minutes and Reddit-wide searches at most hourly. Spending is counted per UTC day in the database and stops at `monid_daily_usd` (default $2, shared with the sources above) across every task. Neither environment collects Reddit until it is enabled.
 
 DEV first:
 
