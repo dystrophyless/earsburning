@@ -8,10 +8,11 @@
 
 The owner decided to collect Reddit posts for all users without an official agreement, the way comparable products do. The earlier analysis below is kept for reference. The decision:
 
-- **Source order:** our own Reddit page retrieval and parser first, then the Arctic Shift API (free, no key, about 8 hours of lag, search is best effort, archive intervals are fully re-read for 12 hours).
+- **Source:** Monid only (changed the same day; the first version chained our own page retrieval and the Arctic Shift API). Community listings come from the AnyAPI listing endpoint and searches from the Litescrape search endpoint. Our page retrieval stays in code but is not wired because Reddit answered it only with challenge pages. Arctic Shift was removed: 8 to 16 hours of lag and failing search.
+- **Spending:** about $0.00032 per listing page and $0.00015 per search, about $6 a month per product with five communities. A daily cap (`MONID_DAILY_USD`, default $1) stops Monid until the next UTC day.
 - **No bypass:** the collector never bypasses, solves or evades bot protection. Challenge pages are reported as reason `challenge`.
 - **No user sessions:** user cookies or sessions are never used.
-- **Profile phrases:** profile phrases may reach Arctic Shift search.
+- **Profile phrases:** profile phrases, competitor names and community names reach Monid.
 - **Removed posts:** removed posts are deleted and kept as ID-only tombstones for 30 days.
 - **Retired monitor:** the retired monitor's tables stay unused in existing databases until an owner-approved purge.
 - **Cadence:** 15 minutes is a target, not a guarantee. There is one sequential scheduler, long cycles delay the next one, and this is visible in the status command.
