@@ -2,11 +2,12 @@
 
 18 December 2026 · [Issue #97](https://github.com/dystrophyless/earsburning/issues/97) revises the [Issue #58](https://github.com/dystrophyless/earsburning/issues/58) proposal
 
-**A feed of public posts where people ask for a product like yours, with a fit check on every post.**
+**A feed of public posts where people ask for a product like yours, with an opt-in fit check for eligible requests.**
 A founder signs up, describes one product and its search phrases, and gets
-one feed from several public sources. Each card says whether the product
-fits the request, does not fit or cannot be judged yet, and why. The founder
-opens the original post and decides: pass, watch or reply personally.
+one feed from several public sources. Each card shows a match percentage
+with one main reason in the tooltip, or a neutral state when a percentage
+is unavailable. The founder opens the original post and decides whether
+to pass, watch or reply personally.
 
 The owner set this scope on 18 December 2026. It replaces the earlier
 decision-assistant proposal, which also reopened watched threads after a
@@ -27,7 +28,7 @@ reveals useful requests they would otherwise miss.
 | --- | --- |
 | [CusDev](../product/cusdev-synthesis.md) and [interview log](../product/cusdev-log.md) · 12/15 core operators recalled a request, 9/12 replied personally and 2/9 attributed a sale of their own software to a manual reply. All 15 reported zero current dedicated search spend. | Start with active responders. The founder writes and sends replies personally. Neither sale validates our service. |
 | [Research synthesis](../product/research-synthesis.md) and [search comparison](../product/discover/README.md) · ordinary Ask HN search found eight eligible pairs in two threads versus one pair in one thread for Discover. | Keep ordinary search as a control. Count distinct threads per product. No claim of better ranking or dependable volume. |
-| [Prompt test](../product/kill-the-prompt/README.md) · a supplied-facts prompt can reproduce many static decisions. | The fit check must show its basis per requirement. A confident label without evidence cannot pass. |
+| [Prompt test](../product/kill-the-prompt/README.md) · a supplied-facts prompt can reproduce many static decisions. | The fit check verifies the evidence for each requirement. The card tooltip shows one main reason and the confirmed count. |
 | [CEO decisions D2, D5–D11](../product/ceo-review.md) and [engineering review E5](../product/eng-review.md) | Stage Discover first. Monitor and Showcase keep separate demand tests. |
 
 These are small, selected samples and self-reports. Frequency, incremental
@@ -40,7 +41,7 @@ sales, willingness to pay and the cost of reliable coverage remain unknown.
 | V1-1 Account and product | Sign up with email, password and a one-time email code. Save one product per account with a name, up to ten search phrases and dated product facts: audience, task, supported and unsupported capabilities, limits, each with a source. | A second account cannot read or edit the product, facts, feed or decisions. A capability without a saved fact stays unknown. | Sign-up, email code, product and phrases work in the page. Facts are stored per product (`discover.facts`) but have no page form yet. |
 | V1-2 Feed | Search every enabled source for the phrases and show one feed. Each card shows title as plain text, source, community, posted time, matched phrases and a link to the original. Refresh in the background every 15 minutes. | The same thread found by two phrases yields one card. Newest posts come first. | Implemented for Hacker News, Stack Exchange, Lemmy, Reddit, Threads and X. Threads and X need operator tokens; Reddit may refuse anonymous requests. |
 | V1-3 Request or not | Label each card as a request, promotion, support question, completed choice or uncertain. Keep non-requests out of the main list with a visible reason. | A thank-you naming the brand is never a request. A resolved request shows the reason. | Keyword labels for request, promotion and uncertain exist. Remaining labels and reasons: [#100](https://github.com/dystrophyless/earsburning/issues/100). |
-| V1-4 Fit check | For each request, list what the buyer requires and compare each item with the saved facts: fits, does not fit or unknown. Show an overall label Fits, Partial or No fit, with the fact and source behind each verdict. Any known mismatch means No fit. Missing evidence means unknown, never fits. | A buyer requires LinkedIn on the free plan. A generic scheduling claim leaves it unknown. A paid-only integration shows No fit. No percentage score. | Not built: [#101](https://github.com/dystrophyless/earsburning/issues/101). |
+| V1-4 Fit check | For eligible requests, the model identifies buyer requirements and matches them against the account's confirmed product facts. The check drops requirements without a verbatim post quote and treats verdicts without a verified fact quote as unknown. The match percentage is the share of retained requirements that are confirmed, rounded to the nearest whole percent with halves rounded up. Unknowns count toward the total. A verified mandatory contradiction caps the percentage at 49% (Weak). An optional contradiction lowers the share. The badge shows the final percentage. Its tooltip shows the band, one main reason and the confirmed count. Unnumbered cards show No requirements or Not checked yet. | A generic scheduling claim leaves free-plan LinkedIn support unknown. A paid-only LinkedIn fact contradicts the mandatory free-plan requirement. With four other requirements confirmed, the badge reads 49% match and the tooltip explains the paid-plan restriction and shows 4 of 5 requirements confirmed. The default 70% minimum hides that card. Cards without a percentage pass every minimum, and Most relevant uses the same capped percentage. | Implemented behind server opt-in in [#224](https://github.com/dystrophyless/earsburning/issues/224). |
 | V1-5 Decisions | Save pass, watch or ready per card and keep them across refreshes and reloads. | Reload preserves the decision. Another account cannot see it. | Done. |
 | V1-6 Honest source state | Distinguish waiting, empty, stale, unavailable and removed sources. A failed refresh keeps the last result, shows its time and never reads as "no new posts". Removed posts disappear. | A failed refresh after a success shows stale results with the last success time and keeps decisions. | Stale and unavailable states exist in the feed. Remaining: [#103](https://github.com/dystrophyless/earsburning/issues/103). |
 | V1-7 Reply | Under each request a plain comment field, like a comment box on the platform, with Draft with AI. The model drafts from the post and the saved product facts; the founder edits it. Copy & open post copies the text and opens the original; the founder posts it there and presses Replied, which moves the card to Done. The draft is kept per post until the founder replies or clears it. earsburning never posts. | Draft with AI fills an empty field; with text already typed it asks before replacing it. Copy & open post opens the original and the card waits for Replied. Zero posts are sent by earsburning. | Designed in the [design system](../../DESIGN.md) ([#56](https://github.com/dystrophyless/earsburning/issues/56)); app: [#152](https://github.com/dystrophyless/earsburning/issues/152); keeping drafts: [#105](https://github.com/dystrophyless/earsburning/issues/105). |
@@ -53,7 +54,9 @@ Add product appears only when extra products are offered.
 **End-to-end demonstration** ([#107](https://github.com/dystrophyless/earsburning/issues/107), expectations to be updated to this scope).
 Sign up and confirm the email code. Save the scheduler product with its
 facts and phrases. The feed shows one card per thread from at least two
-sources. The LinkedIn request from V1-4 shows its fit verdicts with sources.
+sources. With the fit check enabled, lower the minimum to 49% or less to
+see the LinkedIn card from V1-4. Open its tooltip to see the Weak band,
+the paid-plan restriction and 4 of 5 requirements confirmed.
 Mark it watch, reload and see the decision kept. Draft a reply with AI,
 copy and open the post, then press Replied. Repeat with a failed refresh
 to exercise V1-6. Label simulated inputs. Zero posts are sent by earsburning.
@@ -106,7 +109,7 @@ delivery of useful conversations or repeat use.
 | Landing promise | V1 interpretation |
 | --- | --- |
 | Find people asking for what you sell | One feed of requests from the enabled sources. No all-network guarantee. |
-| See why it fits and prepare a reply | The fit check shows why it fits. The founder writes or drafts the reply with AI in the app, then posts it personally on the platform (V1-7). |
+| See why it fits and prepare a reply | The match badge shows the percentage and its tooltip gives one main reason. The founder writes or drafts the reply with AI in the app, then posts it personally on the platform (V1-7). |
 | Know when to return | Deferred. V1 refreshes every 15 minutes and shows new posts; it does not reopen watched threads. |
 | One inbox, competitor tracking, testimonials, team access and plan limits | Hypotheses outside V1. |
 
@@ -159,7 +162,7 @@ positioning and price. D11 leaves the other modules' tests independent.
 
 ## Decisions still needed
 
-- **Owner and engineering** choose how the fit check reads requirements (rules or a model), what post text may be sent to a model and the monthly cost ceiling for paid sources such as X.
+- **Owner and engineering** choose the monthly cost ceiling for paid sources such as X.
 - **Owner and engineering** define retention and deletion for stored posts and an acceptable refresh delay per source.
 - **Owner and product** freeze the comparison, recruitment window, price after failure and revision time limit before inviting anyone.
 - **Product** decide which pilot promises to keep after measuring coverage. Test Monitor with its own audience and Showcase with destination-specific consent and withdrawal before expanding scope.

@@ -41,8 +41,8 @@ export function SignUp() {
         const me = await api.signUp(email, password);
         // Leave /signup in the same render as the new session: an unverified session
         // on /signup means "Use another email" and would sign out (App.tsx).
-        // Without email verification the account is ready at once; start with the product.
-        navigate(me.verified === false ? "/verify" : "/product", { replace: true });
+        // Without email verification the account is ready at once; start with onboarding.
+        navigate(me.verified === false ? "/verify" : "/onboarding", { replace: true });
         signedIn(me);
       } catch (e) {
         setError(e instanceof ApiError && e.status === 409
@@ -67,7 +67,7 @@ export function Verify({ email }: { email: string }) {
         setError(undefined);
         try {
           const me = await api.verify(code);
-          navigate("/product", { replace: true });
+          navigate("/onboarding", { replace: true });
           signedIn(me);
         } catch (e) {
           setError(failure(e, "That code didn't work."));

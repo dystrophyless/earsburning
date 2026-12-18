@@ -17,10 +17,9 @@ truncated reports whether the thread limit skipped candidates.
 coverage is initial_html_only. No pagination or collapsed replies are fetched.
 An empty comment list cannot prove there are no replies.
 
-For feed-only use, pass Pages().listings to discover.reddit.html_source.
-The default Discover source remains unchanged. No credentials, page cache,
-database writes or background polling are used. Reuse one Pages instance per
-sequential run. HTTP 429 stops the run. Redirects, unreadable listings
+Pages serves the Reddit collector's page source. Challenge pages raise reason
+challenge. No credentials, page cache, database writes or background polling
+are used. Reuse one Pages instance per sequential run. HTTP 429 stops the run. Redirects, unreadable listings
 (including possible zero-result searches), and missing posts fail the batch.
 Keep the last successful snapshot on failure. Run offline tests with
 
