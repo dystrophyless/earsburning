@@ -7,14 +7,16 @@ earsburning helps founders find people who are already asking for a product like
 - Sign-up with email and password, confirmed by a one-time code sent through Resend.
 - Each account keeps its own product, search phrases, feed and decisions.
 - Live sources: Hacker News (Ask HN), Stack Exchange (Software Recommendations) and Lemmy. A replaceable Reddit module parses Reddit pages; live Reddit retrieval is not enabled because Reddit refuses anonymous automated access.
-- A web page for sign-in, product setup and the feed, with Pass, Watch and Ready decisions.
+- The earsburning app ([app/](app/README.md)): sign-in, sign-up with the emailed code and a sidebar with Feed, Product and Settings. Skip and Mark as replied are saved per post; settings change the password and the theme.
 - Dated product facts per product; undocumented capabilities stay unknown.
 
 ## Quickstart
 
-Requires Python 3.11+ and no extra packages.
+Requires Python 3.11+ and Node 22 to build the app once.
 
 ```sh
+(cd design-system && npm ci)
+(cd app && npm ci && npm run build)
 python -m discover --auth --sources hn,stackexchange,lemmy
 ```
 
@@ -32,7 +34,7 @@ ruff check --isolated orchestrator discover
 
 ```mermaid
 flowchart LR
-    Browser["Web page (discover/web)"] -->|HTTPS JSON API| Server["Discover server (discover/__main__.py)"]
+    Browser["earsburning app (app/, React)"] -->|HTTPS JSON API| Server["Discover server (discover/__main__.py)"]
     Server --> Auth["Sign-in and sessions (auth.py, verify.py)"]
     Auth --> Mail["Resend (mailer.py)"]
     Server --> Store["Account-scoped store (feed.py, facts.py) on SQLite"]
@@ -40,11 +42,11 @@ flowchart LR
     Sources --> Store
 ```
 
-Features are delivered by a managed multi-agent graph. Every change starts from a labeled GitHub Issue and ends in one pull request.
+Features are delivered by [a multi-agent process](docs/agents/PROCESS.md). The chat session orchestrates role threads. Every change starts from a labeled GitHub Issue and ends in one pull request.
 
 ```mermaid
 flowchart LR
-    Intake --> PM["PM: specification, plan, tasks"]
+    Intake["Owner intent"] --> PM["Planner: questions, spec, plan, tasks"]
     PM --> Review["Engineering and consistency review"]
     Review --> Dev["Dev in an isolated worktree"]
     Dev --> QA["Checks and QA"]

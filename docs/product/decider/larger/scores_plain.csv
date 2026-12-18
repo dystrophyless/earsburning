@@ -1,0 +1,913 @@
+post,product,p_request,p_fit,latency_ms,input_tokens,output_tokens,cost
+se:softwarerecs:79440,Obsidian,0.9626,0.0036,334,434,2,0
+se:softwarerecs:79440,Bitwarden,0.9720,0.0021,302,438,2,0
+se:softwarerecs:79440,Plausible Analytics,0.9683,0.0019,327,431,2,0
+se:softwarerecs:79440,Jellyfin,0.9635,0.0221,325,434,2,0
+se:softwarerecs:49833,Obsidian,0.9272,0.9833,292,427,2,0
+se:softwarerecs:49833,Bitwarden,0.9439,0.0035,373,431,2,0
+se:softwarerecs:49833,Plausible Analytics,0.9549,0.0022,335,424,2,0
+se:softwarerecs:49833,Jellyfin,0.9366,0.0040,322,427,2,0
+se:softwarerecs:91274,Obsidian,0.9903,0.9291,284,442,2,0
+se:softwarerecs:91274,Bitwarden,0.9917,0.0218,727,446,2,0
+se:softwarerecs:91274,Plausible Analytics,0.9878,0.0038,289,439,2,0
+se:softwarerecs:91274,Jellyfin,0.9902,0.0087,328,442,2,0
+se:softwarerecs:53556,Obsidian,0.9903,0.5573,351,445,2,0
+se:softwarerecs:53556,Bitwarden,0.9902,0.0053,319,449,2,0
+se:softwarerecs:53556,Plausible Analytics,0.9892,0.0033,328,442,2,0
+se:softwarerecs:53556,Jellyfin,0.9896,0.0039,286,445,2,0
+se:softwarerecs:28756,Obsidian,0.9830,0.9023,289,345,2,0
+se:softwarerecs:28756,Bitwarden,0.9819,0.0141,325,349,2,0
+se:softwarerecs:28756,Plausible Analytics,0.9819,0.0044,282,342,2,0
+se:softwarerecs:28756,Jellyfin,0.9805,0.0052,367,345,2,0
+se:softwarerecs:72663,Obsidian,0.9867,0.9492,290,485,2,0
+se:softwarerecs:72663,Bitwarden,0.9907,0.0062,326,489,2,0
+se:softwarerecs:72663,Plausible Analytics,0.9901,0.0027,324,482,2,0
+se:softwarerecs:72663,Jellyfin,0.9902,0.0059,280,485,2,0
+se:softwarerecs:75124,Obsidian,0.9763,0.7673,311,543,2,0
+se:softwarerecs:75124,Bitwarden,0.9827,0.0080,299,547,2,0
+se:softwarerecs:75124,Plausible Analytics,0.9841,0.0034,288,540,2,0
+se:softwarerecs:75124,Jellyfin,0.9863,0.0047,330,543,2,0
+se:softwarerecs:37230,Obsidian,0.9877,0.3412,331,583,2,0
+se:softwarerecs:37230,Bitwarden,0.9887,0.0110,318,587,2,0
+se:softwarerecs:37230,Plausible Analytics,0.9880,0.0087,331,580,2,0
+se:softwarerecs:37230,Jellyfin,0.9896,0.0085,323,583,2,0
+se:softwarerecs:69358,Obsidian,0.9855,0.9895,328,505,2,0
+se:softwarerecs:69358,Bitwarden,0.9846,0.0147,383,509,2,0
+se:softwarerecs:69358,Plausible Analytics,0.9866,0.0026,322,502,2,0
+se:softwarerecs:69358,Jellyfin,0.9881,0.0055,331,505,2,0
+se:softwarerecs:27240,Obsidian,0.9820,0.0045,333,355,2,0
+se:softwarerecs:27240,Bitwarden,0.9849,0.0031,331,359,2,0
+se:softwarerecs:27240,Plausible Analytics,0.9785,0.0048,319,352,2,0
+se:softwarerecs:27240,Jellyfin,0.9850,0.0035,346,355,2,0
+se:softwarerecs:64805,Obsidian,0.0420,0.0050,324,563,2,0
+se:softwarerecs:64805,Bitwarden,0.0321,0.0046,294,567,2,0
+se:softwarerecs:64805,Plausible Analytics,0.0299,0.0020,323,560,2,0
+se:softwarerecs:64805,Jellyfin,0.0363,0.0040,294,563,2,0
+se:softwarerecs:83360,Obsidian,0.9645,0.9770,330,277,2,0
+se:softwarerecs:83360,Bitwarden,0.9647,0.0242,348,281,2,0
+se:softwarerecs:83360,Plausible Analytics,0.9641,0.0099,1335,274,2,0
+se:softwarerecs:83360,Jellyfin,0.9634,0.0141,409,277,2,0
+lemmy:lemmy.world:44033223,Obsidian,0.9835,0.9537,330,406,2,0
+lemmy:lemmy.world:44033223,Bitwarden,0.9859,0.0271,924,410,2,0
+lemmy:lemmy.world:44033223,Plausible Analytics,0.9843,0.0024,330,403,2,0
+lemmy:lemmy.world:44033223,Jellyfin,0.9839,0.0078,332,406,2,0
+lemmy:lemmy.world:31105469,Obsidian,0.5225,0.0592,305,541,2,0
+lemmy:lemmy.world:31105469,Bitwarden,0.8809,0.0626,314,545,2,0
+lemmy:lemmy.world:31105469,Plausible Analytics,0.8526,0.0089,344,538,2,0
+lemmy:lemmy.world:31105469,Jellyfin,0.7119,0.0143,339,541,2,0
+lemmy:lemmy.world:27092615,Obsidian,0.0077,0.0029,359,618,2,0
+lemmy:lemmy.world:27092615,Bitwarden,0.0065,0.0023,304,622,2,0
+lemmy:lemmy.world:27092615,Plausible Analytics,0.0062,0.0030,298,615,2,0
+lemmy:lemmy.world:27092615,Jellyfin,0.0077,0.0018,337,618,2,0
+lemmy:lemmy.world:54236159,Obsidian,0.0098,0.0365,299,613,2,0
+lemmy:lemmy.world:54236159,Bitwarden,0.0060,0.0138,324,617,2,0
+lemmy:lemmy.world:54236159,Plausible Analytics,0.0042,0.0066,325,610,2,0
+lemmy:lemmy.world:54236159,Jellyfin,0.0075,0.0101,301,613,2,0
+lemmy:lemmy.world:54234124,Obsidian,0.0098,0.0365,310,613,2,0
+lemmy:lemmy.world:54234124,Bitwarden,0.0060,0.0138,333,617,2,0
+lemmy:lemmy.world:54234124,Plausible Analytics,0.0042,0.0066,284,610,2,0
+lemmy:lemmy.world:54234124,Jellyfin,0.0075,0.0101,331,613,2,0
+lemmy:lemmy.world:1165750,Obsidian,0.0611,0.5562,353,312,2,0
+lemmy:lemmy.world:1165750,Bitwarden,0.0802,0.0440,323,316,2,0
+lemmy:lemmy.world:1165750,Plausible Analytics,0.0679,0.0084,321,309,2,0
+lemmy:lemmy.world:1165750,Jellyfin,0.0905,0.0149,332,312,2,0
+lemmy:lemmy.world:22930336,Obsidian,0.5566,0.2113,317,568,2,0
+lemmy:lemmy.world:22930336,Bitwarden,0.8664,0.0298,299,572,2,0
+lemmy:lemmy.world:22930336,Plausible Analytics,0.8726,0.0040,320,565,2,0
+lemmy:lemmy.world:22930336,Jellyfin,0.9143,0.0237,302,568,2,0
+lemmy:lemmy.world:31704235,Obsidian,0.1080,0.1428,329,308,2,0
+lemmy:lemmy.world:31704235,Bitwarden,0.0821,0.0179,337,312,2,0
+lemmy:lemmy.world:31704235,Plausible Analytics,0.0465,0.0093,288,305,2,0
+lemmy:lemmy.world:31704235,Jellyfin,0.0789,0.0176,333,308,2,0
+lemmy:lemmy.world:1844694,Obsidian,0.2229,0.9337,301,565,2,0
+lemmy:lemmy.world:1844694,Bitwarden,0.1871,0.0901,295,569,2,0
+lemmy:lemmy.world:1844694,Plausible Analytics,0.1713,0.0088,322,562,2,0
+lemmy:lemmy.world:1844694,Jellyfin,0.2198,0.0115,329,565,2,0
+lemmy:lemmy.world:3811836,Obsidian,0.0093,0.0028,336,620,2,0
+lemmy:lemmy.world:3811836,Bitwarden,0.0099,0.0026,285,624,2,0
+lemmy:lemmy.world:3811836,Plausible Analytics,0.0064,0.0016,320,617,2,0
+lemmy:lemmy.world:3811836,Jellyfin,0.0092,0.0038,326,620,2,0
+lemmy:lemmy.world:55666933,Obsidian,0.1784,0.6333,302,559,2,0
+lemmy:lemmy.world:55666933,Bitwarden,0.1652,0.0315,287,563,2,0
+lemmy:lemmy.world:55666933,Plausible Analytics,0.1471,0.0043,307,556,2,0
+lemmy:lemmy.world:55666933,Jellyfin,0.1593,0.0112,311,559,2,0
+lemmy:lemmy.world:29764854,Obsidian,0.8155,0.9465,289,594,2,0
+lemmy:lemmy.world:29764854,Bitwarden,0.5868,0.5555,332,598,2,0
+lemmy:lemmy.world:29764854,Plausible Analytics,0.5959,0.0302,326,591,2,0
+lemmy:lemmy.world:29764854,Jellyfin,0.7172,0.0914,344,594,2,0
+lemmy:lemmy.world:44814768,Obsidian,0.0065,0.0042,328,612,2,0
+lemmy:lemmy.world:44814768,Bitwarden,0.0055,0.0015,333,616,2,0
+lemmy:lemmy.world:44814768,Plausible Analytics,0.0060,0.0027,337,609,2,0
+lemmy:lemmy.world:44814768,Jellyfin,0.0064,0.0014,282,612,2,0
+lemmy:lemmy.world:10167748,Obsidian,0.9746,0.7975,1304,491,2,0
+lemmy:lemmy.world:10167748,Bitwarden,0.9877,0.0330,280,495,2,0
+lemmy:lemmy.world:10167748,Plausible Analytics,0.9835,0.0043,282,488,2,0
+lemmy:lemmy.world:10167748,Jellyfin,0.9850,0.0141,357,491,2,0
+lemmy:lemmy.world:38038458,Obsidian,0.0106,0.0041,301,599,2,0
+lemmy:lemmy.world:38038458,Bitwarden,0.0107,0.0014,335,603,2,0
+lemmy:lemmy.world:38038458,Plausible Analytics,0.0106,0.0015,312,596,2,0
+lemmy:lemmy.world:38038458,Jellyfin,0.0192,0.0019,302,599,2,0
+lemmy:lemmy.world:12206878,Obsidian,0.9715,0.0701,323,345,2,0
+lemmy:lemmy.world:12206878,Bitwarden,0.9829,0.0037,324,349,2,0
+lemmy:lemmy.world:12206878,Plausible Analytics,0.9829,0.0036,320,342,2,0
+lemmy:lemmy.world:12206878,Jellyfin,0.9859,0.0041,326,345,2,0
+hn:36475866,Obsidian,0.0214,0.0377,360,442,2,0
+hn:36475866,Bitwarden,0.0156,0.0084,318,446,2,0
+hn:36475866,Plausible Analytics,0.0177,0.0062,348,439,2,0
+hn:36475866,Jellyfin,0.0212,0.0075,339,442,2,0
+hn:50195053,Obsidian,0.0754,0.0878,399,304,2,0
+hn:50195053,Bitwarden,0.0437,0.0195,290,308,2,0
+hn:50195053,Plausible Analytics,0.0188,0.0046,348,301,2,0
+hn:50195053,Jellyfin,0.0319,0.0092,303,304,2,0
+hn:39808626,Obsidian,0.0178,0.0129,304,589,2,0
+hn:39808626,Bitwarden,0.0141,0.0073,382,593,2,0
+hn:39808626,Plausible Analytics,0.0184,0.0056,348,586,2,0
+hn:39808626,Jellyfin,0.0187,0.0047,311,589,2,0
+hn:36102835,Obsidian,0.4789,0.9201,344,374,2,0
+hn:36102835,Bitwarden,0.2623,0.0537,350,378,2,0
+hn:36102835,Plausible Analytics,0.2206,0.0064,566,371,2,0
+hn:36102835,Jellyfin,0.2494,0.0165,377,374,2,0
+hn:17844974,Obsidian,0.9922,0.9874,289,440,2,0
+hn:17844974,Bitwarden,0.9917,0.0285,418,444,2,0
+hn:17844974,Plausible Analytics,0.9918,0.0050,345,437,2,0
+hn:17844974,Jellyfin,0.9915,0.0151,332,440,2,0
+hn:15074366,Obsidian,0.1504,0.8063,316,338,2,0
+hn:15074366,Bitwarden,0.0454,0.0283,330,342,2,0
+hn:15074366,Plausible Analytics,0.0300,0.0061,327,335,2,0
+hn:15074366,Jellyfin,0.0570,0.0121,340,338,2,0
+hn:7767578,Obsidian,0.9886,0.9936,303,338,2,0
+hn:7767578,Bitwarden,0.9910,0.0356,331,342,2,0
+hn:7767578,Plausible Analytics,0.9895,0.0053,304,335,2,0
+hn:7767578,Jellyfin,0.9910,0.0122,302,338,2,0
+hn:19896393,Obsidian,0.9876,0.9717,339,398,2,0
+hn:19896393,Bitwarden,0.9915,0.0172,360,402,2,0
+hn:19896393,Plausible Analytics,0.9882,0.0051,337,395,2,0
+hn:19896393,Jellyfin,0.9891,0.0132,286,398,2,0
+hn:39538138,Obsidian,0.0255,0.0363,342,546,2,0
+hn:39538138,Bitwarden,0.0224,0.0236,289,550,2,0
+hn:39538138,Plausible Analytics,0.0286,0.0240,306,543,2,0
+hn:39538138,Jellyfin,0.0263,0.0070,335,546,2,0
+hn:4218294,Obsidian,0.0176,0.0119,291,578,2,0
+hn:4218294,Bitwarden,0.0152,0.0169,422,582,2,0
+hn:4218294,Plausible Analytics,0.0217,0.0210,346,575,2,0
+hn:4218294,Jellyfin,0.0183,0.0093,287,578,2,0
+hn:42912891,Obsidian,0.5107,0.4237,339,564,2,0
+hn:42912891,Bitwarden,0.3148,0.0065,324,568,2,0
+hn:42912891,Plausible Analytics,0.1804,0.0046,364,561,2,0
+hn:42912891,Jellyfin,0.2423,0.0233,345,564,2,0
+hn:18604175,Obsidian,0.0129,0.0180,307,576,2,0
+hn:18604175,Bitwarden,0.0109,0.0020,339,580,2,0
+hn:18604175,Plausible Analytics,0.0130,0.0022,341,573,2,0
+hn:18604175,Jellyfin,0.0134,0.0021,290,576,2,0
+hn:34658289,Obsidian,0.9879,0.9286,355,478,2,0
+hn:34658289,Bitwarden,0.9877,0.0257,285,482,2,0
+hn:34658289,Plausible Analytics,0.9873,0.0043,290,475,2,0
+hn:34658289,Jellyfin,0.9874,0.0073,288,478,2,0
+hn:15660583,Obsidian,0.6074,0.9789,325,369,2,0
+hn:15660583,Bitwarden,0.8203,0.0584,316,373,2,0
+hn:15660583,Plausible Analytics,0.6238,0.0084,328,366,2,0
+hn:15660583,Jellyfin,0.6460,0.0107,358,369,2,0
+hn:25453936,Obsidian,0.9871,0.8015,320,445,2,0
+hn:25453936,Bitwarden,0.9873,0.0168,325,449,2,0
+hn:25453936,Plausible Analytics,0.9850,0.0030,299,442,2,0
+hn:25453936,Jellyfin,0.9862,0.0053,404,445,2,0
+hn:13740956,Obsidian,0.9888,0.9883,387,277,2,0
+hn:13740956,Bitwarden,0.9855,0.0774,340,281,2,0
+hn:13740956,Plausible Analytics,0.9864,0.0096,317,274,2,0
+hn:13740956,Jellyfin,0.9822,0.0165,520,277,2,0
+hn:40257785,Obsidian,0.9854,0.9818,347,416,2,0
+hn:40257785,Bitwarden,0.9873,0.0114,376,420,2,0
+hn:40257785,Plausible Analytics,0.9866,0.0034,331,413,2,0
+hn:40257785,Jellyfin,0.9874,0.0066,330,416,2,0
+hn:22789445,Obsidian,0.9125,0.9900,294,365,2,0
+hn:22789445,Bitwarden,0.9028,0.0442,293,369,2,0
+hn:22789445,Plausible Analytics,0.9238,0.0078,294,362,2,0
+hn:22789445,Jellyfin,0.9007,0.0170,382,365,2,0
+hn:38915016,Obsidian,0.0084,0.0036,372,503,2,0
+hn:38915016,Bitwarden,0.0097,0.0029,300,507,2,0
+hn:38915016,Plausible Analytics,0.0152,0.0074,285,500,2,0
+hn:38915016,Jellyfin,0.0288,0.0224,337,503,2,0
+hn:33162739,Obsidian,0.9827,0.9478,341,484,2,0
+hn:33162739,Bitwarden,0.9827,0.0143,337,488,2,0
+hn:33162739,Plausible Analytics,0.9818,0.0044,353,481,2,0
+hn:33162739,Jellyfin,0.9834,0.0078,336,484,2,0
+se:softwarerecs:42160,Obsidian,0.9857,0.0106,332,379,2,0
+se:softwarerecs:42160,Bitwarden,0.9765,0.9261,334,383,2,0
+se:softwarerecs:42160,Plausible Analytics,0.9865,0.0035,336,376,2,0
+se:softwarerecs:42160,Jellyfin,0.9836,0.0063,295,379,2,0
+se:softwarerecs:48264,Obsidian,0.9924,0.0303,315,473,2,0
+se:softwarerecs:48264,Bitwarden,0.9860,0.9881,311,477,2,0
+se:softwarerecs:48264,Plausible Analytics,0.9912,0.0049,281,470,2,0
+se:softwarerecs:48264,Jellyfin,0.9920,0.0045,291,473,2,0
+se:softwarerecs:49429,Obsidian,0.9863,0.0133,328,436,2,0
+se:softwarerecs:49429,Bitwarden,0.9876,0.0245,297,440,2,0
+se:softwarerecs:49429,Plausible Analytics,0.9883,0.0032,351,433,2,0
+se:softwarerecs:49429,Jellyfin,0.9886,0.0032,371,436,2,0
+se:softwarerecs:25553,Obsidian,0.9700,0.0089,341,418,2,0
+se:softwarerecs:25553,Bitwarden,0.9685,0.9877,342,422,2,0
+se:softwarerecs:25553,Plausible Analytics,0.9767,0.0047,361,415,2,0
+se:softwarerecs:25553,Jellyfin,0.9652,0.0047,304,418,2,0
+se:softwarerecs:91545,Obsidian,0.9904,0.0132,333,303,2,0
+se:softwarerecs:91545,Bitwarden,0.9810,0.9907,335,307,2,0
+se:softwarerecs:91545,Plausible Analytics,0.9894,0.0040,324,300,2,0
+se:softwarerecs:91545,Jellyfin,0.9904,0.0061,307,303,2,0
+se:softwarerecs:37546,Obsidian,0.9892,0.0099,336,563,2,0
+se:softwarerecs:37546,Bitwarden,0.9882,0.9890,332,567,2,0
+se:softwarerecs:37546,Plausible Analytics,0.9894,0.0037,323,560,2,0
+se:softwarerecs:37546,Jellyfin,0.9890,0.0050,321,563,2,0
+se:softwarerecs:23552,Obsidian,0.9819,0.0208,324,571,2,0
+se:softwarerecs:23552,Bitwarden,0.9840,0.2272,286,575,2,0
+se:softwarerecs:23552,Plausible Analytics,0.9804,0.0041,285,568,2,0
+se:softwarerecs:23552,Jellyfin,0.9792,0.0069,291,571,2,0
+se:softwarerecs:36276,Obsidian,0.9895,0.0065,325,576,2,0
+se:softwarerecs:36276,Bitwarden,0.9864,0.9849,303,580,2,0
+se:softwarerecs:36276,Plausible Analytics,0.9894,0.0029,287,573,2,0
+se:softwarerecs:36276,Jellyfin,0.9892,0.0042,326,576,2,0
+lemmy:lemmy.world:20525520,Obsidian,0.7309,0.0300,301,576,2,0
+lemmy:lemmy.world:20525520,Bitwarden,0.2311,0.8387,288,580,2,0
+lemmy:lemmy.world:20525520,Plausible Analytics,0.7371,0.2150,290,573,2,0
+lemmy:lemmy.world:20525520,Jellyfin,0.7764,0.0545,318,576,2,0
+lemmy:lemmy.world:1822359,Obsidian,0.9905,0.0336,334,367,2,0
+lemmy:lemmy.world:1822359,Bitwarden,0.9879,0.7226,285,371,2,0
+lemmy:lemmy.world:1822359,Plausible Analytics,0.9908,0.0056,326,364,2,0
+lemmy:lemmy.world:1822359,Jellyfin,0.9885,0.0098,338,367,2,0
+lemmy:lemmy.world:1677924,Obsidian,0.9660,0.0059,325,537,2,0
+lemmy:lemmy.world:1677924,Bitwarden,0.9446,0.0264,331,541,2,0
+lemmy:lemmy.world:1677924,Plausible Analytics,0.9683,0.0042,327,534,2,0
+lemmy:lemmy.world:1677924,Jellyfin,0.9644,0.0029,286,537,2,0
+lemmy:lemmy.world:42432405,Obsidian,0.3764,0.0872,323,592,2,0
+lemmy:lemmy.world:42432405,Bitwarden,0.3576,0.5618,321,596,2,0
+lemmy:lemmy.world:42432405,Plausible Analytics,0.4621,0.8611,290,589,2,0
+lemmy:lemmy.world:42432405,Jellyfin,0.4300,0.3619,294,592,2,0
+lemmy:lemmy.world:27628882,Obsidian,0.9843,0.0137,294,311,2,0
+lemmy:lemmy.world:27628882,Bitwarden,0.9289,0.9295,291,315,2,0
+lemmy:lemmy.world:27628882,Plausible Analytics,0.9794,0.0043,282,308,2,0
+lemmy:lemmy.world:27628882,Jellyfin,0.9807,0.0069,299,311,2,0
+lemmy:lemmy.world:1287713,Obsidian,0.0124,0.0064,331,609,2,0
+lemmy:lemmy.world:1287713,Bitwarden,0.0916,0.7288,329,613,2,0
+lemmy:lemmy.world:1287713,Plausible Analytics,0.0138,0.0032,351,606,2,0
+lemmy:lemmy.world:1287713,Jellyfin,0.0096,0.0028,306,609,2,0
+lemmy:lemmy.world:7666021,Obsidian,0.9884,0.1113,290,587,2,0
+lemmy:lemmy.world:7666021,Bitwarden,0.9827,0.0229,297,591,2,0
+lemmy:lemmy.world:7666021,Plausible Analytics,0.9882,0.0059,318,584,2,0
+lemmy:lemmy.world:7666021,Jellyfin,0.9897,0.0078,323,587,2,0
+lemmy:lemmy.world:35162822,Obsidian,0.0184,0.0075,298,624,2,0
+lemmy:lemmy.world:35162822,Bitwarden,0.0190,0.0296,353,628,2,0
+lemmy:lemmy.world:35162822,Plausible Analytics,0.0192,0.0167,318,621,2,0
+lemmy:lemmy.world:35162822,Jellyfin,0.0118,0.0069,304,624,2,0
+lemmy:lemmy.world:27502964,Obsidian,0.9883,0.9681,330,402,2,0
+lemmy:lemmy.world:27502964,Bitwarden,0.9914,0.9960,356,406,2,0
+lemmy:lemmy.world:27502964,Plausible Analytics,0.9841,0.4499,310,399,2,0
+lemmy:lemmy.world:27502964,Jellyfin,0.9851,0.0929,338,402,2,0
+lemmy:lemmy.world:18365903,Obsidian,0.9764,0.0425,291,399,2,0
+lemmy:lemmy.world:18365903,Bitwarden,0.9761,0.9882,319,403,2,0
+lemmy:lemmy.world:18365903,Plausible Analytics,0.9697,0.0047,328,396,2,0
+lemmy:lemmy.world:18365903,Jellyfin,0.9730,0.0058,336,399,2,0
+lemmy:lemmy.world:25423074,Obsidian,0.9929,0.0124,325,329,2,0
+lemmy:lemmy.world:25423074,Bitwarden,0.9900,0.9937,283,333,2,0
+lemmy:lemmy.world:25423074,Plausible Analytics,0.9913,0.0034,323,326,2,0
+lemmy:lemmy.world:25423074,Jellyfin,0.9910,0.0052,362,329,2,0
+lemmy:lemmy.world:37359105,Obsidian,0.9853,0.0093,322,282,2,0
+lemmy:lemmy.world:37359105,Bitwarden,0.9716,0.9896,322,286,2,0
+lemmy:lemmy.world:37359105,Plausible Analytics,0.9803,0.0038,364,279,2,0
+lemmy:lemmy.world:37359105,Jellyfin,0.9800,0.0049,321,282,2,0
+lemmy:lemmy.world:43518084,Obsidian,0.9938,0.0115,326,291,2,0
+lemmy:lemmy.world:43518084,Bitwarden,0.9927,0.0121,331,295,2,0
+lemmy:lemmy.world:43518084,Plausible Analytics,0.9940,0.0037,323,288,2,0
+lemmy:lemmy.world:43518084,Jellyfin,0.9940,0.0051,338,291,2,0
+lemmy:lemmy.world:1654522,Obsidian,0.9779,0.0615,295,397,2,0
+lemmy:lemmy.world:1654522,Bitwarden,0.9287,0.0848,325,401,2,0
+lemmy:lemmy.world:1654522,Plausible Analytics,0.9747,0.0051,322,394,2,0
+lemmy:lemmy.world:1654522,Jellyfin,0.9791,0.0661,314,397,2,0
+lemmy:lemmy.world:16967370,Obsidian,0.4242,0.0029,342,525,2,0
+lemmy:lemmy.world:16967370,Bitwarden,0.5409,0.9215,329,529,2,0
+lemmy:lemmy.world:16967370,Plausible Analytics,0.4016,0.0070,322,522,2,0
+lemmy:lemmy.world:16967370,Jellyfin,0.4349,0.0278,289,525,2,0
+lemmy:lemmy.world:27502960,Obsidian,0.9907,0.9765,300,395,2,0
+lemmy:lemmy.world:27502960,Bitwarden,0.9940,0.9971,293,399,2,0
+lemmy:lemmy.world:27502960,Plausible Analytics,0.9894,0.1258,324,392,2,0
+lemmy:lemmy.world:27502960,Jellyfin,0.9904,0.1348,324,395,2,0
+hn:13704047,Obsidian,0.9758,0.0074,289,418,2,0
+hn:13704047,Bitwarden,0.9603,0.1935,298,422,2,0
+hn:13704047,Plausible Analytics,0.9647,0.0074,324,415,2,0
+hn:13704047,Jellyfin,0.9770,0.0083,300,418,2,0
+hn:16883444,Obsidian,0.9676,0.9342,341,332,2,0
+hn:16883444,Bitwarden,0.9554,0.9551,322,336,2,0
+hn:16883444,Plausible Analytics,0.9691,0.6333,291,329,2,0
+hn:16883444,Jellyfin,0.9706,0.5832,340,332,2,0
+hn:38026292,Obsidian,0.0277,0.0176,326,314,2,0
+hn:38026292,Bitwarden,0.0314,0.7384,318,318,2,0
+hn:38026292,Plausible Analytics,0.0196,0.0057,289,311,2,0
+hn:38026292,Jellyfin,0.0224,0.0151,281,314,2,0
+hn:38771357,Obsidian,0.9813,0.5113,331,568,2,0
+hn:38771357,Bitwarden,0.9818,0.0873,324,572,2,0
+hn:38771357,Plausible Analytics,0.9852,0.0073,315,565,2,0
+hn:38771357,Jellyfin,0.9768,0.0206,326,568,2,0
+hn:29633414,Obsidian,0.9775,0.0284,285,490,2,0
+hn:29633414,Bitwarden,0.9726,0.9733,338,494,2,0
+hn:29633414,Plausible Analytics,0.9739,0.0040,315,487,2,0
+hn:29633414,Jellyfin,0.9731,0.0091,329,490,2,0
+hn:9729414,Obsidian,0.9867,0.0223,1347,378,2,0
+hn:9729414,Bitwarden,0.9851,0.9911,318,382,2,0
+hn:9729414,Plausible Analytics,0.9861,0.0050,332,375,2,0
+hn:9729414,Jellyfin,0.9874,0.0054,326,378,2,0
+hn:18919496,Obsidian,0.9812,0.0201,328,336,2,0
+hn:18919496,Bitwarden,0.9746,0.9905,322,340,2,0
+hn:18919496,Plausible Analytics,0.9766,0.0047,308,333,2,0
+hn:18919496,Jellyfin,0.9802,0.0061,321,336,2,0
+hn:11800921,Obsidian,0.9804,0.0150,288,299,2,0
+hn:11800921,Bitwarden,0.9807,0.9864,322,303,2,0
+hn:11800921,Plausible Analytics,0.9842,0.0057,392,296,2,0
+hn:11800921,Jellyfin,0.9767,0.0097,317,299,2,0
+hn:18233343,Obsidian,0.9875,0.0214,288,276,2,0
+hn:18233343,Bitwarden,0.9887,0.9949,277,280,2,0
+hn:18233343,Plausible Analytics,0.9848,0.0062,320,273,2,0
+hn:18233343,Jellyfin,0.9854,0.0085,329,276,2,0
+hn:20437090,Obsidian,0.0247,0.0289,291,424,2,0
+hn:20437090,Bitwarden,0.0459,0.8199,327,428,2,0
+hn:20437090,Plausible Analytics,0.0245,0.0088,349,421,2,0
+hn:20437090,Jellyfin,0.0238,0.0162,330,424,2,0
+hn:38872090,Obsidian,0.8326,0.0353,325,571,2,0
+hn:38872090,Bitwarden,0.6336,0.3691,351,575,2,0
+hn:38872090,Plausible Analytics,0.8182,0.0051,307,568,2,0
+hn:38872090,Jellyfin,0.8690,0.0107,322,571,2,0
+hn:13687384,Obsidian,0.9869,0.0136,292,284,2,0
+hn:13687384,Bitwarden,0.9859,0.9939,292,288,2,0
+hn:13687384,Plausible Analytics,0.9809,0.0045,330,281,2,0
+hn:13687384,Jellyfin,0.9858,0.0064,334,284,2,0
+hn:35805697,Obsidian,0.0392,0.0459,311,541,2,0
+hn:35805697,Bitwarden,0.0588,0.5544,281,545,2,0
+hn:35805697,Plausible Analytics,0.0305,0.0037,294,538,2,0
+hn:35805697,Jellyfin,0.0422,0.0136,327,541,2,0
+hn:19135519,Obsidian,0.9834,0.0353,325,324,2,0
+hn:19135519,Bitwarden,0.9821,0.9933,315,328,2,0
+hn:19135519,Plausible Analytics,0.9789,0.0065,377,321,2,0
+hn:19135519,Jellyfin,0.9848,0.0085,297,324,2,0
+hn:50625996,Obsidian,0.0123,0.0131,318,437,2,0
+hn:50625996,Bitwarden,0.0216,0.7061,320,441,2,0
+hn:50625996,Plausible Analytics,0.0161,0.0047,309,434,2,0
+hn:50625996,Jellyfin,0.0141,0.0026,316,437,2,0
+hn:8780392,Obsidian,0.0453,0.0366,337,416,2,0
+hn:8780392,Bitwarden,0.1247,0.9611,316,420,2,0
+hn:8780392,Plausible Analytics,0.0517,0.0090,283,413,2,0
+hn:8780392,Jellyfin,0.0541,0.0066,329,416,2,0
+hn:22876859,Obsidian,0.0330,0.0273,351,425,2,0
+hn:22876859,Bitwarden,0.0440,0.9153,286,429,2,0
+hn:22876859,Plausible Analytics,0.0236,0.0053,328,422,2,0
+hn:22876859,Jellyfin,0.0319,0.0118,1136,425,2,0
+hn:15106588,Obsidian,0.9925,0.0093,283,338,2,0
+hn:15106588,Bitwarden,0.9880,0.9916,796,342,2,0
+hn:15106588,Plausible Analytics,0.9915,0.0053,354,335,2,0
+hn:15106588,Jellyfin,0.9899,0.0073,281,338,2,0
+hn:31565114,Obsidian,0.3462,0.0112,287,463,2,0
+hn:31565114,Bitwarden,0.3924,0.4912,316,467,2,0
+hn:31565114,Plausible Analytics,0.5037,0.0056,319,460,2,0
+hn:31565114,Jellyfin,0.5923,0.0034,316,463,2,0
+hn:10360480,Obsidian,0.9920,0.0127,287,413,2,0
+hn:10360480,Bitwarden,0.9904,0.9961,335,417,2,0
+hn:10360480,Plausible Analytics,0.9880,0.0045,289,410,2,0
+hn:10360480,Jellyfin,0.9912,0.0056,326,413,2,0
+se:softwarerecs:41734,Obsidian,0.9825,0.0095,292,556,2,0
+se:softwarerecs:41734,Bitwarden,0.9824,0.0087,286,560,2,0
+se:softwarerecs:41734,Plausible Analytics,0.9832,0.0038,327,553,2,0
+se:softwarerecs:41734,Jellyfin,0.9847,0.0060,319,556,2,0
+se:softwarerecs:31218,Obsidian,0.9523,0.0112,306,546,2,0
+se:softwarerecs:31218,Bitwarden,0.9426,0.0031,294,550,2,0
+se:softwarerecs:31218,Plausible Analytics,0.9334,0.0442,295,543,2,0
+se:softwarerecs:31218,Jellyfin,0.9414,0.0065,382,546,2,0
+se:softwarerecs:78209,Obsidian,0.9737,0.0036,323,467,2,0
+se:softwarerecs:78209,Bitwarden,0.9799,0.0038,309,471,2,0
+se:softwarerecs:78209,Plausible Analytics,0.9712,0.8429,286,464,2,0
+se:softwarerecs:78209,Jellyfin,0.9792,0.0050,319,467,2,0
+se:softwarerecs:43264,Obsidian,0.9867,0.0042,323,454,2,0
+se:softwarerecs:43264,Bitwarden,0.9898,0.0048,514,458,2,0
+se:softwarerecs:43264,Plausible Analytics,0.9864,0.0710,289,451,2,0
+se:softwarerecs:43264,Jellyfin,0.9869,0.0086,314,454,2,0
+lemmy:lemmy.world:53597754,Obsidian,0.0135,0.0092,347,329,2,0
+lemmy:lemmy.world:53597754,Bitwarden,0.0179,0.0071,319,333,2,0
+lemmy:lemmy.world:53597754,Plausible Analytics,0.0392,0.6051,334,326,2,0
+lemmy:lemmy.world:53597754,Jellyfin,0.0132,0.0076,327,329,2,0
+lemmy:lemmy.world:32452420,Obsidian,0.0120,0.0052,286,601,2,0
+lemmy:lemmy.world:32452420,Bitwarden,0.0086,0.0037,282,605,2,0
+lemmy:lemmy.world:32452420,Plausible Analytics,0.0071,0.0052,343,598,2,0
+lemmy:lemmy.world:32452420,Jellyfin,0.0140,0.0036,296,601,2,0
+lemmy:lemmy.world:28081370,Obsidian,0.0287,0.0049,319,311,2,0
+lemmy:lemmy.world:28081370,Bitwarden,0.0268,0.0058,325,315,2,0
+lemmy:lemmy.world:28081370,Plausible Analytics,0.0164,0.3875,303,308,2,0
+lemmy:lemmy.world:28081370,Jellyfin,0.0309,0.0070,284,311,2,0
+lemmy:lemmy.world:28470741,Obsidian,0.9368,0.0172,325,616,2,0
+lemmy:lemmy.world:28470741,Bitwarden,0.9462,0.0080,358,620,2,0
+lemmy:lemmy.world:28470741,Plausible Analytics,0.9397,0.0123,309,613,2,0
+lemmy:lemmy.world:28470741,Jellyfin,0.9100,0.0049,326,616,2,0
+lemmy:lemmy.world:43556580,Obsidian,0.0338,0.0073,306,467,2,0
+lemmy:lemmy.world:43556580,Bitwarden,0.0289,0.0069,322,471,2,0
+lemmy:lemmy.world:43556580,Plausible Analytics,0.0401,0.0180,292,464,2,0
+lemmy:lemmy.world:43556580,Jellyfin,0.0381,0.0082,287,467,2,0
+lemmy:lemmy.world:32463327,Obsidian,0.0273,0.0104,296,616,2,0
+lemmy:lemmy.world:32463327,Bitwarden,0.0246,0.0059,323,620,2,0
+lemmy:lemmy.world:32463327,Plausible Analytics,0.0147,0.0097,287,613,2,0
+lemmy:lemmy.world:32463327,Jellyfin,0.0185,0.0043,280,616,2,0
+lemmy:lemmy.world:28083628,Obsidian,0.0337,0.0127,332,286,2,0
+lemmy:lemmy.world:28083628,Bitwarden,0.0297,0.0132,354,290,2,0
+lemmy:lemmy.world:28083628,Plausible Analytics,0.0257,0.3521,321,283,2,0
+lemmy:lemmy.world:28083628,Jellyfin,0.0544,0.0136,285,286,2,0
+lemmy:lemmy.world:1317,Obsidian,0.7827,0.0370,307,283,2,0
+lemmy:lemmy.world:1317,Bitwarden,0.7422,0.0081,322,287,2,0
+lemmy:lemmy.world:1317,Plausible Analytics,0.9221,0.9844,748,280,2,0
+lemmy:lemmy.world:1317,Jellyfin,0.8278,0.0090,386,283,2,0
+lemmy:lemmy.world:26616081,Obsidian,0.0127,0.0040,294,328,2,0
+lemmy:lemmy.world:26616081,Bitwarden,0.0162,0.0127,317,332,2,0
+lemmy:lemmy.world:26616081,Plausible Analytics,0.0169,0.4093,378,325,2,0
+lemmy:lemmy.world:26616081,Jellyfin,0.0188,0.0097,343,328,2,0
+lemmy:lemmy.world:18028240,Obsidian,0.0175,0.3162,327,560,2,0
+lemmy:lemmy.world:18028240,Bitwarden,0.0195,0.5292,292,564,2,0
+lemmy:lemmy.world:18028240,Plausible Analytics,0.0215,0.2962,329,557,2,0
+lemmy:lemmy.world:18028240,Jellyfin,0.0241,0.6648,330,560,2,0
+lemmy:lemmy.world:11043889,Obsidian,0.2958,0.0270,287,633,2,0
+lemmy:lemmy.world:11043889,Bitwarden,0.2068,0.0154,325,637,2,0
+lemmy:lemmy.world:11043889,Plausible Analytics,0.2638,0.0314,389,630,2,0
+lemmy:lemmy.world:11043889,Jellyfin,0.2924,0.0185,341,633,2,0
+lemmy:lemmy.world:49919,Obsidian,0.0301,0.0039,332,554,2,0
+lemmy:lemmy.world:49919,Bitwarden,0.0296,0.0072,350,558,2,0
+lemmy:lemmy.world:49919,Plausible Analytics,0.0466,0.5788,334,551,2,0
+lemmy:lemmy.world:49919,Jellyfin,0.0296,0.0041,324,554,2,0
+lemmy:lemmy.world:14554432,Obsidian,0.9492,0.0060,288,593,2,0
+lemmy:lemmy.world:14554432,Bitwarden,0.9645,0.0045,286,597,2,0
+lemmy:lemmy.world:14554432,Plausible Analytics,0.9658,0.9800,321,590,2,0
+lemmy:lemmy.world:14554432,Jellyfin,0.9627,0.0080,325,593,2,0
+lemmy:lemmy.world:54365585,Obsidian,0.0079,0.0033,326,605,2,0
+lemmy:lemmy.world:54365585,Bitwarden,0.0075,0.0017,287,609,2,0
+lemmy:lemmy.world:54365585,Plausible Analytics,0.0078,0.0023,331,602,2,0
+lemmy:lemmy.world:54365585,Jellyfin,0.0106,0.0016,284,605,2,0
+lemmy:lemmy.world:28127035,Obsidian,0.0287,0.0049,341,311,2,0
+lemmy:lemmy.world:28127035,Bitwarden,0.0268,0.0058,330,315,2,0
+lemmy:lemmy.world:28127035,Plausible Analytics,0.0164,0.3875,294,308,2,0
+lemmy:lemmy.world:28127035,Jellyfin,0.0309,0.0070,284,311,2,0
+lemmy:lemmy.world:26425563,Obsidian,0.0480,0.0087,348,309,2,0
+lemmy:lemmy.world:26425563,Bitwarden,0.0635,0.0188,841,313,2,0
+lemmy:lemmy.world:26425563,Plausible Analytics,0.1075,0.8846,324,306,2,0
+lemmy:lemmy.world:26425563,Jellyfin,0.0848,0.0296,286,309,2,0
+hn:13023217,Obsidian,0.9872,0.0057,351,331,2,0
+hn:13023217,Bitwarden,0.9880,0.0054,295,335,2,0
+hn:13023217,Plausible Analytics,0.9866,0.9940,343,328,2,0
+hn:13023217,Jellyfin,0.9847,0.0040,295,331,2,0
+hn:9561127,Obsidian,0.9878,0.0067,331,359,2,0
+hn:9561127,Bitwarden,0.9898,0.0053,341,363,2,0
+hn:9561127,Plausible Analytics,0.9860,0.9953,290,356,2,0
+hn:9561127,Jellyfin,0.9833,0.0062,335,359,2,0
+hn:2556930,Obsidian,0.9839,0.0145,298,450,2,0
+hn:2556930,Bitwarden,0.9858,0.0146,287,454,2,0
+hn:2556930,Plausible Analytics,0.9828,0.0495,324,447,2,0
+hn:2556930,Jellyfin,0.9851,0.0102,288,450,2,0
+hn:25170155,Obsidian,0.9846,0.0052,343,357,2,0
+hn:25170155,Bitwarden,0.9875,0.0058,318,361,2,0
+hn:25170155,Plausible Analytics,0.9800,0.9844,288,354,2,0
+hn:25170155,Jellyfin,0.9844,0.0041,323,357,2,0
+hn:32111965,Obsidian,0.9878,0.0069,285,287,2,0
+hn:32111965,Bitwarden,0.9891,0.0056,331,291,2,0
+hn:32111965,Plausible Analytics,0.9882,0.9920,284,284,2,0
+hn:32111965,Jellyfin,0.9841,0.0071,278,287,2,0
+hn:4587671,Obsidian,0.7144,0.0055,317,548,2,0
+hn:4587671,Bitwarden,0.7761,0.0035,324,552,2,0
+hn:4587671,Plausible Analytics,0.7617,0.1110,289,545,2,0
+hn:4587671,Jellyfin,0.8697,0.0043,288,548,2,0
+hn:1607261,Obsidian,0.9801,0.0042,308,393,2,0
+hn:1607261,Bitwarden,0.9829,0.0055,293,397,2,0
+hn:1607261,Plausible Analytics,0.9769,0.0371,322,390,2,0
+hn:1607261,Jellyfin,0.9815,0.0068,326,393,2,0
+hn:40225639,Obsidian,0.9904,0.0071,323,271,2,0
+hn:40225639,Bitwarden,0.9894,0.0053,284,275,2,0
+hn:40225639,Plausible Analytics,0.9929,0.9945,298,268,2,0
+hn:40225639,Jellyfin,0.9886,0.0059,287,271,2,0
+hn:34460629,Obsidian,0.8943,0.0043,323,366,2,0
+hn:34460629,Bitwarden,0.9091,0.0038,317,370,2,0
+hn:34460629,Plausible Analytics,0.9167,0.9853,326,363,2,0
+hn:34460629,Jellyfin,0.8852,0.0036,326,366,2,0
+hn:32736286,Obsidian,0.9830,0.0056,315,333,2,0
+hn:32736286,Bitwarden,0.9833,0.0066,306,337,2,0
+hn:32736286,Plausible Analytics,0.9841,0.9680,283,330,2,0
+hn:32736286,Jellyfin,0.9769,0.0064,281,333,2,0
+hn:18070319,Obsidian,0.9752,0.0083,294,265,2,0
+hn:18070319,Bitwarden,0.9761,0.0072,291,269,2,0
+hn:18070319,Plausible Analytics,0.9427,0.9894,316,262,2,0
+hn:18070319,Jellyfin,0.9761,0.0074,278,265,2,0
+hn:36059921,Obsidian,0.9854,0.0186,292,285,2,0
+hn:36059921,Bitwarden,0.9842,0.0230,319,289,2,0
+hn:36059921,Plausible Analytics,0.9831,0.9840,340,282,2,0
+hn:36059921,Jellyfin,0.9828,0.0178,290,285,2,0
+hn:19616021,Obsidian,0.9912,0.0050,316,396,2,0
+hn:19616021,Bitwarden,0.9911,0.0053,331,400,2,0
+hn:19616021,Plausible Analytics,0.9884,0.9961,335,393,2,0
+hn:19616021,Jellyfin,0.9888,0.0047,316,396,2,0
+hn:15624944,Obsidian,0.0674,0.0042,318,394,2,0
+hn:15624944,Bitwarden,0.0971,0.0145,286,398,2,0
+hn:15624944,Plausible Analytics,0.2176,0.9207,323,391,2,0
+hn:15624944,Jellyfin,0.1013,0.0101,283,394,2,0
+hn:37534235,Obsidian,0.9918,0.0057,277,392,2,0
+hn:37534235,Bitwarden,0.9904,0.0045,352,396,2,0
+hn:37534235,Plausible Analytics,0.9885,0.9950,313,389,2,0
+hn:37534235,Jellyfin,0.9892,0.0048,326,392,2,0
+hn:17281152,Obsidian,0.9868,0.0053,305,328,2,0
+hn:17281152,Bitwarden,0.9880,0.0101,286,332,2,0
+hn:17281152,Plausible Analytics,0.9777,0.9897,296,325,2,0
+hn:17281152,Jellyfin,0.9857,0.0045,280,328,2,0
+hn:24224823,Obsidian,0.9841,0.0107,316,274,2,0
+hn:24224823,Bitwarden,0.9865,0.0093,317,278,2,0
+hn:24224823,Plausible Analytics,0.9819,0.9936,321,271,2,0
+hn:24224823,Jellyfin,0.9853,0.0077,290,274,2,0
+hn:13174375,Obsidian,0.9850,0.0057,282,331,2,0
+hn:13174375,Bitwarden,0.9822,0.0074,286,335,2,0
+hn:13174375,Plausible Analytics,0.9844,0.9909,318,328,2,0
+hn:13174375,Jellyfin,0.9853,0.0071,290,331,2,0
+hn:20355012,Obsidian,0.9902,0.0085,330,318,2,0
+hn:20355012,Bitwarden,0.9902,0.0080,287,322,2,0
+hn:20355012,Plausible Analytics,0.9850,0.9961,273,315,2,0
+hn:20355012,Jellyfin,0.9849,0.0060,286,318,2,0
+hn:25677696,Obsidian,0.9784,0.0078,289,265,2,0
+hn:25677696,Bitwarden,0.9735,0.0079,340,269,2,0
+hn:25677696,Plausible Analytics,0.9480,0.9855,324,262,2,0
+hn:25677696,Jellyfin,0.9704,0.0086,340,265,2,0
+se:softwarerecs:88860,Obsidian,0.4460,0.0134,343,457,2,0
+se:softwarerecs:88860,Bitwarden,0.4694,0.0136,310,461,2,0
+se:softwarerecs:88860,Plausible Analytics,0.3892,0.0052,326,454,2,0
+se:softwarerecs:88860,Jellyfin,0.4876,0.6023,289,457,2,0
+se:softwarerecs:81512,Obsidian,0.9546,0.0044,327,375,2,0
+se:softwarerecs:81512,Bitwarden,0.9655,0.0026,355,379,2,0
+se:softwarerecs:81512,Plausible Analytics,0.9527,0.0031,343,372,2,0
+se:softwarerecs:81512,Jellyfin,0.7690,0.5717,357,375,2,0
+se:softwarerecs:69003,Obsidian,0.9505,0.0069,292,646,2,0
+se:softwarerecs:69003,Bitwarden,0.9584,0.0022,288,650,2,0
+se:softwarerecs:69003,Plausible Analytics,0.9573,0.0019,324,643,2,0
+se:softwarerecs:69003,Jellyfin,0.9451,0.8011,332,646,2,0
+se:softwarerecs:30822,Obsidian,0.9878,0.0051,407,573,2,0
+se:softwarerecs:30822,Bitwarden,0.9890,0.0032,281,577,2,0
+se:softwarerecs:30822,Plausible Analytics,0.9883,0.0029,308,570,2,0
+se:softwarerecs:30822,Jellyfin,0.9867,0.8684,332,573,2,0
+lemmy:lemmy.world:33014404,Obsidian,0.0201,0.0062,285,286,2,0
+lemmy:lemmy.world:33014404,Bitwarden,0.0238,0.0076,317,290,2,0
+lemmy:lemmy.world:33014404,Plausible Analytics,0.0248,0.0061,325,283,2,0
+lemmy:lemmy.world:33014404,Jellyfin,0.0369,0.4178,326,286,2,0
+lemmy:lemmy.world:19552993,Obsidian,0.0254,0.2715,362,613,2,0
+lemmy:lemmy.world:19552993,Bitwarden,0.0325,0.2157,328,617,2,0
+lemmy:lemmy.world:19552993,Plausible Analytics,0.0169,0.0140,335,610,2,0
+lemmy:lemmy.world:19552993,Jellyfin,0.0217,0.0355,328,613,2,0
+lemmy:lemmy.world:5470584,Obsidian,0.8641,0.8918,278,419,2,0
+lemmy:lemmy.world:5470584,Bitwarden,0.7954,0.9528,357,423,2,0
+lemmy:lemmy.world:5470584,Plausible Analytics,0.8535,0.3359,316,416,2,0
+lemmy:lemmy.world:5470584,Jellyfin,0.2643,0.3100,289,419,2,0
+lemmy:lemmy.world:39585669,Obsidian,0.0374,0.0127,326,463,2,0
+lemmy:lemmy.world:39585669,Bitwarden,0.0360,0.0059,314,467,2,0
+lemmy:lemmy.world:39585669,Plausible Analytics,0.0377,0.0052,302,460,2,0
+lemmy:lemmy.world:39585669,Jellyfin,0.0350,0.3771,291,463,2,0
+lemmy:lemmy.world:25942219,Obsidian,0.0143,0.0061,313,386,2,0
+lemmy:lemmy.world:25942219,Bitwarden,0.0139,0.0050,292,390,2,0
+lemmy:lemmy.world:25942219,Plausible Analytics,0.0130,0.0054,319,383,2,0
+lemmy:lemmy.world:25942219,Jellyfin,0.0196,0.1637,325,386,2,0
+lemmy:lemmy.world:52426881,Obsidian,0.0884,0.1670,286,621,2,0
+lemmy:lemmy.world:52426881,Bitwarden,0.0655,0.8298,321,625,2,0
+lemmy:lemmy.world:52426881,Plausible Analytics,0.0698,0.3925,319,618,2,0
+lemmy:lemmy.world:52426881,Jellyfin,0.0465,0.8099,335,621,2,0
+lemmy:lemmy.world:46170978,Obsidian,0.2511,0.0069,283,576,2,0
+lemmy:lemmy.world:46170978,Bitwarden,0.0959,0.0067,317,580,2,0
+lemmy:lemmy.world:46170978,Plausible Analytics,0.2130,0.0063,287,573,2,0
+lemmy:lemmy.world:46170978,Jellyfin,0.3415,0.2455,331,576,2,0
+lemmy:lemmy.world:12001569,Obsidian,0.0130,0.0386,324,566,2,0
+lemmy:lemmy.world:12001569,Bitwarden,0.0121,0.0581,325,570,2,0
+lemmy:lemmy.world:12001569,Plausible Analytics,0.0057,0.0100,325,563,2,0
+lemmy:lemmy.world:12001569,Jellyfin,0.0120,0.0191,291,566,2,0
+lemmy:lemmy.world:34786137,Obsidian,0.1721,0.0059,1304,588,2,0
+lemmy:lemmy.world:34786137,Bitwarden,0.3701,0.1364,1289,592,2,0
+lemmy:lemmy.world:34786137,Plausible Analytics,0.2178,0.0108,289,585,2,0
+lemmy:lemmy.world:34786137,Jellyfin,0.1922,0.4177,289,588,2,0
+lemmy:lemmy.world:47344293,Obsidian,0.0555,0.0025,291,523,2,0
+lemmy:lemmy.world:47344293,Bitwarden,0.0717,0.0034,291,527,2,0
+lemmy:lemmy.world:47344293,Plausible Analytics,0.0670,0.0029,327,520,2,0
+lemmy:lemmy.world:47344293,Jellyfin,0.1255,0.0216,320,523,2,0
+lemmy:lemmy.world:51140856,Obsidian,0.9709,0.0028,317,631,2,0
+lemmy:lemmy.world:51140856,Bitwarden,0.9697,0.0034,327,635,2,0
+lemmy:lemmy.world:51140856,Plausible Analytics,0.9618,0.0050,334,628,2,0
+lemmy:lemmy.world:51140856,Jellyfin,0.9692,0.0087,301,631,2,0
+lemmy:lemmy.world:1812740,Obsidian,0.0747,0.0342,282,511,2,0
+lemmy:lemmy.world:1812740,Bitwarden,0.0718,0.7207,329,515,2,0
+lemmy:lemmy.world:1812740,Plausible Analytics,0.0789,0.1912,332,508,2,0
+lemmy:lemmy.world:1812740,Jellyfin,0.0625,0.7414,291,511,2,0
+lemmy:lemmy.world:993150,Obsidian,0.9583,0.0050,313,346,2,0
+lemmy:lemmy.world:993150,Bitwarden,0.9614,0.0210,314,350,2,0
+lemmy:lemmy.world:993150,Plausible Analytics,0.9233,0.0141,284,343,2,0
+lemmy:lemmy.world:993150,Jellyfin,0.9455,0.7273,333,346,2,0
+lemmy:lemmy.world:38171206,Obsidian,0.0108,0.0039,322,621,2,0
+lemmy:lemmy.world:38171206,Bitwarden,0.0119,0.0154,298,625,2,0
+lemmy:lemmy.world:38171206,Plausible Analytics,0.0127,0.0069,308,618,2,0
+lemmy:lemmy.world:38171206,Jellyfin,0.0175,0.1651,280,621,2,0
+lemmy:lemmy.world:22594368,Obsidian,0.0080,0.0032,279,549,2,0
+lemmy:lemmy.world:22594368,Bitwarden,0.0070,0.0016,321,553,2,0
+lemmy:lemmy.world:22594368,Plausible Analytics,0.0085,0.0024,361,546,2,0
+lemmy:lemmy.world:22594368,Jellyfin,0.0095,0.0015,328,549,2,0
+lemmy:lemmy.world:13670369,Obsidian,0.0134,0.0020,324,310,2,0
+lemmy:lemmy.world:13670369,Bitwarden,0.0191,0.0015,307,314,2,0
+lemmy:lemmy.world:13670369,Plausible Analytics,0.0144,0.0021,332,307,2,0
+lemmy:lemmy.world:13670369,Jellyfin,0.0217,0.0016,277,310,2,0
+hn:36791697,Obsidian,0.9249,0.0129,320,386,2,0
+hn:36791697,Bitwarden,0.9401,0.0542,307,390,2,0
+hn:36791697,Plausible Analytics,0.9291,0.0128,286,383,2,0
+hn:36791697,Jellyfin,0.9403,0.7779,322,386,2,0
+hn:30115589,Obsidian,0.9737,0.8372,320,592,2,0
+hn:30115589,Bitwarden,0.9768,0.0061,627,596,2,0
+hn:30115589,Plausible Analytics,0.9696,0.1486,327,589,2,0
+hn:30115589,Jellyfin,0.9750,0.0142,318,592,2,0
+hn:39937726,Obsidian,0.0937,0.0019,310,395,2,0
+hn:39937726,Bitwarden,0.1263,0.0019,320,399,2,0
+hn:39937726,Plausible Analytics,0.1436,0.0019,283,392,2,0
+hn:39937726,Jellyfin,0.1541,0.0754,292,395,2,0
+hn:18672404,Obsidian,0.9655,0.0037,322,306,2,0
+hn:18672404,Bitwarden,0.9713,0.0077,282,310,2,0
+hn:18672404,Plausible Analytics,0.9512,0.0061,303,303,2,0
+hn:18672404,Jellyfin,0.9485,0.0236,326,306,2,0
+hn:12685488,Obsidian,0.1519,0.0193,287,408,2,0
+hn:12685488,Bitwarden,0.2162,0.0115,321,412,2,0
+hn:12685488,Plausible Analytics,0.2060,0.0126,288,405,2,0
+hn:12685488,Jellyfin,0.2435,0.0125,289,408,2,0
+hn:12738044,Obsidian,0.9886,0.0154,287,500,2,0
+hn:12738044,Bitwarden,0.9881,0.0052,342,504,2,0
+hn:12738044,Plausible Analytics,0.9896,0.0037,316,497,2,0
+hn:12738044,Jellyfin,0.9898,0.0043,338,500,2,0
+hn:35695457,Obsidian,0.0145,0.0246,280,272,2,0
+hn:35695457,Bitwarden,0.0207,0.0123,331,276,2,0
+hn:35695457,Plausible Analytics,0.0220,0.0064,321,269,2,0
+hn:35695457,Jellyfin,0.0207,0.0067,326,272,2,0
+hn:35673495,Obsidian,0.4082,0.6666,320,314,2,0
+hn:35673495,Bitwarden,0.2903,0.0103,286,318,2,0
+hn:35673495,Plausible Analytics,0.2274,0.0057,313,311,2,0
+hn:35673495,Jellyfin,0.3297,0.0090,385,314,2,0
+hn:22361244,Obsidian,0.9653,0.0448,323,441,2,0
+hn:22361244,Bitwarden,0.9617,0.9455,304,445,2,0
+hn:22361244,Plausible Analytics,0.9662,0.8447,337,438,2,0
+hn:22361244,Jellyfin,0.9617,0.8866,292,441,2,0
+hn:39525562,Obsidian,0.0153,0.0867,347,566,2,0
+hn:39525562,Bitwarden,0.0082,0.0075,347,570,2,0
+hn:39525562,Plausible Analytics,0.0115,0.0037,337,563,2,0
+hn:39525562,Jellyfin,0.0102,0.0039,305,566,2,0
+hn:14690036,Obsidian,0.9373,0.0042,318,565,2,0
+hn:14690036,Bitwarden,0.9675,0.0063,328,569,2,0
+hn:14690036,Plausible Analytics,0.9585,0.0052,324,562,2,0
+hn:14690036,Jellyfin,0.9536,0.0060,298,565,2,0
+hn:28066818,Obsidian,0.9761,0.0048,286,337,2,0
+hn:28066818,Bitwarden,0.9798,0.0043,322,341,2,0
+hn:28066818,Plausible Analytics,0.9783,0.0047,312,334,2,0
+hn:28066818,Jellyfin,0.9794,0.0092,324,337,2,0
+hn:590405,Obsidian,0.9629,0.0111,327,362,2,0
+hn:590405,Bitwarden,0.9622,0.0134,278,366,2,0
+hn:590405,Plausible Analytics,0.9538,0.0100,324,359,2,0
+hn:590405,Jellyfin,0.9634,0.9695,351,362,2,0
+hn:41476121,Obsidian,0.9893,0.0796,318,450,2,0
+hn:41476121,Bitwarden,0.9914,0.0102,284,454,2,0
+hn:41476121,Plausible Analytics,0.9901,0.0071,337,447,2,0
+hn:41476121,Jellyfin,0.9904,0.0080,322,450,2,0
+hn:6093246,Obsidian,0.9908,0.0043,331,394,2,0
+hn:6093246,Bitwarden,0.9899,0.0039,289,398,2,0
+hn:6093246,Plausible Analytics,0.9871,0.0081,329,391,2,0
+hn:6093246,Jellyfin,0.9876,0.9631,323,394,2,0
+hn:35684338,Obsidian,0.0109,0.0266,487,271,2,0
+hn:35684338,Bitwarden,0.0095,0.0090,283,275,2,0
+hn:35684338,Plausible Analytics,0.0109,0.0061,292,268,2,0
+hn:35684338,Jellyfin,0.0114,0.0071,282,271,2,0
+hn:45354948,Obsidian,0.0189,0.0079,289,599,2,0
+hn:45354948,Bitwarden,0.0231,0.0258,328,603,2,0
+hn:45354948,Plausible Analytics,0.0245,0.0090,286,596,2,0
+hn:45354948,Jellyfin,0.0173,0.0049,307,599,2,0
+hn:46029145,Obsidian,0.0469,0.0118,285,566,2,0
+hn:46029145,Bitwarden,0.0574,0.0110,322,570,2,0
+hn:46029145,Plausible Analytics,0.0434,0.0083,317,563,2,0
+hn:46029145,Jellyfin,0.0817,0.6508,333,566,2,0
+hn:36449206,Obsidian,0.8894,0.0086,316,612,2,0
+hn:36449206,Bitwarden,0.9225,0.0088,325,616,2,0
+hn:36449206,Plausible Analytics,0.8994,0.0041,316,609,2,0
+hn:36449206,Jellyfin,0.9397,0.0099,327,612,2,0
+hn:35519991,Obsidian,0.9716,0.5803,297,271,2,0
+hn:35519991,Bitwarden,0.9784,0.0090,328,275,2,0
+hn:35519991,Plausible Analytics,0.9767,0.0054,287,268,2,0
+hn:35519991,Jellyfin,0.9788,0.0079,292,271,2,0
+se:softwarerecs:75160,Obsidian,0.9950,0.0110,322,435,2,0
+se:softwarerecs:75160,Bitwarden,0.9947,0.0081,341,439,2,0
+se:softwarerecs:75160,Plausible Analytics,0.9943,0.0038,339,432,2,0
+se:softwarerecs:75160,Jellyfin,0.9941,0.0035,288,435,2,0
+se:softwarerecs:76979,Obsidian,0.9809,0.0117,313,531,2,0
+se:softwarerecs:76979,Bitwarden,0.9790,0.9514,292,535,2,0
+se:softwarerecs:76979,Plausible Analytics,0.9853,0.0022,286,528,2,0
+se:softwarerecs:76979,Jellyfin,0.9798,0.0031,385,531,2,0
+se:softwarerecs:42131,Obsidian,0.9862,0.0059,317,571,2,0
+se:softwarerecs:42131,Bitwarden,0.9897,0.0064,328,575,2,0
+se:softwarerecs:42131,Plausible Analytics,0.9900,0.0057,320,568,2,0
+se:softwarerecs:42131,Jellyfin,0.9892,0.0562,296,571,2,0
+se:softwarerecs:3588,Obsidian,0.6411,0.2267,334,602,2,0
+se:softwarerecs:3588,Bitwarden,0.6539,0.0029,282,606,2,0
+se:softwarerecs:3588,Plausible Analytics,0.7376,0.0043,348,599,2,0
+se:softwarerecs:3588,Jellyfin,0.7946,0.0039,348,602,2,0
+se:softwarerecs:29925,Obsidian,0.9923,0.0163,285,499,2,0
+se:softwarerecs:29925,Bitwarden,0.9927,0.0038,319,503,2,0
+se:softwarerecs:29925,Plausible Analytics,0.9916,0.0046,317,496,2,0
+se:softwarerecs:29925,Jellyfin,0.9930,0.0044,307,499,2,0
+se:softwarerecs:82099,Obsidian,0.9846,0.0031,338,483,2,0
+se:softwarerecs:82099,Bitwarden,0.9884,0.0025,348,487,2,0
+se:softwarerecs:82099,Plausible Analytics,0.9823,0.0029,317,480,2,0
+se:softwarerecs:82099,Jellyfin,0.9821,0.1802,292,483,2,0
+se:softwarerecs:18332,Obsidian,0.9661,0.0116,324,461,2,0
+se:softwarerecs:18332,Bitwarden,0.9801,0.0074,334,465,2,0
+se:softwarerecs:18332,Plausible Analytics,0.9790,0.0038,289,458,2,0
+se:softwarerecs:18332,Jellyfin,0.9740,0.0285,304,461,2,0
+se:softwarerecs:21731,Obsidian,0.9869,0.0085,316,482,2,0
+se:softwarerecs:21731,Bitwarden,0.9869,0.0050,327,486,2,0
+se:softwarerecs:21731,Plausible Analytics,0.9868,0.0051,875,479,2,0
+se:softwarerecs:21731,Jellyfin,0.9900,0.0062,288,482,2,0
+se:softwarerecs:20955,Obsidian,0.9891,0.0043,318,365,2,0
+se:softwarerecs:20955,Bitwarden,0.9887,0.0103,332,369,2,0
+se:softwarerecs:20955,Plausible Analytics,0.9871,0.0045,374,362,2,0
+se:softwarerecs:20955,Jellyfin,0.9859,0.0041,1317,365,2,0
+se:softwarerecs:19144,Obsidian,0.9870,0.0082,340,495,2,0
+se:softwarerecs:19144,Bitwarden,0.9867,0.2694,330,499,2,0
+se:softwarerecs:19144,Plausible Analytics,0.9880,0.0026,324,492,2,0
+se:softwarerecs:19144,Jellyfin,0.9868,0.0044,292,495,2,0
+lemmy:lemmy.world:23831024,Obsidian,0.0377,0.0081,320,588,2,0
+lemmy:lemmy.world:23831024,Bitwarden,0.0537,0.0030,333,592,2,0
+lemmy:lemmy.world:23831024,Plausible Analytics,0.0435,0.0040,326,585,2,0
+lemmy:lemmy.world:23831024,Jellyfin,0.0601,0.0045,284,588,2,0
+lemmy:lemmy.world:356410,Obsidian,0.9494,0.0046,306,448,2,0
+lemmy:lemmy.world:356410,Bitwarden,0.9484,0.0127,325,452,2,0
+lemmy:lemmy.world:356410,Plausible Analytics,0.9582,0.0035,293,445,2,0
+lemmy:lemmy.world:356410,Jellyfin,0.9590,0.0035,366,448,2,0
+lemmy:lemmy.world:19771728,Obsidian,0.9120,0.0039,338,600,2,0
+lemmy:lemmy.world:19771728,Bitwarden,0.9027,0.0026,319,604,2,0
+lemmy:lemmy.world:19771728,Plausible Analytics,0.9284,0.0035,321,597,2,0
+lemmy:lemmy.world:19771728,Jellyfin,0.9106,0.9768,292,600,2,0
+lemmy:lemmy.world:43738698,Obsidian,0.1602,0.0151,289,595,2,0
+lemmy:lemmy.world:43738698,Bitwarden,0.1297,0.0061,341,599,2,0
+lemmy:lemmy.world:43738698,Plausible Analytics,0.1172,0.0098,291,592,2,0
+lemmy:lemmy.world:43738698,Jellyfin,0.1150,0.0181,289,595,2,0
+lemmy:lemmy.world:16425446,Obsidian,0.6330,0.0271,302,585,2,0
+lemmy:lemmy.world:16425446,Bitwarden,0.6827,0.0308,344,589,2,0
+lemmy:lemmy.world:16425446,Plausible Analytics,0.6873,0.0167,339,582,2,0
+lemmy:lemmy.world:16425446,Jellyfin,0.6466,0.9097,325,585,2,0
+lemmy:lemmy.world:30301873,Obsidian,0.1233,0.6427,298,657,2,0
+lemmy:lemmy.world:30301873,Bitwarden,0.5407,0.8942,337,661,2,0
+lemmy:lemmy.world:30301873,Plausible Analytics,0.2272,0.7796,330,654,2,0
+lemmy:lemmy.world:30301873,Jellyfin,0.2467,0.6883,315,657,2,0
+lemmy:lemmy.world:26195308,Obsidian,0.7895,0.0088,319,647,2,0
+lemmy:lemmy.world:26195308,Bitwarden,0.5924,0.0200,347,651,2,0
+lemmy:lemmy.world:26195308,Plausible Analytics,0.6455,0.0128,294,644,2,0
+lemmy:lemmy.world:26195308,Jellyfin,0.6011,0.0045,332,647,2,0
+lemmy:lemmy.world:15656110,Obsidian,0.9502,0.0182,356,304,2,0
+lemmy:lemmy.world:15656110,Bitwarden,0.9376,0.5788,1054,308,2,0
+lemmy:lemmy.world:15656110,Plausible Analytics,0.9387,0.0503,361,301,2,0
+lemmy:lemmy.world:15656110,Jellyfin,0.9530,0.0232,806,304,2,0
+lemmy:lemmy.world:30302086,Obsidian,0.1233,0.6427,290,657,2,0
+lemmy:lemmy.world:30302086,Bitwarden,0.5407,0.8942,360,661,2,0
+lemmy:lemmy.world:30302086,Plausible Analytics,0.2272,0.7796,323,654,2,0
+lemmy:lemmy.world:30302086,Jellyfin,0.2467,0.6883,321,657,2,0
+lemmy:lemmy.world:7469606,Obsidian,0.9003,0.0109,328,428,2,0
+lemmy:lemmy.world:7469606,Bitwarden,0.9446,0.0045,313,432,2,0
+lemmy:lemmy.world:7469606,Plausible Analytics,0.9527,0.0089,295,425,2,0
+lemmy:lemmy.world:7469606,Jellyfin,0.9508,0.0076,332,428,2,0
+lemmy:lemmy.world:45107638,Obsidian,0.1240,0.6860,278,294,2,0
+lemmy:lemmy.world:45107638,Bitwarden,0.1014,0.8694,331,298,2,0
+lemmy:lemmy.world:45107638,Plausible Analytics,0.0875,0.8899,356,291,2,0
+lemmy:lemmy.world:45107638,Jellyfin,0.1541,0.3495,327,294,2,0
+lemmy:lemmy.world:47670866,Obsidian,0.0086,0.0100,333,529,2,0
+lemmy:lemmy.world:47670866,Bitwarden,0.0082,0.0099,354,533,2,0
+lemmy:lemmy.world:47670866,Plausible Analytics,0.0052,0.0073,304,526,2,0
+lemmy:lemmy.world:47670866,Jellyfin,0.0097,0.0487,322,529,2,0
+lemmy:lemmy.world:54757224,Obsidian,0.0104,0.0036,326,596,2,0
+lemmy:lemmy.world:54757224,Bitwarden,0.0104,0.0096,343,600,2,0
+lemmy:lemmy.world:54757224,Plausible Analytics,0.0092,0.0066,282,593,2,0
+lemmy:lemmy.world:54757224,Jellyfin,0.0082,0.0022,295,596,2,0
+hn:6828826,Obsidian,0.9769,0.0137,311,318,2,0
+hn:6828826,Bitwarden,0.9712,0.0583,332,322,2,0
+hn:6828826,Plausible Analytics,0.9717,0.0047,343,315,2,0
+hn:6828826,Jellyfin,0.9654,0.0280,324,318,2,0
+hn:34256605,Obsidian,0.9861,0.0415,325,298,2,0
+hn:34256605,Bitwarden,0.9863,0.2666,333,302,2,0
+hn:34256605,Plausible Analytics,0.9903,0.0073,355,295,2,0
+hn:34256605,Jellyfin,0.9856,0.0176,320,298,2,0
+hn:21157000,Obsidian,0.9759,0.0059,292,316,2,0
+hn:21157000,Bitwarden,0.9784,0.0057,333,320,2,0
+hn:21157000,Plausible Analytics,0.9762,0.0161,279,313,2,0
+hn:21157000,Jellyfin,0.9800,0.0108,305,316,2,0
+hn:39259420,Obsidian,0.6904,0.0392,293,604,2,0
+hn:39259420,Bitwarden,0.6782,0.0093,289,608,2,0
+hn:39259420,Plausible Analytics,0.6503,0.0344,316,601,2,0
+hn:39259420,Jellyfin,0.7034,0.0080,287,604,2,0
+hn:40838799,Obsidian,0.9907,0.0327,313,419,2,0
+hn:40838799,Bitwarden,0.9896,0.0080,319,423,2,0
+hn:40838799,Plausible Analytics,0.9875,0.0039,325,416,2,0
+hn:40838799,Jellyfin,0.9850,0.0055,326,419,2,0
+hn:20552823,Obsidian,0.1084,0.0024,285,527,2,0
+hn:20552823,Bitwarden,0.1498,0.1058,1290,531,2,0
+hn:20552823,Plausible Analytics,0.1665,0.0030,292,524,2,0
+hn:20552823,Jellyfin,0.1616,0.0018,278,527,2,0
+hn:12978083,Obsidian,0.9674,0.1573,327,417,2,0
+hn:12978083,Bitwarden,0.9692,0.0839,326,421,2,0
+hn:12978083,Plausible Analytics,0.9628,0.0439,325,414,2,0
+hn:12978083,Jellyfin,0.9648,0.0796,288,417,2,0
+hn:26243107,Obsidian,0.9731,0.0166,331,332,2,0
+hn:26243107,Bitwarden,0.9735,0.0136,322,336,2,0
+hn:26243107,Plausible Analytics,0.9619,0.0390,297,329,2,0
+hn:26243107,Jellyfin,0.9744,0.0090,338,332,2,0
+hn:33968101,Obsidian,0.0387,0.0032,323,416,2,0
+hn:33968101,Bitwarden,0.0634,0.2345,319,420,2,0
+hn:33968101,Plausible Analytics,0.0391,0.0018,333,413,2,0
+hn:33968101,Jellyfin,0.0465,0.0034,334,416,2,0
+hn:120406,Obsidian,0.0324,0.0051,322,401,2,0
+hn:120406,Bitwarden,0.0251,0.0033,281,405,2,0
+hn:120406,Plausible Analytics,0.0283,0.0036,294,398,2,0
+hn:120406,Jellyfin,0.0257,0.0029,299,401,2,0
+hn:31602419,Obsidian,0.5577,0.0042,335,554,2,0
+hn:31602419,Bitwarden,0.6772,0.0041,321,558,2,0
+hn:31602419,Plausible Analytics,0.6825,0.0027,1153,551,2,0
+hn:31602419,Jellyfin,0.8253,0.0028,403,554,2,0
+hn:16829487,Obsidian,0.9922,0.0144,319,425,2,0
+hn:16829487,Bitwarden,0.9933,0.0224,280,429,2,0
+hn:16829487,Plausible Analytics,0.9927,0.0043,323,422,2,0
+hn:16829487,Jellyfin,0.9914,0.0180,328,425,2,0
+hn:33753756,Obsidian,0.9609,0.0140,338,593,2,0
+hn:33753756,Bitwarden,0.9540,0.0078,334,597,2,0
+hn:33753756,Plausible Analytics,0.9416,0.0061,330,590,2,0
+hn:33753756,Jellyfin,0.9633,0.0038,293,593,2,0
+hn:723515,Obsidian,0.9889,0.0533,319,449,2,0
+hn:723515,Bitwarden,0.9905,0.0074,309,453,2,0
+hn:723515,Plausible Analytics,0.9868,0.2249,292,446,2,0
+hn:723515,Jellyfin,0.9888,0.0093,321,449,2,0
+hn:19607980,Obsidian,0.8545,0.0103,341,450,2,0
+hn:19607980,Bitwarden,0.9072,0.0088,343,454,2,0
+hn:19607980,Plausible Analytics,0.8495,0.0107,287,447,2,0
+hn:19607980,Jellyfin,0.8667,0.0063,335,450,2,0
+hn:32499781,Obsidian,0.0874,0.0201,296,266,2,0
+hn:32499781,Bitwarden,0.0888,0.0190,357,270,2,0
+hn:32499781,Plausible Analytics,0.0389,0.0042,320,263,2,0
+hn:32499781,Jellyfin,0.1648,0.0300,311,266,2,0
+lemmy:lemmy.world:27041021,Obsidian,0.8465,0.0031,333,463,2,0
+lemmy:lemmy.world:27041021,Bitwarden,0.9040,0.0040,288,467,2,0
+lemmy:lemmy.world:27041021,Plausible Analytics,0.8625,0.0036,317,460,2,0
+lemmy:lemmy.world:27041021,Jellyfin,0.8373,0.9567,284,463,2,0
+se:softwarerecs:20158,Obsidian,0.6798,0.0045,333,507,2,0
+se:softwarerecs:20158,Bitwarden,0.8121,0.0036,287,511,2,0
+se:softwarerecs:20158,Plausible Analytics,0.8116,0.0029,323,504,2,0
+se:softwarerecs:20158,Jellyfin,0.9400,0.9363,317,507,2,0
+hn:14868287,Obsidian,0.9581,0.0151,282,595,2,0
+hn:14868287,Bitwarden,0.9704,0.0065,375,599,2,0
+hn:14868287,Plausible Analytics,0.9609,0.0077,310,592,2,0
+hn:14868287,Jellyfin,0.9582,0.9852,320,595,2,0
+hn:39606172,Obsidian,0.7682,0.0050,377,596,2,0
+hn:39606172,Bitwarden,0.8271,0.0027,589,600,2,0
+hn:39606172,Plausible Analytics,0.8134,0.0026,420,593,2,0
+hn:39606172,Jellyfin,0.9082,0.9039,336,596,2,0
+hn:24069629,Obsidian,0.9843,0.0139,326,396,2,0
+hn:24069629,Bitwarden,0.9834,0.0074,387,400,2,0
+hn:24069629,Plausible Analytics,0.9844,0.0057,323,393,2,0
+hn:24069629,Jellyfin,0.9802,0.9830,364,396,2,0
+lemmy:lemmy.world:27029173,Obsidian,0.9437,0.0072,292,554,2,0
+lemmy:lemmy.world:27029173,Bitwarden,0.9256,0.0045,308,558,2,0
+lemmy:lemmy.world:27029173,Plausible Analytics,0.9050,0.0037,378,551,2,0
+lemmy:lemmy.world:27029173,Jellyfin,0.9236,0.9699,370,554,2,0
+lemmy:lemmy.world:12710795,Obsidian,0.9892,0.0282,305,531,2,0
+lemmy:lemmy.world:12710795,Bitwarden,0.9888,0.0041,335,535,2,0
+lemmy:lemmy.world:12710795,Plausible Analytics,0.9893,0.0039,329,528,2,0
+lemmy:lemmy.world:12710795,Jellyfin,0.9817,0.9082,327,531,2,0
+lemmy:lemmy.world:1343412,Obsidian,0.3912,0.0053,327,309,2,0
+lemmy:lemmy.world:1343412,Bitwarden,0.4386,0.0038,322,313,2,0
+lemmy:lemmy.world:1343412,Plausible Analytics,0.3633,0.0055,329,306,2,0
+lemmy:lemmy.world:1343412,Jellyfin,0.3665,0.0975,332,309,2,0
+lemmy:lemmy.world:29928316,Obsidian,0.2311,0.0160,290,592,2,0
+lemmy:lemmy.world:29928316,Bitwarden,0.3468,0.2490,459,596,2,0
+lemmy:lemmy.world:29928316,Plausible Analytics,0.2973,0.1006,317,589,2,0
+lemmy:lemmy.world:29928316,Jellyfin,0.7294,0.9617,347,592,2,0
+lemmy:lemmy.world:7763035,Obsidian,0.0280,0.0051,287,576,2,0
+lemmy:lemmy.world:7763035,Bitwarden,0.0292,0.0039,322,580,2,0
+lemmy:lemmy.world:7763035,Plausible Analytics,0.0254,0.0042,335,573,2,0
+lemmy:lemmy.world:7763035,Jellyfin,0.0383,0.9822,326,576,2,0
+lemmy:lemmy.world:27095957,Obsidian,0.3574,0.0047,381,324,2,0
+lemmy:lemmy.world:27095957,Bitwarden,0.3927,0.0029,339,328,2,0
+lemmy:lemmy.world:27095957,Plausible Analytics,0.2714,0.0038,299,321,2,0
+lemmy:lemmy.world:27095957,Jellyfin,0.0945,0.7667,282,324,2,0
+lemmy:lemmy.world:47210736,Obsidian,0.3152,0.0062,290,302,2,0
+lemmy:lemmy.world:47210736,Bitwarden,0.1772,0.0046,317,306,2,0
+lemmy:lemmy.world:47210736,Plausible Analytics,0.2166,0.0044,319,299,2,0
+lemmy:lemmy.world:47210736,Jellyfin,0.2859,0.9635,340,302,2,0
+lemmy:lemmy.world:11687592,Obsidian,0.9844,0.0128,398,390,2,0
+lemmy:lemmy.world:11687592,Bitwarden,0.9833,0.0035,281,394,2,0
+lemmy:lemmy.world:11687592,Plausible Analytics,0.9830,0.0029,314,387,2,0
+lemmy:lemmy.world:11687592,Jellyfin,0.9799,0.1415,320,390,2,0
+lemmy:lemmy.world:5664720,Obsidian,0.9697,0.0116,342,370,2,0
+lemmy:lemmy.world:5664720,Bitwarden,0.9690,0.0276,302,374,2,0
+lemmy:lemmy.world:5664720,Plausible Analytics,0.9700,0.0124,319,367,2,0
+lemmy:lemmy.world:5664720,Jellyfin,0.9754,0.9654,286,370,2,0
+hn:36194504,Obsidian,0.9802,0.0076,363,584,2,0
+hn:36194504,Bitwarden,0.9732,0.0044,332,588,2,0
+hn:36194504,Plausible Analytics,0.9754,0.0044,287,581,2,0
+hn:36194504,Jellyfin,0.9371,0.1577,332,584,2,0
+hn:27644017,Obsidian,0.9751,0.0086,342,569,2,0
+hn:27644017,Bitwarden,0.9710,0.0071,325,573,2,0
+hn:27644017,Plausible Analytics,0.9758,0.0042,286,566,2,0
+hn:27644017,Jellyfin,0.9508,0.7817,331,569,2,0
+lemmy:lemmy.world:25253318,Obsidian,0.9771,0.0046,350,660,2,0
+lemmy:lemmy.world:25253318,Bitwarden,0.9745,0.0054,331,664,2,0
+lemmy:lemmy.world:25253318,Plausible Analytics,0.9732,0.0033,321,657,2,0
+lemmy:lemmy.world:25253318,Jellyfin,0.9597,0.7516,329,660,2,0
