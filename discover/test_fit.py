@@ -114,7 +114,7 @@ class FitEvidenceTests(unittest.TestCase):
 
         self.assertEqual(captured, [{
             "title": "Need scheduling like example.org/path",
-            "excerpt": "See https://example.org/p#plans under $10",
+            "excerpt": "See https://example.org/p under $10",
             "facts": [
                 "Product description: See example.org/help and https://example.org/p",
                 "Capability: scheduling",
@@ -126,43 +126,49 @@ class FitEvidenceTests(unittest.TestCase):
 
     def test_serialized_queries_across_url_and_markup_forms(self):
         cases = [
+            ("empty brackets in query key", "https://example.org/?filters[]=x&token=PRIVATE",
+             "https://example.org/"),
+            ("apostrophe in query-only destination", "[demo](?q=O'Reilly&token=PRIVATE)", "[demo]("),
+            ("closing parenthesis in query value", "https://example.org/?q=ok)&token=PRIVATE",
+             "https://example.org/"),
+            ("indexed brackets in query key", "https://example.org/?tag[0]=PRIVATE", "https://example.org/"),
             ("Markdown label containing whitespace and a hash",
-             "[issue #42](https://example.org/?token=PRIVATE)", "[issue #42](https://example.org/)"),
-            ("query-only Markdown destination", "[demo](?token=PRIVATE)", "[demo]()"),
-            ("nested Markdown", "[a [b] #3](https://x.org/?t=1)", "[a [b] #3](https://x.org/)"),
+             "[issue #42](https://example.org/?token=PRIVATE)", "[issue #42](https://example.org/"),
+            ("query-only Markdown destination", "[demo](?token=PRIVATE)", "[demo]("),
+            ("nested Markdown", "[a [b] #3](https://x.org/?t=1)", "[a [b] #3](https://x.org/"),
             ("ordinary question followed by whitespace", "Why? Because", "Why? Because"),
             ("question at end", "really?", "really?"),
             ("question after URL", "https://x.org/? Why?", "https://x.org/? Why?"),
             ("inside a word", "a?b=c", "a"),
-            ("URL in prose parentheses", "(see https://x.org/p?q=1)", "(see https://x.org/p)"),
-            ("URL in angle brackets", "<https://x.org/?a=1>", "<https://x.org/>"),
-            ("URL in double quotes", '"https://x.org/?a=1"', '"https://x.org/"'),
-            ("URL in single quotes", "'https://x.org/?a=1'", "'https://x.org/'"),
-            ("right bracket", "[see https://x.org/?a=1]", "[see https://x.org/]"),
-            ("code span", "\x60https://x.org/?a=1\x60", "\x60https://x.org/\x60"),
+            ("URL in prose parentheses", "(see https://x.org/p?q=1)", "(see https://x.org/p"),
+            ("URL in angle brackets", "<https://x.org/?a=1>", "<https://x.org/"),
+            ("URL in double quotes", '"https://x.org/?a=1"', '"https://x.org/'),
+            ("URL in single quotes", "'https://x.org/?a=1'", "'https://x.org/"),
+            ("right bracket", "[see https://x.org/?a=1]", "[see https://x.org/"),
+            ("code span", "\x60https://x.org/?a=1\x60", "\x60https://x.org/"),
             ("bare domain", "example.org/path?token=PRIVATE", "example.org/path"),
             ("apostrophe in a URL query", "https://example.org/p?q=O'Reilly&token=PRIVATE", "https://example.org/p"),
             ("scheme-relative IP", "//192.0.2.1/path?token=PRIVATE", "//192.0.2.1/path"),
             ("punycode TLD", "example.xn--p1ai/path?token=PRIVATE", "example.xn--p1ai/path"),
             ("adjacent Markdown links",
              "[docs](https://example.org/#plans)[demo](https://example.net/?token=PRIVATE)",
-             "[docs](https://example.org/#plans)[demo](https://example.net/)"),
+             "[docs](https://example.org/#plans)[demo](https://example.net/"),
             ("adjacent Markdown links inside prose parentheses",
              "([docs](https://example.org/#plans)[demo](https://example.net/?token=PRIVATE))",
-             "([docs](https://example.org/#plans)[demo](https://example.net/))"),
+             "([docs](https://example.org/#plans)[demo](https://example.net/"),
             ("query before another Markdown link",
              "[one](https://example.org/?token=PRIVATE#plans)[two](https://example.net/?key=PRIVATE)",
-             "[one](https://example.org/)[two](https://example.net/)"),
+             "[one](https://example.org/"),
             ("question in Markdown label", "[What?](https://example.org/?token=PRIVATE)",
-             "[What](https://example.org/)"),
+             "[What"),
             ("uppercase scheme", "HTTPS://example.org/path?token=PRIVATE", "HTTPS://example.org/path"),
             ("port", "example.org:8443/path?token=PRIVATE", "example.org:8443/path"),
             ("userinfo", "https://sample-user@example.org/path?token=PRIVATE", "https://sample-user@example.org/path"),
             ("IPv6 literal", "//[2001:db8::1]:8443/path?token=PRIVATE", "//[2001:db8::1]:8443/path"),
             ("bare IPv6 literal", "[2001:db8::1]?token=PRIVATE", "[2001:db8::1]"),
             ("www", "www.example.org/path?token=PRIVATE", "www.example.org/path"),
-            ("parentheses", "(https://example.org/path?q=(one)&token=PRIVATE).", "(https://example.org/path)."),
-            ("angle brackets", "<https://example.org/path?token=PRIVATE>", "<https://example.org/path>"),
+            ("parentheses", "(https://example.org/path?q=(one)&token=PRIVATE).", "(https://example.org/path"),
+            ("angle brackets", "<https://example.org/path?token=PRIVATE>", "<https://example.org/path"),
             ("trailing punctuation", "https://example.org/path?token=PRIVATE,", "https://example.org/path"),
             ("multiple tokens", "https://example.org/?token=PRIVATE //192.0.2.1/?token=PRIVATE",
              "https://example.org/ //192.0.2.1/"),
@@ -171,6 +177,10 @@ class FitEvidenceTests(unittest.TestCase):
             ("fragment and prose", "Can it work? See https://example.org/#plans?view=all",
              "Can it work? See https://example.org/#plans"),
         ]
+        for whitespace in (" ", "\t", "\n", "\r\n", "\u00a0", "\u2003"):
+            suffix = ")][<>\x22'\x60!?&token=PRIVATE"
+            cases.append((f"punctuation before {whitespace!r}", f"a?{suffix}{whitespace}b?{whitespace}c?",
+                          f"a{whitespace}b?{whitespace}c?"))
         model = {"requirements": [
             requirement(),
             requirement("budget", kind="price", post_quote="under $10", fact_quote="$25/month"),
@@ -194,7 +204,10 @@ class FitEvidenceTests(unittest.TestCase):
                 finding = HardRuleFinding("price", start, start + len("under $10"), "under $10", "$25/month", reason)
                 result = fit.evaluate(item, fit.confirmed_facts(profile), client, finding)
 
-                self.assertEqual(captured.pop(), {
+                sent = captured.pop()
+                for field in (sent["title"], sent["excerpt"], *sent["facts"]):
+                    self.assertFalse(any(left == "?" and not right.isspace() for left, right in zip(field, field[1:])))
+                self.assertEqual(sent, {
                     "title": f"Need scheduling {cleaned}", "excerpt": f"See {cleaned} under $10. Also see {cleaned}",
                     "facts": [f"Product description: {cleaned}", "Capability: scheduling", "Plan: Starter: $25/month"],
                 })
