@@ -70,6 +70,20 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertNotIn("On-call summary", self.calls[0][1]["text"])
 
+    def test_function_summary_preferred_and_failure_falls_back_to_hook(self):
+        env = {"ALERT_SECRET_ARN": "arn", "ONCALL_FUNCTION": "fn", "ONCALL_HOOK_URL": "https://hook.example"}
+        relay.handler(event(json.dumps(ALARM)), None, secret=lambda a: ("T", "1"), post=self.post, environ=env,
+                      invoke=lambda name, alarm: {"summary": "From lambda."})
+        self.assertEqual([u for u, _ in self.calls], ["https://api.telegram.org/botT/sendMessage"])
+        self.assertIn("On-call summary:\nFrom lambda.", self.calls[0][1]["text"])
+        self.calls.clear()
+
+        def broken(name, alarm):
+            raise OSError("timeout")
+        relay.handler(event(json.dumps(ALARM)), None, secret=lambda a: ("T", "1"), post=self.post, environ=env,
+                      invoke=broken)
+        self.assertIn("Looks like a bad release.", self.calls[-1][1]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

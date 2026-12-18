@@ -70,3 +70,42 @@ entries oldest first, checking PR, QA and CI again. A manual dispatch of
 an approved SHA restarts draining after an interrupted job. Reconcile any
 uncertain AWS operation first. Queue entries are distinct from live dev
 deployment records. Do not provision during an active deployment queue.
+
+## Threads and X sources
+
+Issue #192. The same image serves every environment. Enabling a source is configuration only.
+
+| Setting | DEV value | Production |
+| --- | --- | --- |
+| `var.sources` → `EB_SOURCES` | `hn` (default), set `hn,threads,x` to enable both | Same variable on the production task |
+| `var.x_daily_cap` → `EB_X_DAILY_CAP` | 200 billed Post reads per UTC day, all instances | Same |
+| `EB_X_INTERVAL_SECONDS`, `EB_THREADS_INTERVAL_SECONDS`, `EB_THREADS_DAILY_CAP`, `EB_THREADS_RENEW_DAYS` | 21600, 3600, 2000, 7 (defaults in code) | Same |
+| `THREADS_TOKEN_SECRET_ID` | `earsburning/dev/threads-token` | Production secret of the same shape |
+| `X_BEARER_SECRET_ID` | `earsburning/dev/x-bearer` | Production secret of the same shape |
+
+Secrets. Terraform creates both secrets without values. Set the values out of band and never in a
+command line that is logged:
+
+- Threads: JSON `{"access_token": "<long-lived token>", "expires_at": "<ISO time with zone>"}`. A bare token
+  is accepted and treated as expiring 60 days after first use. The service renews it within
+  `EB_THREADS_RENEW_DAYS` of expiry and writes the new token back.
+- X: the app Bearer Token as a plain string.
+
+Permissions. The task role reads both secrets and may write only the Threads secret. The execution
+role is unchanged.
+
+Alarms. Metric filters on `/earsburning/dev` match `eb_event` for `threads_token_renewal_failed`,
+`threads_credential_rejected`, `x_credential_rejected`, `x_daily_cap_reached` and
+`source_secret_missing`. Each alarm notifies the alert email topic. A missing secret for an enabled
+source stops the container at startup, so the deployment circuit breaker rolls back.
+
+Operator status. `python -m discover --source-status --db <database>` prints each source's last success
+and last error. Users never see it.
+
+Owner steps outside the code: add the Threads tester and permissions in the Meta app, set the X
+console spend cap, and fund X credits.
+
+Limits. The task definition change replaces a resource, so `plan.py` refuses it. The Platform, SRE &
+Load Lead applies it after review. DEV stores its database in `/tmp`, so the X day counter and the
+round robin reset when a task is replaced. They persist across instances and replacements only on
+the PostgreSQL database of production (#188, #189). The X console spend cap is the outer guard.

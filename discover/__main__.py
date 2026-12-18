@@ -10,7 +10,8 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import db as database, feed, lemmy, migrate, pages, profile, reddit, scoring, social, stackexchange
+from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit, scoring, social,
+               social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -413,6 +414,64 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
     return Feed
 
 
+SECRET_IDS = {"threads": "THREADS_TOKEN_SECRET_ID", "x": "X_BEARER_SECRET_ID"}
+TOKEN_HOLDERS = {}
+
+
+def tagged(source, name):
+    """Name a source so a failure keeps its previous posts and is recorded in source status."""
+    def collect(product, terms):
+        return source(product, terms)
+    collect.prefix = getattr(source, "prefix", name)
+    return collect
+
+
+def load_token(platform, environ):
+    """Read the platform token from Secrets Manager when its secret ID is configured."""
+    secret_id = environ.get(SECRET_IDS[platform])
+    if not secret_id:
+        return
+    client = aws_secrets.Client(environ=environ)
+    if platform == "threads":
+        holder = social_schedule.ThreadsToken(
+            client, secret_id, window_days=float(environ.get("EB_THREADS_RENEW_DAYS") or 7)).load()
+    else:
+        value = client.get(secret_id).strip()
+        holder = lambda: value  # noqa: E731
+    TOKEN_HOLDERS[platform] = holder
+    social.PROVIDERS[platform] = holder
+
+
+def scheduled(platform, path, extra, environ):
+    prefix = "EB_X_" if platform == "x" else "EB_THREADS_"
+    cap, interval = environ.get(prefix + "DAILY_CAP"), environ.get(prefix + "INTERVAL_SECONDS")
+    holder = TOKEN_HOLDERS.get(platform)
+    renewing = isinstance(holder, social_schedule.ThreadsToken)
+    return social_schedule.Scheduler(
+        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None, extra=extra,
+        before_tick=holder.maybe_renew if renewing else None,
+        on_rejected=holder.reload if renewing else None).source()
+
+
+def check_tokens(names, environ):
+    """Load each enabled social token; log source_secret_missing and raise ValueError on failure."""
+    for name in names:
+        if name in social.TOKENS:
+            try:
+                load_token(name, environ)
+                social.token_for(name)
+            except (ValueError, aws_secrets.SecretError) as error:
+                secret = environ.get(SECRET_IDS[name]) or social.TOKENS[name]
+                events.emit("source_secret_missing", source=name, secret=secret, reason=type(error).__name__)
+                raise ValueError(str(error)) from None
+
+
+def collection_sources(names, path, environ, extra=()):
+    """Named sources for a long-running collector; Threads and X go through the shared schedule."""
+    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS else tagged(SOURCES[n], n)
+            for n in names]
+
+
 def make_verifier(path, environ, error):
     """Build the Resend verifier from the environment, or call error() when it is incomplete."""
     key, sender = environ.get("RESEND_API_KEY"), environ.get("EB_MAIL_FROM")
@@ -431,7 +490,10 @@ def main():
                         help="SQLite file path, or a postgresql:// URL (default: EB_DATABASE_URL); "
                              "PostgreSQL reads the password from PGPASSWORD")
     parser.add_argument("--account", default=os.environ.get("DISCOVER_ACCOUNT") or "owner")
-    parser.add_argument("--sources", default="hn", help="comma-separated: " + ",".join(SOURCES))
+    parser.add_argument("--sources", default=os.environ.get("EB_SOURCES") or "hn",
+                        help="comma-separated: " + ",".join(SOURCES) + " (default: EB_SOURCES or hn)")
+    parser.add_argument("--source-status", action="store_true",
+                        help="print each source's last success and last error as JSON and exit")
     parser.add_argument("--se-sites", default=",".join(stackexchange.SITES),
                         help="comma-separated Stack Exchange sites")
     parser.add_argument("--lemmy-instance", default=lemmy.INSTANCE, help="Lemmy instance host")
@@ -440,6 +502,9 @@ def main():
                         help="send a one-time code through Resend before a new account can use Discover")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
+    if args.source_status:
+        print(json.dumps(status.read(args.db if database.is_postgres(args.db) else Path(args.db)), indent=2))
+        return
     if args.verify_email and not args.auth:
         parser.error("--verify-email requires --auth")
     if args.verify_email and (not os.environ.get("RESEND_API_KEY") or not os.environ.get("EB_MAIL_FROM")):
@@ -456,15 +521,13 @@ def main():
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
     try:
-        for name in names:
-            if name in social.TOKENS:
-                social.token_for(name)
+        check_tokens(names, os.environ)
     except ValueError as error:
         parser.error(str(error))
     provider = scoring.provider_from_env(os.environ)
     options = dict(scorer=scoring.scorer(provider))
     if names != ["hn"]:
-        options["sources"] = [SOURCES[n] for n in names]
+        options["sources"] = [tagged(SOURCES[n], n) for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     if not database.is_postgres(args.db):
@@ -491,6 +554,10 @@ def main():
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
+    if any(n in social.TOKENS for n in names):
+        # The long-running service shares one budget and queue per platform across instances.
+        extra = [(args.account, args.product)] if args.product is not None else []
+        options["sources"] = collection_sources(names, args.db, os.environ, extra)
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
