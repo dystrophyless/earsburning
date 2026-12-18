@@ -294,8 +294,10 @@ resource "aws_ecs_service" "app" {
     aws_lb_listener_rule.web, aws_iam_role_policy.app_exec, aws_iam_role_policy.app_queue,
     aws_vpc_security_group_egress_rule.app_https, aws_vpc_security_group_egress_rule.app_db
   ]
-  tags = local.app_tags
+  tags = merge(local.app_tags, { Release = var.app_release })
 }
 
 output "app_repository" { value = aws_ecr_repository.app.repository_url }
+# Read the service tag so a migration-only apply cannot record a new service release.
+output "app_release" { value = try(aws_ecs_service.app[0].tags["Release"], "") }
 output "db_endpoint" { value = aws_db_instance.app.address }

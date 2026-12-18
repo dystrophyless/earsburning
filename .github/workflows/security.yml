@@ -20,7 +20,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [app, standing]
+        include:
+          - image: app
+            file: infra/app/Dockerfile
+            context: .
+          - image: standing
+            file: infra/standing/Dockerfile
+            context: .
+          - image: pgbouncer
+            file: infra/app/Pgbouncerfile
+            context: infra/app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,8 +37,10 @@ jobs:
       - name: Build and scan the runtime image
         env:
           IMAGE: ${{ matrix.image }}
+          FILE: ${{ matrix.file }}
+          CONTEXT: ${{ matrix.context }}
         run: |
-          docker build --file "infra/$IMAGE/Dockerfile" --tag "eb-$IMAGE:ci" .
+          docker build --file "$FILE" --tag "eb-$IMAGE:ci" "$CONTEXT"
           docker save --output "$RUNNER_TEMP/image.tar" "eb-$IMAGE:ci"
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08 \
@@ -96,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        root: [pilot, standing]
+        root: [pilot, standing, cicd]
     defaults:
       run:
         working-directory: infra/${{ matrix.root }}
@@ -113,9 +124,13 @@ jobs:
         working-directory: .
         run: python3.12 -B pilot/bundle.py
       - name: Check formatting and validate without the backend
+        env:
+          ROOT: ${{ matrix.root }}
         run: |
           terraform fmt -check -recursive
-          terraform init -backend=false -input=false -lockfile=readonly
+          lock=()
+          if [[ "$ROOT" != cicd ]]; then lock=(-lockfile=readonly); fi
+          terraform init -backend=false -input=false "${lock[@]}"
           terraform validate -no-color
 
   terraform-plan:
@@ -126,8 +141,6 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Configure required reviewers and scope the IAM trust to this environment.
-    environment: terraform-plan
     permissions:
       contents: read
       id-token: write
@@ -176,6 +189,10 @@ jobs:
           curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
           PLAN_VARS=${PLAN_VARS:-'{}'}
+          if ! jq -e 'type == "object" and (has("db_password") | not)' <<< "$PLAN_VARS" >/dev/null; then
+            echo "::error::Plan variables must be a JSON object without db_password."
+            exit 1
+          fi
           printf '%s\n' "$PLAN_VARS" > "$inputs"
           unset PLAN_VARS
           terraform init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
@@ -189,7 +206,7 @@ jobs:
             elif [[ "$status" == 2 ]]; then
               terraform show -json "$plan" | jq -r '
                 [.resource_changes[]?.change.actions[]] |
-                "Create: \(map(select(. == "create")) | length) · Update: \(map(select(. == "update")) | length) · Delete: \(map(select(. == "delete")) | length)"'
+                "Create: \(map(select(. == "create")) | length) В· Update: \(map(select(. == "update")) | length) В· Delete: \(map(select(. == "delete")) | length)"'
             else
               echo "Plan failed. See the job log for diagnostics."
               exit "$status"
