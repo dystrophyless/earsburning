@@ -128,7 +128,7 @@ class OpenRouterTests(unittest.TestCase):
             "quantizations": ["fp16", "bf16"],
             "max_price": {"prompt": 0.08, "completion": 0.35},
         }
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+        with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "fit-route.json"
             path.write_text(json.dumps(route), encoding="utf-8")
             self.client = self.make_client(route_path=path)
@@ -153,7 +153,7 @@ class OpenRouterTests(unittest.TestCase):
             json.dumps(dict(config, max_price={"prompt": 0.1, "completion": float("inf")})),
             json.dumps(dict(config, max_price={"prompt": 0.1})),
         ]
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
+        with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "route.json"
             with patch.dict(os.environ, {}, clear=True):
                 self.assertIsNone(OpenRouterClient.from_env(route_path=path))
