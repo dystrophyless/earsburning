@@ -122,6 +122,44 @@ If registration, launch, wait or verification fails, stop before deployment. Ins
 
 For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
 
+## Production deploys from GitHub (#206)
+
+### One-time administrator bootstrap
+
+1. Start with the existing encrypted Terraform state bucket and the account's GitHub OIDC provider for `https://token.actions.githubusercontent.com` with audience `sts.amazonaws.com`. The standing DEV deployment uses the same provider. Bootstrap the pilot using [First release](#first-release) if needed. Reconcile `infra/pilot` with the current configuration and keep a healthy app release with all three immutable ECR tags. The automated release needs that baseline for rollback.
+2. Use a temporary AWS administrator session and a temporary `GITHUB_TOKEN` for an authorized repository administrator. The GitHub provider needs access to manage environments and Actions variables. Supply the state bucket output and the numeric GitHub IDs of the required reviewers. The subject below matches the immutable format used by standing DEV. Use `repo:dystrophyless/earsburning` as the prefix only when the repository emits the legacy subject. Select the matching format without changing repository-wide OIDC settings or adding a second provider. See the [GitHub OIDC subject formats](https://docs.github.com/en/actions/reference/security/oidc).
+
+   ```bash
+   terraform -chdir=infra/cicd init -backend-config="bucket=$STATE_BUCKET"
+   terraform -chdir=infra/cicd plan -out=cicd.tfplan \
+     -var="state_bucket=$STATE_BUCKET" \
+     -var='github_subject=repo:dystrophyless@211993896/earsburning@1495246269' \
+     -var="production_reviewer_ids=$PRODUCTION_REVIEWER_IDS"
+   # After reviewing the plan:
+   terraform -chdir=infra/cicd apply cicd.tfplan
+   ```
+
+   Set `PRODUCTION_REVIEWER_IDS` to a JSON list of numeric user IDs. If the production environment or its branch policy and variables already exist, import them into this root before applying. Remove the local plan and unset the temporary token after bootstrap.
+3. Verify that the GitHub `production` environment allows only the `main` branch, requires reviewers, prevents self-review and disallows admin bypass. The dispatching user needs a separate eligible reviewer.
+
+| Where | Setting | Value |
+| --- | --- | --- |
+| `production` environment variables | `PROD_DEPLOY_ROLE_ARN`, `PROD_STATE_BUCKET` | Created by `infra/cicd` from the deploy role and the existing state bucket. |
+| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https`, `db_password_version`, and any configured mail or model settings. Omit `app_release` and `db_password`. |
+| Repository variables | `TF_PLAN_ROLE_ARN`, `TF_PLAN_PILOT_STATE_BUCKET`, `TF_PLAN_STANDING_STATE_BUCKET` | Created by `infra/cicd`. The plan runs on pull requests from branches in this repository that change `infra/`. |
+| Repository secrets | `TF_PLAN_PILOT_VARS`, `TF_PLAN_STANDING_VARS` | JSON objects with the relevant deployed inputs. Include the running `app_release` and pilot `image_tag` when configured, and `alert_email` for standing DEV. Omit `db_password`. |
+
+Routine releases use OIDC and the existing ECS execution role to inject application secrets. Keep database creation and rotation in the administrator workflow. The deploy role writes the pilot state and its lock, publishes to `earsburning-app`, registers app and migration task definitions, launches migrations in `earsburning-pilot` and updates only the app service. Broad grants cover ECR authorization, regional ECS deregistration and discovery APIs without practical per-resource scoping. DNS and ACM refresh permissions cover hosted-zone and certificate IDs in the account. See the [ECS IAM action reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonelasticcontainerservice.html).
+
+The PR plan role reads the pilot and standing state objects and the AWS metadata required to refresh them. Some inventory APIs require account-wide reads. The role has no state writes or secret-value API access. State can still contain sensitive values. Repository write access and workflow changes are part of the trust boundary for same-repository PRs. Keep write-token access disabled for fork PR workflows.
+
+### Deploy and rollback
+
+1. In GitHub Actions, run **Deploy production** from `main` with the full SHA of a commit on `main`. The runner builds all three Linux amd64 images and requires a clean Trivy CRITICAL scan before the production job can proceed. After reviewing the requested SHA, approve the production job. The first 12 SHA characters form the release suffix.
+2. The job checks that Terraform and ECS agree on the current app task and verifies the three rollback image digests against ECR. If older state has no release output, it recovers the release from the running task's image digests. It then publishes the new tags and applies a saved plan for the migration task. The app service apply runs after the migration container exits successfully. These targeted plans reject dependency changes. Use a reviewed administrator apply for infrastructure changes.
+3. The job waits for ECS to stabilize on the expected task definition and retries the HTTPS checks on the apex health and login paths and the app and API hosts. A failed service apply, stabilization check or smoke check triggers a saved apply for the recorded release and repeats the checks. The original run remains failed. Find the previous release and rollback result in the run summary. Keep all three images for each rollback candidate.
+4. If rollback fails or the run is canceled after the service apply begins, use administrator access to inspect ECS and Terraform state before retrying. Recover with a reviewed pilot plan for the known-good `app_release` and repeat the health checks. Keep applied SQL migrations in place and preserve compatibility with both app revisions during rollout.
+
 ## Production hosts and mail authentication (#194)
 
 `infra/pilot/hosts.tf` adds the production hosts to the same ALB. A second ACM certificate (DNS-validated, attached to the HTTPS listener by SNI) covers app, api and obs, so the issued apex certificate is not replaced.

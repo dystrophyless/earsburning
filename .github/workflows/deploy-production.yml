@@ -1,0 +1,311 @@
+name: Deploy production
+
+# Builds and scans a merged main commit without cloud credentials, then waits
+# for approval in the protected production environment before any AWS call.
+# Runbook: docs/infra/pilot.md, "Production deploys from GitHub (#206)".
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Full 40-character SHA of a commit on main.
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08
+
+jobs:
+  build:
+    name: Build and scan images
+    if: github.repository == 'dystrophyless/earsburning' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.rev.outputs.sha }}
+      release: ${{ steps.rev.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the merged main commit
+        id: rev
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          sha=$REF
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Use the full 40-character SHA of a main commit."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" HEAD; then
+            echo "::error::$sha is not on main."
+            exit 1
+          fi
+          git -c advice.detachedHead=false checkout --quiet "$sha"
+          {
+            echo "sha=$sha"
+            echo "release=${sha:0:12}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Build the app, proxy and PgBouncer images
+        env:
+          RELEASE: ${{ steps.rev.outputs.release }}
+        run: |
+          docker build --platform linux/amd64 -f infra/app/Dockerfile -t "eb-app:$RELEASE" .
+          docker build --platform linux/amd64 -f infra/app/Proxyfile -t "eb-proxy:$RELEASE" infra/app
+          docker build --platform linux/amd64 -f infra/app/Pgbouncerfile -t "eb-pgbouncer:$RELEASE" infra/app
+      - name: Scan with Trivy (critical fails)
+        env:
+          RELEASE: ${{ steps.rev.outputs.release }}
+        run: |
+          for kind in app proxy pgbouncer; do
+            docker save --output "$RUNNER_TEMP/$kind.tar" "eb-$kind:$RELEASE"
+            docker run --rm -v "$RUNNER_TEMP/$kind.tar:/image.tar:ro" "$TRIVY_IMAGE" \
+              image --input /image.tar --scanners vuln --severity CRITICAL --exit-code 1 --no-progress
+            rm -f "$RUNNER_TEMP/$kind.tar"
+          done
+          docker save "eb-app:$RELEASE" "eb-proxy:$RELEASE" "eb-pgbouncer:$RELEASE" | gzip -1 > "$RUNNER_TEMP/images.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: ${{ runner.temp }}/images.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to production
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment:
+      name: production
+      url: https://app.earsburning.app/
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_DEFAULT_REGION: eu-central-1
+      AWS_ROLE_ARN: ${{ vars.PROD_DEPLOY_ROLE_ARN }}
+      STATE_BUCKET: ${{ vars.PROD_STATE_BUCKET }}
+      SHA: ${{ needs.build.outputs.sha }}
+      RELEASE: ${{ needs.build.outputs.release }}
+      CLUSTER: earsburning-pilot
+      SERVICE: earsburning-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+          path: ${{ runner.temp }}
+      - name: Prepare credentials and Terraform
+        env:
+          TF_VARS: ${{ secrets.PROD_TF_VARS }}
+        run: |
+          if [[ -z "$AWS_ROLE_ARN" || -z "$STATE_BUCKET" ]]; then
+            echo "::error::Set PROD_DEPLOY_ROLE_ARN and PROD_STATE_BUCKET in the production environment."
+            exit 1
+          fi
+          # Each step fetches a fresh OIDC token: GitHub ID tokens expire within minutes.
+          cat > "$RUNNER_TEMP/prod.sh" <<'SH'
+          set -euo pipefail
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/prod-oidc"
+          VARS="$RUNNER_TEMP/prod.tfvars.json"
+          (umask 077; curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE")
+          tf() { terraform -chdir=infra/pilot "$@"; }
+          # Apply only a saved plan for the requested task or service. Dependencies
+          # are refreshed, but infrastructure changes belong to an administrator.
+          release_apply() {
+            local release=$1 target=$2 plan="$RUNNER_TEMP/release.tfplan" unexpected
+            tf plan -input=false -no-color -lock-timeout=2m -var-file="$VARS" \
+              -var="app_release=$release" -target="$target" -out="$plan"
+            unexpected=$(tf show -json "$plan" | jq -r --arg target "$target" '
+              .resource_changes[]?
+              | select(.mode == "managed" and
+                  (.change.actions != ["no-op"] or .previous_address != null or .change.importing != null))
+              | select(.previous_address != null or .change.importing != null or
+                  ((if $target == "aws_ecs_service.app"
+                    then (.address == "aws_ecs_service.app[0]" and .change.actions == ["update"])
+                      or (.address == "aws_ecs_task_definition.app[0]" and (.change.actions | index("create") != null))
+                    else (.address == "aws_ecs_task_definition.app_migrate[0]" and (.change.actions | index("create") != null))
+                    end) | not))
+              | .address')
+            if [[ -n "$unexpected" ]]; then
+              echo "::error::Administrator apply required for changes to: ${unexpected//$'\n'/, }"
+              return 1
+            fi
+            tf apply -input=false -no-color -lock-timeout=2m "$plan"
+          }
+          wait_release() {
+            aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE" || return
+            local expected active
+            expected=$(tf output -raw app_service_task_arn)
+            active=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+            if [[ "$active" != "$expected" ]]; then
+              echo "::error::The service runs $active instead of $expected."
+              return 1
+            fi
+          }
+          smoke() {
+            local url status attempt failed=0
+            for url in https://earsburning.app/healthz https://earsburning.app/login https://app.earsburning.app/ https://api.earsburning.app/healthz; do
+              for attempt in {1..6}; do
+                if status=$(curl -fsS -L --proto-redir =https -o /dev/null --max-time 10 -w '%{http_code}' "$url") \
+                  && [[ "$status" == 2?? ]]; then
+                  echo "OK $url ($status)"
+                  continue 2
+                fi
+                if [[ "$attempt" -lt 6 ]]; then sleep 10; fi
+              done
+              echo "::error::Smoke check failed: $url"
+              failed=1
+            done
+            return "$failed"
+          }
+          SH
+          umask 077
+          TF_VARS=${TF_VARS:-'{}'}
+          printf '%s\n' "$TF_VARS" > "$RUNNER_TEMP/prod.tfvars.json"
+          unset TF_VARS
+          if ! jq -e 'type == "object" and (has("db_password") or has("app_release") | not)' "$RUNNER_TEMP/prod.tfvars.json" >/dev/null; then
+            echo "::error::PROD_TF_VARS must be a JSON object without db_password or app_release."
+            exit 1
+          fi
+          python3.12 -B pilot/bundle.py
+          source "$RUNNER_TEMP/prod.sh"
+          terraform -chdir=infra/pilot init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
+      - name: Record the running release
+        id: previous
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+          definition=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --output json |
+            jq -er '.services[] | select(.status == "ACTIVE" and .runningCount > 0) | .taskDefinition')
+          state_definition=$(tf output -raw app_service_task_arn)
+          if [[ "$definition" != "$state_definition" ]]; then
+            echo "::error::Reconcile the active ECS task definition with Terraform before deploying."
+            exit 1
+          fi
+
+          containers=$(aws ecs describe-task-definition --task-definition "$definition" --output json |
+            jq -ce '.taskDefinition.containerDefinitions')
+          previous=$(tf output -json | jq -r '.app_release.value // empty')
+          if [[ -n "$previous" ]]; then
+            candidates=$previous
+          else
+            # Older state has no output. Find the release by the active image digests.
+            app_digest=$(jq -er '.[] | select(.name == "app") | .image | split("@")[1]' <<< "$containers")
+            candidates=$(aws ecr describe-images --repository-name "$SERVICE" --image-ids imageDigest="$app_digest" \
+              --query 'imageDetails[0].imageTags' --output json |
+              jq -r '.[]? | select(test("^app-[0-9a-f]{12,64}$")) | ltrimstr("app-")')
+          fi
+
+          matches=()
+          while IFS= read -r candidate; do
+            [[ "$candidate" =~ ^[a-f0-9]{12,64}$ ]] || continue
+            if ! tagged=$(aws ecr describe-images --repository-name "$SERVICE" \
+              --image-ids "imageTag=app-$candidate" "imageTag=proxy-$candidate" "imageTag=pgbouncer-$candidate" --output json); then
+              continue
+            fi
+            if jq -e --arg release "$candidate" --argjson containers "$containers" '
+              .imageDetails as $images |
+              all(["app", "proxy", "pgbouncer"][]; . as $kind |
+                any($containers[] | select(.name == $kind); (.image | split("@")[1]) as $digest |
+                  any($images[]; .imageDigest == $digest and
+                    (.imageTags | index($kind + "-" + $release)) != null)))' <<< "$tagged" >/dev/null; then
+              matches+=("$candidate")
+            fi
+          done <<< "$candidates"
+          if [[ "${#matches[@]}" != 1 ]]; then
+            echo "::error::Cannot establish a single rollback release with all three running image digests."
+            exit 1
+          fi
+          previous=${matches[0]}
+          echo "release=$previous" >> "$GITHUB_OUTPUT"
+          echo "Release ${RELEASE} from ${SHA}; running release: $previous" >> "$GITHUB_STEP_SUMMARY"
+      - name: Push images to ECR
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          repo=$(tf output -raw app_repository)
+          gunzip -c "$RUNNER_TEMP/images.tar.gz" | docker load
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
+          for kind in app proxy pgbouncer; do
+            if aws ecr describe-images --repository-name "$SERVICE" --image-ids imageTag="$kind-$RELEASE" >/dev/null 2>&1; then
+              # A rebuild can resolve different base images. Scan the exact existing tag before reusing it.
+              docker pull --platform linux/amd64 "$repo:$kind-$RELEASE"
+              docker save --output "$RUNNER_TEMP/reused.tar" "$repo:$kind-$RELEASE"
+              docker run --rm -v "$RUNNER_TEMP/reused.tar:/image.tar:ro" "$TRIVY_IMAGE" \
+                image --input /image.tar --scanners vuln --severity CRITICAL --exit-code 1 --no-progress
+              rm -f "$RUNNER_TEMP/reused.tar"
+              continue
+            fi
+            docker tag "eb-$kind:$RELEASE" "$repo:$kind-$RELEASE"
+            docker push "$repo:$kind-$RELEASE"
+          done
+      - name: Run the migration task
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          release_apply "$RELEASE" aws_ecs_task_definition.app_migrate
+          run=$(aws ecs run-task --cluster "$CLUSTER" --launch-type FARGATE \
+            --task-definition "$(tf output -raw app_migration_task_arn)" \
+            --network-configuration "$(tf output -json app_task_network)" --output json)
+          if ! task=$(jq -er 'select((.failures | length) == 0 and (.tasks | length) == 1) | .tasks[0].taskArn' <<< "$run"); then
+            jq -c '.failures' <<< "$run"
+            echo "::error::ECS could not start one migration task."
+            exit 1
+          fi
+          echo "Migration task: $task" >> "$GITHUB_STEP_SUMMARY"
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task"
+          result=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" --output json)
+          if ! jq -e '(.failures | length) == 0 and ([.tasks[].containers[] | select(.name == "migrate") | .exitCode] == [0])' <<< "$result" >/dev/null; then
+            jq -r '.tasks[]? | "Stopped: \(.stoppedReason // "unknown"); exit codes: \([.containers[] | "\(.name)=\(.exitCode)"] | join(", "))"' <<< "$result"
+            echo "::error::Migration failed. The service was not changed."
+            exit 1
+          fi
+      - name: Apply the release
+        id: apply
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          release_apply "$RELEASE" aws_ecs_service.app
+          wait_release
+      - name: Smoke checks
+        id: smoke
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          smoke
+          echo "Deployed $RELEASE." >> "$GITHUB_STEP_SUMMARY"
+      - name: Roll back to the previous release
+        if: >-
+          failure() && steps.previous.outputs.release != '' &&
+          (steps.apply.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.release }}
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          echo "::error::Release $RELEASE failed; re-applying $PREVIOUS."
+          release_apply "$PREVIOUS" aws_ecs_service.app
+          wait_release
+          smoke
+          echo "Rolled back to $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove credentials and plans
+        if: always()
+        run: rm -f "$RUNNER_TEMP/prod-oidc" "$RUNNER_TEMP/prod.tfvars.json" "$RUNNER_TEMP/release.tfplan" "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/reused.tar" "$RUNNER_TEMP/prod.sh"
