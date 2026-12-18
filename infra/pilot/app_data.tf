@@ -21,10 +21,10 @@ variable "x_daily_cap" {
 
 locals {
   social_on          = var.social_sources != ""
-  collection_sources = join(",", compact(["hn,stackexchange,lemmy", var.social_sources]))
+  collection_sources = join(",", compact(["hn,stackexchange,lemmy", var.reddit_enabled ? "reddit" : "", var.social_sources]))
   # Secret IDs only; the service reads the values at runtime with the task role (social.tf).
+  region_environment = local.social_on || var.reddit_enabled ? [{ name = "AWS_REGION", value = "eu-central-1" }] : []
   social_environment = local.social_on ? [
-    { name = "AWS_REGION", value = "eu-central-1" },
     { name = "THREADS_TOKEN_SECRET_ID", value = aws_secretsmanager_secret.threads.arn },
     { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn },
     { name = "EB_X_DAILY_CAP", value = tostring(var.x_daily_cap) }
@@ -35,7 +35,7 @@ locals {
     { name = "EB_DATABASE_URL", value = "postgresql://discover@127.0.0.1:6432/discover?sslmode=disable" },
     { name = "EB_MANAGED_SCHEMA", value = "1" },
     { name = "QUEUE_URL", value = aws_sqs_queue.collection.url },
-  ], local.social_environment)
+  ], local.region_environment, local.social_environment, local.reddit_environment)
   app_pool_ready = [{ containerName = "pgbouncer", condition = "HEALTHY" }]
   app_pool_container = {
     name                   = "pgbouncer", essential = true

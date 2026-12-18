@@ -43,12 +43,42 @@ class SourceFailure(Unavailable):
         self.source, self.reason = source, reason
 
 
+_KEYS = {}
+KEY_TTL = 3600
+
+
+def monid_key(environ=None, clock=time.monotonic, secrets=None):
+    """The Monid key: MONID_API_KEY, else the Secrets Manager value named by MONID_SECRET_ID.
+
+    A secret value is cached for an hour so a rotated key is picked up. Returns "" when no key
+    is available. The value is never logged.
+    """
+    environ = os.environ if environ is None else environ
+    key = (environ.get("MONID_API_KEY") or "").strip()
+    secret_id = (environ.get("MONID_SECRET_ID") or "").strip()
+    if key or not secret_id:
+        return key
+    cached = _KEYS.get(secret_id)
+    if cached and cached[1] > clock():
+        return cached[0]
+    try:
+        if secrets is None:
+            from . import aws_secrets
+            secrets = aws_secrets.Client(environ=environ)
+        value = secrets.get(secret_id).strip()
+    except Exception as error:  # noqa: BLE001 - a missing key turns Monid off, never the collector
+        LOG.warning("Monid is off: the AWS lookup failed (%s)", type(error).__name__)
+        return ""
+    _KEYS[secret_id] = (value, clock() + KEY_TTL)
+    return value
+
+
 class MonidClient:
     """POST one Monid run and wait for its result. Reads the key from MONID_API_KEY; never logs it."""
 
     def __init__(self, key=None, opener=urlopen, sleep=time.sleep, clock=time.monotonic,
                  timeout=60, wait=90, poll=2.0, jitter=random.uniform):
-        self.key = key if key is not None else os.environ.get("MONID_API_KEY", "").strip()
+        self.key = key  # None: resolved on first use from MONID_API_KEY or MONID_SECRET_ID
         self.opener, self.sleep, self.clock = opener, sleep, clock
         self.timeout, self.wait, self.poll, self.jitter = timeout, wait, poll, jitter
 
@@ -103,8 +133,10 @@ class MonidClient:
         """Run one endpoint with ``given`` (``{"body": ...}`` or ``{"queryParams": ...}``).
 
         Returns (output, cost in micro-dollars)."""
+        if self.key is None:
+            self.key = monid_key()
         if not self.key:
-            raise SourceFailure("monid", "key", "MONID_API_KEY is not set")
+            raise SourceFailure("monid", "key", "no Monid key: set MONID_API_KEY or MONID_SECRET_ID")
         data = self._attempt("/v1/run", {"provider": provider, "endpoint": endpoint, "maxCost": max_cost,
                                          "input": given})
         deadline = self.clock() + self.wait
