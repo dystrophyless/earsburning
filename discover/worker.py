@@ -1,6 +1,8 @@
 """Consume Discover collection jobs. SQS retries messages left unacknowledged."""
 import argparse
 import json
+from .telemetry import Telemetry, operation
+from functools import lru_cache
 import logging
 import os
 import signal
@@ -44,6 +46,11 @@ def start_reddit(names, path, refresh, stop, scheduler=reddit_collect.Scheduler,
     return worker
 
 
+@lru_cache(maxsize=1)
+def worker_exporter():
+    return Telemetry().exporter
+
+
 def consume_one(queue, refresh):
     message = queue.receive()
     if message is None:
@@ -64,7 +71,9 @@ def consume_one(queue, refresh):
         job = json.loads(message["Body"])
         if job["version"] != 1 or not isinstance(job["product"], str):
             raise ValueError("Invalid collection message")
-        refresh(job["account"], job["product"])
+        header = message.get("MessageAttributes", {}).get("traceparent", {}).get("StringValue")
+        with operation("SQS process", 5, incoming={"traceparent": header}, exporter=worker_exporter()):
+            refresh(job["account"], job["product"])
     except Exception as error:
         LOG.warning("Collection job %s failed (%s)", message.get("MessageId"), type(error).__name__)
         return

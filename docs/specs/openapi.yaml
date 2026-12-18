@@ -471,7 +471,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '400':
-          description: Invalid profile input.
+          description: Invalid profile input, or `exclude_host` is empty or not a valid hostname.
           content:
             application/json:
               schema:
@@ -1255,6 +1255,11 @@ components:
           type: string
         description:
           type: string
+        exclude_host:
+          type: string
+          minLength: 1
+          maxLength: 253
+          description: Optional hostname (no scheme, port, path or spaces, with at least one dot) whose competitor results are dropped. An empty or invalid value returns 400.
       anyOf:
       - required:
         - url
@@ -1276,7 +1281,40 @@ components:
       - model
       - draft
       - details
+      - draft_status
+      - competitor_search
       properties:
+        draft_status:
+          type: string
+          enum:
+          - ready
+          - needs_details
+          - model_unavailable
+        competitor_search:
+          type: object
+          required:
+          - status
+          - items
+          properties:
+            status:
+              type: string
+              enum:
+              - not_run
+              - found
+              - empty
+              - failed
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                - name
+                - url
+                properties:
+                  name:
+                    type: string
+                  url:
+                    type: string
         page:
           type: boolean
         page_failed:
