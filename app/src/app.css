@@ -92,6 +92,7 @@
 .plans-page { max-width: 880px; margin: 0 auto; padding: var(--space-lg) var(--space-xl) var(--space-xl); display: grid; gap: var(--space-lg); }
 .plans-top { display: flex; }
 .plans-title { margin: 0; text-align: center; }
+.plans-title + .billing-pricing { margin-block-start: var(--space-md); }
 
 /* Skeleton layouts: the shape of the content they stand in for. */
 @media (min-width: 900px) { .app-skeleton .shell-side { display: grid; }
