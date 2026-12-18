@@ -1,6 +1,6 @@
 import { Link2, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Button, Card, Notice, Skeleton, TextAreaField, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import { Button, Card, Icon, Notice, Skeleton, TextAreaField, TextField, Tray, TrayHead, useFeedback } from "@ds";
 import {
   api,
   ApiError,
@@ -103,14 +103,14 @@ type NeedsDetailsNotice = { message: string; showDescribeAction: boolean };
  * First-run onboarding. Step 1: the product's website (or a name and
  * description), which an AI drafts into a search profile when a model is
  * ready. Step 2: only opened for `draft_status === "ready"`; the founder
- * reviews the editable name/description and selects suggested competitors,
- * then confirms to save the profile and open the feed.
+ * reviews the editable name and description. Step 3: the founder selects
+ * suggested competitors, then confirms to save the profile and open the feed.
  */
 export function OnboardingScreen({ email }: { email: string }) {
   const { reload } = useProduct();
   const { signOut } = useSession();
   const { toast, announce } = useFeedback();
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [phase, setPhase] = useState<Phase>("form");
   const [slow, setSlow] = useState(false);
   const [mode, setMode] = useState<"website" | "manual">("website");
@@ -320,9 +320,7 @@ export function OnboardingScreen({ email }: { email: string }) {
     markEdited();
   };
 
-  const submitProfile = async (event: FormEvent) => {
-    event.preventDefault();
-    if (saving) return;
+  const validateProductFields = (): { name: string; description: string } | null => {
     const website = lastSubmittedUrl.current;
     const fields: Record<string, string> = {};
     const name = tidy(profile.product);
@@ -331,22 +329,42 @@ export function OnboardingScreen({ email }: { email: string }) {
     if (profile.description.length > DESCRIPTION_MAX) fields.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     else if (!website && !tidy(profile.description)) fields.description = "Add a sentence about what it does and who it is for.";
     setProfileErrors(fields);
-    setSaveFailure(undefined);
     const problems = Object.keys(fields);
     if (problems.length) {
       setCheckFailed(true);
       announce(`${problems.length} ${problems.length === 1 ? "field needs" : "fields need"} attention.`);
       const first = problems[0];
       form.current?.querySelector<HTMLElement>(`[data-key="${first}"]`)?.focus();
+      return null;
+    }
+    return { name, description: tidy(profile.description) };
+  };
+
+  const advanceToCompetitors = (event: FormEvent) => {
+    event.preventDefault();
+    if (!validateProductFields()) return;
+    setCheckFailed(false);
+    setSaveFailure(undefined);
+    setStep(3);
+  };
+
+  const submitProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    const valid = validateProductFields();
+    if (!valid) {
+      setStep(2);
       return;
     }
+    const website = lastSubmittedUrl.current;
+    setSaveFailure(undefined);
     setSaving(true);
     try {
       await api.saveProfile({
         confirmed: true,
-        product: name,
+        product: valid.name,
         url: website,
-        description: tidy(profile.description),
+        description: valid.description,
         capabilities: draftedLists.capabilities,
         limits: draftedLists.limits,
         plans: draftedLists.plans,
@@ -364,18 +382,22 @@ export function OnboardingScreen({ email }: { email: string }) {
     }
   };
 
-  const goBack = () => {
+  const goBack = (target: 1 | 2) => {
     setSaveFailure(undefined);
     setCheckFailed(false);
-    setStep(1);
+    setStep(target);
   };
 
   const waiting = phase === "waiting";
   const subject = mode === "website" ? hostOf(websiteUrl(details.url) ?? details.url) : tidy(details.product);
+  const urlId = `${uid}-url`;
+  const urlHintId = `${urlId}-hint`;
+  const urlErrorId = `${urlId}-error`;
+  const urlDescribedBy = [urlHintId, fieldErrors.url && urlErrorId].filter(Boolean).join(" ");
 
   return (
     <div className="auth">
-      <main className={`auth-main onboarding-main${step === 2 ? " onboarding-main-wide" : " onboarding-main-hero"}`}>
+      <main className={`auth-main onboarding-main${step > 1 ? " onboarding-main-wide" : " onboarding-main-hero"}`}>
         <span className="logo auth-logo" role="img" aria-label="earsburning" />
         <p className="sr-only" role="status" aria-live="polite">
           {waiting ? (slow ? SLOW : "Preparing your product profile. Usually 10 to 60 seconds.") : ""}
@@ -441,13 +463,36 @@ export function OnboardingScreen({ email }: { email: string }) {
 
             <form ref={form} className="form onboarding-form" noValidate onSubmit={submitDetails}>
               {mode === "website" ? (
-                <div className="onboarding-url">
-                  <span className="onboarding-url-icon" aria-hidden="true"><Link2 size={18} /></span>
-                  <TextField key="url" ref={urlField} label="Product URL" type="url" inputMode="url"
-                    placeholder="https://yourproduct.com" autoComplete="url" autoFocus spellCheck={false} autoCapitalize="off"
-                    value={details.url} error={fieldErrors.url || undefined}
-                    onChange={(e) => { setDetail("url", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
-                  <p className="t-meta onboarding-hint">We'll read your site and fill in your product details, competitors and subreddits for you.</p>
+                <div className="field onboarding-url">
+                  <div className="field-label-row">
+                    <label className="field-label" htmlFor={urlId}>Product URL</label>
+                  </div>
+                  <div className="input-wrap">
+                    <span className="onboarding-url-icon" aria-hidden="true"><Link2 size={18} /></span>
+                    <input
+                      ref={urlField}
+                      id={urlId}
+                      className="input"
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://yourproduct.com"
+                      autoComplete="url"
+                      autoFocus
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      value={details.url}
+                      aria-invalid={fieldErrors.url ? true : undefined}
+                      aria-describedby={urlDescribedBy || undefined}
+                      onChange={(e) => { setDetail("url", e.target.value); setNeedsDetails(null); setFailure(undefined); }}
+                    />
+                  </div>
+                  {fieldErrors.url && (
+                    <p className="field-error" id={urlErrorId}>
+                      <Icon name="alert" size={12} />
+                      {fieldErrors.url}
+                    </p>
+                  )}
+                  <p className="t-meta onboarding-hint" id={urlHintId}>We'll read your site and fill in your product details, competitors and subreddits for you.</p>
                 </div>
               ) : (
                 <>
@@ -479,13 +524,13 @@ export function OnboardingScreen({ email }: { email: string }) {
         {step === 2 && (
           <div className="onboarding-review">
             <div className="onboarding-title">
-              <p className="t-meta">Step 2 of 2</p>
-              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Review your search profile</h1>
-              <p className="t-body">Confirm your product details and choose any competitors to track. You can adjust everything later in Product.</p>
+              <p className="t-meta">Step 2 of 3</p>
+              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Review your product details</h1>
+              <p className="t-body">Confirm your product name and description before choosing competitors. You can adjust everything later in Product.</p>
               {draftSource && <p className="t-meta">Drafted with AI from {draftSource}</p>}
             </div>
 
-            <form ref={form} className="form" noValidate onSubmit={(e) => void submitProfile(e)} aria-busy={saving || undefined}>
+            <form ref={form} className="form" noValidate onSubmit={advanceToCompetitors}>
               <Tray className="settings-section" aria-labelledby={`${uid}-product`}>
                 <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-product`}>Your product</h2></TrayHead>
                 <Card className="settings-card">
@@ -499,6 +544,26 @@ export function OnboardingScreen({ email }: { email: string }) {
                 </Card>
               </Tray>
 
+              <div className="form-actions">
+                <Button variant="ghost" type="button" onClick={() => goBack(1)}>Back</Button>
+                <span className="t-meta form-status" role="status">
+                  {checkFailed && <span className="form-status-error">Fix the highlighted fields, then continue.</span>}
+                </span>
+                <Button variant="primary" type="submit">Next</Button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="onboarding-review">
+            <div className="onboarding-title">
+              <p className="t-meta">Step 3 of 3</p>
+              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Choose competitors to track</h1>
+              <p className="t-body">Select any competitors you want us to monitor, or continue without selecting any. You can adjust everything later in Product.</p>
+            </div>
+
+            <form ref={form} className="form" noValidate onSubmit={(e) => void submitProfile(e)} aria-busy={saving || undefined}>
               <Tray className="settings-section" aria-labelledby={`${uid}-competitors`}>
                 <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-competitors`}>Competitors</h2></TrayHead>
                 <Card className="settings-card">
@@ -567,26 +632,11 @@ export function OnboardingScreen({ email }: { email: string }) {
                 </Card>
               </Tray>
 
-              <Tray className="settings-section" aria-labelledby={`${uid}-auto`}>
-                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-auto`}>Automatic discovery settings</h2></TrayHead>
-                <Card className="settings-card">
-                  <p className="t-body">AI prepared your discovery settings automatically and will use them right after you confirm.</p>
-                  <div className="onboarding-auto-list t-meta">
-                    <span>{draftedLists.capabilities.length} capabilities</span>
-                    <span>{draftedLists.phrases.length} search phrases</span>
-                    <span>{draftedLists.communities.length} communities</span>
-                    <span>{draftedLists.audience.length} audience</span>
-                  </div>
-                </Card>
-              </Tray>
-
               {saveFailure && <Notice tone="error" role="alert" title="Couldn't save your profile.">{saveFailure} Your edits are still here.</Notice>}
 
-              <div className="form-actions form-actions-sticky">
-                <Button variant="ghost" onClick={goBack} disabled={saving}>Back</Button>
-                <span className="t-meta form-status" role="status">
-                  {checkFailed && <span className="form-status-error">Fix the highlighted fields, then save again.</span>}
-                </span>
+              <div className="form-actions">
+                <Button variant="ghost" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>
+                <span className="t-meta form-status" role="status" />
                 <Button variant="primary" type="submit" loading={saving}>{saving ? "Saving…" : "Save and start my feed"}</Button>
               </div>
             </form>
