@@ -79,6 +79,7 @@ The `eb-redteam-qa` skill probed [PR #240](https://github.com/dystrophyless/ears
 
 ## Links
 
+- Final sprint PRs on 18 Dec: [#245](https://github.com/dystrophyless/earsburning/pull/245) production 5xx alarm and DNS (#242), [#252](https://github.com/dystrophyless/earsburning/pull/252) Part 1.4 evidence (#251), [#254](https://github.com/dystrophyless/earsburning/pull/254) Discover SQL, SQS and client traces (#249), [#256](https://github.com/dystrophyless/earsburning/pull/256) skills, red-team QA and FinOps (#248), [#253](https://github.com/dystrophyless/earsburning/pull/253) this presentation (#246).
 - Issues: <https://github.com/dystrophyless/earsburning/issues> · PRs: <https://github.com/dystrophyless/earsburning/pulls>
 - DEV: `dev.earsburning.app` on ECS Fargate with GitHub OIDC ([#164](https://github.com/dystrophyless/earsburning/issues/164), [DEV contract](../docs/agents/DEV_CONTRACT.md)). Live verification is pending the #185 fix rerun.
 - Phone path: [PHONE.md](../docs/agents/PHONE.md). Orchestrator FinOps with wall-clock time and retries per run: `docs/agents/FINOPS.md` in [PR #256](https://github.com/dystrophyless/earsburning/pull/256) (open).
