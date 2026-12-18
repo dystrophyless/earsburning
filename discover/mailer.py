@@ -1,5 +1,6 @@
 """Send one-time sign-up codes through the Resend email API (standard library only)."""
 import json
+from .telemetry import traced_open
 import random
 import time
 import urllib.error
@@ -41,7 +42,7 @@ class ResendMailer:
                 "Authorization": "Bearer " + self._key, "Content-Type": "application/json",
                 "User-Agent": "earsburning-discover"})
             try:
-                with self._open(request, timeout=TIMEOUT) as response:
+                with traced_open(self._open, request, timeout=TIMEOUT) as response:
                     response.read()
                     return
             except urllib.error.HTTPError as e:

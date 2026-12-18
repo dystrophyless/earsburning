@@ -1,5 +1,6 @@
 """SQS transport for account-scoped collection requests."""
 import json
+from .telemetry import operation
 
 
 class QueueUnavailable(Exception):
@@ -20,14 +21,17 @@ class WorkQueue:
 
     def enqueue(self, account, product):
         try:
-            self.client.send_message(QueueUrl=self.url, MessageBody=json.dumps(
-                {"version": 1, "account": account, "product": product},
-            ))
+            with operation("SQS send", 4) as header:
+                attrs = {"traceparent": {"DataType": "String", "StringValue": header}} if header else {}
+                self.client.send_message(QueueUrl=self.url, MessageAttributes=attrs, MessageBody=json.dumps(
+                    {"version": 1, "account": account, "product": product},
+                ))
         except Exception as error:
             raise QueueUnavailable("Could not enqueue collection") from error
 
     def receive(self):
-        result = self.client.receive_message(QueueUrl=self.url, WaitTimeSeconds=20, MaxNumberOfMessages=1)
+        result = self.client.receive_message(QueueUrl=self.url, WaitTimeSeconds=20, MaxNumberOfMessages=1,
+                                             MessageAttributeNames=["traceparent"])
         return next(iter(result.get("Messages", [])), None)
 
     def delete(self, receipt):

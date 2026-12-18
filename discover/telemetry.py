@@ -7,6 +7,8 @@ identifying anyone. Spans go to the ADOT collector over OTLP/HTTP when
 OTEL_EXPORTER_OTLP_ENDPOINT is set; a latency metric goes to its StatsD port when
 EB_STATSD is set. Both are best effort and never block or fail a request.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import hmac
 import json
@@ -51,6 +53,46 @@ def trace_context(headers):
         span = XRAY_PARENT_RE.search(amzn)
         return root.group(1) + root.group(2), span.group(1) if span else None
     return new_trace_id(), None
+
+
+current = ContextVar("discover_trace", default=None)
+
+
+@contextmanager
+def operation(name, kind=3, *, incoming=None, exporter=None):
+    context = current.get()
+    if incoming is not None:
+        trace, parent = trace_context(incoming)
+    elif context:
+        trace, parent, exporter = context
+    else:
+        yield None
+        return
+    child = new_span_id()
+    token = current.set((trace, child, exporter))
+    start = time.time_ns()
+    failed = True
+    try:
+        yield f"00-{trace}-{child}-01"
+        failed = False
+    finally:
+        current.reset(token)
+        if exporter:
+            data = {"traceId": trace, "spanId": child, "name": name, "kind": kind,
+                    "startTimeUnixNano": str(start), "endTimeUnixNano": str(time.time_ns()),
+                    "status": {"code": 2 if failed else 0}}
+            if parent:
+                data["parentSpanId"] = parent
+            exporter.add(data)
+
+
+@contextmanager
+def traced_open(opener, request, *, timeout):
+    with operation("HTTP " + request.get_method()) as header:
+        if header:
+            request.add_header("traceparent", header)
+        with opener(request, timeout=timeout) as response:
+            yield response
 
 
 def pseudonym(account, key=None):
