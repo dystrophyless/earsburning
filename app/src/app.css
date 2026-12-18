@@ -42,15 +42,34 @@
 .signals-period { margin-left: auto; }
 .signals-note { margin: var(--space-md) 0 0; }
 .signals-rows + .button { margin-top: var(--space-sm); }
-.signals-names { list-style: none; margin: 0; padding: 0; display: grid; }
-.signals-names li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: 2px 0 2px var(--space-sm); border-bottom: 1px solid var(--border); }
-.signals-add { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-xs); }
 .metric.tone { font-weight: 500; white-space: nowrap; }
 .tone-positive { color: var(--success); background: var(--success-tint); }
 .tone-negative { color: var(--error); background: var(--error-tint); }
 .tone-neutral { color: var(--text); background: var(--tray); font-weight: 400; }
+/* Manage competitors dialog (#219): one editor in the Feed preferences shell. */
+.signals-dialog form, .signals-dialog fieldset, .signals-dialog header > div { min-width: 0; }
+.signals-dialog header { align-items: flex-start; }
+.signals-dialog-title { display: grid; gap: var(--space-2xs, 4px); }
+.signals-dialog-title h2 { margin: 0; }
+.signals-dialog-title h2:focus { outline: none; }
+.signals-dialog-title p { margin: 0; }
+.signals-close .tooltip { left: auto; right: 0; transform: none; }
+.signals-edit { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-lg); }
+.signals-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-sm); align-items: start; }
+/* Line the button up with the input box, whatever the label and error below do. */
+.signals-add > .button { min-height: var(--control-input); margin-top: calc(var(--type-label-size) * 1.4 + var(--space-xs)); }
+.signals-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); margin-bottom: calc(var(--space-sm) - var(--space-lg)); }
+.signals-list-head .t-body { font-weight: 500; color: var(--ink); }
+.signals-names { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); max-height: min(40dvh, 22rem); overflow-y: auto; overscroll-behavior: contain; }
+.signals-names li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); min-height: var(--target-min); padding: 0 var(--space-xs) 0 12px; }
+.signals-names li + li { border-top: 1px solid var(--border); }
+.signals-names-text { min-width: 0; overflow-wrap: anywhere; padding: var(--space-xs) 0; color: var(--ink); }
+.signals-names-empty { margin: 0; padding: var(--space-md) 12px; border: 1px dashed var(--border); border-radius: var(--radius-lg); }
 .signals-dialog .settings-actions { justify-content: flex-end; }
 .signals-dialog .settings-actions .button:first-child { margin-right: 0; }
+.signals-full { grid-column: 1 / -1; margin: var(--space-xs) 0 0; }
+@media (pointer: coarse) { .signals-add > .button { min-height: var(--target-min); } }
+@media (max-width: 599.98px) { .signals-dialog { width: calc(100vw - 2 * var(--space-lg)); } }
 @media (max-width: 599.98px) {
   .signals-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .signals-cols { display: none; }

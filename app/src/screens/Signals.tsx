@@ -230,69 +230,136 @@ function MentionPost({ p, marks }: { p: SignalPost; marks: { name: string; color
   return <PostCard c={c} badge={badge} marks={marks} />;
 }
 
-/** Edit the whole list, saved once, in the same dialog style as Feed preferences. */
+const PHONE = "(max-width: 599.98px)";
+const clean = (name: string) => name.trim().replace(/\s+/g, " ");
+
+/**
+ * Edit the whole competitor list and save it once. Feed preferences shell; text Remove actions
+ * (no tooltips that could widen the dialog); typed text is never dropped on save.
+ */
 function CompetitorsDialog({ brand, value, onSave, onClose }: {
   brand: string; value: string[]; onSave: (next: string[]) => Promise<void>; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [names, setNames] = useState(value);
   const [adding, setAdding] = useState("");
   const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const changed = names.join("\n") !== value.join("\n");
+  const full = names.length >= MAX;
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    // Desktop starts in the field; a phone keeps the keyboard closed until the founder asks for it.
+    if (matchMedia(PHONE).matches) heading.current?.focus();
+    else field.current?.focus();
+  }, []);
+
+  /** The list with the typed name added, or an error message. */
+  const withTyped = (current: string[]): string[] | string => {
+    const name = clean(adding);
+    if (!name) return current;
+    if (name.length > 80) return "Use 80 characters or fewer.";
+    if (current.some((n) => n.toLowerCase() === name.toLowerCase())) return `${name} is already on your list.`;
+    if (current.length >= MAX) return `${MAX} competitors added. Remove one to add another.`;
+    return [...current, name];
+  };
 
   const add = () => {
-    const name = adding.trim().replace(/\s+/g, " ");
-    if (!name) return setError("Enter a competitor name.");
-    if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return setError(`${name} is already listed.`);
-    setNames([...names, name]);
+    const next = withTyped(names);
+    if (typeof next === "string") return setError(next);
+    setNames(next);
     setAdding("");
     setError(undefined);
+    // The field locks at the limit, so move focus to the name just added.
+    if (next.length >= MAX) window.setTimeout(() => list.current?.querySelector<HTMLButtonElement>("li:last-child button")?.focus(), 0);
+    else field.current?.focus();
   };
+
+  const remove = (index: number) => {
+    const next = names.filter((_, i) => i !== index);
+    setNames(next);
+    setError(undefined);
+    // Keep the keyboard user in the list: the next Remove, else the previous, else the field.
+    window.setTimeout(() => {
+      const buttons = list.current?.querySelectorAll<HTMLButtonElement>("button");
+      const target = buttons?.[Math.min(index, (buttons?.length ?? 1) - 1)];
+      (target ?? field.current)?.focus();
+    }, 0);
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!changed) return dialog.current?.close();
+    const next = withTyped(names);
+    if (typeof next === "string") {
+      setError(next);
+      field.current?.focus();
+      return;
+    }
+    if (next.join("\n") === value.join("\n")) return dialog.current?.close();
+    setNames(next);
+    setAdding("");
     setSaving(true);
+    setFailed(false);
     try {
-      await onSave(names);
+      await onSave(next);
       dialog.current?.close();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setFailed(true);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <dialog ref={dialog} aria-labelledby="competitors-title" className="project-settings signals-dialog" onClose={onClose}>
+    <dialog ref={dialog} aria-labelledby="competitors-title" aria-describedby="competitors-lead"
+      className="project-settings signals-dialog" onClose={onClose}>
       <form onSubmit={submit}>
         <header>
-          <div><h2 id="competitors-title" className="t-h3">Competitors</h2><p className="t-meta">{brand}</p></div>
-          <IconButton icon="close" label="Close competitors" tooltipPlacement="bottom" onClick={() => dialog.current?.close()} />
+          <div className="signals-dialog-title">
+            <h2 id="competitors-title" className="t-h3" ref={heading} tabIndex={-1}>Manage competitors</h2>
+            <p className="t-meta" id="competitors-lead">Compare {brand} with up to {MAX} products.</p>
+          </div>
+          <IconButton icon="close" label="Close" tooltipPlacement="bottom" className="signals-close" onClick={() => dialog.current?.close()} />
         </header>
-        <p className="t-meta">Drafted from your product during setup. Brand Signals counts mentions of each name.</p>
-        {names.length > 0 && (
-          <ul className="signals-names">
-            {names.map((n) => (
-              <li key={n}>
-                <span>{n}</span>
-                <IconButton icon="remove" label={`Remove ${n}`} size="sm" onClick={() => setNames(names.filter((x) => x !== n))} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {names.length < MAX && (
+
+        <fieldset className="signals-edit" disabled={saving}>
           <div className="signals-add">
-            <TextField label="Competitor name" value={adding} maxLength={80} error={error}
+            <TextField ref={field} label="Competitor name" value={adding} maxLength={80} autoComplete="off"
+              disabled={full} error={error} aria-describedby={full ? "competitors-full" : undefined}
               onChange={(e) => { setAdding(e.target.value); setError(undefined); }}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
-            <Button onClick={add}>Add</Button>
+            <Button onClick={add} disabled={full || !clean(adding)}>Add</Button>
+            {full && <p className="t-meta signals-full" id="competitors-full">{MAX} competitors added. Remove one to add another.</p>}
           </div>
+
+          <div className="signals-list-head">
+            <span className="t-body">Competitors</span>
+            <span className="t-meta tnum">{names.length} of {MAX}</span>
+          </div>
+          {names.length ? (
+            <ul className="signals-names" ref={list}>
+              {names.map((n, i) => (
+                <li key={n}>
+                  <span className="signals-names-text">{n}</span>
+                  <Button variant="ghost" size="sm" aria-label={`Remove ${n}`} onClick={() => remove(i)}>Remove</Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="signals-names-empty t-meta">No competitors yet. Add a product above.</p>
+          )}
+        </fieldset>
+
+        {failed && (
+          <Notice tone="error" role="alert">Couldn't save competitors. Your changes are still here. Try again.</Notice>
         )}
         <div className="settings-actions">
-          <Button variant="ghost" onClick={() => dialog.current?.close()}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={saving} disabled={!changed}>Save changes</Button>
+          <Button variant="ghost" disabled={saving} onClick={() => dialog.current?.close()}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={saving}>{saving ? "Saving…" : "Save changes"}</Button>
         </div>
       </form>
     </dialog>
