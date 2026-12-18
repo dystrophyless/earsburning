@@ -86,6 +86,7 @@ locals {
     },
     { Effect = "Allow", Action = "ecs:DescribeClusters", Resource = format(local.arn, "ecs", "cluster/${local.cluster}") },
     { Effect = "Allow", Action = "ecs:DescribeServices", Resource = local.service },
+    { Effect = "Allow", Action = ["servicediscovery:GetService", "servicediscovery:ListTagsForResource"], Resource = format(local.arn, "servicediscovery", "service/*") }, # #215
     { Effect = "Allow", Action = "ecs:ListTagsForResource", Resource = concat(local.app_tasks, [local.service, format(local.arn, "ecs", "cluster/${local.cluster}")]) },
     { Effect = "Allow", Action = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole"], Resource = local.ecs_roles },
     { Effect = "Allow", Action = ["logs:ListTagsForResource", "logs:ListTagsLogGroup"], Resource = format(local.arn, "logs", "log-group:/earsburning/app*") },
