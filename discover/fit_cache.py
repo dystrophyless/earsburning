@@ -1,0 +1,138 @@
+"""Scope verified match summaries to the original post and confirmed facts."""
+
+import hashlib
+import json
+import logging
+from contextlib import closing
+from pathlib import Path
+from threading import Lock
+
+from . import db as database
+from . import fit, scoring
+from .db import connect
+from .profile import LISTS, ProfileStore
+
+
+MAX_CHECKS = 20
+LOG = logging.getLogger(__name__)
+_KEY = "account=? AND product=? AND post=? AND post_digest=? AND facts_digest=? AND model=? AND evaluator=?"
+
+
+def setup(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS fit_matches (
+        account TEXT NOT NULL, product TEXT NOT NULL, post TEXT NOT NULL,
+        post_digest TEXT NOT NULL, facts_digest TEXT NOT NULL, model TEXT NOT NULL,
+        evaluator TEXT NOT NULL, summary TEXT NOT NULL,
+        PRIMARY KEY(account, product, post, post_digest, facts_digest, model, evaluator))""")
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
+
+
+def _facts_digest(profile):
+    # Hash the original matching inputs, including the raw price and limit text used by #145.
+    return _digest([profile["description"], {
+        name: [(entry["text"], entry.get("price")) for entry in profile.get(name, ())]
+        for name in LISTS
+    }])
+
+
+def _lookup(db, key):
+    row = db.execute(f"SELECT summary FROM fit_matches WHERE {_KEY}", key).fetchone()
+    return json.loads(row[0]) if row is not None else None
+
+
+class FitCheck:
+    """One server's cached read path and refresh coordinator."""
+
+    def __init__(self, provider, client=None, *, invalid_config=False):
+        self.provider = provider
+        self.client = client
+        self.neutral = fit.unscored("off" if client is None and not invalid_config else "not_checked")
+        self._lock = Lock()
+        self._generation = 0
+        self._failures = {}
+
+    def _keys(self, store, feed, profile):
+        if profile is None or profile["product"] != feed["productId"]:
+            return
+        version = _facts_digest(profile)
+        for item in feed["items"]:
+            if scoring.is_request(item["fit"].get("request")):
+                post_digest = _digest([item.get("title"), item.get("excerpt")])
+                yield item, (store.account, feed["productId"], item["id"], post_digest, version,
+                             self.client.model_id, fit.EVALUATOR_VERSION)
+
+    def annotate(self, store, feed):
+        """Preserve the legacy annotation and attach summaries without calling the model."""
+        profile = ProfileStore(store.path, store.account).get()
+        scoring.annotate(store.path, store.account, self.provider, feed, profile=profile)
+        for item in feed["items"]:
+            item["match"] = self.neutral.copy()
+        if self.client is not None:
+            try:
+                with closing(connect(store.path)) as db:
+                    for item, key in self._keys(store, feed, profile):
+                        if summary := _lookup(db, key):
+                            item["match"] = summary
+            except database.Error:
+                LOG.warning("Fit check cache read failed")
+        return feed
+
+    def refresh(self, targets):
+        """Check a shared batch of (Store, product) scopes after #145 scoring."""
+        if self.client is None:
+            return
+        with self._lock:
+            self._generation += 1
+            pending = []
+            seen = set()
+            for store, product in targets:
+                target = store.path if database.is_postgres(store.path) else Path(store.path).resolve()
+                scope = (target, store.account, product)
+                if scope in seen:
+                    continue
+                seen.add(scope)
+                try:
+                    pending.extend(self._misses(store, product, scope))
+                except database.Error:
+                    LOG.warning("Fit check cache read failed")
+            # Never-attempted work comes first. Among retries, give the oldest failures a turn.
+            pending.sort(key=lambda candidate: candidate[0])
+            for _, scope, key, item, facts, profile in pending[:MAX_CHECKS]:
+                failures = self._failures[scope]
+                summary = fit.evaluate(item, facts, self.client.check, scoring.hard_rule_finding(profile, item))
+                if summary["state"] not in ("checked", "no_requirements"):
+                    failures[key] = self._generation
+                    continue
+                try:
+                    with closing(connect(scope[0])) as db, db:
+                        db.execute("""INSERT INTO fit_matches
+                            (account, product, post, post_digest, facts_digest, model, evaluator, summary)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
+                            DO NOTHING""", (*key, json.dumps(summary)))
+                except database.Error:
+                    LOG.warning("Fit check cache write failed")
+                    failures[key] = self._generation
+                else:
+                    failures.pop(key, None)
+
+    def _misses(self, store, product, scope):
+        profile = ProfileStore(store.path, store.account).get()
+        feed = scoring.annotate(store.path, store.account, self.provider, store.feed(product), profile=profile)
+        facts = fit.confirmed_facts(profile)
+        previous = self._failures.get(scope, {})
+        failures = self._failures[scope] = {}
+        seen = set()
+        with closing(connect(store.path)) as db:
+            for item, key in self._keys(store, feed, profile):
+                if item["id"] in seen:
+                    continue
+                seen.add(item["id"])
+                if _lookup(db, key) is None:
+                    attempted = previous.get(key, 0)
+                    if attempted:
+                        failures[key] = attempted
+                    yield attempted, scope, key, item, facts, profile

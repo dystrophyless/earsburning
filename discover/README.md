@@ -312,25 +312,64 @@ Run the offline regression tests with `python -B -m unittest discover.test_facts
 
 ## Product profile onboarding
 
-During setup the founder enters a product name, an optional product URL and a
-short description. The server fetches the public text of that one page (no
-crawling, public hosts only, 8 second and 300 KB limits). If the fetch fails it
-falls back to the description. A language model can then draft capabilities,
-limits, plans and prices, audience, competitors, request phrases and 5 to 15
-Reddit communities. The founder edits, removes and adds items and must confirm
-before anything is saved. Drafts are never stored. Without a configured model
-the founder fills the profile by hand.
+Onboarding starts from the product URL. The founder may also give a product
+name and a short description, but both are optional for a draft; a URL or a
+description is required. The server fetches the public text of that one page
+(no crawling, public hosts only, 8 second and 300 KB limits). If the fetch
+fails it falls back to the description. A language model then drafts the
+product name (only as the page states it, never invented), a one or two
+sentence description, capabilities, limits, plans and prices, audience,
+competitors, request phrases and 5 to 15 Reddit communities. Name and
+description the founder typed win over the model's. The founder edits, removes
+and adds items and must confirm before anything is saved; saving still needs
+a product name. Drafts are never stored. Without a configured model the
+founder fills the profile by hand. Each account can request 10 model drafts
+per rolling hour (in memory, per server process); the next returns 429.
+
+`POST /api/discover/profile/draft` takes `{"url", "product", "description"}`
+(all optional strings, but a URL or a description is required) and returns
+`{"page", "page_failed", "model", "draft", "details"}`, plus `model_failed`
+when the model reply was unusable. `details` is
+`{"product": str, "description": str}` (empty strings when unknown) or `null`
+when there is no draft.
+
+The model is reached through OpenRouter chat completions.
 
 | Variable | Meaning |
 | --- | --- |
-| `EB_MODEL_ID` | Model ID; the draft button is hidden unless both this and the key are set |
-| `EB_MODEL_KEY` | API key, sent only as the `x-api-key` header |
-| `EB_MODEL_URL` | Optional Messages API endpoint, default `https://api.anthropic.com/v1/messages` |
+| `OPENROUTER_API_KEY` | OpenRouter key, sent only as the `Authorization: Bearer` header; AI drafts are off without a key |
+| `OPENROUTER_SECRET_ID` | Secrets Manager secret holding the key, read once at start when `OPENROUTER_API_KEY` is unset; a failed read turns AI drafts off |
+| `EB_MODEL_ID` | OpenRouter model ID, default `deepseek/deepseek-v4.1-flash-1214` |
+| `EB_MODEL_URL` | Optional endpoint, default `https://openrouter.ai/api/v1/chat/completions` |
 
 Confirmed items are stored as dated product facts (`discover.facts`) with
 source `product page` or `founder`, one snapshot per confirmation, scoped to
 the signed-in account. The key and page text are never logged or returned.
 Endpoints: `GET` and `PUT /api/discover/profile`, `POST /api/discover/profile/draft`.
+`GET /api/discover/profile` reports `"model": true` when AI drafts are available.
+
+## Reply drafts
+
+`POST /api/discover/reply/draft` with `{"item": "<feed item id>"}` drafts a
+reply to one post in the signed-in account's current feed (`discover.reply`).
+Only the post title and excerpt and the confirmed profile go to the model. The
+prompt asks for a helpful, honest plain-text reply under about 900 characters
+that mentions the product only when it fits, says the founder makes it, never
+claims anything beyond the profile and treats the post as untrusted data.
+Nothing is stored or posted; the founder edits and copies the text.
+
+| Status | Body |
+| --- | --- |
+| 200 | `{"text": "..."}` (trimmed, at most 2000 characters) |
+| 400 | `{"error": "Send a JSON object with the feed item"}` |
+| 404 | `{"error": "That post is no longer in your feed."}` |
+| 409 | `{"error": "Confirm your product profile first."}` |
+| 429 | `{"error": "You've used 10 AI drafts this hour. Try again later."}` |
+| 502 | `{"error": "The AI couldn't draft a reply. Try again or write it yourself."}` |
+| 503 | `{"error": "AI drafts aren't available on this server. Write the reply yourself."}` |
+
+Each account gets 10 reply model calls per rolling hour, counted when the call
+is attempted, separately from profile drafts.
 
 ## Wide post collection (#155)
 
@@ -379,8 +418,9 @@ page shows the top 10 and a "Show N more" button.
 - `fit.verdict` is `fits`, `partial`, `no_fit` or `unknown` (`fit.label` is
   Fits, Partial, No fit or Unknown), with `reason`, `rank`, `request`, `fit`
   and `hard_rule`. `fit.fact` carries the deciding profile fact with its
-  `kind`, `name`, `source` and `dated`, or `null`. No percentage is shown.
-  The response also has `provider`, the name of the scoring provider.
+  `kind`, `name`, `source` and `dated`, or `null`. The match percentage is in
+  `items[].match`. The response also has `provider`, the name of the scoring
+  provider.
 - A provider returns `request` and `fit` probabilities for one post and the
   confirmed profile. Choose it with `EB_SCORER`: `rules` (default; dictionary
   rules, offline, free) or `openrouter` (needs `OPENROUTER_API_KEY`; model
@@ -393,11 +433,114 @@ page shows the top 10 and a "Show N more" button.
   states a budget below the cheapest plan, is No fit with that fact.
 - A refresh scores only posts without a stored result for the same text and
   profile snapshot (`post_scores` table). A failed call stores nothing: the
-  card is Unknown and the next refresh retries. At most 100 posts are tried
-  per refresh. The log line per post has provider, post ID, seconds and
-  cost when the provider reports one, never post text.
+  legacy verdict is `unknown` and the next refresh retries. At most 100 posts
+  are tried per refresh. The log line per post has provider, post ID, seconds
+  and cost when the provider reports it. It omits post text.
 - Posts collected by `reddit_collect` are not wired into the feed yet; that
   needs an approved Reddit API client first.
 
 Offline tests with fake providers: `discover/test_scoring.py` and
 `discover/test_scoring_http.py`.
+
+## Verified match percentage (#224)
+
+`GET /api/discover` returns `items[].match` for every item. It also keeps the
+legacy `items[].fit` object and the #145 server order. The GET uses the
+current inputs to look up cached summaries and makes no model calls or
+cache writes.
+
+| `state` | `percentage` | `band` | `confirmed` and `total` | `reason` |
+| --- | --- | --- | --- | --- |
+| `checked` | Integer from 0 to 100, after any cap | `strong` (81–100), `good` (70–80), `moderate` (50–69) or `weak` (0–49) | Integers with `0 ≤ confirmed ≤ total` and `total > 0` | One nonempty reason string |
+| `no_requirements` | `null` | `null` | Both `0` | The post names no requirement to check against your product facts. |
+| `not_checked` | `null` | `null` | Both `null` | Not checked against your product facts yet. |
+| `off` | `null` | `null` | Both `null` | The fit check is off. |
+
+Example `match` objects:
+
+```json
+[
+  {"state":"checked","percentage":100,"band":"strong","confirmed":1,"total":1,"reason":"All requirements are confirmed by your product facts."},
+  {"state":"no_requirements","percentage":null,"band":null,"confirmed":0,"total":0,"reason":"The post names no requirement to check against your product facts."},
+  {"state":"not_checked","percentage":null,"band":null,"confirmed":null,"total":null,"reason":"Not checked against your product facts yet."},
+  {"state":"off","percentage":null,"band":null,"confirmed":null,"total":null,"reason":"The fit check is off."}
+]
+```
+
+**Eligibility and evidence.** Refresh checks posts after #145 scoring,
+with a request score of at least 0.4 and a confirmed profile for the
+account's current product. The model receives separate public title and
+excerpt fields and facts from that confirmed profile, with URL query
+parameters removed. The payload omits author, source metadata, fact
+provenance, drafts and account identifiers. The model identifies each
+requirement, marks whether it is mandatory and judges it `supported`,
+`unsupported` or `unknown`. Code keeps an entry only when its nonblank quote
+appears verbatim in either prepared post field. A decisive verdict without
+a nonblank verbatim quote from one current confirmed fact becomes `unknown`.
+The deterministic #145 budget or limit finding contributes one mandatory
+`unsupported` requirement, replacing model entries for that same constraint
+when present. A valid check with no requirements left yields
+`no_requirements`.
+
+Every retained requirement counts once toward `total`. Only `supported`
+requirements count toward `confirmed`. The checker rounds
+`100 × confirmed ÷ total` to the nearest integer, with halves rounded up.
+A mandatory contradiction caps that integer at 49. An optional
+contradiction lowers the confirmed share. The band uses the final integer.
+The main reason comes from the first mandatory contradiction, then the
+first other contradiction, then the first unknown requirement, or, if
+all requirements are confirmed, the confirmation shown above. If the
+selected contradiction comes from a #145 hard rule, its existing reason
+is used.
+
+**Configuration and retries.** Set `OPENROUTER_API_KEY` in the server
+environment and pass `--fit-check`. If the flag or key is missing, the
+server returns `off` even with a warm cache. With both present, a
+missing or invalid `discover/fit-route.json` produces `not_checked`
+with a sanitized startup diagnostic. The client requests strict JSON
+Schema output with reasoning disabled. The bundled configuration uses
+`deepseek/deepseek-v4.1-flash-1214` and an ordered allowlist of
+`stepfun/fp8`, `deepinfra/fp8` and `morph/fp8`. The gateway requires
+parameter support and fp8, and skips endpoints priced above $0.10 input
+or $0.50 output per million tokens. Fallback stays within these limits.
+
+Each attempt has a 30-second timeout. The client makes at most three
+attempts, with exponential backoff and jitter for timeouts, transient
+network and server errors, and rate limits. Invalid responses, permanent
+request errors and exhaustion of the allowed route end the check. Each
+attempt logs the outcome, reported provider, input and output token
+counts and reported USD cost. Unavailable telemetry is `null`. The logs
+omit credentials, post text, facts, prompts and raw provider responses.
+
+**Refresh budget and cache.** One refresh invocation shares a budget of
+20 logical checks across its account loop, with at most one check per
+post within each account and product. The server coordinates overlapping
+refreshes and gives unattempted work priority over repeat failures.
+Ineligible, deferred and failed checks return `not_checked` when enabled.
+They add no cache row, and later refreshes can check eligible misses.
+
+SQLite stores each successful `checked` or `no_requirements` summary
+atomically. Its key includes the account, product, post ID, a digest of
+the original title and excerpt as separate fields, a version digest of
+the confirmed fact snapshot, the configured model ID and the evaluator
+version. An unchanged input with a cached success needs no model call.
+A change to the original title or excerpt, including a URL query that
+the model never receives, or to the confirmed facts invalidates the old
+summary for the current inputs.
+
+In the app, the badge shows the capped percentage and band color. Its
+tooltip gives the band, the main reason and the confirmed count, including
+for an all-confirmed result. The unnumbered badges read No requirements
+or Not checked yet and use the API reason in the tooltip. The Inbox
+minimum starts at 70%, and unnumbered cards pass every minimum. Within
+the selected date range, Most relevant orders
+numbered cards by descending percentage, then shows unnumbered cards.
+Ties and unnumbered cards retain #145 order. An older server that omits
+`match` is treated as `not_checked` by the app.
+
+Offline checks:
+
+```sh
+python -B -m unittest discover.test_fit_http discover.test_fit_refresh discover.test_fit_openrouter discover.test_fit
+python -B -m discover.fit_eval
+```

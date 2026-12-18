@@ -94,6 +94,19 @@ command line that is logged:
 Permissions. The task role reads both secrets and may write only the Threads secret. The execution
 role is unchanged.
 
+## AI drafts
+
+Issue #218. AI profile drafts during onboarding and Draft with AI on feed cards call OpenRouter.
+
+| Setting | DEV value | Production |
+| --- | --- | --- |
+| `var.model_id` → `EB_MODEL_ID` | `deepseek/deepseek-v4.1-flash-1214` | `var.model_id` in `infra/pilot`, same default |
+| `OPENROUTER_SECRET_ID` | `earsburning/dev/openrouter-key` | `var.model_secret_arn` injected as `OPENROUTER_API_KEY` |
+
+Terraform creates the DEV secret without a value. Set the OpenRouter API key as a plain string out of
+band. The service reads it at startup, so restart the task after setting it. Until then the app hides
+the AI steps and the founder fills everything in by hand. The task role may read the secret.
+
 Alarms. Metric filters on `/earsburning/dev` match `eb_event` for `threads_token_renewal_failed`,
 `threads_credential_rejected`, `x_credential_rejected`, `x_daily_cap_reached` and
 `source_secret_missing`. Each alarm notifies the alert email topic. A missing secret for an enabled

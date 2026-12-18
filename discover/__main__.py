@@ -2,6 +2,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 import re
 import time
@@ -10,12 +11,15 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, scoring, social,
-               social_schedule, stackexchange, status)
+from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reply,
+               scoring, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
+from .fit_cache import FitCheck
+from .fit_contract import FitCheckError
+from .fit_openrouter import OpenRouterClient
 from .mailer import MailError, ResendMailer
-from .model import Model
+from .model import Model, ModelError
 from .telemetry import Telemetry, new_span_id, trace_context
 from .verify import TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
@@ -42,11 +46,20 @@ CLASSIC = {
 }
 PROFILE_LIMIT = 32768
 CSP = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+NO_MODEL = "AI drafts aren't available on this server. Write the reply yourself."
+REPLY_FAILED = "The AI couldn't draft a reply. Try again or write it yourself."
+REPLY_LIMITED = "You've used 10 AI drafts this hour. Try again later."
+PROFILE_LIMITED = "You've used 10 AI profile drafts this hour. Try again later."
 MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
 
 
 def refresh_all(store, product, queue=None, **options):
     """Refresh the process product and every account that saved a product through setup."""
+    fit_check = options.get("fit_check") if queue is None else None
+    targets = []
+    if fit_check is not None:
+        options["match_targets"] = targets
+
     def refresh(scoped, current):
         if queue is None:
             scoped.refresh(current, **options)
@@ -65,6 +78,8 @@ def refresh_all(store, product, queue=None, **options):
         current = scoped.current()
         if current is not None and (account, current) != (store.account, product):
             refresh(scoped, current)
+    if fit_check is not None:
+        fit_check.refresh(targets)
 
 
 def poll(store, product, stop, interval, **options):
@@ -73,9 +88,13 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
+            reply_limiter=None, draft_limiter=None):
     options = options or {}
+    reply_limiter = reply_limiter or reply.Limiter()
+    draft_limiter = draft_limiter or reply.Limiter()
     provider = provider or scoring.RuleProvider()
+    fit_check = options.get("fit_check") or FitCheck(provider)
     app_dir = Path(app_dir).resolve()
 
     class Feed(BaseHTTPRequestHandler):
@@ -232,8 +251,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if scoped is None:
                 return
             try:
-                result = scoring.annotate(scoped.path, scoped.account, provider,
-                                          scoped.feed(scoped.current() or product))
+                result = fit_check.annotate(scoped, scoped.feed(scoped.current() or product))
             except KeyError:
                 return self.send_json(404, {"error": "No product yet"})
             self.send_json(200, result)
@@ -301,13 +319,15 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(403)
             if auth is not None and self.path.startswith("/api/auth/"):
                 return self.auth_post()
-            if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft"):
+            if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft", "/api/discover/reply/draft"):
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
             if self.path == "/api/discover/profile/draft":
                 return self.post_draft(scoped)
+            if self.path == "/api/discover/reply/draft":
+                return self.post_reply(scoped)
             data = self.read_json()
             if data is None:
                 return self.send_error(400)
@@ -329,10 +349,38 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if data is None:
                 return self.send_json(400, {"error": "Send a JSON object with the product details"})
             try:
+                profile.parse_input(data)
+                if model is not None and not draft_limiter.take(scoped.account):
+                    return self.send_json(429, {"error": PROFILE_LIMITED})
                 result = profile.start(scoped, data, model, fetch_page)
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             self.send_json(200, result)
+
+        def post_reply(self, scoped):
+            data = self.read_json()
+            item = data.get("item") if data is not None else None
+            if not isinstance(item, str) or not item:
+                return self.send_json(400, {"error": "Send a JSON object with the feed item"})
+            if model is None:
+                return self.send_json(503, {"error": NO_MODEL})
+            try:
+                items = scoped.feed(scoped.current() or product)["items"]
+            except KeyError:
+                items = []
+            found = next((i for i in items if i.get("id") == item), None)
+            if found is None:
+                return self.send_json(404, {"error": "That post is no longer in your feed."})
+            saved = profile.ProfileStore(scoped.path, scoped.account).get()
+            if saved is None:
+                return self.send_json(409, {"error": "Confirm your product profile first."})
+            if not reply_limiter.take(scoped.account):
+                return self.send_json(429, {"error": REPLY_LIMITED})
+            try:
+                text = reply.draft_reply(model, saved, found)
+            except ModelError:
+                return self.send_json(502, {"error": REPLY_FAILED})
+            self.send_json(200, {"text": text})
 
         def auth_post(self):
             if self.path == "/api/auth/logout":
@@ -486,11 +534,22 @@ def make_verifier(path, environ, error):
     return Verifier(path, ResendMailer(key, sender))
 
 
+def make_fit_check(enabled, provider, environ):
+    if not enabled:
+        return FitCheck(provider)
+    try:
+        return FitCheck(provider, OpenRouterClient.from_env(environ))
+    except FitCheckError:
+        logging.getLogger("discover.fit_cache").error("Fit check configuration error (invalid_route_config)")
+        return FitCheck(provider, invalid_config=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("product", nargs="?")
     parser.add_argument("terms", nargs="*")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--fit-check", action="store_true", help="check requests against confirmed product facts")
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--db", default=os.environ.get("EB_DATABASE_URL") or ".runs/discover.sqlite3",
                         help="SQLite file path, or a postgresql:// URL (default: EB_DATABASE_URL); "
@@ -532,7 +591,8 @@ def main():
     except ValueError as error:
         parser.error(str(error))
     provider = scoring.provider_from_env(os.environ)
-    options = dict(scorer=scoring.scorer(provider))
+    fit_check = make_fit_check(args.fit_check, provider, os.environ)
+    options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
     if names != ["hn"]:
         options["sources"] = [tagged(SOURCES[n], n) for n in names]
     if args.product is None and (args.once or not args.auth):
