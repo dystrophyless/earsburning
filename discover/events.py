@@ -6,12 +6,10 @@ from datetime import datetime, timezone
 import json
 import sys
 
-# Every event that has a CloudWatch alarm in infra/standing/main.tf.
+# Every event that has a CloudWatch alarm in infra/standing/main.tf and infra/pilot/social.tf.
 ALARMED = (
-    "threads_token_renewal_failed",
-    "threads_credential_rejected",
-    "x_credential_rejected",
-    "x_daily_cap_reached",
+    "monid_key_rejected",
+    "monid_daily_budget_reached",
     "source_secret_missing",
 )
 

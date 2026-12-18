@@ -1,4 +1,4 @@
-"""Scheduled Threads and X collection: budget, round robin, renewal, isolation. No live calls."""
+"""Scheduled Monid collection: call caps, round robin, shared budget, G2 queue, isolation. No live calls."""
 from contextlib import redirect_stderr
 from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
@@ -14,18 +14,14 @@ from urllib.error import HTTPError
 from discover import aws_secrets, events, status
 from discover.__main__ import main, refresh_all, scheduled, tagged
 from discover.feed import Store
-from discover.social_schedule import Scheduler, ThreadsToken
+from discover.reddit_sources import SourceFailure
+from discover.social_schedule import Scheduler, saved_competitors
 
 NOW = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
 
 
 def tweet(i, text="Looking for a CRM tool"):
-    return dict(id=str(i), text=text, created_at="2026-12-18T09:00:00Z")
-
-
-def thread(i, text="Any CRM recommendations?"):
-    return dict(id=str(i), text=text, timestamp="2026-12-18T09:00:00+0000",
-                permalink=f"https://www.threads.com/@demo/post/P{i}")
+    return dict(id=f"x:{i}", url=f"https://x.com/demo/status/{i}", posted="2026-12-18T09:00:00+00:00", text=text)
 
 
 def logged(output):
@@ -51,7 +47,7 @@ class Base(unittest.TestCase):
     def account(self, name, product, phrases):
         Store(self.db, account=name).setup(product, phrases)
 
-    def x(self, cap=200, interval=6 * 3600, result=lambda term: [tweet(len(term))], **kw):
+    def x(self, cap=20, interval=6 * 3600, result=lambda term: [tweet(len(term))], **kw):
         def search(platform, term):
             self.calls.append((platform, term))
             return result(term)
@@ -63,9 +59,9 @@ class BudgetTests(Base):
         phrases = [f"phrase {i}" for i in range(25)]
         sched = self.x(result=lambda term: [tweet(i) for i in range(10)])
         sched.tick(phrases)
-        # 200 / 10 per request: 20 requests, then the cap stops X for the day.
+        # One unit per call: 20 calls, then the cap stops X for the day.
         self.assertEqual(len(self.calls), 20)
-        self.assertEqual(sched.used(), 200)
+        self.assertEqual(sched.used(), 20)
         self.assertEqual([t for _, t in self.calls], phrases[:20])
         sched.tick(phrases)
         self.assertEqual(len(self.calls), 20)
@@ -74,14 +70,14 @@ class BudgetTests(Base):
         # Next UTC day: the queue resumes with phrases never queried, from a fresh instance.
         self.clock.when = NOW + timedelta(days=1)
         self.calls.clear()
-        self.x(result=lambda term: []).tick(phrases)
+        self.x(cap=100, result=lambda term: []).tick(phrases)
         self.assertEqual([t for _, t in self.calls[:5]], phrases[20:])
         self.assertEqual(len(self.calls), 25)
 
-    def test_settles_to_billed_posts_and_respects_interval(self):
-        sched = self.x(result=lambda term: [tweet(1), tweet(2, "unrelated")])
+    def test_respects_interval(self):
+        sched = self.x(result=lambda term: [tweet(1), tweet(2, "unrelated")], interval=6 * 3600)
         sched.tick(["CRM"])
-        self.assertEqual(sched.used(), 2)  # billed Posts returned, not only matches
+        self.assertEqual(sched.used(), 1)
         self.clock.when = NOW + timedelta(hours=5, minutes=59)
         sched.tick(["CRM"])
         self.assertEqual(len(self.calls), 1)
@@ -89,24 +85,26 @@ class BudgetTests(Base):
         sched.tick(["CRM"])
         self.assertEqual(len(self.calls), 2)
 
-    def test_never_requests_beyond_remaining_budget(self):
-        sched = self.x(cap=25, result=lambda term: [tweet(i) for i in range(10)])
-        sched.tick(["a b", "c d", "e f"])
-        self.assertEqual(len(self.calls), 2)
-        self.assertEqual(sched.used(), 20)
-
-    def test_failure_refunds_and_logs_rejection(self):
+    def test_rejected_key_refunds_and_logs(self):
         def rejected(term):
-            raise HTTPError("https://api.x.com", 401, "Unauthorized", {}, None)
-        reloads = []
-        sched = self.x(result=rejected, on_rejected=lambda: reloads.append(1))
+            raise SourceFailure("monid", "key")
+        sched = self.x(result=rejected)
         sched.tick(["CRM", "ERP"])
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(sched.used(), 0)
-        entry = [e for e in logged(self.log) if e["eb_event"] == "x_credential_rejected"][0]
-        self.assertEqual((entry["source"], entry["status"]), ("x", 401))
-        self.assertEqual(reloads, [1])
+        entry = [e for e in logged(self.log) if e["eb_event"] == "monid_key_rejected"][0]
+        self.assertEqual(entry["source"], "x")
         self.assertTrue(status.read(self.db)["x"]["failing"])
+        self.assertEqual(status.read(self.db)["x"]["last_error"], "key")
+
+    def test_spent_budget_logs_once_a_day(self):
+        def spent(term):
+            raise SourceFailure("monid", "budget")
+        self.x(result=spent).tick(["CRM"])
+        self.x(result=spent, interval=0).tick(["ERP"])
+        entries = [e for e in logged(self.log) if e["eb_event"] == "monid_daily_budget_reached"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(len(self.calls), 2)
 
     def test_concurrent_instances_share_budget(self):
         phrases = [f"p {i}" for i in range(40)]
@@ -122,7 +120,7 @@ class BudgetTests(Base):
             w.join()
         self.assertEqual(len(self.calls), 20)
         self.assertEqual(len({t for _, t in self.calls}), 20)
-        self.assertEqual(self.x().used(), 200)
+        self.assertEqual(self.x().used(), 20)
 
 
 class FeedTests(Base):
@@ -150,6 +148,30 @@ class FeedTests(Base):
         self.assertEqual(Store(self.db, account="ann").feed("crm")["state"], "empty")
         self.assertFalse(status.read(self.db)["threads"]["failing"])
 
+    def test_g2_queues_profile_competitors_and_feeds_their_account(self):
+        from discover.profile import ProfileStore
+        for account, product, rivals in (("ann", "crm", ["Pipedrive", "HubSpot CRM"]), ("bob", "erp", ["Odoo"])):
+            self.account(account, product, ["CRM"])
+            ProfileStore(self.db, account).confirm(dict(
+                confirmed=True, product=product, url=f"https://{product}.example", description="A tool",
+                audience=[], capabilities=[{"text": "track deals", "source": "founder"}],
+                competitors=[{"text": n, "source": "founder"} for n in rivals],
+                phrases=[{"text": "CRM", "source": "founder"}], communities=[{"text": "sales", "source": "founder"}]))
+        self.assertEqual(saved_competitors(self.db), ["Pipedrive", "HubSpot CRM", "Odoo"])
+        review = dict(id="g2:1", url="https://www.g2.com/products/odoo/reviews/odoo-review-1",
+                      posted="2026-12-18T09:00:00+00:00", text="Hard to set up", rating=2, product="Odoo")
+
+        def search(platform, name):
+            self.calls.append((platform, name))
+            return [review] if name == "Odoo" else []
+        sched = Scheduler(self.db, "g2", search=search, clock=self.clock)
+        refresh_all(Store(self.db), None, sources=[tagged(sched.source(), "g2")])
+        self.assertEqual(sorted(n for _, n in self.calls), ["HubSpot CRM", "Odoo", "Pipedrive"])
+        bob = Store(self.db, account="bob").feed("erp")["items"]
+        self.assertEqual([(i["id"], i["community"], i["matched_terms"]) for i in bob],
+                         [("g2:1", "G2 · Odoo", ["Odoo"])])
+        self.assertEqual(Store(self.db, account="ann").feed("crm")["items"], [])
+
     def test_failing_named_source_keeps_its_posts_and_others_update(self):
         store = Store(self.db)
         store.configure("demo", ["CRM"])
@@ -169,88 +191,33 @@ class FeedTests(Base):
         self.assertIn("source_failed", [e["eb_event"] for e in logged(self.log)])
 
 
-class FakeSecrets:
-    def __init__(self, value):
-        self.value, self.writes = value, []
-
-    def get(self, secret_id):
-        return self.value
-
-    def put(self, secret_id, value):
-        self.writes.append(value)
-        self.value = value
-
-
-def reply(data):
-    body = BytesIO(json.dumps(data).encode())
-    return body
-
-
-class TokenTests(Base):
-    def test_renews_inside_window_and_uses_new_token(self):
-        secrets = FakeSecrets(json.dumps({"access_token": "old", "expires_at": (NOW + timedelta(days=3)).isoformat()}))
-        urls = []
-
-        def opener(url, timeout):
-            urls.append(url)
-            return reply({"access_token": "new", "token_type": "bearer", "expires_in": 5184000})
-        token = ThreadsToken(secrets, "threads", clock=self.clock, opener=opener).load()
-        token.maybe_renew()
-        self.assertEqual(token(), "new")
-        self.assertEqual(json.loads(secrets.value)["access_token"], "new")
-        self.assertIn("grant_type=th_refresh_token", urls[0])
-        self.assertNotIn("new", self.log.getvalue().replace("renewed", ""))
-        token.maybe_renew()  # fresh token: outside the window, no second call
-        self.assertEqual(len(urls), 1)
-
-    def test_failure_keeps_token_logs_and_retries_later(self):
-        secrets = FakeSecrets(json.dumps({"access_token": "old", "expires_at": (NOW + timedelta(days=1)).isoformat()}))
-        calls = []
-
-        def opener(url, timeout):
-            calls.append(url)
-            raise HTTPError("https://graph.threads.net", 400, "Bad", {}, None)
-        token = ThreadsToken(secrets, "threads", clock=self.clock, opener=opener).load()
-        token.maybe_renew()
-        token.maybe_renew()
-        self.assertEqual(token(), "old")
-        self.assertEqual(len(calls), 1)
-        self.clock.when = NOW + timedelta(hours=1)
-        token.maybe_renew()
-        self.assertEqual(len(calls), 2)
-        entries = [e for e in logged(self.log) if e["eb_event"] == "threads_token_renewal_failed"]
-        self.assertEqual(entries[0]["reason"], "HTTP 400")
-        self.assertNotIn("old", self.log.getvalue())
-
-    def test_bare_token_is_rewritten_with_expiry(self):
-        secrets = FakeSecrets("plain-token")
-        token = ThreadsToken(secrets, "threads", clock=self.clock).load()
-        self.assertEqual(token(), "plain-token")
-        self.assertEqual(json.loads(secrets.value)["expires_at"], (NOW + timedelta(days=60)).isoformat())
-
-
 class StartupTests(Base):
-    def test_missing_secret_is_logged_without_value_and_exits(self):
-        env = {k: v for k, v in os.environ.items() if k not in ("THREADS_ACCESS_TOKEN", "X_BEARER_TOKEN")}
-        env.update(X_BEARER_SECRET_ID="earsburning/x", AWS_REGION="eu-central-1")
-        with patch.dict(os.environ, env, clear=True), \
+    def test_missing_secret_is_logged_without_value_and_server_starts(self):
+        env = {k: v for k, v in os.environ.items() if k != "MONID_API_KEY"}
+        env.update(MONID_SECRET_ID="earsburning/monid", AWS_REGION="eu-central-1")
+        with patch.dict(os.environ, env, clear=True), patch.dict("discover.reddit_sources._KEYS", clear=True), \
              patch.object(aws_secrets.Client, "get", side_effect=aws_secrets.SecretError("denied")), \
              patch("sys.argv", ["discover", "--auth", "--db", str(self.db), "--sources", "hn,x"]), \
-             self.assertRaises(SystemExit):
+             patch("discover.__main__.Thread"), patch("discover.__main__.ThreadingHTTPServer") as server, \
+             patch("sys.stdout", StringIO()):
             main()
+        server.return_value.__enter__.return_value.serve_forever.assert_called_once()
+        self.assertIn("monid_key_rejected", [e["eb_event"] for e in logged(self.log)])
         entry = [e for e in logged(self.log) if e["eb_event"] == "source_secret_missing"][0]
-        self.assertEqual((entry["source"], entry["secret"]), ("x", "earsburning/x"))
+        self.assertEqual((entry["source"], entry["secret"]), ("monid", "earsburning/monid"))
 
     def test_sources_from_environment_and_scheduled_wrapper(self):
-        with patch.dict(os.environ, {"EB_X_DAILY_CAP": "30", "EB_X_INTERVAL_SECONDS": "60"}):
-            source = scheduled("x", self.db, [], os.environ)
-        self.assertEqual(source.prefix, "x")
-        self.assertEqual(set(events.ALARMED) >= {"x_daily_cap_reached", "source_secret_missing"}, True)
+        with patch.dict(os.environ, {"EB_LINKEDIN_DAILY_CAP": "30", "EB_LINKEDIN_INTERVAL_SECONDS": "60"}):
+            source = scheduled("linkedin", self.db, [], os.environ)
+        self.assertEqual(source.prefix, "linkedin")
+        self.assertEqual(set(events.ALARMED),
+                         {"monid_key_rejected", "monid_daily_budget_reached", "source_secret_missing"})
 
     def test_collection_sources_schedule_social_and_name_others(self):
         from discover.__main__ import collection_sources
-        sources = collection_sources(["hn", "x"], self.db, {})
-        self.assertEqual([s.prefix for s in sources], ["hn", "x"])
+        sources = collection_sources(["hn", "x", "g2"], self.db, {})
+        self.assertEqual([s.prefix for s in sources], ["hn", "x", "g2"])
+        self.assertTrue(sources[2].per_account)
         self.assertIn("social_phrases", self.db.read_bytes().decode("latin-1"))
 
     def test_migration_creates_schedule_tables(self):
