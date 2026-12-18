@@ -160,6 +160,8 @@
   border-bottom: 1px solid var(--border);
   max-width: 100%;
   overflow-x: auto;
+  /* The active underline overlaps the border by a pixel; never show a vertical scrollbar for it. */
+  overflow-y: hidden;
 }
 .tab {
   position: relative;
@@ -308,6 +310,26 @@
 .choice-list button[aria-checked="true"] { background: var(--selected-row); font-weight: 500; }
 .choice-list button:hover, .choice-list button:focus-visible { background: var(--tray); }
 @media (max-width: 680px) { .feed-title .choice-list { left: auto; right: 0; } }
+.choice-bounded { min-width: 0; }
+.choice-bounded .choice-trigger { width: 100%; }
+.choice-bounded .choice-label { min-width: 0; }
+.choice-bounded .choice-trigger .choice-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice-bounded svg { flex: none; }
+.choice-bounded .choice-list {
+  position: fixed;
+  inset: auto;
+  width: min(max(186px, var(--choice-trigger-width, 0px)), var(--choice-max-width, 100%));
+  min-width: 0;
+  max-height: min(calc(6 * var(--target-min) + 2 * var(--space-xs) + 2px), var(--choice-available-height, 100%));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.choice-bounded .choice-list button {
+  min-height: var(--target-min);
+  padding-block: var(--space-xs);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
 .hint { display: inline-flex; align-items: center; cursor: help; }
 .hint [role="tooltip"] {
   position: fixed; z-index: 80; width: max-content; max-width: min(240px, 90vw);

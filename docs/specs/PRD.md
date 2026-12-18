@@ -111,7 +111,8 @@ delivery of useful conversations or repeat use.
 | Find people asking for what you sell | One feed of requests from the enabled sources. No all-network guarantee. |
 | See why it fits and prepare a reply | The match badge shows the percentage and its tooltip gives one main reason. The founder writes or drafts the reply with AI in the app, then posts it personally on the platform (V1-7). |
 | Know when to return | Deferred. V1 refreshes every 15 minutes and shows new posts; it does not reopen watched threads. |
-| One inbox, competitor tracking, testimonials, team access and plan limits | Hypotheses outside V1. |
+| Competitor tracking | Brand Signals (#219): Hacker News mention counts and share of voice for the product and its competitors over 30 days, plus a feed of competitor mentions. Competitors come from the onboarding profile and the founder edits them. Other sources, trends and sentiment are outside V1. |
+| One inbox, testimonials, team access and plan limits | Hypotheses outside V1. |
 
 ## Measurement and decisions
 
