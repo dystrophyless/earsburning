@@ -1,0 +1,86 @@
+/* Reset, type roles and global accessibility rules. */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--font);
+  font-feature-settings: "cv11", "ss01";
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+  -webkit-font-smoothing: antialiased;
+  caret-color: var(--ink);
+}
+
+h1, h2, h3, h4 { color: var(--ink); font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+p, ul, ol, dl, dd, figure, blockquote { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+img, svg { display: block; }
+button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+
+::selection { background: var(--selection); color: var(--ink); }
+
+/* Type roles. Components use these classes or the same tokens. */
+.t-display { font-size: var(--type-display-size); line-height: var(--type-display-line); letter-spacing: var(--type-display-track); }
+.t-h2 { font-size: var(--type-h2-size); line-height: var(--type-h2-line); letter-spacing: var(--type-h2-track); }
+.t-h3 { font-size: var(--type-h3-size); line-height: var(--type-h3-line); letter-spacing: var(--type-h3-track); color: var(--ink); font-weight: 500; }
+.t-title { font-size: var(--type-title-size); line-height: var(--type-title-line); color: var(--ink); font-weight: 500; }
+.t-body { font-size: var(--type-body-size); line-height: var(--type-body-line); }
+.t-meta { font-size: var(--type-meta-size); line-height: var(--type-meta-line); color: var(--text-muted); }
+.t-label { font-size: var(--type-label-size); line-height: var(--type-label-line); font-weight: 500; }
+.t-reading { font-size: var(--type-reading-size); line-height: var(--type-reading-line); color: var(--ink); }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Links: other people's sources are links, and visited ones look visited (DS7). */
+.link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--text-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.link:hover { text-decoration-color: var(--ink); }
+.link:visited { color: var(--link-visited); text-decoration-color: var(--link-visited); }
+.link-inline-icon { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.link-inline-icon svg { flex: none; }
+
+/* Focus: a ring for keyboard focus only. */
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-xs); }
+[tabindex="-1"]:focus-visible { outline: none; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+.skip {
+  position: absolute; z-index: 100;
+  left: var(--space-lg); top: -80px;
+  padding: var(--space-sm) var(--space-md);
+  min-height: var(--target-min);
+  display: inline-flex; align-items: center;
+  background: var(--primary); color: var(--on-primary);
+  border-radius: var(--radius-lg);
+  text-decoration: none;
+}
+.skip:focus { top: var(--space-sm); }
+
+/* Reduced motion: nothing moves; states stay visible through colour and text. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

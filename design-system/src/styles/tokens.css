@@ -1,0 +1,230 @@
+/*
+ * earsburning tokens.
+ *
+ * Layer 1 (--c-*, --radius-*, --space-*, --type-*) repeats the DESIGN.md
+ * front matter value for value; tests/tokens.test.mjs fails on drift.
+ * Layer 2 (unprefixed names) is what components use. It switches between
+ * light and dark. Never use a layer-1 name or a raw hex in a component.
+ */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  /* ── Layer 1: DESIGN.md colors ─────────────────────────────── */
+  --c-brand: #FF360B;
+  --c-brand-dark: #FF360B;
+  --c-brand-text: #C42400;
+  --c-brand-tint: #FFEDE8;
+  --c-brand-text-dark: #FF8566;
+  --c-brand-tint-dark: #3A1B14;
+  --c-page: #FFFFFF;
+  --c-tray: #F0F0F0;
+  --c-surface: #FFFFFF;
+  --c-subtle: #F7F7F7;
+  --c-ink: #171717;
+  --c-text: #404040;
+  --c-text-muted: #6B6B6B;
+  --c-placeholder: #A3A3A3;
+  --c-border: #E5E5E5;
+  --c-focus: #0060E2;
+  --c-primary: #18181B;
+  --c-on-primary: #FFFFFF;
+  --c-primary-hover: #2E2E33;
+  --c-secondary: #FFFFFF;
+  --c-on-secondary: #171717;
+  --c-secondary-border: #E0E0E3;
+  --c-secondary-hover: #F7F7F7;
+  --c-page-dark: #121213;
+  --c-tray-dark: #1C1C1E;
+  --c-surface-dark: #232326;
+  --c-subtle-dark: #1A1A1C;
+  --c-ink-dark: #EDEDED;
+  --c-text-dark: #C7C7C7;
+  --c-text-muted-dark: #8F8F8F;
+  --c-placeholder-dark: #6B6B6B;
+  --c-border-dark: #2E2E31;
+  --c-primary-dark: #EDEDED;
+  --c-on-primary-dark: #121213;
+  --c-primary-hover-dark: #D9D9D9;
+  --c-secondary-dark: #232326;
+  --c-secondary-border-dark: #343437;
+  --c-cooling: #A35400;
+  --c-cooling-tint: #FDEEDD;
+  --c-closed: #525252;
+  --c-closed-tint: #E6E6E6;
+  --c-info: #1F5FCC;
+  --c-info-tint: #E8F0FD;
+  --c-success: #1B7A46;
+  --c-success-tint: #E6F5EC;
+  --c-error: #BE1F4A;
+  --c-error-tint: #FDE8EE;
+  --c-cooling-dark: #F2B56B;
+  --c-cooling-tint-dark: #3A2914;
+  --c-closed-dark: #B5B5B5;
+  --c-closed-tint-dark: #2A2A2D;
+  --c-info-dark: #8DB6FF;
+  --c-info-tint-dark: #172A47;
+  --c-success-dark: #72D39B;
+  --c-success-tint-dark: #15301F;
+  --c-error-dark: #FF8FAE;
+  --c-error-tint-dark: #3A1A24;
+  /* Accessibility amendments (DS2, DS3, DS7), recorded in DESIGN.md */
+  --c-field-border: #858585;
+  --c-field-border-dark: #78787D;
+  --c-focus-dark: #6FA8FF;
+  --c-link-visited: #6A4C9C;
+  --c-link-visited-dark: #C2A9F0;
+  --c-selection: #CFE0FB;
+  --c-selection-dark: #2C4A7A;
+
+  /* ── Layer 1: typography ───────────────────────────────────── */
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --type-display-size: 4rem;     --type-display-line: 1.07;  --type-display-track: -0.036em;
+  --type-h2-size: 2.25rem;       --type-h2-line: 1.17;       --type-h2-track: -0.033em;
+  --type-h3-size: 1.125rem;      --type-h3-line: 1.33;       --type-h3-track: -0.017em;
+  --type-title-size: 0.9375rem;  --type-title-line: 1.47;
+  --type-post-size: 0.9375rem;   --type-post-line: 1.6;
+  --type-body-size: 0.875rem;    --type-body-line: 1.43;
+  --type-meta-size: 0.8125rem;   --type-meta-line: 1.38;
+  --type-label-size: 0.78125rem; --type-label-line: 1.4;
+  /* App reading and editing variant (DS1, UX31): posts and the composer */
+  --type-reading-size: 1rem;     --type-reading-line: 1.5;
+
+  /* ── Layer 1: shape and spacing ────────────────────────────── */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-card: 16px;
+  --radius-tray: 20px;
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+  --space-section: 88px;
+
+  /* ── Layer 1: size, motion ─────────────────────────────────── */
+  --control-xs: 28px;
+  --control-sm: 32px;
+  --control-input: 36px;
+  --control-md: 40px;
+  --control-lg: 44px;
+  --target-min: 44px;
+  --sidebar: 232px;
+  --list: 380px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-press: 120ms;
+  --dur-control: 160ms;
+  --dur-popover: 220ms;
+  --dur-dialog: 320ms;
+
+  /* ── Layer 2: light theme (default) ────────────────────────── */
+  color-scheme: light;
+  --brand: var(--c-brand);
+  --brand-text: var(--c-brand-text);
+  --brand-tint: var(--c-brand-tint);
+  --page: var(--c-page);
+  --tray: var(--c-tray);
+  --surface: var(--c-surface);
+  --subtle: var(--c-subtle);
+  --ink: var(--c-ink);
+  --text: var(--c-text);
+  --text-muted: var(--c-text-muted);
+  --placeholder: var(--c-placeholder);
+  --border: var(--c-border);
+  --field-border: var(--c-field-border);
+  --focus: var(--c-focus);
+  --primary: var(--c-primary);
+  --on-primary: var(--c-on-primary);
+  --primary-hover: var(--c-primary-hover);
+  --secondary: var(--c-secondary);
+  --on-secondary: var(--c-on-secondary);
+  --secondary-border: var(--c-secondary-border);
+  --secondary-hover: var(--c-secondary-hover);
+  --cooling: var(--c-cooling);
+  --cooling-tint: var(--c-cooling-tint);
+  --closed: var(--c-closed);
+  --closed-tint: var(--c-closed-tint);
+  --info: var(--c-info);
+  --info-tint: var(--c-info-tint);
+  --success: var(--c-success);
+  --success-tint: var(--c-success-tint);
+  --error: var(--c-error);
+  --error-tint: var(--c-error-tint);
+  --link-visited: var(--c-link-visited);
+  --selection: var(--c-selection);
+  --ghost-hover: rgba(23, 23, 23, .04);
+  --selected-row: rgba(23, 23, 23, .05);
+  --scrim: rgba(18, 18, 19, .32);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .06);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .06);
+  --pop-ring: transparent;
+  --knob: var(--c-page);
+  --logo: url("/brand/earsburning-light.svg");
+}
+
+/* Dark theme. src/theme.ts resolves "system" to light or dark and sets data-theme. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --brand: var(--c-brand-dark);
+  --brand-text: var(--c-brand-text-dark);
+  --brand-tint: var(--c-brand-tint-dark);
+  --page: var(--c-page-dark);
+  --tray: var(--c-tray-dark);
+  --surface: var(--c-surface-dark);
+  --subtle: var(--c-subtle-dark);
+  --ink: var(--c-ink-dark);
+  --text: var(--c-text-dark);
+  --text-muted: var(--c-text-muted-dark);
+  --placeholder: var(--c-placeholder-dark);
+  --border: var(--c-border-dark);
+  --field-border: var(--c-field-border-dark);
+  --focus: var(--c-focus-dark);
+  --primary: var(--c-primary-dark);
+  --on-primary: var(--c-on-primary-dark);
+  --primary-hover: var(--c-primary-hover-dark);
+  --secondary: var(--c-secondary-dark);
+  --on-secondary: var(--c-ink-dark);
+  --secondary-border: var(--c-secondary-border-dark);
+  --secondary-hover: var(--c-subtle-dark);
+  --cooling: var(--c-cooling-dark);
+  --cooling-tint: var(--c-cooling-tint-dark);
+  --closed: var(--c-closed-dark);
+  --closed-tint: var(--c-closed-tint-dark);
+  --info: var(--c-info-dark);
+  --info-tint: var(--c-info-tint-dark);
+  --success: var(--c-success-dark);
+  --success-tint: var(--c-success-tint-dark);
+  --error: var(--c-error-dark);
+  --error-tint: var(--c-error-tint-dark);
+  --link-visited: var(--c-link-visited-dark);
+  --selection: var(--c-selection-dark);
+  --ghost-hover: rgba(237, 237, 237, .06);
+  --selected-row: rgba(237, 237, 237, .07);
+  --scrim: rgba(0, 0, 0, .56);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);
+  --pop-ring: var(--c-border-dark);
+  --knob: var(--c-ink-dark);
+  --logo: url("/brand/earsburning-dark.svg");
+}

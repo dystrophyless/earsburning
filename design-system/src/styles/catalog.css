@@ -1,0 +1,85 @@
+/* Catalog chrome. Not part of the product; it may use only tokens too. */
+
+.catalog {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  background: var(--page);
+}
+.catalog-head {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md);
+  padding: var(--space-md) var(--space-xl);
+  border-bottom: 1px solid var(--border);
+}
+.catalog-head .theme-toggle { margin-left: auto; }
+.catalog-nav { padding: var(--space-lg) var(--space-md); border-right: 1px solid var(--border); background: var(--subtle); }
+.catalog-nav ul { display: grid; gap: 2px; position: sticky; top: var(--space-lg); }
+.catalog-link {
+  display: flex; align-items: center;
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  color: var(--text); text-decoration: none; font-weight: 500;
+}
+.catalog-link:hover { background: var(--ghost-hover); color: var(--ink); }
+.catalog-link[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card), 0 0 0 1px var(--border); }
+.catalog-main { min-width: 0; padding: var(--space-2xl) var(--space-xl) var(--space-section); display: grid; gap: var(--space-2xl); align-content: start; }
+.catalog-main:focus-visible { outline-offset: -2px; }
+.page-intro { display: grid; gap: var(--space-sm); max-width: 680px; }
+.page-intro code { font-family: inherit; color: var(--ink); background: var(--subtle); padding: 0 4px; border-radius: 4px; }
+
+.specimen { display: grid; gap: var(--space-md); padding-top: var(--space-xl); border-top: 1px solid var(--border); }
+.specimen-head { display: grid; gap: var(--space-xs); max-width: 680px; }
+.specimen-body { display: grid; gap: var(--space-md); justify-items: start; }
+.specimen-body > .specimen-stack, .specimen-body > .specimen-tray, .specimen-body > .empty-grid, .specimen-body > .swatches, .specimen-body > .type-scale, .specimen-body > .specimen-row, .specimen-body > .rows { width: 100%; }
+.specimen-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-md); align-items: center; }
+.specimen-label { color: var(--text-muted); }
+.specimen-items { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); }
+.specimen-stack { display: grid; gap: var(--space-md); max-width: 620px; }
+.specimen-stack.narrow { max-width: 320px; }
+.specimen-tray { max-width: 620px; }
+.specimen-rows { max-width: 380px; padding: 0; }
+.empty-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-md); }
+.empty-grid .empty { padding: var(--space-lg) var(--space-sm); }
+
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-md); }
+.swatch { display: grid; gap: 2px; }
+.swatch-chip { height: 48px; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px var(--border); margin-bottom: var(--space-xs); }
+.type-scale { display: grid; gap: var(--space-md); }
+.type-row { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-md); align-items: baseline; }
+.radii, .spaces { display: flex; flex-wrap: wrap; gap: var(--space-md); align-items: flex-end; }
+.radius { width: 72px; height: 56px; display: grid; place-items: end start; padding: var(--space-sm); background: var(--tray); }
+.space { display: grid; gap: var(--space-xs); justify-items: start; }
+.space-bar { height: 16px; background: var(--ink); border-radius: 2px; }
+.table { border-collapse: collapse; min-width: min(420px, 100%); }
+.table th, .table td { text-align: left; padding: var(--space-sm) var(--space-md); border-bottom: 1px solid var(--border); }
+.table th { font-weight: 500; color: var(--ink); }
+
+.scenario { display: grid; gap: var(--space-md); padding: var(--space-lg); background: var(--subtle); border-radius: var(--radius-card); border: 1px solid var(--border); }
+.scenario-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-md); }
+.scenario .notice-actions { margin: 0; }
+.frames { display: grid; grid-template-columns: minmax(0, 1fr) 392px; gap: var(--space-xl); align-items: start; }
+.frame { margin: 0; display: grid; gap: var(--space-sm); width: 100%; }
+.frame-box { position: relative; overflow: hidden; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--subtle); }
+.frame iframe { border: 0; transform-origin: 0 0; display: block; background: var(--page); }
+
+@media (max-width: 1199.98px) {
+  .frames { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 899.98px) {
+  .catalog { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .catalog-head { padding: var(--space-sm) var(--space-lg); }
+  .catalog-nav { border-right: 0; border-bottom: 1px solid var(--border); padding: var(--space-sm); overflow-x: auto; }
+  .catalog-nav ul { display: flex; position: static; }
+  .catalog-link { white-space: nowrap; min-height: var(--target-min); }
+  .catalog-main { padding: var(--space-xl) var(--space-lg) var(--space-3xl); }
+  .specimen-row, .type-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
+  .catalog-head .theme-toggle { margin-left: 0; }
+}
+
+/* A live AppShell inside the catalog: shown at desktop layout, clipped to a frame. */
+.shell-specimen { width: 100%; max-width: 760px; height: 520px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.shell-specimen .shell { min-height: 100%; height: 520px; }
+.shell-specimen .shell-side { height: 520px; position: static; }
