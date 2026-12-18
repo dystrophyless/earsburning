@@ -34,7 +34,7 @@ Run these steps from a temporary administrator session, in order. Each links the
 
 1. Apply `infra/pilot` with `app_release` empty to create the database, repositories, queue, roles, hosts, alarms and responder. See [first release](pilot.md#first-release).
 2. Apply `infra/cicd` once. Create the GitHub environment `production` with required reviewers and set the repository variables and secrets. See [production deploys from GitHub](pilot.md).
-3. Store the Telegram bot token and chat id in `earsburning-alerts-telegram`. Set `resend_region` and `resend_dkim_public_key` from Resend. See [production SLOs and alerts](RUNBOOKS.md#production-slos-and-alerts).
+3. Store the Telegram bot token and chat id in `earsburning-alerts-telegram`. The Resend records are already in Terraform (#242). See [production SLOs and alerts](RUNBOOKS.md#production-slos-and-alerts).
 4. Dispatch **Deploy production** for the current `main` commit and approve it.
 5. Send a test alarm and confirm the Telegram message carries the on-call summary within two minutes.
 

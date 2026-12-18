@@ -222,7 +222,7 @@ The PR plan role reads the pilot and standing state objects and the AWS metadata
 
 The HTTP listener redirects every host to HTTPS on the same host with 301. The HTTPS listener uses `ELBSecurityPolicy-TLS13-1-2-Res-2021-06` (TLS 1.2 and 1.3 only) and adds `Strict-Transport-Security: max-age=31536000` to every response.
 
-Mail for sign-in codes (Resend): `send.earsburning.app` has an MX to `feedback-smtp.<resend_region>.amazonses.com` and SPF `v=spf1 include:amazonses.com ~all`. `_dmarc.earsburning.app` publishes `p=quarantine` with an optional `rua` from `dmarc_rua`. DKIM (`resend._domainkey`) is created only when `resend_dkim_public_key` holds the public `p=...` value from the Resend domain page; it is public, not a secret. Set `resend_region` to the region chosen when adding the domain in Resend.
+Mail for sign-in codes (Resend): `send.earsburning.app` and `rsend.earsburning.app` are CNAMEs to the Resend targets in `resend_send_target` and `resend_rsend_target`, which carry bounces and SPF. DKIM (`resend._domainkey`) holds the public key from `resend_dkim_public_key`. `_dmarc.earsburning.app` publishes `p=none` from `dmarc_policy`, with an optional `rua` from `dmarc_rua`; move to `quarantine` after reviewing reports. These records were first published by hand, and were imported into state once with `terraform import` (#242).
 
 Live checks after apply:
 
