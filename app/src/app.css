@@ -57,6 +57,7 @@
 .signals-dialog-title h2 { margin: 0; }
 .signals-dialog-title h2:focus { outline: none; }
 .signals-dialog-title p { margin: 0; }
+#competitors-lead { overflow-wrap: anywhere; }
 .signals-close .tooltip { left: auto; right: 0; transform: none; }
 .signals-edit { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-lg); }
 .signals-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-sm); align-items: start; }
