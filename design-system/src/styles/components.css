@@ -160,6 +160,8 @@
   border-bottom: 1px solid var(--border);
   max-width: 100%;
   overflow-x: auto;
+  /* The active underline overlaps the border by a pixel; never show a vertical scrollbar for it. */
+  overflow-y: hidden;
 }
 .tab {
   position: relative;
