@@ -46,6 +46,11 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; jus
 .meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .85rem; color: var(--muted); }
 .badge { border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem; color: var(--fg); }
 .meta a { color: var(--accent); }
+.fit { margin-top: .5rem; font-size: .9rem; }
+.fit .badge { font-weight: 600; }
+.fit-fits { border-color: #15803d; color: #15803d; }
+.fit-partial { border-color: var(--warn); color: var(--warn); }
+.fit-no_fit { border-color: var(--error); color: var(--error); }
 .actions { display: flex; gap: .5rem; margin-top: .6rem; align-items: center; }
 .actions button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 textarea { resize: vertical; }
