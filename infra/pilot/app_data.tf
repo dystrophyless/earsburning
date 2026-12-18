@@ -1,3 +1,9 @@
+variable "db_backup_retention_days" {
+  type        = number
+  default     = 1
+  description = "Days of automated RDS backups. The AWS free plan allows at most 1; raise to 7 after an account plan upgrade (#236)."
+}
+
 variable "social_sources" {
   type        = string
   default     = ""
