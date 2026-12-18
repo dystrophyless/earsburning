@@ -71,28 +71,20 @@ an approved SHA restarts draining after an interrupted job. Reconcile any
 uncertain AWS operation first. Queue entries are distinct from live dev
 deployment records. Do not provision during an active deployment queue.
 
-## Threads and X sources
+## Monid sources
 
-Issue #192. The same image serves every environment. Enabling a source is configuration only.
+Issues #230 and #239. Reddit, X, Threads, LinkedIn and G2 read through Monid. The same image serves
+every environment. Enabling a source is configuration only.
 
 | Setting | DEV value | Production |
 | --- | --- | --- |
-| `var.sources` → `EB_SOURCES` | `hn` (default), set `hn,threads,x` to enable both | Same variable on the production task |
-| `var.x_daily_cap` → `EB_X_DAILY_CAP` | 200 billed Post reads per UTC day, all instances | Same |
-| `EB_X_INTERVAL_SECONDS`, `EB_THREADS_INTERVAL_SECONDS`, `EB_THREADS_DAILY_CAP`, `EB_THREADS_RENEW_DAYS` | 21600, 3600, 2000, 7 (defaults in code) | Same |
-| `THREADS_TOKEN_SECRET_ID` | `earsburning/dev/threads-token` | Production secret of the same shape |
-| `X_BEARER_SECRET_ID` | `earsburning/dev/x-bearer` | Production secret of the same shape |
+| `var.sources` → `EB_SOURCES` | `hn` (default); add any of `reddit,x,threads,linkedin,g2` | `reddit_enabled` and `social_sources` in `infra/pilot` |
+| `var.monid_daily_usd` → `MONID_DAILY_USD` | $2 per UTC day, shared by every Monid source | Same variable in `infra/pilot` |
+| `EB_<SOURCE>_INTERVAL_SECONDS`, `EB_<SOURCE>_DAILY_CAP` | Defaults in code, see `discover/social.md` | Same |
+| `MONID_SECRET_ID` | `earsburning/dev/monid-key` | `earsburning/prod/monid-key` |
 
-Secrets. Terraform creates both secrets without values. Set the values out of band and never in a
-command line that is logged:
-
-- Threads: JSON `{"access_token": "<long-lived token>", "expires_at": "<ISO time with zone>"}`. A bare token
-  is accepted and treated as expiring 60 days after first use. The service renews it within
-  `EB_THREADS_RENEW_DAYS` of expiry and writes the new token back.
-- X: the app Bearer Token as a plain string.
-
-Permissions. The task role reads both secrets and may write only the Threads secret. The execution
-role is unchanged.
+Terraform creates the secret without a value. Set the Monid API key as a plain string out of band,
+never in a command line that is logged. The task role may read it.
 
 ## AI drafts
 
@@ -107,18 +99,15 @@ Terraform creates the DEV secret without a value. Set the OpenRouter API key as 
 band. The service reads it at startup, so restart the task after setting it. Until then the app hides
 the AI steps and the founder fills everything in by hand. The task role may read the secret.
 
-Alarms. Metric filters on `/earsburning/dev` match `eb_event` for `threads_token_renewal_failed`,
-`threads_credential_rejected`, `x_credential_rejected`, `x_daily_cap_reached` and
-`source_secret_missing`. Each alarm notifies the alert email topic. A missing secret for an enabled
-source stops the container at startup, so the deployment circuit breaker rolls back.
+Alarms. Metric filters on `/earsburning/dev` match `eb_event` for `monid_key_rejected`,
+`monid_daily_budget_reached` and `source_secret_missing`. Each alarm notifies the alert email topic.
+A missing Monid key raises the startup alarms. Monid sources keep their last results, and other
+sources continue to refresh.
 
 Operator status. `python -m discover --source-status --db <database>` prints each source's last success
 and last error. Users never see it.
 
-Owner steps outside the code: add the Threads tester and permissions in the Meta app, set the X
-console spend cap, and fund X credits.
-
 Limits. The task definition change replaces a resource, so `plan.py` refuses it. The Platform, SRE &
-Load Lead applies it after review. DEV stores its database in `/tmp`, so the X day counter and the
+Load Lead applies it after review. DEV stores its database in `/tmp`, so the daily spend and the
 round robin reset when a task is replaced. They persist across instances and replacements only on
-the PostgreSQL database of production (#188, #189). The X console spend cap is the outer guard.
+the PostgreSQL database of production (#188, #189). The Monid wallet balance is the outer guard.
