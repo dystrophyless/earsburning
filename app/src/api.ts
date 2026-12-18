@@ -242,7 +242,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export const api = {
   me: () => call<Me>("GET", "/api/auth/me"),
-  signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", { email, password }),
+  referral: () => call<{ ref: string }>("GET", "/api/auth/referral"),
+  signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", {
+    email, password, ...Object.fromEntries([...new URLSearchParams(location.search)].filter(([name]) =>
+      ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"].includes(name))),
+  }),
   signIn: (email: string, password: string) => call<Me>("POST", "/api/auth/login", { email, password }),
   verify: (code: string) => call<Me>("POST", "/api/auth/verify", { code }),
   resend: () => call<void>("POST", "/api/auth/resend"),

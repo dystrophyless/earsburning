@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { applyTheme, readTheme, SettingsPage, useFeedback, type ThemeChoice } from "@ds";
+import { useEffect, useState } from "react";
+import { applyTheme, readTheme, SettingsPage, SettingsSection, Button, useFeedback, type ThemeChoice } from "@ds";
 import { ApiError, api } from "../api";
 import { useSession } from "../session";
 
@@ -9,7 +9,18 @@ export function SettingsScreen({ email }: { email: string }) {
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string>();
+  const [invite, setInvite] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.referral().then(({ ref }) => {
+      const link = new URL("/signup", location.origin);
+      link.search = new URLSearchParams({ ref, utm_source: "share", utm_medium: "referral", utm_campaign: "invite" }).toString();
+      if (active) setInvite(link.href);
+    }).catch(() => { if (active) toast({ text: "Could not load your invite link." }); });
+    return () => { active = false; };
+  }, []);
   return (
+    <>
     <SettingsPage
       email={email}
       theme={theme}
@@ -37,5 +48,20 @@ export function SettingsScreen({ email }: { email: string }) {
         }
       }}
     />
+    {invite && <div className="page page-narrow">
+      <SettingsSection title="Invite a friend" description="Share this link to invite someone to earsburning.">
+        <input aria-label="Invite link" readOnly value={invite} onFocus={event => event.target.select()}
+          style={{ width: "100%", marginBottom: 12 }} />
+        <Button onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(invite);
+            toast({ text: "Invite link copied." });
+          } catch {
+            toast({ text: "Select the link above and copy it manually." });
+          }
+        }}>Copy invite link</Button>
+      </SettingsSection>
+    </div>}
+    </>
   );
 }
