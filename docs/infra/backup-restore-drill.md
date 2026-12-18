@@ -94,6 +94,8 @@ export AWS_DEFAULT_REGION=eu-central-1
 
 | Drill date (UTC) | Restore point (UTC) | Elapsed to verification | Users before cutoff (source / restore) | Temporary instance deleted | Status |
 | --- | --- | --- | --- | --- | --- |
-| — | — | — | — | — | Pending first drill |
+| 2026-12-18 | 16:49:12 | Exact duration pending | 3 / 3 | Yes at 17:18:54 UTC | Cutoff check passed |
+
+RDS reported a restore from the production instance at 17:03:20 UTC and deletion at 17:18:54 UTC for the temporary instance ending in 202612181656. Both ECS checks exited 0 and reported `USERS_BEFORE_CUTOFF 3`. The snapshots had 146 and 142 post scores respectively. The cutoff check verifies users only. The original request timestamp and exact verification duration were not captured.
 
 See the [RDS restore command reference](https://docs.aws.amazon.com/cli/latest/reference/rds/restore-db-instance-to-point-in-time.html) and [ECS stopped-task error guide](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/stopped-task-errors.html).
