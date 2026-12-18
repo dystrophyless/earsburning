@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { Button, CodeField, Icon, PasswordField, TextField, ThemeSwitch } from "../ui";
+import { Button, Icon, OtpInput, PasswordField, TextField, ThemeSwitch } from "../ui";
 import { ChangePasswordForm, SettingsSection } from "../app/SettingsPage";
 import { FactsUnavailable } from "../app/ProductForm";
 import { PreviewScope } from "../app/scope";
@@ -12,7 +12,6 @@ type FrameType = ComponentType<{ title: string; src: string; width: number; heig
 
 export function AppAccountParts({ theme, onTheme, Specimen }: { theme: ThemeChoice; onTheme: (t: ThemeChoice) => void; Specimen: SpecimenType }) {
   const [code, setCode] = useState("");
-  const [badCode, setBadCode] = useState("12");
   return (
     <PreviewScope>
       <Specimen title="Text field" use="TextField. Reading size (16/24), so phones do not zoom. The label stays visible; a hint and an error sit under it and are read with the field.">
@@ -29,10 +28,12 @@ export function AppAccountParts({ theme, onTheme, Specimen }: { theme: ThemeChoi
           <PasswordField label="New password" autoComplete="off" hint="At least 8 characters." defaultValue="short" error="Use at least 8 characters." />
         </div>
       </Specimen>
-      <Specimen title="Email code field" use="CodeField. One input with autocomplete one-time-code; a pasted code with spaces or dashes keeps only its digits.">
+      <Specimen title="Email code field" use="OtpInput (affectUI Classic port). Six visual boxes backed by one real numeric input with autocomplete one-time-code. States: idle, verifying, error, success.">
         <div className="specimen-stack narrow">
-          <CodeField label="Code" value={code} onChange={setCode} />
-          <CodeField label="Code" value={badCode} onChange={setBadCode} error="The code has 6 digits." />
+          <OtpInput label="Email code (idle)" value={code} onChange={setCode} />
+          <OtpInput label="Email code (verifying)" defaultValue="482913" status="verifying" />
+          <OtpInput label="Email code (error)" defaultValue="482913" status="error" clearOnError={false} errorMessage="That code didn't work. Try again." />
+          <OtpInput label="Email code (success)" defaultValue="482913" status="success" />
         </div>
       </Specimen>
       <Specimen title="Form states" use="Buttons show progress in place and keep their label. A server failure appears above the form as an alert and keeps everything typed.">

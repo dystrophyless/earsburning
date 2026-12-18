@@ -218,17 +218,16 @@ def main():
                 def enter_code():
                     assert len(mailer.sent) == 1 and mailer.sent[0][0] == EMAIL, mailer.sent
                     code = mailer.sent[0][1]
-                    page.get_by_label("Code").first.fill(code)
-                    page.get_by_role("button", name="Confirm email").click()
+                    page.get_by_label("Email code, 6 digits").fill(code)
                     expect(page).to_have_url(base + "/onboarding")
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Welcome! Let's find your first buyers")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Welcome to earsburning")
                 step("the emailed code opens onboarding", enter_code)
 
                 def gated():
                     for path in ("/feed", "/product", "/settings", "/"):
                         page.goto(base + path)
                         expect(page).to_have_url(base + "/onboarding")
-                        expect(page.get_by_role("heading", level=1)).to_have_text("Welcome! Let's find your first buyers")
+                        expect(page.get_by_role("heading", level=1)).to_have_text("Welcome to earsburning")
                 step("a new account stays on onboarding until it has a product", gated)
 
                 def onboarding():
@@ -236,7 +235,7 @@ def main():
                     url = page.get_by_label("Product URL")
                     label_box = page.locator("label", has_text="Product URL").bounding_box()
                     input_box = url.bounding_box()
-                    icon_box = page.locator(".onboarding-url-icon").bounding_box()
+                    icon_box = page.locator(".input-leading").bounding_box()
                     assert label_box and input_box and icon_box
                     assert icon_box["x"] >= input_box["x"]
                     assert icon_box["y"] >= input_box["y"]
@@ -249,7 +248,7 @@ def main():
                     url.fill("not a website")
                     page.get_by_role("button", name="Analyze my product").click()
                     expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
-                    expect(page.get_by_role("button", name="No website? Describe your product instead")).to_be_visible()
+                    expect(page.get_by_role("button", name="Describe your product instead")).to_be_visible()
 
                     # Unreadable page -> needs_details with retry and Describe my product.
                     url.fill("unreadable.example")
@@ -305,9 +304,9 @@ def main():
                     # Retry opens S2 only when ready, with prefilled editable fields and no competitors or discovery card.
                     model_state["search_mode"] = "found"
                     unavail.get_by_role("button", name="Try again").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product")
                     expect(page.get_by_text("Step 2 of 3")).to_be_visible()
-                    expect(page.get_by_text("Drafted with AI from your description")).to_be_visible()
+                    expect(page.get_by_text("Drafted from your description.")).to_be_visible()
                     expect(page.get_by_label("Product name")).to_have_value("Planner")
                     expect(page.get_by_label("What it does and who it's for")).to_have_value(
                         "A shared content calendar for small teams.",
@@ -317,7 +316,7 @@ def main():
                     expect(page.locator('[data-competitor-group="selected"]')).to_have_count(0)
                     expect(page.locator(".form-actions-sticky")).to_have_count(0)
                     s2_card_box = page.locator(".settings-card").bounding_box()
-                    s2_actions_box = page.locator(".form-actions").bounding_box()
+                    s2_actions_box = page.locator(".tray-foot").bounding_box()
                     assert s2_card_box and s2_actions_box
                     assert s2_actions_box["y"] >= s2_card_box["y"] + s2_card_box["height"]
 
@@ -331,7 +330,7 @@ def main():
                     expect(page.get_by_text("Automatic discovery settings")).to_have_count(0)
                     expect(page.locator(".form-actions-sticky")).to_have_count(0)
                     s3_card_box = page.locator(".settings-card").bounding_box()
-                    s3_actions_box = page.locator(".form-actions").bounding_box()
+                    s3_actions_box = page.locator(".tray-foot").bounding_box()
                     assert s3_card_box and s3_actions_box
                     assert s3_actions_box["y"] >= s3_card_box["y"] + s3_card_box["height"]
 
@@ -379,28 +378,24 @@ def main():
                     expect(page.get_by_text("Replace your edited profile?")).to_be_visible()
                     page.get_by_role("button", name="Draft again").click()
                     expect(page.get_by_role("heading", level=1)).to_have_text("Analyzing your product…")
-                    expect(page.get_by_text("slow.example", exact=True)).to_be_visible()
+                    expect(page.get_by_text("Reading slow.example…")).to_be_visible()
                     expect(page.get_by_role("button", name="Analyzing…")).to_be_visible()
-                    expect(page.get_by_label("Product URL")).to_have_count(0)
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details", timeout=10000)
-                    expect(page.get_by_text("Drafted with AI from slow.example")).to_be_visible()
+                    expect(page.get_by_label("Product URL")).to_have_attribute("readonly", "")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product", timeout=10000)
+                    expect(page.get_by_text("Drafted from slow.example.")).to_be_visible()
                     page.get_by_role("button", name="Next").click()
                     expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
-                    expect(page.get_by_text(
-                        "No competitor suggestions were found for your product. You can continue without selecting any.",
-                    )).to_be_visible()
+                    expect(page.get_by_text("No competitors found")).to_be_visible()
 
                     page.get_by_role("button", name="Back").click()
                     page.get_by_role("button", name="Back").click()
                     model_state["search_mode"] = "failed"
                     url.fill("search-fail.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product")
                     page.get_by_role("button", name="Next").click()
                     expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
-                    expect(page.get_by_text(
-                        "Competitor search couldn't finish right now. You can still confirm your profile and start your feed.",
-                    )).to_be_visible()
+                    expect(page.get_by_text("Competitor search didn't finish")).to_be_visible()
 
                     # Return to found state, advance S1 -> S2 -> S3, select Buffer, and confirm only by button on S3.
                     page.get_by_role("button", name="Back").click()
@@ -408,7 +403,7 @@ def main():
                     model_state["search_mode"] = "found"
                     url.fill("planner.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product")
                     expect(page).to_have_url(base + "/onboarding")
                     page.get_by_role("button", name="Next").click()
                     expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
@@ -567,19 +562,16 @@ def main():
                     page.get_by_role("button", name="Continue").click()
                     expect(page).to_have_url(base + "/verify")
                     assert len(mailer.sent) == 2 and mailer.sent[1][0] == "founder2@example.com", mailer.sent
-                    page.get_by_label("Code").first.fill(mailer.sent[1][1])
-                    page.get_by_role("button", name="Confirm email").click()
+                    page.get_by_label("Email code, 6 digits").fill(mailer.sent[1][1])
                     expect(page).to_have_url(base + "/onboarding")
 
                     model_state["search_mode"] = "empty"
                     page.get_by_label("Product URL").fill("empty-comp.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product")
                     page.get_by_role("button", name="Next").click()
                     expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
-                    expect(page.get_by_text(
-                        "No competitor suggestions were found for your product. You can continue without selecting any.",
-                    )).to_be_visible()
+                    expect(page.get_by_text("No competitors found")).to_be_visible()
                     with page.expect_request(
                         lambda r: r.url.endswith("/api/discover/profile") and r.method == "PUT",
                     ) as save_req:

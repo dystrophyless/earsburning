@@ -95,6 +95,7 @@
   /* ── Layer 1: typography ───────────────────────────────────── */
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --type-display-size: 4rem;     --type-display-line: 1.07;  --type-display-track: -0.036em;
+  --type-h1-size: 1.75rem;       --type-h1-line: 1.21;       --type-h1-track: -0.025em;
   --type-h2-size: 2.25rem;       --type-h2-line: 1.17;       --type-h2-track: -0.033em;
   --type-h3-size: 1.125rem;      --type-h3-line: 1.33;       --type-h3-track: -0.017em;
   --type-title-size: 0.9375rem;  --type-title-line: 1.47;
@@ -175,6 +176,7 @@
   --selection: var(--c-selection);
   --ghost-hover: rgba(23, 23, 23, .04);
   --selected-row: rgba(23, 23, 23, .05);
+  --shine: rgba(255, 255, 255, .95);
   --scrim: rgba(18, 18, 19, .32);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .06);
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, .08), 0 1px 2px rgba(0, 0, 0, .06);
@@ -221,6 +223,7 @@
   --selection: var(--c-selection-dark);
   --ghost-hover: rgba(237, 237, 237, .06);
   --selected-row: rgba(237, 237, 237, .07);
+  --shine: rgba(255, 255, 255, .07);
   --scrim: rgba(0, 0, 0, .56);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, .5), 0 1px 2px rgba(0, 0, 0, .4);

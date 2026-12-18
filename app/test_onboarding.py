@@ -176,16 +176,16 @@ class OnboardingTest(TestCase):
 
                 # S1 layout: centered hero with logo, heading, URL field, Analyze button, no-website link
                 expect(page.get_by_role("img", name="earsburning")).to_be_visible()
-                expect(page.get_by_role("heading", name="Welcome! Let's find your first buyers")).to_be_visible()
+                expect(page.get_by_role("heading", name="Welcome to earsburning")).to_be_visible()
                 url_input = page.get_by_label("Product URL")
                 expect(url_input).to_be_visible()
                 expect(page.get_by_role("button", name="Analyze my product")).to_be_visible()
-                expect(page.get_by_role("button", name="No website? Describe your product instead")).to_be_visible()
+                expect(page.get_by_role("button", name="Describe your product instead")).to_be_visible()
 
                 # Link icon sits inside the left edge of the URL input and never overlaps the label
                 label_box = page.locator("label", has_text="Product URL").bounding_box()
                 input_box = url_input.bounding_box()
-                icon_box = page.locator(".onboarding-url-icon").bounding_box()
+                icon_box = page.locator(".input-leading").bounding_box()
                 self.assertIsNotNone(label_box)
                 self.assertIsNotNone(input_box)
                 self.assertIsNotNone(icon_box)
@@ -199,7 +199,7 @@ class OnboardingTest(TestCase):
                 # 1) Submit initial URL -> page_failed needs_details, stay on S1
                 url_input.fill("https://old.example.com")
                 page.get_by_role("button", name="Analyze my product").click()
-                expect(page.get_by_role("heading", name="Welcome! Let's find your first buyers")).to_be_visible()
+                expect(page.get_by_role("heading", name="Welcome to earsburning")).to_be_visible()
                 expect(page.get_by_role("alert")).to_contain_text("couldn't read this page")
                 expect(url_input).to_have_value("https://old.example.com")
 
@@ -207,7 +207,7 @@ class OnboardingTest(TestCase):
                 corrected_url = "https://App.PulseDesk.io:8443/pricing?ref=launch"
                 url_input.fill(corrected_url)
                 page.get_by_role("button", name="Analyze my product").click()
-                expect(page.get_by_role("heading", name="Welcome! Let's find your first buyers")).to_be_visible()
+                expect(page.get_by_role("heading", name="Welcome to earsburning")).to_be_visible()
                 expect(page.get_by_role("alert")).to_contain_text("couldn't find enough product details")
                 expect(url_input).to_have_value(corrected_url)
 
@@ -227,7 +227,7 @@ class OnboardingTest(TestCase):
                 # 4) Retry -> ready, opens S2 (Step 2 of 3: product details only)
                 page.get_by_role("button", name="Try again").click()
                 expect(page.get_by_text("Step 2 of 3")).to_be_visible()
-                expect(page.get_by_role("heading", name="Review your product details")).to_be_visible()
+                expect(page.get_by_role("heading", name="Review your product")).to_be_visible()
 
                 # Verify exact POST payloads
                 self.assertEqual(draft_calls[0], {"url": "https://old.example.com"})
@@ -255,7 +255,7 @@ class OnboardingTest(TestCase):
                 expect(page.locator(".form-actions-sticky")).to_have_count(0)
 
                 s2_card_box = page.locator(".settings-card").bounding_box()
-                s2_actions_box = page.locator(".form-actions").bounding_box()
+                s2_actions_box = page.locator(".tray-foot").bounding_box()
                 self.assertIsNotNone(s2_card_box)
                 self.assertIsNotNone(s2_actions_box)
                 self.assertGreaterEqual(s2_actions_box["y"], s2_card_box["y"] + s2_card_box["height"])
@@ -275,7 +275,7 @@ class OnboardingTest(TestCase):
                 expect(page.locator(".form-actions-sticky")).to_have_count(0)
 
                 s3_card_box = page.locator(".settings-card").bounding_box()
-                s3_actions_box = page.locator(".form-actions").bounding_box()
+                s3_actions_box = page.locator(".tray-foot").bounding_box()
                 self.assertIsNotNone(s3_card_box)
                 self.assertIsNotNone(s3_actions_box)
                 self.assertGreaterEqual(s3_actions_box["y"], s3_card_box["y"] + s3_card_box["height"])
@@ -357,15 +357,15 @@ class OnboardingTest(TestCase):
                 self._setup_routes(page, on_draft=on_draft, on_save=on_save)
                 page.goto(self.origin + "/onboarding")
 
-                page.get_by_role("button", name="No website? Describe your product instead").click()
+                page.get_by_role("button", name="Describe your product instead").click()
                 page.get_by_label("Product name").fill("SoloKit")
                 page.get_by_label("What does it do, and who is it for?").fill("Bookkeeping for freelancers.")
                 page.get_by_role("button", name="Analyze my product").click()
 
-                expect(page.get_by_role("heading", name="Review your product details")).to_be_visible()
+                expect(page.get_by_role("heading", name="Review your product")).to_be_visible()
                 page.get_by_role("button", name="Next").click()
                 expect(page.get_by_role("heading", name="Choose competitors to track")).to_be_visible()
-                expect(page.get_by_text("No competitor suggestions were found")).to_be_visible()
+                expect(page.get_by_text("No competitors found")).to_be_visible()
 
                 # Confirm with empty selection []
                 page.get_by_role("button", name="Save and start my feed").click()
@@ -404,10 +404,10 @@ class OnboardingTest(TestCase):
                 page.get_by_label("Product URL").fill("https://metricflow.io")
                 page.get_by_role("button", name="Analyze my product").click()
 
-                expect(page.get_by_role("heading", name="Review your product details")).to_be_visible()
+                expect(page.get_by_role("heading", name="Review your product")).to_be_visible()
                 page.get_by_role("button", name="Next").click()
                 expect(page.get_by_role("heading", name="Choose competitors to track")).to_be_visible()
-                expect(page.get_by_text("Competitor search couldn't finish right now")).to_be_visible()
+                expect(page.get_by_text("Competitor search didn't finish")).to_be_visible()
                 page.get_by_role("button", name="Save and start my feed").click()
                 expect(page).to_have_url(self.origin + "/feed")
                 self.assertEqual(save_calls[0]["competitors"], [])
@@ -446,5 +446,5 @@ class OnboardingTest(TestCase):
                     competitor_items=[],
                 ))
                 page.wait_for_timeout(150)
-                expect(page.get_by_role("heading", name="Review your product details")).to_have_count(0)
+                expect(page.get_by_role("heading", name="Review your product")).to_have_count(0)
                 expect(page.get_by_label("Product name")).to_be_visible()

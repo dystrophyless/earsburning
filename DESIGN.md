@@ -74,6 +74,12 @@ typography:
     fontSize: 4rem
     lineHeight: 1.07
     letterSpacing: -0.036em
+  h1:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 1.75rem
+    lineHeight: 1.21
+    letterSpacing: -0.025em
   h2:
     fontFamily: Inter
     fontWeight: 500
@@ -324,7 +330,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot is static. Visitors see the plain labels Still active, Going quiet and Closed; Warm, Cooling and Closed are token names only.
 
-**Fields:** 36 px high (44 px on touch screens and at 680 px and narrower) with a 1 px `field-border`, `reading` 16/24 text so phones do not zoom, and a label that is always visible. A hint sits under the label; an error shows a rose ring and the message with an alert icon below, both linked with `aria-describedby`. Password fields have a Show/Hide text toggle. The email code is one numeric input with `autocomplete="one-time-code"` that keeps only digits from a paste.
+**Fields:** 36 px high (44 px on touch screens and at 680 px and narrower) with a 1 px `field-border`, `reading` 16/24 text so phones do not zoom, and a label that is always visible. A hint sits under the label (or below the input when `hintBelow` is set, replaced by any error); an error shows a rose ring and the message with an alert icon below, both linked with `aria-describedby`. Password fields have a Show/Hide text toggle. The email code uses affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`), with `field-border` rings (preserving DS2 non-text AA contrast), gliding focus, shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed"), and a fold into a Verified state on success.
 
 **Forms:** checks run on submit and move focus to the first field with an error; a server failure appears above the form as a rose alert and keeps everything typed. The submit button shows progress in place ("Signing in…", "Saving…"). Settings and product sections are trays with a heading and description on the tray and the controls in a white card; Product keeps a sticky Save bar with "Unsaved changes" or "Saved 10:42".
 
@@ -456,3 +462,7 @@ Don't:
 | 2026-12-18 | Reply stays a simple comment field with an AI draft: Cancel, Draft with AI, Copy & open post, then Replied | Owner decision: earsburning never posts; the founder pastes the reply on the platform |
 | 2026-12-18 | No mascot: empty states use a line icon | The owner dropped the mascot; it supersedes the 2026-12-16 mascot row |
 | 2026-12-18 | The sidebar follows the project-tool pattern: logo, product switcher, icon navigation, profile with a menu at the foot | The owner asked for a profile, product switching and the logo in the sidebar, with Bazzly's sidebar as the reference |
+| 2026-12-18 | Email code uses affectUI Classic OTP boxes (D1, replaces single numeric input) | One real input underneath six visual boxes gives clear code progress, verifying shimmer and success feedback while keeping paste and SMS autofill |
+| 2026-12-18 | Rejected OTP codes shake and clear automatically (D2) | Exception to "never clear what the user typed": a wrong 6-digit code is never edited in place; clearing lets the user retype immediately |
+| 2026-12-18 | Added `h1` type role: 1.75rem / 1.21 / -0.025em, weight 500 (D3) | Fits onboarding and signed-out headings without wrapping into three lines or dropping to `h3` |
+| 2026-12-18 | OTP box rings use `field-border` rather than affectUI's lighter `#e4e4e7`/`#cfcfd4` (D4) | Preserves DS2 non-text 3:1 AA contrast in both light and dark themes |

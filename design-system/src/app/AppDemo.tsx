@@ -57,7 +57,7 @@ const productData: Record<string, ProductDraft> = {
 const errors = {
   "sign-in": { title: "Email or password is wrong.", text: "Check both and try again." },
   "sign-up": { title: "This email already has an account.", text: "Sign in instead, or use another email." },
-  code: { title: "That code is wrong or expired.", text: "Check the latest email, or send a new code." },
+  code: { title: "That code is wrong or expired.", text: "Check the latest email, or send a new code.", kind: "code" },
 } as const;
 
 const read = () => {

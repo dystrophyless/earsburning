@@ -1,11 +1,11 @@
-"""Scheduled Threads and X collection for the deployed service.
+"""Scheduled Monid collection for X, Threads, LinkedIn and G2 on the deployed service (#239).
 
-Each platform has one server-wide daily budget per UTC day and one round-robin queue of
-the unique phrases of every saved product. Both live in the shared database, so every
-instance draws from the same budget. A query reserves its largest possible cost before
-the request under the database write lock, then settles to the billed amount.
+Each platform has one server-wide call cap per UTC day and one round-robin queue: the unique
+phrases of every saved product, or for G2 the competitors of every confirmed profile. Both
+live in the shared database, so every instance draws from the same queue. Spending is checked
+against the Monid daily budget shared with Reddit before each call (``social.MonidSearch``).
 
-Feed refreshes never call the APIs directly: they read the latest results per phrase.
+Feed refreshes never call Monid directly: they read the latest results per phrase.
 A failing platform therefore never stops the other sources.
 """
 from contextlib import closing
@@ -14,17 +14,15 @@ from http.client import HTTPException
 import json
 from threading import Lock
 import time
-from urllib.error import HTTPError
-from urllib.parse import urlencode
-from urllib.request import urlopen
 
 from . import db as database, events, social, status
 from .db import connect
+from .reddit_sources import SourceFailure
 
-# Largest billed amount of one request: X bills each returned Post (max_results=10);
-# Meta counts each Threads query once.
-COST = {"x": 10, "threads": 1}
-DEFAULTS = {"x": dict(cap=200, interval=6 * 3600), "threads": dict(cap=2000, interval=3600)}
+# One unit is one Monid call. Caps are a second limit under the shared dollar budget.
+COST = {platform: 1 for platform in social.PLATFORMS}
+DEFAULTS = {"x": dict(cap=300, interval=3 * 3600), "threads": dict(cap=300, interval=6 * 3600),
+            "linkedin": dict(cap=300, interval=12 * 3600), "g2": dict(cap=100, interval=24 * 3600)}
 FAILURES = (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError)
 
 
@@ -57,18 +55,31 @@ def saved_phrases(path, extra=()):
     return list(dict.fromkeys(term for (terms,) in rows for term in json.loads(terms)))
 
 
+def saved_competitors(path):
+    """Unique competitor names of every confirmed profile, the G2 queue."""
+    from .profile import ProfileStore
+    with closing(connect(path)) as db:
+        try:
+            accounts = [account for (account,) in db.execute("SELECT account FROM profiles ORDER BY account")]
+        except database.Error:
+            return []  # No profile has been confirmed on this database yet.
+    names = []
+    for account in accounts:
+        profile = ProfileStore(path, account).get()
+        names += [item["text"] for item in (profile or {}).get("competitors", [])]
+    return list(dict.fromkeys(names))
+
+
 class Scheduler:
     def __init__(self, path, platform, cap=None, interval=None, extra=(), search=None, clock=utcnow,
-                 before_tick=None, on_rejected=None, tick_every=60):
+                 tick_every=60):
         self.path, self.platform = path, platform
         self.cap = DEFAULTS[platform]["cap"] if cap is None else cap
         self.interval = DEFAULTS[platform]["interval"] if interval is None else interval
         self.cost = COST[platform]
         self.extra = list(extra)
-        self.search = search or social.search
+        self.search = search or social.MonidSearch(path, clock=lambda: self.clock().timestamp())
         self.clock = clock
-        self.before_tick = before_tick
-        self.on_rejected = on_rejected
         self.tick_every = tick_every
         self._lock, self._last = Lock(), None
         ensure(path)
@@ -104,7 +115,7 @@ class Scheduler:
                                    (self.cost, self.platform, day))
                         db.execute("UPDATE social_phrases SET queried=? WHERE platform=? AND phrase=?",
                                    (stamp, self.platform, phrase))
-                        claim = (phrase, day)
+                        claim = (phrase, day, stamp, queue[phrase])
                     elif not alerted:
                         db.execute("UPDATE social_budget SET alerted=1 WHERE platform=? AND day=?",
                                    (self.platform, day))
@@ -120,10 +131,13 @@ class Scheduler:
                         cap=self.cap, day=alert[1])
         return claim
 
-    def _settle(self, day, billed):
+    def _refund(self, day, phrase, stamp, previous, *, retry=False):
         with closing(connect(self.path)) as db, db:
             db.execute("UPDATE social_budget SET used=used-? WHERE platform=? AND day=?",
-                       (self.cost - billed, self.platform, day))
+                       (self.cost, self.platform, day))
+            if retry:
+                db.execute("UPDATE social_phrases SET queried=? WHERE platform=? AND phrase=? AND queried=?",
+                           (previous, self.platform, phrase, stamp))
 
     def used(self, day=None):
         day = day or self.clock().date().isoformat()
@@ -133,41 +147,40 @@ class Scheduler:
         return row[0] if row else 0
 
     # --- collection -------------------------------------------------------
+    def phrases(self):
+        if self.platform == "g2":
+            return saved_competitors(self.path)
+        return saved_phrases(self.path, self.extra)
+
     def tick(self, phrases=None):
         """Query due phrases until none is due, the budget is spent or a request fails."""
-        if self.before_tick is not None:
-            self.before_tick()
-        phrases = saved_phrases(self.path, self.extra) if phrases is None else list(dict.fromkeys(phrases))
+        phrases = self.phrases() if phrases is None else list(dict.fromkeys(phrases))
         for _ in range(len(phrases)):
             claim = self._claim(phrases)
             if claim is None:
                 return
-            phrase, day = claim
+            phrase, day, stamp, previous = claim
             try:
-                posts = self.search(self.platform, phrase)
-                hits = social.matches(self.platform, phrase, posts)
-            except HTTPError as error:
-                self._settle(day, 0)
-                self._failed(f"HTTP {error.code}", error.code)
+                hits = social.matches(self.platform, phrase, self.search(self.platform, phrase))
+            except SourceFailure as error:
+                self._refund(day, phrase, stamp, previous, retry=error.reason == "budget")
+                self._failed(error.reason)
                 return
-            except FAILURES as error:
-                self._settle(day, 0)
+            except (*FAILURES, *database.Error) as error:
+                self._refund(day, phrase, stamp, previous)
                 self._failed(type(error).__name__)
                 return
-            self._settle(day, len(posts) if self.platform == "x" else self.cost)
             with closing(connect(self.path)) as db, db:
                 db.execute("UPDATE social_phrases SET fetched=?, items=? WHERE platform=? AND phrase=?",
                            (self.clock().isoformat(), json.dumps(hits), self.platform, phrase))
             status.record(self.path, self.platform)
 
-    def _failed(self, reason, code=None):
+    def _failed(self, reason):
         status.record(self.path, self.platform, reason)
-        if code in (401, 403):
-            events.emit(f"{self.platform}_credential_rejected", source=self.platform, status=code)
-            if self.on_rejected is not None:
-                self.on_rejected()  # Another instance may have renewed the token.
-        else:
-            events.emit("source_failed", source=self.platform, reason=reason)
+        try:
+            social.report_failure(self.path, self.platform, reason, lambda: self.clock().timestamp())
+        except database.Error:
+            events.emit("source_failed", source=self.platform, reason="budget_event_unavailable")
 
     def maybe_tick(self):
         if not self._lock.acquire(blocking=False):
@@ -183,101 +196,40 @@ class Scheduler:
         finally:
             self._lock.release()
 
-    def cached(self, terms):
-        with closing(connect(self.path)) as db:
-            stored = {p: json.loads(items) for p, items in db.execute(
-                "SELECT phrase, items FROM social_phrases WHERE platform=?", (self.platform,))}
-        return [(term, hit) for term in dict.fromkeys(terms) for hit in stored.get(term, [])]
+    def cached_feed(self, product, terms, account):
+        try:
+            with closing(connect(self.path)) as db:
+                stored = {phrase: (json.loads(items), queried, fetched)
+                          for phrase, items, queried, fetched in db.execute(
+                              "SELECT phrase, items, queried, fetched FROM social_phrases "
+                              "WHERE platform=? AND fetched IS NOT NULL", (self.platform,))}
+            hits, unresolved = [], set()
+            for term in dict.fromkeys(terms):
+                items, queried, fetched = stored.get(term, ([], None, None))
+                hits.extend((term, hit) for hit in items)
+                if fetched is None or (queried is not None and queried > fetched):
+                    unresolved.add(term)
+            return social.retain_unresolved(self.path, account, product, self.platform,
+                                            social.merge(self.platform, product, hits), unresolved)
+        except database.Error as error:
+            raise SourceFailure("monid", "connection") from error
 
     def source(self):
-        """Feed source: run due queries for all products, then return stored matches for these terms."""
-        def collect(product, terms):
-            self.maybe_tick()
-            return social.merge(self.platform, product, self.cached(terms))
+        """Feed source: run due queries for all products, then return stored matches for this product.
+
+        G2 matches belong to the competitors of the account's confirmed profile, not to phrases.
+        """
+        if self.platform == "g2":
+            def collect(product, terms, account):
+                from .profile import ProfileStore
+                self.maybe_tick()
+                profile = ProfileStore(self.path, account).get()
+                names = [i["text"] for i in profile["competitors"]] if profile and profile["product"] == product else []
+                return self.cached_feed(product, names, account)
+        else:
+            def collect(product, terms, account="owner"):
+                self.maybe_tick()
+                return self.cached_feed(product, terms, account)
+        collect.per_account = True
         collect.prefix = self.platform
         return collect
-
-
-class ThreadsToken:
-    """Threads user token held in Secrets Manager and renewed before it expires.
-
-    The secret holds JSON {"access_token": ..., "expires_at": ISO time} or a bare token.
-    A bare token is assumed to expire 60 days after it is first seen and is rewritten as JSON.
-    """
-    REFRESH = "https://graph.threads.net/refresh_access_token"
-
-    def __init__(self, secrets, secret_id, window_days=7, retry_seconds=3600, clock=utcnow, opener=urlopen):
-        self.secrets, self.secret_id = secrets, secret_id
-        self.window = timedelta(days=window_days)
-        self.retry = retry_seconds
-        self.clock, self.opener = clock, opener
-        self.token, self.expires, self._attempt = "", None, None
-        self._lock = Lock()
-
-    def load(self):
-        raw = self.secrets.get(self.secret_id).strip()
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            data = raw
-        if isinstance(data, dict):
-            token, expires = data.get("access_token") or "", data.get("expires_at")
-        else:
-            token, expires = str(data), None
-        if not token:
-            raise ValueError("empty token")
-        if expires is None:
-            self.token, self.expires = token, self.clock() + timedelta(days=60)
-            self._store()
-        else:
-            when = datetime.fromisoformat(expires.replace("Z", "+00:00"))
-            if when.tzinfo is None:
-                raise ValueError("expires_at needs a timezone")
-            self.token, self.expires = token, when
-        return self
-
-    def _store(self):
-        self.secrets.put(self.secret_id, json.dumps(
-            {"access_token": self.token, "expires_at": self.expires.isoformat()}))
-
-    def __call__(self):
-        return self.token
-
-    def reload(self):
-        try:
-            self.load()
-        except Exception as error:  # noqa: BLE001 - keep the current token on any failure
-            events.emit("threads_token_reload_failed", source="threads", reason=type(error).__name__)
-
-    def maybe_renew(self):
-        if not self._lock.acquire(blocking=False):
-            return
-        try:
-            now = self.clock()
-            if self.expires is None or now < self.expires - self.window:
-                return
-            if self._attempt is not None and (now - self._attempt).total_seconds() < self.retry:
-                return
-            self._attempt = now
-            try:
-                query = urlencode(dict(grant_type="th_refresh_token", access_token=self.token))
-                with self.opener(self.REFRESH + "?" + query, timeout=10) as response:
-                    data = json.loads(response.read(65536))
-                token, seconds = data["access_token"], int(data["expires_in"])
-                if not isinstance(token, str) or not token or seconds <= 0:
-                    raise ValueError("invalid renewal response")
-                previous = (self.token, self.expires)
-                self.token, self.expires = token, now + timedelta(seconds=seconds)
-                try:
-                    self._store()
-                except Exception:
-                    self.token, self.expires = previous
-                    raise
-            except Exception as error:  # noqa: BLE001 - any failure keeps the current token
-                reason = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
-                events.emit("threads_token_renewal_failed", source="threads", reason=reason,
-                            expires_at=self.expires.isoformat())
-                return
-            events.emit("threads_token_renewed", source="threads", expires_at=self.expires.isoformat())
-        finally:
-            self._lock.release()

@@ -11,6 +11,7 @@ import {
   ComputerIcon,
   HelpCircleIcon,
   InformationCircleIcon,
+  Link04Icon,
   LinkSquare02Icon,
   Menu01Icon,
   Moon02Icon,
@@ -34,6 +35,7 @@ import {
   UserCircleIcon,
   GlobeIcon,
   MoreVerticalIcon,
+  CreditCardIcon,
 } from "@hugeicons/core-free-icons";
 
 /** The icon set the system uses: Hugeicons free (MIT), 1.5 px stroke. */
@@ -53,6 +55,7 @@ export const icons = {
   external: LinkSquare02Icon,
   help: HelpCircleIcon,
   info: InformationCircleIcon,
+  link: Link04Icon,
   lock: SquareLock02Icon,
   menu: Menu01Icon,
   posted: CheckmarkCircle02Icon,
@@ -72,6 +75,7 @@ export const icons = {
   account: UserCircleIcon,
   globe: GlobeIcon,
   more: MoreVerticalIcon,
+  billing: CreditCardIcon,
 } as const;
 
 export type IconName = keyof typeof icons;
