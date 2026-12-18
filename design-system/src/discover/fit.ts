@@ -1,10 +1,6 @@
 /*
- * The match badge, computed in code. The model only extracts what the buyer
- * requires; each requirement is then compared with the saved product facts.
- *   score = confirmed requirements / all requirements
- * A requirement a fact contradicts caps the badge at Weak, whatever the
- * share. A requirement without a fact is unknown: it lowers the share but
- * never counts as confirmed. The tooltip carries the main reason.
+ * Live cards use the server's verified match summary. Illustrative cards can
+ * calculate the same summary locally from sample requirements.
  */
 
 export type Fit = "supported" | "unsupported" | "unknown";
@@ -15,6 +11,8 @@ export interface Requirement {
   /** Two or three words for compact lists. */
   short?: string;
   fit: Fit;
+  /** Contradictions cap the percentage only for mandatory requirements. */
+  must?: boolean;
   /** The product fact that decides it, with where the fact comes from. */
   evidence?: { fact: string; source: string; checked: string };
   /**
@@ -33,19 +31,42 @@ export type FitResult =
       kind: "scored";
       /** Share of confirmed requirements, 0–100. */
       score: number;
-      /** What filters and sorting use: the score, capped at 49 when a requirement does not fit. */
+      /** What filters and sorting use: the score, capped at 49 when a mandatory requirement does not fit. */
       effective: number;
       band: MatchBand;
       label: string;
       confirmed: number;
       total: number;
-      /** True when at least one requirement does not fit. */
+      /** True when at least one mandatory requirement does not fit. */
       capped: boolean;
       /** The main reason, for the tooltip. */
       reason: string;
     };
 
+export type MatchSummary =
+  | { state: "checked"; percentage: number; band: MatchBand; confirmed: number; total: number; reason: string }
+  | { state: "no_requirements"; percentage: null; band: null; confirmed: 0; total: 0; reason: string }
+  | { state: "not_checked" | "off"; percentage: null; band: null; confirmed: null; total: null; reason: string };
+
+interface MatchSource {
+  match?: MatchSummary;
+  requirements?: Requirement[];
+}
+
 export const WEAK_CAP = 49;
+
+const neutralHints = {
+  no_requirements: "The post names no requirement to check against your product facts.",
+  not_checked: "Not checked against your product facts yet.",
+  off: "The fit check is off.",
+};
+
+const notChecked: MatchSummary = {
+  state: "not_checked", percentage: null, band: null, confirmed: null, total: null, reason: neutralHints.not_checked,
+};
+const noRequirements: MatchSummary = {
+  state: "no_requirements", percentage: null, band: null, confirmed: 0, total: 0, reason: neutralHints.no_requirements,
+};
 
 const labels: Record<MatchBand, string> = { strong: "Strong match", good: "Good match", moderate: "Moderate match", weak: "Weak match" };
 
@@ -64,41 +85,75 @@ export function reasonFor(r: Requirement): string {
   return sentence(`Asks for ${r.need}${r.evidence ? `; ${lower(r.evidence.fact)}` : ""}`);
 }
 
-/**
- * `undefined` requirements mean the fit check has not run yet; an empty
- * list means it ran and found nothing the buyer requires.
- */
-export function fitOf(requirements: Requirement[] | undefined): FitResult {
+function fitOfRequirements(requirements: Requirement[] | undefined): FitResult {
   if (requirements === undefined) return { kind: "unchecked" };
   if (requirements.length === 0) return { kind: "none" };
   const total = requirements.length;
   const confirmed = requirements.filter((r) => r.fit === "supported").length;
+  const mandatoryMisfit = requirements.find((r) => r.fit === "unsupported" && r.must !== false);
   const misfit = requirements.find((r) => r.fit === "unsupported");
   const unknown = requirements.find((r) => r.fit === "unknown");
-  const score = Math.round((confirmed / total) * 100);
-  const capped = misfit !== undefined;
-  const { band, label } = capped ? matchBand(0) : matchBand(score);
-  const main = misfit ?? unknown;
+  const score = Math.round(100 * confirmed / total);
+  const capped = mandatoryMisfit !== undefined;
+  const effective = capped ? Math.min(score, WEAK_CAP) : score;
+  const { band, label } = matchBand(effective);
+  const main = mandatoryMisfit ?? misfit ?? unknown;
   const reason = main ? reasonFor(main) : total === 1 ? "The one requirement is confirmed by your product facts." : `All ${total} requirements are confirmed by your product facts.`;
-  return { kind: "scored", score, effective: capped ? Math.min(score, WEAK_CAP) : score, band, label, confirmed, total, capped, reason };
+  return { kind: "scored", score, effective, band, label, confirmed, total, capped, reason };
+}
+
+/** Prefer the published summary, using requirements only for the reference fixtures. */
+export function fitOf(conversation: MatchSource): MatchSummary;
+export function fitOf(requirements: Requirement[] | undefined): FitResult;
+export function fitOf(source: MatchSource | Requirement[] | undefined): MatchSummary | FitResult {
+  if (source === undefined || Array.isArray(source)) return fitOfRequirements(source);
+  if (source.match) return source.match;
+
+  const fit = fitOfRequirements(source.requirements);
+  if (fit.kind === "unchecked") return notChecked;
+  if (fit.kind === "none") return noRequirements;
+  return {
+    state: "checked",
+    percentage: fit.effective,
+    band: fit.band,
+    confirmed: fit.confirmed,
+    total: fit.total,
+    reason: fit.confirmed === fit.total ? "All requirements are confirmed by your product facts." : fit.reason,
+  };
+}
+
+export function matchLabel(match: MatchSummary): string {
+  if (match.state === "checked") return `${match.percentage}% match`;
+  return match.state === "no_requirements" ? "No requirements" : "Not checked yet";
 }
 
 /** Text for the badge tooltip. */
-export function fitHint(fit: FitResult): string {
-  if (fit.kind === "unchecked") return "Not checked against your product facts yet.";
-  if (fit.kind === "none") return "The post names no requirement to check against your product facts.";
-  // Everything confirmed: the reason already says so, a count would repeat it.
+export function fitHint(fit: MatchSummary | FitResult): string {
+  if ("state" in fit) {
+    if (fit.state !== "checked") return neutralHints[fit.state];
+    return `${labels[fit.band]}. ${sentence(fit.reason)} ${fit.confirmed} of ${fit.total} requirements confirmed.`;
+  }
+
+  if (fit.kind === "unchecked") return neutralHints.not_checked;
+  if (fit.kind === "none") return neutralHints.no_requirements;
+  // Preserve the original tooltip for callers passing a requirement-only result.
   if (fit.confirmed === fit.total) return `${fit.label}. ${fit.total === 1 ? "Your product facts confirm the one requirement." : `Your product facts confirm all ${fit.total} requirements.`}`;
   const share = `${fit.confirmed} of ${fit.total} requirements confirmed.`;
   return `${fit.label}. ${fit.reason} ${share}${fit.capped ? " One requirement does not fit, so the match stays Weak." : ""}`;
 }
 
-/** Filters keep unchecked posts visible: nothing is hidden on a score that does not exist. */
-export function passesMinimum(fit: FitResult, minimum: number): boolean {
-  return fit.kind !== "scored" || fit.effective >= minimum;
+function percentageOf(fit: MatchSummary | FitResult): number | null {
+  if ("state" in fit) return fit.percentage;
+  return fit.kind === "scored" ? fit.effective : null;
 }
 
-/** Sort key for Most relevant: scored posts by effective score, then unchecked ones. */
-export function relevance(fit: FitResult): number {
-  return fit.kind === "scored" ? fit.effective : -1;
+/** Every unnumbered state remains visible at any minimum. */
+export function passesMinimum(fit: MatchSummary | FitResult, minimum: number): boolean {
+  const percentage = percentageOf(fit);
+  return percentage === null || percentage >= minimum;
+}
+
+/** Most relevant puts scored posts first and gives all unnumbered posts the same rank. */
+export function relevance(fit: MatchSummary | FitResult): number {
+  return percentageOf(fit) ?? -1;
 }

@@ -29,7 +29,7 @@ export function readPreferences(ns: string, id: string, sources: Source[] = DEFA
 
 export function matches(c: Conversation, prefs: Preferences) {
   const name = platformName(c.platform);
-  return prefs.sources.some((s) => platformName(s) === name) && passesMinimum(fitOf(c.requirements), prefs.minimum);
+  return prefs.sources.some((s) => platformName(s) === name) && passesMinimum(fitOf(c), prefs.minimum);
 }
 
 export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox, value, onSave, onClose }: {
