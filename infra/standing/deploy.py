@@ -29,6 +29,10 @@ def api(path, **payload):
     return json.loads(run(*args, data=json.dumps(payload).encode() if payload else None))
 
 
+def check_run(job):
+    return api("actions/runs/" + str(api("actions/jobs/" + str(job["id"]))["run_id"]))
+
+
 def check(pr, sha):
     if not re.fullmatch("[0-9a-f]{40}", sha):
         raise ValueError("Invalid SHA")
@@ -45,11 +49,21 @@ def check(pr, sha):
         raise ValueError("Missing QA")
     checks = api(f"commits/{sha}/check-runs?per_page=100")
     rows = checks["check_runs"]
-    if checks["total_count"] != len(rows) or any(r["conclusion"] != "success" for r in rows):
+    if checks["total_count"] != len(rows):
         raise ValueError("Checks incomplete")
+    for job in rows:
+        if job["conclusion"] == "success":
+            continue
+        if (job["conclusion"] != "skipped" or job["app"]["slug"] != "github-actions"
+                or not re.fullmatch(r"terraform(?:-plan)?|Terraform (?:validate|plan)(?: \(.+\))?", job["name"])):
+            raise ValueError("Checks incomplete")
+        actual = check_run(job)
+        if (actual["path"].partition("@")[0] != ".github/workflows/security.yml" or actual["head_sha"] != sha
+                or actual["event"] != "pull_request" or actual["conclusion"] != "success"):
+            raise ValueError("Unexpected CI source")
     for name, workflow in [("verify", 457251451), ("Issue workflow", 452468777)]:
         job, = [r for r in rows if r["name"] == name and r["app"]["slug"] == "github-actions"]
-        actual = api("actions/runs/" + str(api("actions/jobs/" + str(job["id"]))["run_id"]))
+        actual = check_run(job)
         if (actual["workflow_id"] != workflow or actual["head_sha"] != sha
                 or actual["event"] != "pull_request" or actual["conclusion"] != "success"):
             raise ValueError("Unexpected CI source")
@@ -69,8 +83,16 @@ def build(sha, repo):
             file = root / path
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(subprocess.check_output(["git", "cat-file", "blob", obj]))
+            os.chmod(file, 0o644)
+            for directory in file.parents:
+                if directory == root:
+                    break
+                # Let the non-root container user traverse staged source directories.
+                os.chmod(directory, 0o755)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
         config = (ROOT / "nginx.conf").read_text().replace("REVISION", sha)
-        (root / "nginx.conf").write_text(config)
+        staged_config = root / "nginx.conf"
+        staged_config.write_text(config)
+        os.chmod(staged_config, 0o644)
         for name, recipe in [("web", "Dockerfile"), ("proxy", "Proxyfile")]:
             run("docker", "build", "--provenance=false", "--network=none", "-f", str(ROOT / recipe),
                 "-t", repo + ":" + name, tmp)

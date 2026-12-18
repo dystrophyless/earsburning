@@ -123,24 +123,53 @@ def main():
                     code = mailer.sent[0][1]
                     page.get_by_label("Code").first.fill(code)
                     page.get_by_role("button", name="Confirm email").click()
-                    expect(page).to_have_url(base + "/product")
-                step("the emailed code opens the app on Product", enter_code)
+                    expect(page).to_have_url(base + "/onboarding")
+                    expect(page.get_by_text("Step 1 of 2")).to_be_visible()
+                step("the emailed code opens onboarding", enter_code)
+
+                def gated():
+                    for path in ("/feed", "/product", "/settings", "/"):
+                        page.goto(base + path)
+                        expect(page).to_have_url(base + "/onboarding")
+                        expect(page.get_by_role("heading", level=1)).to_have_text("Tell us about your product")
+                step("a new account stays on onboarding until it has a product", gated)
+
+                def onboarding():
+                    page.get_by_role("button", name="Build my profile").click()
+                    expect(page.get_by_text("Enter your website address.")).to_be_visible()
+                    page.get_by_role("button", name="I don't have a website").click()
+                    page.get_by_role("button", name="Build my profile").click()
+                    expect(page.get_by_text("Enter your product's name.")).to_be_visible()
+                    page.get_by_label("Product name").fill("Planner")
+                    page.get_by_role("button", name="Build my profile").click()
+                    expect(page.get_by_text("Add a sentence about what it does and who it is for.")).to_be_visible()
+                    page.get_by_label("What it does and who it is for").fill("A shared content calendar for small teams.")
+                    page.get_by_role("button", name="Build my profile").click()
+                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
+                    expect(page.get_by_text("Fill in your profile.")).to_be_visible()
+                    expect(page.get_by_label("Product name")).to_have_value("Planner")
+                    expect(page.get_by_label("Competitors 1", exact=True)).to_be_visible()
+                    page.get_by_role("button", name="Save and open my feed").click()
+                    expect(page.get_by_text("Fix the highlighted fields, then save again.")).to_be_visible()
+                    expect(page).to_have_url(base + "/onboarding")
+                    page.get_by_label("What your product does 1", exact=True).fill("Plans posts on a shared calendar")
+                    page.get_by_label("Search phrases 1", exact=True).fill("content calendar")
+                    page.get_by_label("Communities 1", exact=True).fill("r/smallbusiness")
+                    page.get_by_role("button", name="Save and open my feed").click()
+                    expect(page).to_have_url(base + "/feed")
+                step("onboarding needs details and a profile, then opens the feed", onboarding)
+
+                def home():
+                    for path in ("/", "/login", "/signup", "/onboarding"):
+                        page.goto(base + path)
+                        expect(page).to_have_url(base + "/feed")
+                step("after onboarding the feed is the home page", home)
 
                 def sidebar():
                     nav = page.get_by_role("navigation")
                     for name in ("Feed", "Product", "Settings"):
                         expect(nav.get_by_role("link", name=name).first).to_be_visible()
                 step("the sidebar has Feed, Product and Settings", sidebar)
-
-                def product():
-                    page.get_by_role("button", name="Save product").click()
-                    expect(page.get_by_text("Name the product.").first).to_be_visible()
-                    expect(page).to_have_url(base + "/product")
-                    page.get_by_label("Name", exact=True).fill("Planner")
-                    page.get_by_label("Phrase 1", exact=True).fill("content calendar")
-                    page.get_by_role("button", name="Save product").click()
-                    expect(page).to_have_url(base + "/feed")
-                step("product needs a name and a phrase, then opens the feed", product)
 
                 def feed():
                     expect(page.get_by_role("heading", name=POSTS[0][1])).to_be_visible(timeout=15000)

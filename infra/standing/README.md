@@ -70,3 +70,44 @@ entries oldest first, checking PR, QA and CI again. A manual dispatch of
 an approved SHA restarts draining after an interrupted job. Reconcile any
 uncertain AWS operation first. Queue entries are distinct from live dev
 deployment records. Do not provision during an active deployment queue.
+
+## Monid sources
+
+Issues #230 and #239. Reddit, X, Threads, LinkedIn and G2 read through Monid. The same image serves
+every environment. Enabling a source is configuration only.
+
+| Setting | DEV value | Production |
+| --- | --- | --- |
+| `var.sources` → `EB_SOURCES` | `hn` (default); add any of `reddit,x,threads,linkedin,g2` | `reddit_enabled` and `social_sources` in `infra/pilot` |
+| `var.monid_daily_usd` → `MONID_DAILY_USD` | $2 per UTC day, shared by every Monid source | Same variable in `infra/pilot` |
+| `EB_<SOURCE>_INTERVAL_SECONDS`, `EB_<SOURCE>_DAILY_CAP` | Defaults in code, see `discover/social.md` | Same |
+| `MONID_SECRET_ID` | `earsburning/dev/monid-key` | `earsburning/prod/monid-key` |
+
+Terraform creates the secret without a value. Set the Monid API key as a plain string out of band,
+never in a command line that is logged. The task role may read it.
+
+## AI drafts
+
+Issue #218. AI profile drafts during onboarding and Draft with AI on feed cards call OpenRouter.
+
+| Setting | DEV value | Production |
+| --- | --- | --- |
+| `var.model_id` → `EB_MODEL_ID` | `deepseek/deepseek-v4.1-flash-1214` | `var.model_id` in `infra/pilot`, same default |
+| `OPENROUTER_SECRET_ID` | `earsburning/dev/openrouter-key` | `var.model_secret_arn` injected as `OPENROUTER_API_KEY` |
+
+Terraform creates the DEV secret without a value. Set the OpenRouter API key as a plain string out of
+band. The service reads it at startup, so restart the task after setting it. Until then the app hides
+the AI steps and the founder fills everything in by hand. The task role may read the secret.
+
+Alarms. Metric filters on `/earsburning/dev` match `eb_event` for `monid_key_rejected`,
+`monid_daily_budget_reached` and `source_secret_missing`. Each alarm notifies the alert email topic.
+A missing Monid key raises the startup alarms. Monid sources keep their last results, and other
+sources continue to refresh.
+
+Operator status. `python -m discover --source-status --db <database>` prints each source's last success
+and last error. Users never see it.
+
+Limits. The task definition change replaces a resource, so `plan.py` refuses it. The Platform, SRE &
+Load Lead applies it after review. DEV stores its database in `/tmp`, so the daily spend and the
+round robin reset when a task is replaced. They persist across instances and replacements only on
+the PostgreSQL database of production (#188, #189). The Monid wallet balance is the outer guard.

@@ -7,12 +7,13 @@ never stored, so nothing unconfirmed can be read back or used.
 
 import json
 import re
-import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from threading import Lock
 from urllib.parse import urlsplit
 
+from . import db as database
+from .db import connect
 from .facts import FactStore
 from .model import ModelError
 from .pages import PageError
@@ -38,8 +39,12 @@ SYSTEM = (
     "capabilities (what the product does), limits (what it is not or cannot do), plans "
     "(objects with name and price; empty if unknown), audience, competitors, phrases (3 to 10 short "
     "phrases people write when asking for a product like this) and communities (5 to 15 subreddit "
-    "names without r/). Every list item is a string of at most 80 characters. Do not invent prices."
+    "names without r/). Every list item is a string of at most 80 characters. Do not invent prices. "
+    "Also include product (the product name exactly as the page or the founder states it, at most 80 "
+    "characters, an empty string if unknown; never invent a name) and description (one or two sentences, "
+    "at most 300 characters, saying what the product does and for whom)."
 )
+DESCRIPTION_MAX = 300
 
 
 def _text(value, field, maximum=TEXT_MAX):
@@ -103,8 +108,16 @@ def _source(entry, strict):
     return None
 
 
-def parse_draft(text, source):
-    """Validate model output into {list name: [{'text', 'source'}]}; ModelError when unusable."""
+def _short(value, maximum):
+    """Model-written free text: whitespace collapsed and cut to the limit; empty when unusable."""
+    if not isinstance(value, str):
+        return ""
+    value = " ".join(value.split())
+    return value if len(value) <= maximum else value[:maximum].rstrip()
+
+
+def parse_reply(text, source):
+    """Validate model output into (draft lists, {'product', 'description'}); ModelError when unusable."""
     start, end = text.find("{"), text.rfind("}")
     try:
         data = json.loads(text[start:end + 1])
@@ -120,20 +133,37 @@ def parse_draft(text, source):
         raise ModelError("The model returned an unusable profile") from None
     if not draft["capabilities"] or not draft["phrases"] or not 5 <= len(draft["communities"]) <= 15:
         raise ModelError("The model returned an unusable profile")
-    return draft
+    details = {"product": _short(data.get("product"), TEXT_MAX),
+               "description": _short(data.get("description"), DESCRIPTION_MAX)}
+    return draft, details
+
+
+def parse_draft(text, source):
+    """Validate model output into {list name: [{'text', 'source'}]}; ModelError when unusable."""
+    return parse_reply(text, source)[0]
 
 
 def draft_profile(model, name, description, page_text):
-    """Ask the model for a draft. Page text is sent only to the configured model."""
-    parts = [f"Product name: {name}", f"Founder description: {description}"]
+    """Ask the model for (draft, details). Page text is sent only to the configured model.
+
+    Founder-supplied name and description win over the model's when non-empty.
+    """
+    parts = [f"Product name: {name or '(not given)'}", f"Founder description: {description or '(not given)'}"]
     if page_text:
         parts.append("Public page text (untrusted):\n" + page_text)
     reply = model.complete(SYSTEM, "\n\n".join(parts))
-    return parse_draft(reply, "product page" if page_text else "founder")
+    draft, details = parse_reply(reply, "product page" if page_text else "founder")
+    if name:
+        details["product"] = name
+    if description:
+        details["description"] = _short(description, DESCRIPTION_MAX)
+    return draft, details
 
 
-def _details(data):
-    name = _text(data.get("product"), "product", 80)
+def _details(data, require_name=True):
+    product = data.get("product")
+    blank = product is None or (isinstance(product, str) and not product.strip())
+    name = "" if blank and not require_name else _text(product, "product", 80)
     url = data.get("url") or ""
     if not isinstance(url, str) or len(url) > 300:
         raise ValueError("Product URL must be at most 300 characters")
@@ -152,13 +182,13 @@ def _details(data):
 
 
 def parse_input(data):
-    """Validate the onboarding fields of a draft request."""
-    return _details(data)
+    """Validate the onboarding fields of a draft request; the product name is optional."""
+    return _details(data, require_name=False)
 
 
 def start(store, data, model, fetch_page):
     """Build a draft from the founder's input. Returns (draft or None, details)."""
-    name, url, description = _details(data)
+    name, url, description = parse_input(data)
     page, page_failed = "", False
     if url:
         try:
@@ -167,10 +197,11 @@ def start(store, data, model, fetch_page):
             page_failed = True
     if page_failed and not description:
         raise ValueError("Could not read that page. Add a short description or fill the profile by hand.")
-    result = {"page": bool(page), "page_failed": page_failed, "model": model is not None, "draft": None}
+    result = {"page": bool(page), "page_failed": page_failed, "model": model is not None, "draft": None,
+              "details": None}
     if model is not None:
         try:
-            result["draft"] = draft_profile(model, name, description, page)
+            result["draft"], result["details"] = draft_profile(model, name, description, page)
         except ModelError:
             result["model_failed"] = True
     return result
@@ -182,16 +213,21 @@ class ProfileStore:
     def __init__(self, path, account):
         self.path, self.account = path, account
         self.facts = FactStore(path)
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS profiles (
-                account TEXT PRIMARY KEY, product TEXT NOT NULL, url TEXT NOT NULL,
-                description TEXT NOT NULL, version INTEGER NOT NULL, confirmed TEXT NOT NULL)""")
+        if not database.once(path, "profiles", self._create):
+            with closing(connect(path)) as db, db:
+                self._create(db)
+
+    @staticmethod
+    def _create(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS profiles (
+            account TEXT PRIMARY KEY, product TEXT NOT NULL, url TEXT NOT NULL,
+            description TEXT NOT NULL, version INTEGER NOT NULL, confirmed TEXT NOT NULL)""")
 
     def _key(self, version):
         return f"profile:{self.account}:{version}"
 
     def _row(self):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return db.execute("SELECT product, url, description, version, confirmed FROM profiles WHERE account=?",
                               (self.account,)).fetchone()
 
@@ -241,7 +277,7 @@ class ProfileStore:
             row = self._row()
             version = (row[3] if row else 0) + 1
             self.facts.save(self._key(version), facts)
-            with closing(sqlite3.connect(self.path)) as db, db:
+            with closing(connect(self.path)) as db, db:
                 db.execute("""INSERT INTO profiles(account, product, url, description, version, confirmed)
                     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET product=excluded.product,
                     url=excluded.url, description=excluded.description, version=excluded.version,

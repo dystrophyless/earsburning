@@ -101,5 +101,6 @@ class FeedTests(unittest.TestCase):
             self.assertEqual(served.pop("provider"), "rules")
             for item in served["items"]:
                 self.assertEqual(item.pop("fit")["verdict"], "unknown")  # no confirmed profile here
+                self.assertEqual(item.pop("match")["state"], "off")
             self.assertEqual(served, self.store.feed("demo"))
             thread.join()

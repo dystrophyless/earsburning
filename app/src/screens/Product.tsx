@@ -36,7 +36,10 @@ export function ProductScreen() {
         }>Save them first, or discard them to leave this page.</Notice>
       )}
       {product === undefined ? (
-        <div aria-busy="true"><p className="t-meta" role="status">Loading your product…</p><Skeleton width="60%" /><Skeleton /></div>
+        <div className="form-skeleton" aria-busy="true">
+          <span className="visually-hidden" role="status">Loading your product</span>
+          {[0, 1, 2].map((i) => <div key={i} aria-hidden="true"><Skeleton width="120px" /><Skeleton height={40} /></div>)}
+        </div>
       ) : (
         <ProductForm
           key={product ? "saved" : "new"}

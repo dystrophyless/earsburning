@@ -24,16 +24,21 @@ import hashlib
 import json
 import logging
 import re
-import sqlite3
 import time
 from urllib.request import Request, urlopen
 
+from .fit_contract import HardRuleFinding
+from . import db as database
+from .db import connect
 from .profile import ProfileStore
 
 LOG = logging.getLogger("discover.scoring")
 FITS, PARTIAL, NO_FIT, UNKNOWN = "fits", "partial", "no_fit", "unknown"
 LABELS = {FITS: "Fits", PARTIAL: "Partial", NO_FIT: "No fit", UNKNOWN: "Unknown"}
 FITS_AT, PARTIAL_AT = 0.66, 0.33
+REQUEST_AT = 0.4
+_WORD = re.compile(r"[a-z0-9]+")
+_PROFILE_UNSET = object()
 MAX_PER_REFRESH = 100
 POST_CHARS = 1500
 FRESH_HALF_LIFE_HOURS = 48
@@ -78,7 +83,7 @@ class Score:
 
 
 def words(text):
-    return re.findall(r"[a-z0-9]+", (text or "").casefold())
+    return _WORD.findall((text or "").casefold())
 
 
 def has_phrase(text, phrase):
@@ -199,12 +204,14 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
     logs post text, and the newest MAX_PER_REFRESH posts are tried per call.
     """
     done = failed = 0
-    with closing(sqlite3.connect(path)) as db:
-        setup(db)
+    with closing(connect(path)) as db:
+        if not database.once(path, "scores", setup):
+            setup(db)
         product = profile["product"]
         have = {tuple(r) for r in db.execute(
             "SELECT id, basis FROM post_scores WHERE account=? AND product=? AND provider=?",
             (account, product, provider.name))}
+        db.commit()  # Release the server connection while waiting on model calls.
         todo = [i for i in items if (i["id"], basis(i, profile)) not in have][:MAX_PER_REFRESH]
         for item in todo:
             started = clock()
@@ -219,7 +226,9 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
             LOG.info("scored provider=%s post=%s seconds=%.2f cost=%s", provider.name, item["id"],
                      clock() - started, cost)
             with db:
-                db.execute("INSERT OR REPLACE INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)",
+                db.execute("""INSERT INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(account, product, id, basis, provider) DO UPDATE SET request=excluded.request,
+                    fit=excluded.fit, matched=excluded.matched, scored=excluded.scored""",
                            (account, product, item["id"], basis(item, profile), provider.name,
                             result.request, result.fit, json.dumps(result.matched),
                             datetime.now(timezone.utc).isoformat()))
@@ -241,14 +250,32 @@ def _prices(text):
     return [float(n.replace(",", "")) for n in re.findall(r"(?<![\w.])\$\s?([0-9][0-9,]*(?:\.[0-9]+)?)", text or "")]
 
 
-def hard_rule(profile, item):
-    """The first stated limit or price the post violates, as (reason, fact entry, kind), or None."""
+def _phrase_span(text, phrase):
+    needle = words(phrase)
+    if not needle:
+        return None
+    folded = text.casefold()
+    matches = list(_WORD.finditer(folded))
+    tokens = [match.group() for match in matches]
+    for start in range(len(tokens) - len(needle) + 1):
+        end = start + len(needle)
+        if tokens[start:end] == needle:
+            first, last = matches[start].start(), matches[end - 1].end()
+            if len(folded) == len(text):
+                return first, last
+            # Casefold can expand a source character into multiple characters.
+            positions = [index for index, char in enumerate(text) for _ in char.casefold()]
+            return positions[first], positions[last - 1] + 1
+    return None
+
+
+def _hard_rule(profile, item):
     text = post_text(item)
     for entry in profile.get("limits", []):
         term = re.sub(r"^(?:is |are |does |do |will )?(?:not|no|never|cannot|can't|without)\s+(?:an? |the |be |a )?",
                       "", entry["text"].strip(), flags=re.I)
-        if len(words(term)) and has_phrase(text, term):
-            return f"The post needs {term}, which the product is not or cannot do.", entry, "limit"
+        if span := _phrase_span(text, term):
+            return f"The post needs {term}, which the product is not or cannot do.", entry, "limit", span
     prices = [p for plan in profile.get("plans", []) for p in _prices(plan.get("price", ""))]
     if prices:
         low = min(prices)
@@ -257,8 +284,32 @@ def hard_rule(profile, item):
             wanted = float(m.group(1).replace(",", ""))
             if wanted < low:
                 plan = next(p for p in profile["plans"] if low in _prices(p.get("price", "")))
-                return f"The post's budget is below the cheapest plan ({plan['price']}).", plan, "plan"
+                reason = f"The post's budget is below the cheapest plan ({plan['price']})."
+                return reason, plan, "plan", m.span()
     return None
+
+
+def hard_rule(profile, item):
+    """The first violated limit or price, as (reason, fact entry, kind), or None."""
+    decision = _hard_rule(profile, item)
+    return decision[:3] if decision else None
+
+
+def hard_rule_finding(profile, item) -> HardRuleFinding | None:
+    """Return the same rule's verified fact and its original joined-text trigger."""
+    from .fit import confirmed_facts
+
+    decision = _hard_rule(profile, item)
+    if decision is None:
+        return None
+    reason, entry, kind, (start, end) = decision
+    fact, = confirmed_facts({"plans" if kind == "plan" else "limits": [entry]})
+    return HardRuleFinding("price" if kind == "plan" else "limit", start, end,
+                           post_text(item)[start:end], fact, reason)
+
+
+def is_request(request):
+    return request is not None and request >= REQUEST_AT
 
 
 def verdict(profile, item, cached, hours=None):
@@ -285,16 +336,17 @@ def verdict(profile, item, cached, hours=None):
     reason = {FITS: "Looks like a request your product answers.",
               PARTIAL: "Partly related to what your product does.",
               NO_FIT: "Does not look like something your product answers."}[state]
-    if request < 0.4 and state != NO_FIT:
+    if not is_request(request) and state != NO_FIT:
         reason = "Matches your product, but the author may not be asking for a tool."
     boost = 1 + FRESH_BOOST * 0.5 ** ((hours or 0) / FRESH_HALF_LIFE_HOURS)
     return dict(verdict=state, label=LABELS[state], reason=reason, fact=fact, request=request, fit=fit,
                 rank=request * fit * boost, hard_rule=False)
 
 
-def annotate(path, account, provider, feed):
+def annotate(path, account, provider, feed, *, profile=_PROFILE_UNSET):
     """Add a ``fit`` verdict to every item and sort by rank: scored first, best first; unknown last, newest first."""
-    profile = ProfileStore(path, account).get()
+    if profile is _PROFILE_UNSET:
+        profile = ProfileStore(path, account).get()
     items = feed["items"]
     feed["provider"] = provider.name
     if profile is None:
@@ -302,8 +354,9 @@ def annotate(path, account, provider, feed):
             item["fit"] = dict(verdict=UNKNOWN, label=LABELS[UNKNOWN], fact=None, rank=None, hard_rule=False,
                                reason="Confirm your product profile to see how posts fit.")
         return feed
-    with closing(sqlite3.connect(path)) as db:
-        setup(db)
+    with closing(connect(path)) as db:
+        if not database.once(path, "scores", setup):
+            setup(db)
         rows = {(r[0], r[1]): (r[2], r[3], json.loads(r[4])) for r in db.execute(
             "SELECT id, basis, request, fit, matched FROM post_scores WHERE account=? AND product=? AND provider=?",
             (account, profile["product"], provider.name))}

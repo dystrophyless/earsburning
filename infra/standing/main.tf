@@ -10,6 +10,26 @@ variable "alert_email" {
   type      = string
   sensitive = true
 }
+# Enabling a source is configuration only: change this list and apply. Same image.
+# x, threads, linkedin and g2 read through Monid (#239).
+variable "sources" {
+  type    = string
+  default = "hn"
+}
+variable "monid_daily_usd" {
+  description = "Daily Monid spending cap in US dollars shared by Reddit, X, Threads, LinkedIn and G2 (#230, #239)."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.monid_daily_usd >= 0 && var.monid_daily_usd <= 20
+    error_message = "monid_daily_usd must be between 0 and 20."
+  }
+}
+variable "model_id" {
+  type        = string
+  default     = "deepseek/deepseek-v4.1-flash-1214"
+  description = "OpenRouter model for AI profile and reply drafts (#218)."
+}
 data "aws_caller_identity" "current" {}
 data "aws_lb" "pilot" { name = local.pilot }
 data "aws_lb_listener" "https" {
@@ -127,6 +147,61 @@ resource "aws_iam_role_policy" "exec" {
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.dev.arn}:*" }
   ] })
 }
+# Values are set out of band (see docs/agents/DEV_CONTRACT.md); Terraform never holds them.
+# OpenRouter API key for AI profile and reply drafts (#218). Read at runtime, so DEV starts without a value.
+resource "aws_secretsmanager_secret" "openrouter" {
+  name = "earsburning/dev/openrouter-key"
+}
+# Monid API key for Reddit, X, Threads, LinkedIn and G2 (#230, #239). Read at runtime.
+# A missing key raises alerts while unrelated sources continue to refresh.
+resource "aws_secretsmanager_secret" "monid" {
+  name = "earsburning/dev/monid-key"
+}
+resource "aws_iam_role" "task" {
+  name               = "${local.name}-task"
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ecs-tasks.amazonaws.com" } }] })
+}
+resource "aws_iam_role_policy" "task" {
+  name = "social-secrets"
+  role = aws_iam_role.task.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.openrouter.arn, aws_secretsmanager_secret.monid.arn] }
+  ] })
+}
+resource "aws_sns_topic" "alarms" { name = "${local.name}-alarms" }
+resource "aws_sns_topic_subscription" "alarms" {
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alert_email
+}
+# One metric filter and alarm per structured event in discover/events.py ALARMED.
+locals {
+  alarmed = ["monid_key_rejected", "monid_daily_budget_reached", "source_secret_missing"]
+}
+resource "aws_cloudwatch_log_metric_filter" "event" {
+  for_each       = toset(local.alarmed)
+  name           = "${local.name}-${each.key}"
+  log_group_name = aws_cloudwatch_log_group.dev.name
+  pattern        = "{ $.eb_event = \"${each.key}\" }"
+  metric_transformation {
+    name      = each.key
+    namespace = "earsburning/dev"
+    value     = "1"
+  }
+}
+resource "aws_cloudwatch_metric_alarm" "event" {
+  for_each            = toset(local.alarmed)
+  alarm_name          = "${local.name}-${each.key}"
+  namespace           = "earsburning/dev"
+  metric_name         = each.key
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+}
 resource "aws_ecs_task_definition" "dev" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
@@ -134,9 +209,18 @@ resource "aws_ecs_task_definition" "dev" {
   cpu                      = "256"
   memory                   = "512"
   execution_role_arn       = aws_iam_role.exec.arn
+  task_role_arn            = aws_iam_role.task.arn
   container_definitions = jsonencode([for name in ["web", "proxy"] : {
     name         = name, essential = true, image = "${aws_ecr_repository.dev.repository_url}:${name}",
     portMappings = name == "proxy" ? [{ containerPort = 8080, protocol = "tcp" }] : [],
+    environment = name == "web" ? [
+      { name = "EB_SOURCES", value = var.sources },
+      { name = "AWS_REGION", value = local.region },
+      { name = "OPENROUTER_SECRET_ID", value = aws_secretsmanager_secret.openrouter.arn },
+      { name = "MONID_SECRET_ID", value = aws_secretsmanager_secret.monid.arn },
+      { name = "MONID_DAILY_USD", value = tostring(var.monid_daily_usd) },
+      { name = "EB_MODEL_ID", value = var.model_id }
+    ] : [],
     logConfiguration = { logDriver = "awslogs", options = {
       awslogs-group = aws_cloudwatch_log_group.dev.name, awslogs-region = local.region, awslogs-stream-prefix = "dev"
     } }
