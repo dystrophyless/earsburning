@@ -154,7 +154,7 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   ok_actions          = local.alarm_actions
   metric_query {
     id          = "rate"
-    expression  = "100*(FILL(t5,0)+FILL(e5,0))/MAX([req,1])"
+    expression  = "100*(FILL(t5,0)+FILL(e5,0))/IF(FILL(req,0)>0, FILL(req,0), 1)"
     label       = "5xx rate %"
     return_data = true
   }
