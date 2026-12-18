@@ -1,0 +1,1564 @@
+openapi: 3.1.0
+info:
+  title: earsburning Discover API
+  version: 1.0.0
+  description: JSON API and database readiness probe. Use the app origin for browser cookie sessions. Auth
+    routes require --auth. Verify and resend also require --verify-email. When auth is disabled locally, Discover
+    and billing routes use the preconfigured local account.
+servers:
+- url: https://app.earsburning.app
+- url: http://127.0.0.1:8767
+security:
+- SessionCookie: []
+paths:
+  /healthz:
+    get:
+      summary: Database responds to a readiness probe
+      responses:
+        '200':
+          description: Database responds to a readiness probe.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Database unavailable.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      security: []
+  /api/auth/me:
+    get:
+      summary: Return the current session identity
+      responses:
+        '200':
+          description: Return the current session identity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup:
+    post:
+      summary: Create an account and start a session
+      responses:
+        '201':
+          description: Create an account and start a session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie, SameSite=Strict and Secure in HTTPS deployments.
+              schema:
+                type: string
+        '400':
+          description: Invalid credentials or request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Email already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+  /api/auth/login:
+    post:
+      summary: Sign in and start a session
+      responses:
+        '200':
+          description: Sign in and start a session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie, SameSite=Strict and Secure in HTTPS deployments.
+              schema:
+                type: string
+        '400':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Wrong email or password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many login attempts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+  /api/auth/logout:
+    post:
+      summary: End the session and clear the cookie
+      responses:
+        '204':
+          description: End the session and clear the cookie.
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie, SameSite=Strict and Secure in HTTPS deployments.
+              schema:
+                type: string
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      security: []
+  /api/auth/password:
+    post:
+      summary: Change the current account password
+      responses:
+        '204':
+          description: Change the current account password.
+        '401':
+          description: Missing session or wrong current password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid request or new password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many attempts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - current
+              - new
+              properties:
+                current:
+                  type: string
+                  writeOnly: true
+                new:
+                  type: string
+                  writeOnly: true
+                  minLength: 8
+                  maxLength: 1024
+  /api/auth/verify:
+    post:
+      summary: Confirm the current account email via one-time code
+      responses:
+        '200':
+          description: Confirm the current account email via one-time code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid, wrong or expired code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many attempts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+  /api/auth/resend:
+    post:
+      summary: Request a new verification email
+      responses:
+        '204':
+          description: Request a new verification email.
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Resend cooldown active.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Email delivery failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/discover:
+    get:
+      summary: Read the current account feed
+      responses:
+        '200':
+          description: Read the current account feed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feed'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No product yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/discover/product:
+    get:
+      summary: Read the current product and phrases
+      responses:
+        '200':
+          description: Read the current product and phrases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No product yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Save the current product and schedule collection
+      responses:
+        '200':
+          description: Save the current product and schedule collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid product or phrases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Settings were saved but collection could not be queued. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+  /api/discover/profile:
+    get:
+      summary: Read the confirmed profile and available sources
+      responses:
+        '200':
+          description: Read the confirmed profile and available sources.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileState'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Confirm the profile and schedule collection
+      responses:
+        '200':
+          description: Confirm the profile and schedule collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileState'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid or unconfirmed profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Settings were saved but collection could not be queued. Retry the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileInput'
+  /api/discover/profile/draft:
+    post:
+      summary: Draft a product profile from a URL or description
+      responses:
+        '200':
+          description: Draft a product profile from a URL or description.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileDraft'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid profile input.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Draft limit reached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileDraftInput'
+  /api/discover/decisions:
+    post:
+      summary: Record a decision for an item in the current feed
+      responses:
+        '200':
+          description: Record a decision for an item in the current feed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedItem'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid decision, item or reason.
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Unknown feed or item.
+          content:
+            text/html:
+              schema:
+                type: string
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionInput'
+  /api/discover/reply/draft:
+    post:
+      summary: Draft a reply for a current feed item
+      responses:
+        '200':
+          description: Draft a reply for a current feed item.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - text
+                properties:
+                  text:
+                    type: string
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid feed item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Feed item unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Confirm a product profile first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Reply draft limit reached.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Model request failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Model unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - item
+              properties:
+                item:
+                  type: string
+  /api/discover/signals:
+    get:
+      summary: Read brand and competitor mentions
+      responses:
+        '200':
+          description: Read brand and competitor mentions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Signals'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No product yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/discover/competitors:
+    put:
+      summary: Save the current account's competitor list
+      responses:
+        '200':
+          description: Save the current account's competitor list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Competitors'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Product missing or competitor list invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Competitors'
+  /api/billing:
+    get:
+      summary: Read plan, invoices and renewal from the billing integration
+      responses:
+        '200':
+          description: Read plan, invoices and renewal from the billing integration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Billing'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/billing/checkout:
+    post:
+      summary: Create a Polar checkout URL
+      responses:
+        '200':
+          description: Create a Polar checkout URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedirectURL'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Invalid plan or checkout configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Billing provider failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - plan
+              properties:
+                plan:
+                  enum:
+                  - starter
+                  - pro
+  /api/billing/invoice:
+    get:
+      summary: Get the download URL for an invoice owned by the account
+      responses:
+        '200':
+          description: Get the download URL for an invoice owned by the account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedirectURL'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '202':
+          description: Invoice is being generated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown invoice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Billing provider failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: string
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: eb_session
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+    Credentials:
+      type: object
+      required:
+      - email
+      - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+    Identity:
+      type: object
+      required:
+      - email
+      properties:
+        email:
+          type: string
+        verified:
+          type: boolean
+    ProductInput:
+      type: object
+      required:
+      - product
+      - phrases
+      properties:
+        product:
+          type: string
+        phrases:
+          type: array
+          items:
+            type: string
+    Product:
+      type: object
+      required:
+      - product
+      - phrases
+      - sources
+      properties:
+        product:
+          type: string
+        phrases:
+          type: array
+          items:
+            type: string
+        sources:
+          type: array
+          items:
+            type: string
+    Feed:
+      type: object
+      required:
+      - productId
+      - terms
+      - state
+      - checked
+      - last_success
+      - items
+      properties:
+        productId:
+          type: string
+        terms:
+          type: array
+          items:
+            type: string
+        state:
+          enum:
+          - pending
+          - ready
+          - empty
+          - unavailable
+          - stale
+        checked:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        last_success:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedItem'
+    FeedItem:
+      type: object
+      required:
+      - id
+      - productId
+      - title
+      - platform
+      - community
+      - url
+      - posted
+      - matched_terms
+      - decision
+      - decided
+      - reason
+      properties:
+        id:
+          type: string
+        productId:
+          type: string
+        title:
+          type: string
+        platform:
+          type: string
+        community:
+          type: string
+        url:
+          type: string
+        posted:
+          type: string
+          format: date-time
+        intent:
+          type: string
+        matched_terms:
+          type: array
+          items:
+            type: string
+        excerpt:
+          type: string
+        match:
+          $ref: '#/components/schemas/Match'
+        decision:
+          anyOf:
+          - enum:
+            - pass
+            - watch
+            - ready
+            - replied
+          - type: 'null'
+        decided:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+    Match:
+      oneOf:
+      - type: object
+        required:
+        - state
+        - percentage
+        - band
+        - confirmed
+        - total
+        - reason
+        properties:
+          state:
+            const: checked
+          percentage:
+            type: integer
+            minimum: 0
+            maximum: 100
+          band:
+            enum:
+            - strong
+            - good
+            - moderate
+            - weak
+          confirmed:
+            type: integer
+          total:
+            type: integer
+          reason:
+            type: string
+      - type: object
+        required:
+        - state
+        - percentage
+        - band
+        - reason
+        - confirmed
+        - total
+        properties:
+          state:
+            const: no_requirements
+          percentage:
+            type: 'null'
+          band:
+            type: 'null'
+          reason:
+            type: string
+          confirmed:
+            const: 0
+          total:
+            const: 0
+      - type: object
+        required:
+        - state
+        - percentage
+        - band
+        - reason
+        - confirmed
+        - total
+        properties:
+          state:
+            enum:
+            - not_checked
+            - 'off'
+          percentage:
+            type: 'null'
+          band:
+            type: 'null'
+          reason:
+            type: string
+          confirmed:
+            type: 'null'
+          total:
+            type: 'null'
+    DecisionInput:
+      type: object
+      required:
+      - item
+      - decision
+      properties:
+        item:
+          type: string
+        decision:
+          enum:
+          - pass
+          - watch
+          - ready
+          - replied
+        reason:
+          enum:
+          - not_request
+          - no_fit
+          - too_late
+          - advertising
+          - other
+          - null
+          description: Only accepted for pass.
+    ProfileItem:
+      type: object
+      required:
+      - text
+      - source
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 80
+        source:
+          enum:
+          - product page
+          - founder
+    ProfilePlan:
+      type: object
+      required:
+      - text
+      - price
+      - source
+      properties:
+        text:
+          type: string
+        price:
+          type: string
+          minLength: 1
+          maxLength: 200
+        source:
+          enum:
+          - product page
+          - founder
+    SavedProfilePlan:
+      type: object
+      required:
+      - text
+      - source
+      - dated
+      - price
+      properties:
+        text:
+          type: string
+        source:
+          enum:
+          - product page
+          - founder
+        dated:
+          type: string
+          format: date
+        price:
+          type: string
+    SavedProfileItem:
+      type: object
+      required:
+      - text
+      - source
+      - dated
+      properties:
+        text:
+          type: string
+        source:
+          enum:
+          - product page
+          - founder
+        dated:
+          type: string
+          format: date
+    ProfileInput:
+      type: object
+      required:
+      - product
+      - confirmed
+      - capabilities
+      - phrases
+      - communities
+      properties:
+        product:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+        confirmed:
+          const: true
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+          minItems: 1
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfilePlan'
+        audience:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+        competitors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+        phrases:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+          minItems: 1
+        communities:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileItem'
+          minItems: 1
+    ConfirmedProfile:
+      type: object
+      required:
+      - product
+      - url
+      - description
+      - confirmed
+      - capabilities
+      - limits
+      - plans
+      - audience
+      - competitors
+      - phrases
+      - communities
+      properties:
+        product:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+        confirmed:
+          type: string
+          format: date-time
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfilePlan'
+        audience:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+        competitors:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+        phrases:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+        communities:
+          type: array
+          items:
+            $ref: '#/components/schemas/SavedProfileItem'
+    ProfileState:
+      type: object
+      required:
+      - profile
+      - model
+      - sources
+      properties:
+        profile:
+          anyOf:
+          - $ref: '#/components/schemas/ConfirmedProfile'
+          - type: 'null'
+        model:
+          type: boolean
+        sources:
+          type: array
+          items:
+            type: string
+    ProfileDraftInput:
+      type: object
+      properties:
+        product:
+          type: string
+        url:
+          type: string
+        description:
+          type: string
+      anyOf:
+      - required:
+        - url
+        properties:
+          url:
+            type: string
+            minLength: 1
+      - required:
+        - description
+        properties:
+          description:
+            type: string
+            minLength: 1
+    ProfileDraft:
+      type: object
+      required:
+      - page
+      - page_failed
+      - model
+      - draft
+      - details
+      properties:
+        page:
+          type: boolean
+        page_failed:
+          type: boolean
+        model:
+          type: boolean
+        model_failed:
+          type: boolean
+        draft:
+          anyOf:
+          - type: object
+            properties:
+              capabilities:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+              limits:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+              plans:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfilePlan'
+              audience:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+              competitors:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+              phrases:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+              communities:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProfileItem'
+          - type: 'null'
+        details:
+          anyOf:
+          - type: object
+            required:
+            - product
+            - description
+            properties:
+              product:
+                type: string
+              description:
+                type: string
+          - type: 'null'
+    Competitors:
+      type: object
+      required:
+      - competitors
+      properties:
+        competitors:
+          type: array
+          items:
+            type: string
+    Signals:
+      type: object
+      required:
+      - brand
+      - competitors
+      - window_days
+      - state
+      - checked
+      - refreshing
+      - counts
+      - items
+      - partial
+      properties:
+        brand:
+          type: string
+        competitors:
+          type: array
+          items:
+            type: string
+        window_days:
+          type: integer
+        state:
+          enum:
+          - pending
+          - ready
+          - stale
+          - unavailable
+        checked:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        refreshing:
+          type: boolean
+        counts:
+          type: array
+          items:
+            $ref: '#/components/schemas/SignalCount'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SignalPost'
+        partial:
+          type: boolean
+    SignalCount:
+      type: object
+      required:
+      - name
+      - brand
+      - count
+      - share
+      - capped
+      properties:
+        name:
+          type: string
+        brand:
+          type: boolean
+        count:
+          type: integer
+        share:
+          type: number
+        capped:
+          type: boolean
+    SignalPost:
+      type: object
+      required:
+      - id
+      - title
+      - platform
+      - community
+      - url
+      - posted
+      - excerpt
+      - tone
+      - tone_by
+      - matched
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        platform:
+          type: string
+        community:
+          type: string
+        url:
+          type: string
+        posted:
+          type: string
+        author:
+          type: string
+        reactions:
+          type: integer
+        responses:
+          type: integer
+        excerpt:
+          type: string
+        tone:
+          enum:
+          - positive
+          - neutral
+          - negative
+        tone_by:
+          enum:
+          - ai
+          - rules
+        matched:
+          type: array
+          items:
+            type: string
+    Billing:
+      type: object
+      required:
+      - plan
+      - plans
+      - features
+      - invoices
+      - configured
+      - server
+      - error
+      - next_payment
+      properties:
+        plan:
+          anyOf:
+          - enum:
+            - starter
+            - pro
+          - type: 'null'
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+        features:
+          type: array
+          items:
+            type: string
+        invoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+        configured:
+          type: boolean
+        server:
+          enum:
+          - sandbox
+          - production
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+        next_payment:
+          anyOf:
+          - type: object
+            required:
+            - amount
+            - currency
+            - date
+            properties:
+              amount:
+                type: integer
+              currency:
+                type: string
+              date:
+                type: string
+          - type: 'null'
+    Plan:
+      type: object
+      required:
+      - slug
+      - name
+      - price
+      - pitch
+      - features
+      - available
+      properties:
+        slug:
+          enum:
+          - starter
+          - pro
+        name:
+          type: string
+        price:
+          type: number
+        pitch:
+          type: string
+        features:
+          type: array
+          items:
+            type: string
+        available:
+          type: boolean
+    Invoice:
+      type: object
+      required:
+      - id
+      - created_at
+      - product
+      - amount
+      - currency
+      - status
+      - paid
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+        product:
+          type: string
+        amount:
+          type: integer
+        currency:
+          type: string
+        status:
+          type: string
+        paid:
+          type: boolean
+    RedirectURL:
+      type: object
+      required:
+      - url
+      properties:
+        url:
+          type: string
