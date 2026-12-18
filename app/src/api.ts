@@ -96,6 +96,8 @@ export interface SignalCount {
   capped: boolean;
 }
 
+export type Tone = "positive" | "neutral" | "negative";
+
 export interface SignalPost {
   id: string;
   title: string;
@@ -110,6 +112,9 @@ export interface SignalPost {
   responses?: number;
   /** The passage that names the first matched competitor. */
   excerpt: string;
+  /** Attitude toward the first matched competitor, and whether the model or word rules judged it. */
+  tone: Tone;
+  tone_by: "ai" | "rules";
   /** Competitors named in the post. */
   matched: string[];
 }

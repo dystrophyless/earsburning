@@ -71,7 +71,7 @@ class UnitTests(unittest.TestCase):
         body = " ".join(["word"] * 100) + " we switched to Buffer last year " + " ".join(["tail"] * 400)
         text = signals.passage(body, "Buffer")
         self.assertTrue(text.startswith("\u2026"))
-        self.assertLess(text.index("Buffer"), 120)
+        self.assertLess(text.index("Buffer"), 50)
         self.assertLessEqual(len(text), signals.EXCERPT_MAX + 1)
         self.assertEqual(signals.passage("Buffer is fine", "Buffer"), "Buffer is fine")
 
@@ -85,11 +85,42 @@ class UnitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 signals.clean_names(bad)
 
+    def test_tone_by_rules(self):
+        cases = {"I love Obsidian, it is great": "positive", "We moved away from Obsidian": "negative",
+                 "Obsidian is not good for teams": "negative", "I wouldn't recommend Obsidian": "negative",
+                 "Has anyone tried Obsidian?": "neutral", "Notion is slow. Obsidian is here.": "neutral"}
+        for text, tone in cases.items():
+            self.assertEqual(signals.tone_by_rules(text, "Obsidian"), tone, text)
+
+    def test_tones_from_model_with_rule_fallback(self):
+        items = [dict(id="hn:1", title="Buffer is great", excerpt="", matched=["Buffer"]),
+                 dict(id="hn:2", title="Buffer is great", excerpt="", matched=["Buffer"])]
+
+        class Model:
+            def __init__(self, reply):
+                self.reply, self.seen = reply, None
+
+            def complete(self, system, user, max_tokens):
+                self.seen = json.loads(user)
+                if isinstance(self.reply, Exception):
+                    raise self.reply
+                return self.reply
+
+        model = Model('Labels: {"hn:1": "negative", "hn:2": "furious"}')
+        signals.label_tones(items, model)
+        self.assertEqual([(i["tone"], i["tone_by"]) for i in items], [("negative", "ai"), ("positive", "rules")])
+        self.assertEqual(model.seen[0]["product"], "Buffer")
+        signals.label_tones(items, Model(signals.ModelError("down")))
+        self.assertEqual([i["tone_by"] for i in items], ["rules", "rules"])
+        signals.label_tones(items, Model("no json"))
+        self.assertEqual([i["tone"] for i in items], ["positive", "positive"])
+
     def test_cache_and_failure(self):
         calls = []
         store = signals.Signals(lambda n, s: (calls.append(n), fake(n, s))[1], background=False)
         first = store.get("a", "Acme", ["Buffer"])
         self.assertEqual(first["state"], "ready")
+        self.assertTrue(all(i["tone"] in signals.TONES and i["tone_by"] == "rules" for i in first["items"]))
         store.get("a", "Acme", ["Buffer"])
         self.assertEqual(calls, ["Acme", "Buffer"])  # cached within the TTL
         failed = store.get("a", "Acme", ["Broken"])

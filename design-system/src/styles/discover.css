@@ -165,6 +165,9 @@
 .coverage-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 .posts, .feed-loading { display: grid; gap: var(--space-md); }
 
+/* Names the reader looks for, e.g. a competitor in Brand Signals. Neutral: colour is kept for states. */
+.post-mark { background: var(--tray); color: var(--ink); font-weight: 600; border-radius: 3px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
 /* ── Post ────────────────────────────────────────────────────── */
 .post {
   display: grid; gap: var(--space-md);
