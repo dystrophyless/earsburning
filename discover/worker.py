@@ -7,7 +7,7 @@ from functools import partial
 from threading import Event, Thread
 
 from . import migrate, scoring
-from .__main__ import SOURCES
+from .__main__ import SOURCES, check_tokens, collection_sources
 from .feed import Store
 from .work_queue import WorkQueue
 
@@ -60,7 +60,15 @@ def main():
     migrate.require_current(path)
     queue = WorkQueue.connect(os.environ["QUEUE_URL"])
     names = os.environ["EB_COLLECTION_SOURCES"].split(",")
-    options = {"sources": [SOURCES[name] for name in names],
+    unknown = [name for name in names if name not in SOURCES]
+    if unknown:
+        raise SystemExit("Unknown collection sources: " + ",".join(unknown))
+    try:
+        check_tokens(names, os.environ)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    # Threads and X share one daily budget and phrase queue with every other collector.
+    options = {"sources": collection_sources(names, path, os.environ),
                "scorer": scoring.scorer(scoring.provider_from_env(os.environ))}
     stop = Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

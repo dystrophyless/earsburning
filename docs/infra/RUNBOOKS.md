@@ -83,3 +83,7 @@ aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall 
 ```
 
 Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
+
+## Chaos drills
+
+Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
