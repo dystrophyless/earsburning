@@ -20,10 +20,12 @@ class Staging(unittest.TestCase):
             self.assertEqual(args[:2], ("docker", "build"))
             root = Path(args[-1])
             tree = root / "discover"
-            self.assertEqual({path.name for path in root.iterdir()}, {"discover", "nginx.conf"})
+            self.assertEqual({path.name for path in root.iterdir()}, {"discover", "app", "design-system", "nginx.conf"})
+            self.assertTrue((root / "app" / "package-lock.json").is_file())
+            self.assertIn(("--network=default" if "Dockerfile" in args[-4] else "--network=none"), args)
             self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
             self.assertTrue((tree / "__main__.py").is_file())
-            for path in [tree, *tree.rglob("*"), root / "nginx.conf"]:
+            for path in [*(root / name for name in d.SOURCES), *root.rglob("*")]:
                 with self.subTest(path=path.relative_to(root)):
                     mode = stat.S_IMODE(path.stat().st_mode)
                     self.assertEqual(mode, 0o755 if path.is_dir() else 0o644)
@@ -45,6 +47,8 @@ class Staging(unittest.TestCase):
             ("120000", "blob", "discover/link"),
             ("100644", "blob", "other/file"),
             ("100644", "blob", "discover/.private/file"),
+            ("100644", "blob", "app/.env"),
+            ("100644", "blob", "design-system/node_modules/.bin/x"),
         ]:
             with self.subTest(mode=mode, kind=kind, path=path):
                 listing = f"{mode} {kind} {'2' * 40}\t{path}\0"
@@ -52,7 +56,7 @@ class Staging(unittest.TestCase):
                       patch.object(subprocess, "check_output") as cat_file,
                       self.assertRaisesRegex(ValueError, "^Invalid source entry$")):
                     d.build(sha, "x")
-                run.assert_called_once_with("git", "ls-tree", "-rz", sha, "--", "discover/")
+                run.assert_called_once_with("git", "ls-tree", "-rz", sha, "--", "discover/", "app/", "design-system/")
                 cat_file.assert_not_called()
 
 
