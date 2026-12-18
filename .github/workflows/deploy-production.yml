@@ -190,6 +190,9 @@ jobs:
             echo "::error::PROD_TF_VARS must be a JSON object without db_password or app_release."
             exit 1
           fi
+          # Without db_password the write-only version must stay unset; Terraform ignores it after creation.
+          jq 'del(.db_password_version)' "$RUNNER_TEMP/prod.tfvars.json" > "$RUNNER_TEMP/prod.tfvars.tmp"
+          mv "$RUNNER_TEMP/prod.tfvars.tmp" "$RUNNER_TEMP/prod.tfvars.json"
           python3.12 -B pilot/bundle.py
           source "$RUNNER_TEMP/prod.sh"
           terraform -chdir=infra/pilot init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"

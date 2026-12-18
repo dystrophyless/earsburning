@@ -16,12 +16,16 @@ variable "db_password" {
   sensitive   = true
   nullable    = true
   default     = null
-  description = "Database password, written only to RDS and Secrets Manager. Supply through TF_VAR_db_password when db_password_version changes."
+  description = "Database password, written only when RDS and Secrets Manager are created. Supply through TF_VAR_db_password with db_password_version."
+  validation {
+    condition     = var.db_password == null || var.db_password_version != null
+    error_message = "Set db_password_version together with db_password."
+  }
 }
 variable "db_password_version" {
   type        = number
-  default     = 1
-  description = "Increase together with a new db_password to rotate it."
+  default     = null
+  description = "Write-only version paired with db_password at creation. Leave unset for deploys; changes are ignored afterwards."
 }
 variable "resend_secret_arn" {
   type        = string
@@ -125,7 +129,7 @@ resource "aws_vpc_security_group_ingress_rule" "db_app" {
   to_port                      = 5432
 }
 
-# Database: private, encrypted, backed up; the password never enters state.
+# Database: private, encrypted, backed up; the password never enters state or deploys.
 resource "aws_secretsmanager_secret" "db" {
   name                    = "${local.app_name}-db"
   recovery_window_in_days = 7
@@ -135,6 +139,10 @@ resource "aws_secretsmanager_secret_version" "db" {
   secret_id                = aws_secretsmanager_secret.db.id
   secret_string_wo         = var.db_password
   secret_string_wo_version = var.db_password_version
+  # Deploys run without the password. Rotation is an operator step, see docs/infra/pilot.md.
+  lifecycle {
+    ignore_changes = [secret_string_wo_version]
+  }
 }
 resource "aws_db_subnet_group" "app" {
   name       = local.app_name
@@ -166,6 +174,9 @@ resource "aws_db_instance" "app" {
   auto_minor_version_upgrade = true
   ca_cert_identifier         = "rds-ca-rsa2048-g1"
   tags                       = local.app_tags
+  lifecycle {
+    ignore_changes = [password_wo_version]
+  }
 }
 
 # Execution role: pull images, write logs, read the database and optional secrets. The task role is in observability.tf.
