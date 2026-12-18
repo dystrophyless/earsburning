@@ -95,7 +95,9 @@ locals {
   ]
 
   release_reads = [
-    { Effect = "Allow", Action = ["rds:DescribeDBInstances", "rds:DescribeDBSubnetGroups", "rds:ListTagsForResource"], Resource = [format(local.arn, "rds", "db:earsburning-app"), format(local.arn, "rds", "subgrp:earsburning-app")] },
+    # AWS provider 6.x reads the instance by resource ID with a filter, which IAM authorizes against db:*.
+    { Effect = "Allow", Action = "rds:DescribeDBInstances", Resource = format(local.arn, "rds", "db:*") }, # #277
+    { Effect = "Allow", Action = ["rds:DescribeDBSubnetGroups", "rds:ListTagsForResource"], Resource = [format(local.arn, "rds", "db:earsburning-app"), format(local.arn, "rds", "subgrp:earsburning-app")] },
     { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:ListSecretVersionIds"], Resource = format(local.arn, "secretsmanager", "secret:earsburning-app-db-*") },
     { Effect = "Allow", Action = ["sqs:GetQueueAttributes", "sqs:GetQueueUrl", "sqs:ListQueueTags"], Resource = format(local.arn, "sqs", "earsburning-app-collection*") },
     # The HTTPS listener depends on ACM validation and the pilot DNS zone.
