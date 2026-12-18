@@ -1,7 +1,6 @@
 """OpenRouter transport for verified Discover requirement checks."""
 
 import json
-from .live import CircuitBreaker
 from .telemetry import traced_open
 import math
 import os
@@ -15,6 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .fit_contract import REQUIREMENTS_SCHEMA, FitCheckError, Requirement, validate_response
+from .live import CircuitBreaker
 
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
