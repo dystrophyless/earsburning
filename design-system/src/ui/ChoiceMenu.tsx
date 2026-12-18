@@ -1,19 +1,56 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
-export function ChoiceMenu<T extends string>({ label, prefix, value, options, onChange }: {
+export function ChoiceMenu<T extends string>({ label, prefix, value, options, onChange, bounded = false }: {
   label: string;
   prefix?: string;
   value: T;
   options: { id: T; label: string }[];
   onChange: (value: T) => void;
+  bounded?: boolean;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState<number | null>(null);
   const selected = options.findIndex(o => o.id === value);
   const open = index !== null;
+  const text = `${prefix ?? ""}${options[selected].label}`;
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    const menu = list.current;
+    if (!bounded || !open || !button || !menu) return;
+
+    const place = () => {
+      const { clientWidth, clientHeight } = document.documentElement;
+      const margin = 16;
+      const gap = 6;
+      const rect = button.getBoundingClientRect();
+      menu.style.setProperty("--choice-trigger-width", `${rect.width}px`);
+      menu.style.setProperty("--choice-max-width", `${clientWidth - 2 * margin}px`);
+
+      const width = menu.getBoundingClientRect().width;
+      const start = getComputedStyle(menu).getPropertyValue("--choice-align").trim() === "start";
+      const left = start ? rect.left : rect.right - width;
+      menu.style.left = `${Math.max(margin, Math.min(left, clientWidth - margin - width))}px`;
+
+      const above = Math.min(rect.top - gap, clientHeight - margin) - margin;
+      const below = clientHeight - margin - Math.max(rect.bottom + gap, margin);
+      menu.style.removeProperty("--choice-available-height");
+      const opensUp = menu.offsetHeight > below && above > below;
+      menu.style.setProperty("--choice-available-height", `${Math.max(0, opensUp ? above : below)}px`);
+      menu.style.top = `${opensUp ? margin + above - menu.offsetHeight : Math.max(margin, rect.bottom + gap)}px`;
+    };
+    place();
+    const reposition = (event: Event) => { if (event.target !== menu) place(); };
+    window.addEventListener("resize", reposition);
+    window.addEventListener("scroll", reposition, true);
+    return () => {
+      window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll", reposition, true);
+    };
+  }, [bounded, open]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: PointerEvent) => {
@@ -23,12 +60,19 @@ export function ChoiceMenu<T extends string>({ label, prefix, value, options, on
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
   useEffect(() => {
-    if (index !== null) root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[index]?.focus();
-  }, [index]);
+    if (index === null) return;
+    const option = list.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[index];
+    if (bounded) {
+      option?.focus({ preventScroll: true });
+      option?.scrollIntoView({ block: "nearest" });
+    } else {
+      option?.focus();
+    }
+  }, [bounded, index]);
   const close = () => { setIndex(null); trigger.current?.focus(); };
 
   return (
-    <div className="choice" ref={root}
+    <div className={bounded ? "choice choice-bounded" : "choice"} ref={root}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setIndex(null); }}
       onKeyDown={e => {
         if (e.key === "Escape" && open) { e.preventDefault(); close(); return; }
@@ -43,12 +87,12 @@ export function ChoiceMenu<T extends string>({ label, prefix, value, options, on
       <button className="choice-trigger hit" type="button" ref={trigger} aria-label={label + ", " + options[selected].label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => setIndex(open ? null : selected)}>
-        {prefix}{options[selected].label}<Icon name="chevronDown" />
+        {bounded ? <span className="choice-label">{text}</span> : <>{prefix}{options[selected].label}</>}<Icon name="chevronDown" />
       </button>
-      {open && <div className="choice-list" id={id} role="menu" aria-label={label}>
+      {open && <div className="choice-list" ref={list} id={id} role="menu" aria-label={label}>
         {options.map((o, i) => <button key={o.id} type="button" role="menuitemradio" aria-checked={i === selected}
           tabIndex={-1} onClick={() => { onChange(o.id); close(); }}>
-          {o.label}{i === selected && <Icon name="check" />}
+          {bounded ? <span className="choice-label">{o.label}</span> : o.label}{i === selected && <Icon name="check" />}
         </button>)}
       </div>}
     </div>
