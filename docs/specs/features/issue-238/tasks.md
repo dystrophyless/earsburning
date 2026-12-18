@@ -1,4 +1,4 @@
-﻿### billing-plan-spacing
+### billing-plan-spacing
 
 - Goal: On the approved `billing-plans` screen at `/billing/plans`, add `margin-block-start: var(--space-md)` to `.plans-title + .billing-pricing`. This increases the gap when the comparison table directly follows "Choose your plan" and preserves the page's existing grid gap.
 - Files: `app/src/app.css`
