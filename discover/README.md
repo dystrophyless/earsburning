@@ -96,7 +96,8 @@ The scheduler waits at least 15 minutes between the starts of two cycles
 for the same product, even if the first cycle fails. Long cycles delay the
 next one. The collector reads Reddit through Monid: each community's newest
 posts every cycle and Reddit-wide searches at most once an hour. Set
-`MONID_API_KEY`; `MONID_DAILY_USD` caps Monid spending per UTC day (default 1).
+`MONID_API_KEY`. `MONID_DAILY_USD` caps total Monid spending across Reddit and social sources per UTC day
+(default $2).
 It matches profile phrases and competitor names locally. It excludes author
 names and deletes removed posts.
 
