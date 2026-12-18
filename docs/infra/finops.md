@@ -12,6 +12,21 @@ Estimates in USD for `eu-central-1` use the rates in [pilot operations](pilot.md
 
 For a load test lasting **H** hours at three tasks, with one task for the rest of the month, the recurring subtotal is **$42.02 + $28.02 × H / 730**. Four hours at the cap is about **$42.17** before metered usage. Count the actual extra task-hours, including scale-in time, for the bill. Rolling deployments can temporarily add tasks and addresses beyond the steady-state counts.
 
+## Production app with PostgreSQL (#189)
+
+The earsburning app shares the pilot ALB, zones and cluster. Its fixed additions, in USD per month at one task:
+
+| Item | Monthly | Basis |
+| --- | ---: | --- |
+| RDS PostgreSQL db.t4g.micro, single AZ | about $12.4 | 730 instance-hours |
+| RDS gp3 storage, 20 GB | about $2.3 | Backups up to the database size are included |
+| Fargate task, 0.25 vCPU and 0.5 GB | $10.36 | App and proxy containers in one task |
+| Public IPv4 for the task | $3.65 | One address per task |
+| Secrets Manager | $0.40 | One database secret, plus $0.40 per optional key |
+| **App subtotal before metered usage** | **about $29** | Combined with the pilot baseline about $71 |
+
+Metered extras: log ingestion in `/earsburning/app`, ECR storage, backup storage beyond 20 GB and ALB capacity units for app traffic.
+
 Add the following usage to either scenario. Traffic volume and build activity were unspecified, so the subtotal excludes these charges.
 
 | Meter | What to budget or measure |
