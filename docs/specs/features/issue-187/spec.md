@@ -1,3 +1,17 @@
+## Owner change 2026-12-18: Monid replaces both sources
+
+After the plan below was built, the owner replaced the two-source chain with Monid only. Where this section and the text below disagree, this section wins.
+
+- [x] The production chain holds one source, Monid. Community listings come from the AnyAPI listing endpoint (newest first, with text, cursor paging, price cap $0.00035 a call). Reddit-wide searches come from the Litescrape search endpoint ($0.00015 a call, titles only, one page of the newest matches of the last month).
+- [x] The Arctic Shift transport, its fixtures and its tests are removed. Our page source stays in code, keeps its challenge rules and is not wired into the chain.
+- [x] The key comes from `MONID_API_KEY` and is never logged. Without it Monid fails with reason `key` and sends nothing.
+- [x] Monid spending is counted per UTC day in `collected_spend`. Above `MONID_DAILY_USD` (default $1) Monid fails with reason `budget` and sends nothing until the next day. An empty wallet (HTTP 402) also gives `budget`.
+- [x] A run that completes with a provider error is a failure with its reason (`429`, `key`, `budget`, `timeout`, `connection` or `unreadable`). A run that stays queued past its wait times out.
+- [x] Search channels are read at most once an hour per product; community channels every cycle.
+- [x] The 12-hour re-read applies only to sources that declare they lag Reddit. Monid does not.
+- [x] Posts outside a subreddit (user profile posts) are dropped before storage.
+- [x] Recorded Monid responses cover listing, search, polling, timeouts, provider errors, the budget cap, failover and the scheduler's production shape. A laptop live-check and a real cycle passed (newest listing post about 20 minutes old; a 30-day backfill of r/selfhosted gave 698 posts for $0.00254).
+
 ## Goal
 
 A founder who uses earsburning Discover needs a steady supply of fresh Reddit posts in which people ask for a product like theirs, so they can answer while the request is still open. Today Reddit collection is split across three overlapping paths. The one connected to the feed fails, because Reddit returns HTTP 403 to its public search. The wide collector built in #155 is not connected to the feed at all. This Issue finishes the existing collector and makes it the only way Reddit posts reach the feed.
