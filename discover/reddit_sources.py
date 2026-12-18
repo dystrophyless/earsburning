@@ -67,7 +67,7 @@ def monid_key(environ=None, clock=time.monotonic, secrets=None):
             secrets = aws_secrets.Client(environ=environ)
         value = secrets.get(secret_id).strip()
     except Exception as error:  # noqa: BLE001 - a missing key turns Monid off, never the collector
-        LOG.warning("Monid key could not be read from Secrets Manager (%s)", type(error).__name__)
+        LOG.warning("Monid is off: the AWS lookup failed (%s)", type(error).__name__)
         return ""
     _KEYS[secret_id] = (value, clock() + KEY_TTL)
     return value
