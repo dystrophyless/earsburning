@@ -36,5 +36,7 @@ Safety checks: dry run is the default; `--execute` needs `--confirm earsburning-
 
 | Drill | Start | Injected | Alert (ALARM) | Recovered | Alert ref |
 | --- | --- | --- | --- | --- | --- |
-| task-kill | pending | pending | pending | pending | pending |
-| upstream-503 | pending | pending | pending (none expected) | pending | pending |
+| task-kill | 2026-12-18 17:46:48 UTC | 17:46:59 | None | 17:48:39 | [Missed alarm](postmortem-01.md) |
+| upstream-503 | 2026-12-18 17:52:03 UTC | 17:52:26 | None | 18:01:03 | 5xx history |
+
+The 120-second hold used app revision 4. During its completed deployment the app host returned HTTP 200 on /healthz. The script reported reverted=true and ECS confirmed revision 3 COMPLETED. No authenticated refresh or source failure log was captured, so the end-user degradation hypothesis remains open.
