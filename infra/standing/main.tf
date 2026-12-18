@@ -10,14 +10,20 @@ variable "alert_email" {
   type      = string
   sensitive = true
 }
-# Enabling Threads or X is configuration only: change this list and apply. Same image.
+# Enabling a source is configuration only: change this list and apply. Same image.
+# x, threads, linkedin and g2 read through Monid (#239).
 variable "sources" {
   type    = string
   default = "hn"
 }
-variable "x_daily_cap" {
-  type    = number
-  default = 200
+variable "monid_daily_usd" {
+  description = "Daily Monid spending cap in US dollars shared by Reddit, X, Threads, LinkedIn and G2 (#230, #239)."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.monid_daily_usd >= 0 && var.monid_daily_usd <= 20
+    error_message = "monid_daily_usd must be between 0 and 20."
+  }
 }
 variable "model_id" {
   type        = string
@@ -142,15 +148,14 @@ resource "aws_iam_role_policy" "exec" {
   ] })
 }
 # Values are set out of band (see docs/agents/DEV_CONTRACT.md); Terraform never holds them.
-resource "aws_secretsmanager_secret" "threads" {
-  name = "earsburning/dev/threads-token"
-}
-resource "aws_secretsmanager_secret" "x" {
-  name = "earsburning/dev/x-bearer"
-}
 # OpenRouter API key for AI profile and reply drafts (#218). Read at runtime, so DEV starts without a value.
 resource "aws_secretsmanager_secret" "openrouter" {
   name = "earsburning/dev/openrouter-key"
+}
+# Monid API key for Reddit, X, Threads, LinkedIn and G2 (#230, #239). Read at runtime.
+# A missing key raises alerts while unrelated sources continue to refresh.
+resource "aws_secretsmanager_secret" "monid" {
+  name = "earsburning/dev/monid-key"
 }
 resource "aws_iam_role" "task" {
   name               = "${local.name}-task"
@@ -160,8 +165,7 @@ resource "aws_iam_role_policy" "task" {
   name = "social-secrets"
   role = aws_iam_role.task.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.threads.arn, aws_secretsmanager_secret.x.arn, aws_secretsmanager_secret.openrouter.arn] },
-    { Effect = "Allow", Action = "secretsmanager:PutSecretValue", Resource = aws_secretsmanager_secret.threads.arn }
+    { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = [aws_secretsmanager_secret.openrouter.arn, aws_secretsmanager_secret.monid.arn] }
   ] })
 }
 resource "aws_sns_topic" "alarms" { name = "${local.name}-alarms" }
@@ -172,7 +176,7 @@ resource "aws_sns_topic_subscription" "alarms" {
 }
 # One metric filter and alarm per structured event in discover/events.py ALARMED.
 locals {
-  alarmed = ["threads_token_renewal_failed", "threads_credential_rejected", "x_credential_rejected", "x_daily_cap_reached", "source_secret_missing"]
+  alarmed = ["monid_key_rejected", "monid_daily_budget_reached", "source_secret_missing"]
 }
 resource "aws_cloudwatch_log_metric_filter" "event" {
   for_each       = toset(local.alarmed)
@@ -211,11 +215,10 @@ resource "aws_ecs_task_definition" "dev" {
     portMappings = name == "proxy" ? [{ containerPort = 8080, protocol = "tcp" }] : [],
     environment = name == "web" ? [
       { name = "EB_SOURCES", value = var.sources },
-      { name = "EB_X_DAILY_CAP", value = tostring(var.x_daily_cap) },
       { name = "AWS_REGION", value = local.region },
-      { name = "THREADS_TOKEN_SECRET_ID", value = aws_secretsmanager_secret.threads.arn },
-      { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn },
       { name = "OPENROUTER_SECRET_ID", value = aws_secretsmanager_secret.openrouter.arn },
+      { name = "MONID_SECRET_ID", value = aws_secretsmanager_secret.monid.arn },
+      { name = "MONID_DAILY_USD", value = tostring(var.monid_daily_usd) },
       { name = "EB_MODEL_ID", value = var.model_id }
     ] : [],
     logConfiguration = { logDriver = "awslogs", options = {

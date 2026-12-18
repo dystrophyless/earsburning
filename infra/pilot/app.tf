@@ -157,7 +157,7 @@ resource "aws_db_instance" "app" {
   vpc_security_group_ids     = [aws_security_group.db.id]
   publicly_accessible        = false
   multi_az                   = false
-  backup_retention_period    = 7
+  backup_retention_period    = var.db_backup_retention_days
   backup_window              = "20:00-20:30"
   copy_tags_to_snapshot      = true
   deletion_protection        = true
