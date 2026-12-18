@@ -13,7 +13,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts scripts/*.py discover landing
+      - name: Lint Python
+        run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts scripts/*.py discover landing docs/specs/check_openapi.py
       - run: python3.12 -B -m unittest discover -s orchestrator -t .
       - run: python3.12 -B -m unittest discover -s discover -p "test_*.py"
       - run: python3.12 -B -m unittest landing.test_server
@@ -33,3 +34,42 @@ jobs:
           print(results)
           sys.exit(any(c["exit_code"] for c in results))
           PY
+
+  contract:
+    name: Discover contract and app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install specification and code quality tools
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/spec-checks"
+          "$RUNNER_TEMP/spec-checks/bin/pip" install openapi-spec-validator==0.7.2 PyYAML==6.0.3 xenon==0.9.3 radon==6.0.1 vulture==2.14
+      - name: Validate OpenAPI and check route parity
+        run: |
+          py="$RUNNER_TEMP/spec-checks/bin/python"
+          "$py" -m openapi_spec_validator docs/specs/openapi.yaml
+          "$py" -B docs/specs/check_openapi.py
+      - name: Check complexity and unused Python code
+        run: |
+          py="$RUNNER_TEMP/spec-checks/bin/python"
+          # Keep the existing module and repository complexity ceilings.
+          "$py" -m xenon --max-absolute F --max-modules C --max-average A discover orchestrator landing docs/specs
+          # The three ignored names are callback or protocol arguments.
+          "$py" -m vulture discover orchestrator landing docs/specs --min-confidence 100 --exclude '*test_*.py' --ignore-names traceback,explain,client_address
+      - name: Evaluate recorded Discover fit cases
+        run: python3.12 -B -m discover.fit_eval
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Type-check and build the app
+        run: |
+          cd design-system
+          npm ci
+          cd ../app
+          npm ci
+          npx tsc --noEmit
+          npm run build
