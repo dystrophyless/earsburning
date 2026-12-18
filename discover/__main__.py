@@ -10,8 +10,8 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit, scoring, social,
-               social_schedule, stackexchange, status)
+from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit, scoring, signals,
+               social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .mailer import MailError, ResendMailer
@@ -26,7 +26,7 @@ SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.
            "threads": social.source("threads"), "x": social.source("x")}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/signals", "/product", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -73,8 +73,10 @@ def poll(store, product, stop, interval, **options):
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
-            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None):
+            model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
+            brand_signals=None):
     options = options or {}
+    brand_signals = brand_signals or signals.Signals()
     provider = provider or scoring.RuleProvider()
     app_dir = Path(app_dir).resolve()
 
@@ -226,6 +228,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.get_product()
             if self.path == "/api/discover/profile":
                 return self.get_profile()
+            if self.path == "/api/discover/signals":
+                return self.get_signals()
             if self.path != "/api/discover":
                 return self.send_error(404)
             scoped = self.account_store()
@@ -255,6 +259,32 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             saved = profile.ProfileStore(scoped.path, scoped.account).get()
             self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
+        def competitors(self, scoped):
+            saved = signals.Competitors(scoped.path, scoped.account).get()
+            if saved is not None:
+                return saved
+            confirmed = profile.ProfileStore(scoped.path, scoped.account).get()
+            return [i["text"] for i in confirmed["competitors"]] if confirmed else []
+
+        def get_signals(self):
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            current = scoped.current()
+            if current is None:
+                return self.send_json(404, {"error": "No product yet"})
+            self.send_json(200, brand_signals.get(scoped.account, current, self.competitors(scoped)))
+
+        def put_competitors(self, scoped):
+            data = self.read_json()
+            if data is None or scoped.current() is None:
+                return self.send_json(400, {"error": "Set up your product, then send a JSON object with competitors"})
+            try:
+                names = signals.Competitors(scoped.path, scoped.account).save(data.get("competitors"))
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            self.send_json(200, {"competitors": names})
+
         def refresh_product(self, scoped, product, result):
             if queue is not None:
                 try:
@@ -274,19 +304,22 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            signals.Competitors(scoped.path, scoped.account).reset()
             self.refresh_product(scoped, saved["product"],
                                  {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
-            if self.path not in ("/api/discover/product", "/api/discover/profile"):
+            if self.path not in ("/api/discover/product", "/api/discover/profile", "/api/discover/competitors"):
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
             if self.path == "/api/discover/profile":
                 return self.put_profile(scoped)
+            if self.path == "/api/discover/competitors":
+                return self.put_competitors(scoped)
             data = self.read_json()
             if data is None:
                 return self.send_json(400, {"error": "Send a JSON object with product and phrases"})

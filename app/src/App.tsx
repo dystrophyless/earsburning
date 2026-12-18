@@ -5,6 +5,7 @@ import { ProductProvider, useProduct } from "./product";
 import { SessionProvider, useSession, type Session } from "./session";
 import { SignIn, SignUp, Verify } from "./screens/Auth";
 import { FeedScreen } from "./screens/Feed";
+import { SignalsScreen } from "./screens/Signals";
 import { ProductScreen } from "./screens/Product";
 import { SettingsScreen } from "./screens/Settings";
 import { OnboardingScreen } from "./screens/Onboarding";
@@ -16,6 +17,7 @@ const titles: Record<Path, string> = {
   "/verify": "Check your email",
   "/onboarding": "Set up your product",
   "/feed": "Feed",
+  "/signals": "Brand Signals",
   "/product": "Product",
   "/settings": "Settings",
 };
@@ -128,15 +130,16 @@ function Workspace({ path, email }: { path: Path; email: string }) {
   const { product } = useProduct();
   const { signOut } = useSession();
   const { toast } = useFeedback();
-  const current = path === "/product" ? "product" : path === "/settings" ? "settings" : "feed";
+  const current = path === "/product" ? "product" : path === "/settings" ? "settings" : path === "/signals" ? "signals" : "feed";
   let screen: ReactNode;
   if (current === "product") screen = <ProductScreen />;
+  else if (current === "signals") screen = <SignalsScreen />;
   else if (current === "settings") screen = <SettingsScreen email={email} />;
   else screen = <FeedScreen />;
   return (
     <AppShell current={current} account={{ email }} productName={product?.product}
       onSignOut={() => void signOut().catch(() => toast({ text: "Couldn't sign out. Try again." }))}
-      hrefs={{ feed: "/feed", product: "/product", settings: "/settings" }}>
+      hrefs={{ feed: "/feed", signals: "/signals", product: "/product", settings: "/settings" }}>
       {screen}
     </AppShell>
   );

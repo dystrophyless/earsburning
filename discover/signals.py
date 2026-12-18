@@ -1,0 +1,182 @@
+"""Brand Signals: how often the founder's product is mentioned next to its competitors.
+
+Competitors start as the list confirmed in the onboarding profile and the founder
+can edit them. Mentions come from Hacker News stories and comments of the last
+30 days. A post counts for a name only when the name appears as a whole word,
+ignoring case. Results are cached per account and refreshed in the background.
+"""
+from contextlib import closing
+from datetime import datetime, timezone
+from html import unescape
+import json
+import re
+from threading import Lock, Thread
+import time
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+from . import db as database
+from .db import connect
+from .feed import excerpt
+
+WINDOW_DAYS = 30
+TTL = 15 * 60
+MAX_COMPETITORS = 15
+NAME_MAX = 80
+HITS = 100
+FEED_MAX = 100
+
+
+def clean_names(names):
+    """Validate a founder's competitor list: 0-15 unique names of 1-80 characters."""
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise ValueError("Competitors must be a list of names")
+    out, seen = [], set()
+    for name in names:
+        name = " ".join(name.split())
+        if not 1 <= len(name) <= NAME_MAX:
+            raise ValueError(f"Each competitor needs 1 to {NAME_MAX} characters")
+        if name.casefold() in seen:
+            raise ValueError(f"{name} is listed twice")
+        seen.add(name.casefold())
+        out.append(name)
+    if len(out) > MAX_COMPETITORS:
+        raise ValueError(f"Add at most {MAX_COMPETITORS} competitors")
+    return out
+
+
+def mentions(name, text):
+    """True when name appears in text as a whole word, ignoring case."""
+    return re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I) is not None
+
+
+def search(name, since):
+    """Hacker News stories and comments containing name since a Unix time: (hits, total)."""
+    query = urlencode(dict(query=name, tags="(story,comment)", hitsPerPage=HITS, typoTolerance="false",
+                           numericFilters=f"created_at_i>{int(since)}"))
+    with urlopen("https://hn.algolia.com/api/v1/search_by_date?" + query, timeout=10) as r:
+        data = json.loads(r.read(5_000_000))
+    hits = data["hits"]
+    if not isinstance(hits, list) or len(hits) > HITS:
+        raise ValueError("Unexpected result")
+    return hits, int(data.get("nbHits") or len(hits))
+
+
+def _plain(html):
+    return " ".join(unescape(re.sub("<[^>]*>", " ", html or "")).split())
+
+
+def _post(hit):
+    """A feed item for one Algolia hit, or None when it is malformed."""
+    key = str(hit.get("objectID", ""))
+    if not re.fullmatch("[0-9]{1,16}", key) or not isinstance(hit.get("created_at_i"), int):
+        return None
+    if hit.get("title"):
+        title, body, kind = hit["title"].strip(), _plain(hit.get("story_text")), "Story"
+    else:
+        story = (hit.get("story_title") or "").strip()
+        title, body, kind = (f"Comment on: {story}" if story else "Comment"), _plain(hit.get("comment_text")), "Comment"
+    return dict(id="hn:" + key, title=title, platform="Hacker News", community=kind,
+                url="https://news.ycombinator.com/item?id=" + key,
+                posted=datetime.fromtimestamp(hit["created_at_i"], timezone.utc).isoformat(),
+                excerpt=excerpt(body), text=f"{hit.get('title') or ''} {body}", matched=[])
+
+
+def collect(brand, competitors, fetch=search, now=None):
+    """Counts and share per name, and competitor posts newest first."""
+    since = (now or time.time()) - WINDOW_DAYS * 86400
+    counts, posts = [], {}
+    for name in [brand, *competitors]:
+        hits, total = fetch(name, since)
+        found = 0
+        for hit in hits:
+            post = _post(hit)
+            if post is None or not mentions(name, post["text"]):
+                continue
+            found += 1
+            if name == brand:
+                continue
+            post = posts.setdefault(post["id"], post)
+            if name not in post["matched"]:
+                post["matched"].append(name)
+        counts.append(dict(name=name, brand=name == brand, count=found, capped=total > len(hits)))
+    total = sum(c["count"] for c in counts)
+    for c in counts:
+        c["share"] = round(100 * c["count"] / total, 1) if total else 0.0
+    items = sorted(posts.values(), key=lambda p: p["posted"], reverse=True)[:FEED_MAX]
+    for item in items:
+        del item["text"]
+    return dict(counts=counts, items=items)
+
+
+class Competitors:
+    """The founder's edited competitor list; absent until they edit it."""
+
+    def __init__(self, path, account):
+        self.path, self.account = path, account
+        if not database.once(path, "brand_competitors", self._create):
+            with closing(connect(path)) as db, db:
+                self._create(db)
+
+    @staticmethod
+    def _create(db):
+        db.execute("CREATE TABLE IF NOT EXISTS brand_competitors (account TEXT PRIMARY KEY, names TEXT NOT NULL)")
+
+    def get(self):
+        with closing(connect(self.path)) as db:
+            row = db.execute("SELECT names FROM brand_competitors WHERE account=?", (self.account,)).fetchone()
+        return None if row is None else json.loads(row[0])
+
+    def save(self, names):
+        names = clean_names(names)
+        with closing(connect(self.path)) as db, db:
+            db.execute("""INSERT INTO brand_competitors(account, names) VALUES (?, ?)
+                ON CONFLICT(account) DO UPDATE SET names=excluded.names""", (self.account, json.dumps(names)))
+        return names
+
+    def reset(self):
+        """Drop the edited list so the onboarding profile list applies again."""
+        with closing(connect(self.path)) as db, db:
+            db.execute("DELETE FROM brand_competitors WHERE account=?", (self.account,))
+
+
+class Signals:
+    """Per-account cache of collected signals, refreshed in a background thread."""
+
+    def __init__(self, fetch=search, ttl=TTL, background=True):
+        self.fetch, self.ttl, self.background = fetch, ttl, background
+        self.cache, self.lock = {}, Lock()
+
+    def get(self, account, brand, competitors):
+        key = (brand, tuple(competitors))
+        with self.lock:
+            entry = self.cache.get(account)
+            if entry is None or entry["key"] != key:
+                entry = self.cache[account] = dict(key=key, state="pending", checked=None, result=None,
+                                                   running=False, at=0.0)
+            due = time.monotonic() - entry["at"] >= self.ttl or entry["checked"] is None
+            start = due and not entry["running"]
+            if start:
+                entry["running"] = True
+        if start:
+            if self.background:
+                Thread(target=self._run, args=(account, entry, brand, competitors), daemon=True).start()
+            else:
+                self._run(account, entry, brand, competitors)
+        with self.lock:
+            result = entry["result"] or dict(counts=[], items=[])
+            return dict(brand=brand, competitors=list(competitors), window_days=WINDOW_DAYS,
+                        state=entry["state"], checked=entry["checked"], refreshing=entry["running"], **result)
+
+    def _run(self, account, entry, brand, competitors):
+        try:
+            result, state = collect(brand, competitors, self.fetch), "ready"
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            result, state = entry["result"], "unavailable" if entry["result"] is None else "stale"
+        with self.lock:
+            entry.update(result=result, state=state, running=False, at=time.monotonic(),
+                         checked=datetime.now(timezone.utc).isoformat())
+
+    def forget(self, account):
+        with self.lock:
+            self.cache.pop(account, None)

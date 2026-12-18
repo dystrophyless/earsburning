@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 /* Client routes; the server returns index.html for each (discover/__main__.py ROUTES). */
-export type Path = "/" | "/login" | "/signup" | "/verify" | "/onboarding" | "/feed" | "/product" | "/settings";
-export const paths: readonly Path[] = ["/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"];
+export type Path = "/" | "/login" | "/signup" | "/verify" | "/onboarding" | "/feed" | "/signals" | "/product" | "/settings";
+export const paths: readonly Path[] = ["/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/signals", "/product", "/settings"];
 
 const EVENT = "eb:navigate";
 
