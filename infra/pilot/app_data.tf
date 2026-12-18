@@ -1,35 +1,31 @@
+variable "db_backup_retention_days" {
+  type        = number
+  default     = 1
+  description = "Days of automated RDS backups. The AWS free plan allows at most 1; raise to 7 after an account plan upgrade (#236)."
+}
+
 variable "social_sources" {
   type        = string
   default     = ""
-  description = "Threads and X sources to collect in production: \"\", \"threads\", \"x\" or \"threads,x\" (#212). Set the secret values first."
+  description = "Monid sources to collect in production, comma-separated from x, threads, linkedin and g2 (#239). Set the earsburning/prod/monid-key value first."
   validation {
-    condition     = contains(["", "threads", "x", "threads,x"], var.social_sources)
-    error_message = "Use \"\", \"threads\", \"x\" or \"threads,x\"."
+    condition     = can(regex("^((x|threads|linkedin|g2)(,(x|threads|linkedin|g2))*)?$", var.social_sources))
+    error_message = "Use \"\" or a comma-separated list of x, threads, linkedin and g2."
   }
-}
-variable "x_daily_cap" {
-  type        = number
-  default     = 200
-  description = "Billed X Post reads per UTC day across every instance (about $0.005 each)."
 }
 
 locals {
   social_on          = var.social_sources != ""
-  collection_sources = join(",", compact(["hn,stackexchange,lemmy", var.social_sources]))
-  # Secret IDs only; the service reads the values at runtime with the task role (social.tf).
-  social_environment = local.social_on ? [
-    { name = "AWS_REGION", value = "eu-central-1" },
-    { name = "THREADS_TOKEN_SECRET_ID", value = aws_secretsmanager_secret.threads.arn },
-    { name = "X_BEARER_SECRET_ID", value = aws_secretsmanager_secret.x.arn },
-    { name = "EB_X_DAILY_CAP", value = tostring(var.x_daily_cap) }
-  ] : []
-  app_db_secret     = { name = "PGPASSWORD", valueFrom = aws_secretsmanager_secret.db.arn }
-  app_direct_db_url = "postgresql://discover@${aws_db_instance.app.address}:5432/discover?sslmode=verify-full&sslrootcert=/etc/ssl/rds-ca.pem"
+  collection_sources = join(",", compact(["hn,stackexchange,lemmy", var.reddit_enabled ? "reddit" : "", var.social_sources]))
+  monid_on           = local.social_on || var.reddit_enabled
+  region_environment = local.monid_on ? [{ name = "AWS_REGION", value = "eu-central-1" }] : []
+  app_db_secret      = { name = "PGPASSWORD", valueFrom = aws_secretsmanager_secret.db.arn }
+  app_direct_db_url  = "postgresql://discover@${aws_db_instance.app.address}:5432/discover?sslmode=verify-full&sslrootcert=/etc/ssl/rds-ca.pem"
   app_data_environment = concat([
     { name = "EB_DATABASE_URL", value = "postgresql://discover@127.0.0.1:6432/discover?sslmode=disable" },
     { name = "EB_MANAGED_SCHEMA", value = "1" },
     { name = "QUEUE_URL", value = aws_sqs_queue.collection.url },
-  ], local.social_environment)
+  ], local.region_environment, local.monid_environment)
   app_pool_ready = [{ containerName = "pgbouncer", condition = "HEALTHY" }]
   app_pool_container = {
     name                   = "pgbouncer", essential = true
@@ -51,11 +47,11 @@ locals {
     cpu                    = 80, memoryReservation = 128
     readonlyRootFilesystem = true
     entryPoint             = ["python", "-B"]
-    command                = ["-m", "discover.worker"]
+    command                = concat(["-m", "discover.worker"], local.fit ? ["--fit-check"] : [])
     environment = concat(local.app_data_environment, [
       { name = "EB_COLLECTION_SOURCES", value = local.collection_sources }
     ])
-    secrets          = [local.app_db_secret]
+    secrets          = concat([local.app_db_secret], local.fit ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : [])
     dependsOn        = local.app_pool_ready
     logConfiguration = local.app_logging
   }

@@ -1,6 +1,5 @@
-import { Link2, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Button, Card, Icon, Notice, Skeleton, TextAreaField, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import { Button, Card, Chip, Icon, Notice, SuggestionChip, TextAreaField, TextField, Tray, TrayFoot, useFeedback } from "@ds";
 import {
   api,
   ApiError,
@@ -390,59 +389,36 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const waiting = phase === "waiting";
   const subject = mode === "website" ? hostOf(websiteUrl(details.url) ?? details.url) : tidy(details.product);
-  const urlId = `${uid}-url`;
-  const urlHintId = `${urlId}-hint`;
-  const urlErrorId = `${urlId}-error`;
-  const urlDescribedBy = [urlHintId, fieldErrors.url && urlErrorId].filter(Boolean).join(" ");
 
   return (
     <div className="auth">
-      <main className={`auth-main onboarding-main${step > 1 ? " onboarding-main-wide" : " onboarding-main-hero"}`}>
+      <main className={`auth-main onboarding-main${step > 1 ? " onboarding-main-wide" : ""}`}>
         <span className="logo auth-logo" role="img" aria-label="earsburning" />
         <p className="sr-only" role="status" aria-live="polite">
           {waiting ? (slow ? SLOW : "Preparing your product profile. Usually 10 to 60 seconds.") : ""}
         </p>
 
-        {step === 1 && waiting && (
-          <div className="onboarding-hero" aria-busy="true">
-            <div className="onboarding-hero-head">
-              <h1 className="t-h2 onboarding-hero-title" ref={heading} tabIndex={-1}>Analyzing your product…</h1>
-              <p className="onboarding-hero-lead">
-                {subject ? <>Reading <span className="onboarding-subject">{subject}</span> and drafting your profile.</> : "Drafting your profile."}
+        {step === 1 && (
+          <>
+            <header className="onboarding-head">
+              <h1 className="t-h1" ref={heading} tabIndex={-1}>
+                {waiting ? "Analyzing your product…" : "Welcome to earsburning"}
+              </h1>
+              <p className="t-body onboarding-lead">
+                {waiting
+                  ? (subject ? `Reading ${subject}…` : "Drafting your profile…")
+                  : (mode === "website"
+                    ? "Paste your product URL and we'll find people on Reddit asking for a product like yours."
+                    : "Tell us what you make and we'll find people on Reddit asking for a product like yours.")}
               </p>
-            </div>
-            <div className="onboarding-preview" aria-hidden="true">
-              <div><p className="t-label">Product name</p><Skeleton width="45%" height={14} /></div>
-              <div><p className="t-label">What your product does</p><Skeleton width="85%" height={14} /><Skeleton width="60%" height={14} /></div>
-              <div><p className="t-label">Competitors and subreddits</p><Skeleton width="55%" height={14} /></div>
-            </div>
-            <Button variant="primary" block loading>Analyzing…</Button>
-            <p className="t-meta onboarding-hint">Usually 10–60 seconds. You'll review everything before your feed starts.</p>
-            {slow && (
-              <Notice tone="neutral" actions={<Button size="sm" onClick={cancelSlowToManual}>Describe my product</Button>}>
-                {SLOW}
-              </Notice>
-            )}
-          </div>
-        )}
+            </header>
 
-        {step === 1 && !waiting && (
-          <div className="onboarding-hero">
-            <div className="onboarding-hero-head">
-              <h1 className="t-h2 onboarding-hero-title" ref={heading} tabIndex={-1}>Welcome! Let's find your first buyers</h1>
-              <p className="onboarding-hero-lead">
-                {mode === "website"
-                  ? "Paste your product URL and we'll find people on Reddit asking for a product like yours."
-                  : "Tell us what you make and we'll find people on Reddit asking for a product like yours."}
-              </p>
-            </div>
-
-            {failure && (
+            {!waiting && failure && (
               <Notice tone="error" role="alert" actions={
                 <Button size="sm" onClick={() => { const c = checkDetails(); if (c) void draft(c); }}>Try again</Button>
               }>{failure}</Notice>
             )}
-            {needsDetails && (
+            {!waiting && needsDetails && (
               <Notice tone="error" role="alert" actions={
                 <>
                   <Button size="sm" onClick={() => { const c = checkDetails(); if (c) void draft(c); }}>Try again</Button>
@@ -452,7 +428,7 @@ export function OnboardingScreen({ email }: { email: string }) {
                 </>
               }>{needsDetails.message}</Notice>
             )}
-            {replace && (
+            {!waiting && replace && (
               <Notice tone="neutral" role="alert" title="Replace your edited profile?" actions={
                 <>
                   <Button size="sm" variant="primary" onClick={() => void draft(replace)}>Draft again</Button>
@@ -461,78 +437,77 @@ export function OnboardingScreen({ email }: { email: string }) {
               }>A new draft replaces the changes you made on the review step.</Notice>
             )}
 
-            <form ref={form} className="form onboarding-form" noValidate onSubmit={submitDetails}>
+            <form ref={form} className="form onboarding-body" noValidate onSubmit={submitDetails} aria-busy={waiting || undefined}>
               {mode === "website" ? (
-                <div className="field onboarding-url">
-                  <div className="field-label-row">
-                    <label className="field-label" htmlFor={urlId}>Product URL</label>
-                  </div>
-                  <div className="input-wrap">
-                    <span className="onboarding-url-icon" aria-hidden="true"><Link2 size={18} /></span>
-                    <input
-                      ref={urlField}
-                      id={urlId}
-                      className="input"
-                      type="url"
-                      inputMode="url"
-                      placeholder="https://yourproduct.com"
-                      autoComplete="url"
-                      autoFocus
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      value={details.url}
-                      aria-invalid={fieldErrors.url ? true : undefined}
-                      aria-describedby={urlDescribedBy || undefined}
-                      onChange={(e) => { setDetail("url", e.target.value); setNeedsDetails(null); setFailure(undefined); }}
-                    />
-                  </div>
-                  {fieldErrors.url && (
-                    <p className="field-error" id={urlErrorId}>
-                      <Icon name="alert" size={12} />
-                      {fieldErrors.url}
-                    </p>
-                  )}
-                  <p className="t-meta onboarding-hint" id={urlHintId}>We'll read your site and fill in your product details, competitors and subreddits for you.</p>
-                </div>
+                <TextField
+                  ref={urlField}
+                  size="lg"
+                  label="Product URL"
+                  leading={<Icon name="link" />}
+                  hintBelow
+                  hint={waiting
+                    ? "Usually 10–60 seconds. You'll review everything before your feed starts."
+                    : "We'll read your site and draft your product details, competitors and subreddits."}
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://yourproduct.com"
+                  autoComplete="url"
+                  autoFocus
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  readOnly={waiting}
+                  value={details.url}
+                  error={waiting ? undefined : fieldErrors.url || undefined}
+                  onChange={(e) => { setDetail("url", e.target.value); setNeedsDetails(null); setFailure(undefined); }}
+                />
               ) : (
                 <>
                   <TextField key="product" label="Product name" data-key="product" value={details.product}
-                    maxLength={NAME_MAX + 20} autoComplete="organization" autoFocus error={fieldErrors.product || undefined}
+                    maxLength={NAME_MAX + 20} autoComplete="organization" autoFocus readOnly={waiting}
+                    error={waiting ? undefined : fieldErrors.product || undefined}
                     onChange={(e) => { setDetail("product", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
                   <TextAreaField label="What does it do, and who is it for?" data-key="description"
-                    hint="One or two sentences is enough." rows={3} limit={DESCRIPTION_MAX} value={details.description}
-                    error={fieldErrors.description || undefined}
+                    hint={waiting
+                      ? "Usually 10–60 seconds. You'll review everything before your feed starts."
+                      : "One or two sentences is enough."}
+                    rows={3} limit={DESCRIPTION_MAX} readOnly={waiting} value={details.description}
+                    error={waiting ? undefined : fieldErrors.description || undefined}
                     onChange={(e) => { setDetail("description", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
                 </>
               )}
-              <div className="onboarding-cta">
-                <Button variant="primary" type="submit" block className="onboarding-submit">
-                  <Sparkles size={16} aria-hidden="true" />Analyze my product
-                </Button>
-                <p className="t-meta onboarding-hint">Usually 10–60 seconds. You review everything before we start.</p>
-              </div>
-              <p className="t-body onboarding-switch">
-                <button type="button" className="link-button hit"
-                  onClick={() => switchMode(mode === "website" ? "manual" : "website")}>
-                  {mode === "website" ? "No website? Describe your product instead" : "Use my website instead"}
-                </button>
-              </p>
+              <Button variant="primary" size="lg" block type="submit" loading={waiting}>
+                {waiting ? "Analyzing…" : "Analyze my product"}
+              </Button>
+              {waiting && slow && (
+                <Notice tone="neutral" actions={<Button size="sm" onClick={cancelSlowToManual}>Describe my product</Button>}>
+                  {SLOW}
+                </Notice>
+              )}
+              {!waiting && (
+                <p className="t-meta onboarding-switch">
+                  {mode === "website" ? (
+                    <>No website? <button type="button" className="link-button hit" onClick={() => switchMode("manual")}>Describe your product instead</button></>
+                  ) : (
+                    <button type="button" className="link-button hit" onClick={() => switchMode("website")}>Use my website instead</button>
+                  )}
+                </p>
+              )}
             </form>
-          </div>
+          </>
         )}
 
         {step === 2 && (
-          <div className="onboarding-review">
-            <div className="onboarding-title">
-              <p className="t-meta">Step 2 of 3</p>
-              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Review your product details</h1>
-              <p className="t-body">Confirm your product name and description before choosing competitors. You can adjust everything later in Product.</p>
-              {draftSource && <p className="t-meta">Drafted with AI from {draftSource}</p>}
-            </div>
+          <>
+            <header className="onboarding-head">
+              <p className="t-label">Step 2 of 3</p>
+              <h1 className="t-h1" ref={heading} tabIndex={-1}>Review your product</h1>
+              <p className="t-body onboarding-lead">
+                {draftSource ? `Drafted from ${draftSource}. ` : ""}Edit anything that's off.
+              </p>
+            </header>
 
-            <form ref={form} className="form" noValidate onSubmit={advanceToCompetitors}>
-              <Tray className="settings-section" aria-labelledby={`${uid}-product`}>
-                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-product`}>Your product</h2></TrayHead>
+            <form ref={form} className="onboarding-body" noValidate onSubmit={advanceToCompetitors}>
+              <Tray>
                 <Card className="settings-card">
                   <TextField label="Product name" data-key="product" value={profile.product} maxLength={NAME_MAX + 20}
                     autoComplete="organization" error={profileErrors.product || undefined}
@@ -542,105 +517,83 @@ export function OnboardingScreen({ email }: { email: string }) {
                     rows={3} limit={DESCRIPTION_MAX} value={profile.description} error={profileErrors.description || undefined}
                     onChange={(e) => setProfileField("description", e.target.value)} />
                 </Card>
+                <TrayFoot>
+                  <Button variant="ghost" icon="back" type="button" onClick={() => goBack(1)}>Back</Button>
+                  <span role="status" className="t-meta">
+                    {checkFailed && <span className="form-status-error">Fix the highlighted fields.</span>}
+                  </span>
+                  <Button variant="primary" type="submit">Next</Button>
+                </TrayFoot>
               </Tray>
-
-              <div className="form-actions">
-                <Button variant="ghost" type="button" onClick={() => goBack(1)}>Back</Button>
-                <span className="t-meta form-status" role="status">
-                  {checkFailed && <span className="form-status-error">Fix the highlighted fields, then continue.</span>}
-                </span>
-                <Button variant="primary" type="submit">Next</Button>
-              </div>
             </form>
-          </div>
+          </>
         )}
 
         {step === 3 && (
-          <div className="onboarding-review">
-            <div className="onboarding-title">
-              <p className="t-meta">Step 3 of 3</p>
-              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Choose competitors to track</h1>
-              <p className="t-body">Select any competitors you want us to monitor, or continue without selecting any. You can adjust everything later in Product.</p>
-            </div>
+          <>
+            <header className="onboarding-head">
+              <p className="t-label">Step 3 of 3</p>
+              <h1 className="t-h1" ref={heading} tabIndex={-1}>Choose competitors to track</h1>
+              <p className="t-body onboarding-lead">
+                Pick any you want us to watch, or skip this step. You can change them later in Product.
+              </p>
+            </header>
 
-            <form ref={form} className="form" noValidate onSubmit={(e) => void submitProfile(e)} aria-busy={saving || undefined}>
-              <Tray className="settings-section" aria-labelledby={`${uid}-competitors`}>
-                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-competitors`}>Competitors</h2></TrayHead>
+            {saveFailure && <Notice tone="error" role="alert" title="Couldn't save your profile.">{saveFailure} Your edits are still here.</Notice>}
+
+            <form ref={form} className="onboarding-body" noValidate onSubmit={(e) => void submitProfile(e)} aria-busy={saving || undefined}>
+              <Tray>
                 <Card className="settings-card">
                   {competitorSearchStatus === "empty" && (
-                    <p className="t-body">No competitor suggestions were found for your product. You can continue without selecting any.</p>
+                    <Notice tone="neutral" title="No competitors found">You can add them later in Product.</Notice>
                   )}
                   {competitorSearchStatus === "failed" && (
-                    <Notice tone="info">Competitor search couldn't finish right now. You can still confirm your profile and start your feed.</Notice>
+                    <Notice tone="info" title="Competitor search didn't finish">You can still start your feed and add competitors later in Product.</Notice>
                   )}
                   {competitorSearchStatus !== "empty" && competitorSearchStatus !== "failed" && (
-                    <div className="onboarding-competitors">
-                      <div className="onboarding-competitor-group" role="group" aria-labelledby={`${uid}-selected-label`}>
-                        <span className="field-label" id={`${uid}-selected-label`}>Selected</span>
-                        {selectedCompetitors.length > 0 ? (
-                          <div className="onboarding-chip-wrap" data-competitor-group="selected">
-                            {selectedCompetitors.map((item) => {
-                              const href = safeHttpUrl(item.url);
-                              return (
-                                <span className="onboarding-chip" key={item.name}>
-                                  {href ? (
-                                    <a href={href} target="_blank" rel="noopener noreferrer" className="onboarding-chip-link">
-                                      {item.name}
-                                    </a>
-                                  ) : (
-                                    <span>{item.name}</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="onboarding-chip-remove"
-                                    aria-label={`Remove ${item.name}`}
-                                    onClick={() => unselectCompetitor(item)}
-                                  >
-                                    <X size={14} aria-hidden="true" />
-                                  </button>
-                                </span>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <p className="t-meta" data-competitor-empty="selected">None selected yet. Click a suggestion below to add it.</p>
-                        )}
-                      </div>
-
-                      <div className="onboarding-competitor-group" role="group" aria-labelledby={`${uid}-suggested-label`}>
+                    <div className="onboarding-groups">
+                      <div className="onboarding-group" role="group" aria-labelledby={`${uid}-suggested-label`}>
                         <span className="field-label" id={`${uid}-suggested-label`}>Suggested</span>
                         {suggestions.length > 0 ? (
-                          <div className="onboarding-chip-wrap" data-competitor-group="suggested">
+                          <div className="onboarding-chips" data-competitor-group="suggested">
                             {suggestions.map((item) => (
-                              <button
-                                key={item.name}
-                                type="button"
-                                className="onboarding-suggestion"
-                                onClick={() => selectCompetitor(item)}
-                              >
-                                <Plus size={14} aria-hidden="true" />
-                                <span>{item.name}</span>
-                              </button>
+                              <SuggestionChip key={item.name} onClick={() => selectCompetitor(item)}>
+                                {item.name}
+                              </SuggestionChip>
                             ))}
                           </div>
                         ) : (
                           <p className="t-meta" data-competitor-empty="suggested">All suggestions selected.</p>
                         )}
                       </div>
+
+                      <div className="onboarding-group" role="group" aria-labelledby={`${uid}-selected-label`}>
+                        <span className="field-label" id={`${uid}-selected-label`}>
+                          Selected · {selectedCompetitors.length}
+                        </span>
+                        {selectedCompetitors.length > 0 ? (
+                          <div className="onboarding-chips" data-competitor-group="selected">
+                            {selectedCompetitors.map((item) => (
+                              <Chip key={item.name} href={safeHttpUrl(item.url)} onRemove={() => unselectCompetitor(item)}>
+                                {item.name}
+                              </Chip>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="t-meta" data-competitor-empty="selected">Nothing selected yet. Tap a suggestion to add it.</p>
+                        )}
+                      </div>
                     </div>
                   )}
                 </Card>
+                <TrayFoot>
+                  <Button variant="ghost" icon="back" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>
+                  <span role="status" className="t-meta" />
+                  <Button variant="primary" type="submit" loading={saving}>{saving ? "Saving…" : "Save and start my feed"}</Button>
+                </TrayFoot>
               </Tray>
-
-              {saveFailure && <Notice tone="error" role="alert" title="Couldn't save your profile.">{saveFailure} Your edits are still here.</Notice>}
-
-              <div className="form-actions">
-                <Button variant="ghost" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>
-                <span className="t-meta form-status" role="status" />
-                <Button variant="primary" type="submit" loading={saving}>{saving ? "Saving…" : "Save and start my feed"}</Button>
-              </div>
             </form>
-          </div>
+          </>
         )}
 
         <p className="auth-footer t-meta">

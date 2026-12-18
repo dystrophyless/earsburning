@@ -132,6 +132,7 @@ jobs:
           if [[ "$ROOT" != cicd ]]; then lock=(-lockfile=readonly); fi
           terraform init -backend=false -input=false "${lock[@]}"
           terraform validate -no-color
+          if [[ -d tests ]]; then terraform test -no-color; fi
 
   terraform-plan:
     name: Terraform plan (${{ matrix.root }})
@@ -205,8 +206,21 @@ jobs:
               echo "No changes."
             elif [[ "$status" == 2 ]]; then
               terraform show -json "$plan" | jq -r '
-                [.resource_changes[]?.change.actions[]] |
-                "Create: \(map(select(. == "create")) | length) В· Update: \(map(select(. == "update")) | length) В· Delete: \(map(select(. == "delete")) | length)"'
+                ([.resource_changes[]?.change.actions[]] |
+                 "Create: \(map(select(. == "create")) | length) В· Update: \(map(select(. == "update")) | length) В· Delete: \(map(select(. == "delete")) | length)"),
+                "",
+                ([.resource_changes[]?
+                  | select(.mode == "managed" and
+                      (.change.actions != ["no-op"] or .previous_address != null or .change.importing != null))]
+                 | sort_by(.address)
+                 | if length == 0 then
+                     "No resource changes."
+                   else
+                     .[]
+                     | "- `\(.address)`: \(.change.actions | join("+"))"
+                       + (if .previous_address != null then " (moved from \(.previous_address))" else "" end)
+                       + (if .change.importing != null then " (import)" else "" end)
+                   end)'
             else
               echo "Plan failed. See the job log for diagnostics."
               exit "$status"

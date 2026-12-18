@@ -58,19 +58,25 @@ export function Verify({ email }: { email: string }) {
   const { signedIn } = useSession();
   const [pending, setPending] = useState(false);
   const [resending, setResending] = useState(false);
+  const [success, setSuccess] = useState(false);
   const [error, setError] = useState<FormFailure>();
   return (
     // "Use another email" leads to /signup, which signs this unverified session out first (App.tsx).
-    <EmailCodeForm email={email} pending={pending} resending={resending} error={error} changeEmailHref="/signup"
+    <EmailCodeForm email={email} pending={pending} resending={resending} success={success} error={error} changeEmailHref="/signup"
       onSubmit={async (code) => {
         setPending(true);
         setError(undefined);
         try {
           const me = await api.verify(code);
+          setSuccess(true);
+          const delay = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
+          if (delay > 0) await new Promise((r) => window.setTimeout(r, delay));
           navigate("/onboarding", { replace: true });
           signedIn(me);
         } catch (e) {
-          setError(failure(e, "That code didn't work."));
+          setError(e instanceof ApiError && (e.status === 400 || e.status === 401)
+            ? { title: "That code didn't work.", kind: "code" }
+            : failure(e, "Couldn't check the code."));
           setPending(false);
         }
       }}

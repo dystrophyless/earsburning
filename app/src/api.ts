@@ -119,6 +119,41 @@ export interface ProfileSaved {
   sources: string[];
 }
 
+export interface Plan {
+  slug: "starter" | "pro";
+  name: string;
+  price: number;
+  pitch: string;
+  /** Values in the order of Billing.features. */
+  features: string[];
+  /** False while checkout or this plan's Polar product is not configured. */
+  available: boolean;
+}
+
+export interface Invoice {
+  id: string;
+  created_at: string;
+  product: string;
+  /** Minor units, e.g. cents. */
+  amount: number;
+  currency: string;
+  status: string;
+  paid: boolean;
+}
+
+/** GET /api/billing: the account's plan, the plans on offer and its Polar orders. */
+export interface Billing {
+  plan: Plan["slug"] | null;
+  plans: Plan[];
+  features: string[];
+  invoices: Invoice[];
+  configured: boolean;
+  server: "sandbox" | "production";
+  error: string | null;
+  /** Renewal of the active Polar subscription; null without one. */
+  next_payment: { amount: number; currency: string; date: string } | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -172,5 +207,8 @@ export const api = {
   draftProfile: (details: ProfileDraftRequest) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
   saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
   draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
+  billing: () => call<Billing>("GET", "/api/billing"),
+  checkout: (plan: Plan["slug"]) => call<{ url: string }>("POST", "/api/billing/checkout", { plan }),
+  invoice: (id: string) => call<{ url?: string; error?: string }>("GET", `/api/billing/invoice?id=${encodeURIComponent(id)}`),
   decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
 };

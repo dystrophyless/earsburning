@@ -22,7 +22,7 @@ Production runs in AWS `eu-central-1` on ECS Fargate behind an Application Load 
 | 3.6 Zero-downtime CI/CD with automatic rollback | [Deploy production](../../.github/workflows/deploy-production.yml): approval gate, migrations first, rolling deploy, smoke checks and automatic re-apply of the previous release | #206 | Code, pending the bootstrap apply and first run |
 | 3.6 Managed PostgreSQL with pooling | RDS PostgreSQL 17 (encrypted, private, deletion protection) behind a PgBouncer sidecar | #189, #196 | Code, pending apply |
 | 3.6 Async queue | SQS with a dead-letter queue and a worker container | #196 | Code and unit tests; pending apply |
-| 3.6 Daily backups and restore drill | 7-day automated backups; [restore drill](backup-restore-drill.md) | #196 | Procedure written; drill pending |
+| 3.6 Daily backups and restore drill | Daily automated backups (1-day retention on the AWS free plan, configurable); [restore drill](backup-restore-drill.md) | #196 | Procedure written; drill pending |
 | 3.6 Forward-only migrations before deploy | `python -m discover.migrate` as a one-off task, run by the deploy workflow | #196, #206 | Code; pending first run |
 | 3.6 Secrets and keyless CI | Secrets Manager for database, mail, model and Telegram secrets; GitHub OIDC roles; Gitleaks on every PR | #164, #197, #206 | Gitleaks live in CI. DEV OIDC live. Production OIDC pending bootstrap |
 | 3.6 Two controlled failure drills | [Chaos drills](chaos-drills.md): task kill and upstream 503 | #207 | Scripts and tests; drills pending |
