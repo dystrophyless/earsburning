@@ -1,16 +1,18 @@
+import io
 import json
 import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from unittest import mock
 
 from discover import pages, profile
 from discover.facts import FactStore
-from discover.model import Model, ModelError
+from discover.aws_secrets import SecretError
+from discover.model import DEFAULT_MODEL, DEFAULT_URL, Model, ModelError
 
 DRAFT = {
     "capabilities": ["Schedules posts", "Exports reports"],
@@ -45,23 +47,66 @@ def confirmed(**changes):
     return data
 
 
+def chat(text, finish="stop"):
+    return {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]}
+
+
+class FakeSecrets:
+    def __init__(self, value=None, error=None):
+        self.value, self.error, self.ids = value, error, []
+
+    def __call__(self, environ=None):
+        return self
+
+    def get(self, secret_id):
+        self.ids.append(secret_id)
+        if self.error:
+            raise self.error
+        return self.value
+
+
 class ModelAdapterTests(unittest.TestCase):
-    def test_from_env_needs_id_and_key(self):
+    def test_from_env_needs_a_key_and_defaults_the_model(self):
         self.assertIsNone(Model.from_env({}))
         self.assertIsNone(Model.from_env({"EB_MODEL_ID": "m"}))
         self.assertIsNone(Model.from_env({"EB_MODEL_KEY": "k"}))
-        self.assertEqual(Model.from_env({"EB_MODEL_ID": "m", "EB_MODEL_KEY": "k"}).model_id, "m")
+        model = Model.from_env({"OPENROUTER_API_KEY": "k"})
+        self.assertEqual((model.model_id, model.url), (DEFAULT_MODEL, DEFAULT_URL))
+        self.assertEqual(DEFAULT_URL, "https://openrouter.ai/api/v1/chat/completions")
+        model = Model.from_env({"OPENROUTER_API_KEY": "k", "EB_MODEL_ID": "m", "EB_MODEL_URL": "https://x.example"})
+        self.assertEqual((model.model_id, model.url), ("m", "https://x.example"))
 
-    def test_complete_sends_key_only_as_header_and_hides_it(self):
+    def test_from_env_reads_the_key_from_secrets_manager_once(self):
+        fake = FakeSecrets(" sm-key\n")
+        with mock.patch("discover.aws_secrets.Client", fake):
+            model = Model.from_env({"OPENROUTER_SECRET_ID": "eb/openrouter", "EB_MODEL_ID": "m"})
+        self.assertEqual((model.model_id, model._key, fake.ids), ("m", "sm-key", ["eb/openrouter"]))
+        with mock.patch("discover.aws_secrets.Client", fake):
+            Model.from_env({"OPENROUTER_API_KEY": "k", "OPENROUTER_SECRET_ID": "eb/openrouter"})
+        self.assertEqual(fake.ids, ["eb/openrouter"])  # an explicit key skips Secrets Manager
+
+    def test_secret_failure_means_no_model_and_no_value_printed(self):
+        fake = FakeSecrets(error=SecretError("Secrets Manager GetSecretValue failed: HTTPError 403"))
+        out = io.StringIO()
+        with mock.patch("discover.aws_secrets.Client", fake), redirect_stdout(out):
+            self.assertIsNone(Model.from_env({"OPENROUTER_SECRET_ID": "eb/openrouter"}))
+        self.assertEqual(out.getvalue().count("\n"), 1)
+        self.assertNotIn("eb/openrouter", out.getvalue())
+
+    def test_complete_sends_openrouter_chat_request_and_hides_key(self):
         seen = {}
 
         def post(url, headers, body, timeout):
             seen.update(url=url, headers=headers, body=body)
-            return {"content": [{"type": "text", "text": "hello"}]}
+            return chat("hello")
 
         model = Model("m1", "secret-key", post=post)
         self.assertEqual(model.complete("sys", "page text"), "hello")
-        self.assertEqual(seen["headers"]["x-api-key"], "secret-key")
+        self.assertEqual(seen["url"], DEFAULT_URL)
+        self.assertEqual(seen["headers"]["Authorization"], "Bearer secret-key")
+        self.assertEqual(seen["headers"]["X-Title"], "earsburning")
+        self.assertEqual(seen["body"], {"model": "m1", "max_tokens": 16000, "messages": [
+            {"role": "system", "content": "sys"}, {"role": "user", "content": "page text"}]})
         self.assertNotIn("secret-key", json.dumps(seen["body"]))
         self.assertNotIn("secret-key", repr(model))
 
@@ -72,23 +117,16 @@ class ModelAdapterTests(unittest.TestCase):
         with self.assertRaises(ModelError) as caught:
             Model("m1", "secret-key", post=post).complete("s", "page text")
         self.assertNotIn("secret", str(caught.exception))
-        with self.assertRaises(ModelError):
-            Model("m1", "k", post=lambda *a: {"content": []}).complete("s", "u")
+        for reply in ({"choices": []}, {"error": {"message": "bad model"}}, chat(None), chat("  "),
+                      {"choices": [{"message": {"content": [1]}}]}):
+            with self.assertRaises(ModelError, msg=str(reply)):
+                Model("m1", "k", post=lambda *a, r=reply: r).complete("s", "u")
 
-    def test_cut_off_or_refused_replies_are_not_parsed(self):
-        partial = {"content": [{"type": "text", "text": '{"capabilities": ["a"'}]}
-        for reason, message in (("max_tokens", "output budget"), ("refusal", "declined")):
-            with self.assertRaises(ModelError) as caught:
-                Model("m1", "k", post=lambda *a, r=reason: {**partial, "stop_reason": r}).complete("s", "u")
-            self.assertIn(message, str(caught.exception))
-        ok = Model("m1", "k", post=lambda *a: {**partial, "stop_reason": "end_turn"})
-        self.assertEqual(ok.complete("s", "u"), partial["content"][0]["text"])
-
-    def test_default_output_budget_is_large(self):
-        seen = {}
-        Model("m1", "k", post=lambda u, h, body, t: seen.update(body) or {"content": [{"type": "text", "text": "x"}]}
-              ).complete("s", "u")
-        self.assertEqual(seen["max_tokens"], 16000)
+    def test_cut_off_replies_are_not_parsed(self):
+        with self.assertRaises(ModelError) as caught:
+            Model("m1", "k", post=lambda *a: chat('{"capabilities": ["a"', "length")).complete("s", "u")
+        self.assertIn("output budget", str(caught.exception))
+        self.assertEqual(Model("m1", "k", post=lambda *a: chat("ok", "stop")).complete("s", "u"), "ok")
 
 
 class DraftTests(unittest.TestCase):
@@ -141,9 +179,45 @@ class DraftTests(unittest.TestCase):
 
     def test_input_validation(self):
         for bad in ({}, {"product": "P"}, {"product": "P", "url": "ftp://x.example"},
-                    {"product": "P", "description": "x" * 1001}, {"product": "", "description": "d"}):
+                    {"product": "P", "description": "x" * 1001}, {"product": 5, "description": "d"},
+                    {"product": "x" * 81, "description": "d"}, {"url": "  "}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 profile.parse_input(bad)
+        self.assertEqual(profile.parse_input({"url": "https://x.example"}), ("", "https://x.example", ""))
+        self.assertEqual(profile.parse_input({"product": " ", "description": "d"}), ("", "", "d"))
+
+    def test_url_only_draft_returns_model_name_description_and_competitors(self):
+        model = FakeModel({**DRAFT, "product": "  Planner\nApp ", "description": "Schedules posts for founders. " * 20})
+        result = profile.start(None, {"url": "https://x.example"}, model, lambda url: "Planner App page")
+        self.assertIn("Product name: (not given)", model.prompts[0])
+        self.assertEqual(result["details"]["product"], "Planner App")
+        self.assertLessEqual(len(result["details"]["description"]), 300)
+        self.assertTrue(result["details"]["description"].startswith("Schedules posts"))
+        self.assertEqual([c["text"] for c in result["draft"]["competitors"]], ["Buffer"])
+        self.assertIn("product", profile.SYSTEM)
+        self.assertIn("never invent a name", profile.SYSTEM)
+
+    def test_founder_name_and_description_win_and_unknown_name_is_empty(self):
+        model = FakeModel({**DRAFT, "product": "Model Name", "description": "Model text"})
+        result = profile.start(None, {"product": "Mine", "url": "https://x.example", "description": "My text"},
+                               model, lambda url: "page")
+        self.assertEqual(result["details"], {"product": "Mine", "description": "My text"})
+        result = profile.start(None, {"url": "https://x.example"}, FakeModel(DRAFT), lambda url: "page")
+        self.assertEqual(result["details"], {"product": "", "description": ""})
+        result = profile.start(None, {"url": "https://x.example"}, FakeModel({**DRAFT, "product": 7}),
+                               lambda url: "page")
+        self.assertEqual(result["details"]["product"], "")
+
+    def test_no_draft_means_no_details(self):
+        self.assertIsNone(profile.start(None, {"description": "d"}, None, None)["details"])
+        self.assertIsNone(profile.start(None, {"description": "d"}, FakeModel("junk"), None)["details"])
+
+    def test_saving_still_requires_a_product_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = profile.ProfileStore(os.path.join(tmp, "d.sqlite"), "ann")
+            for name in ("", None):
+                with self.assertRaises(ValueError):
+                    store.confirm(confirmed(product=name))
 
 
 class PageTests(unittest.TestCase):

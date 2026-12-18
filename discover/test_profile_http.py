@@ -16,7 +16,7 @@ from discover.test_product_setup import FakeSource
 
 
 class ProfileHttpTests(unittest.TestCase):
-    def start(self, model, fetch_page):
+    def start(self, model, fetch_page, **extra):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.path = os.path.join(self.dir.name, "d.sqlite")
@@ -27,7 +27,7 @@ class ProfileHttpTests(unittest.TestCase):
             return fetch_page(url)
 
         app = handler(Store(self.path), None, auth=Auth(self.path), options={"sources": [FakeSource()]},
-                      source_names=["fake"], model=model, fetch_page=fetch)
+                      source_names=["fake"], model=model, fetch_page=fetch, **extra)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -93,6 +93,31 @@ class ProfileHttpTests(unittest.TestCase):
                 break
             time.sleep(0.02)
 
+    def test_url_only_draft_prefills_name_description_and_competitors(self):
+        self.start(FakeModel({**DRAFT, "product": "Planner", "description": "Schedules posts for solo founders."}),
+                   lambda url: "Planner schedules posts")
+        token = self.signup("ann@example.com")
+        status, body = self.request("POST", "/api/discover/profile/draft", {"url": "https://example.com"},
+                                    token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["details"], {"product": "Planner", "description": "Schedules posts for solo founders."})
+        self.assertEqual(body["draft"]["competitors"], [{"text": "Buffer", "source": "product page"}])
+        # Saving still needs a name.
+        self.assertEqual(self.request("PUT", "/api/discover/profile", confirmed(product=""), token=token)[0], 400)
+
+    def test_profile_drafts_are_limited_per_account(self):
+        from discover.reply import Limiter
+        self.start(FakeModel(DRAFT), lambda url: "", draft_limiter=Limiter(limit=2))
+        ann, bob = self.signup("ann@example.com"), self.signup("bob@example.com")
+        for _ in range(2):
+            self.assertEqual(self.request("POST", "/api/discover/profile/draft", {"description": "d"}, token=ann)[0],
+                             200)
+        status, body = self.request("POST", "/api/discover/profile/draft", {"description": "d"}, token=ann)
+        self.assertEqual((status, body["error"]), (429, "You've used 10 AI profile drafts this hour. Try again later."))
+        self.assertEqual(self.request("POST", "/api/discover/profile/draft", {"description": "d"}, token=bob)[0], 200)
+        # Invalid input does not use up the limit.
+        self.assertEqual(self.request("POST", "/api/discover/profile/draft", {}, token=bob)[0], 400)
+
     def test_second_account_cannot_read_or_change_the_profile(self):
         self.start(FakeModel(DRAFT), lambda url: "")
         ann, bob = self.signup("ann@example.com"), self.signup("bob@example.com")
@@ -112,7 +137,7 @@ class ProfileHttpTests(unittest.TestCase):
         self.assertFalse(self.request("GET", "/api/discover/profile", token=token)[1]["model"])
         status, body = self.request("POST", "/api/discover/profile/draft",
                                     {"product": "Planner", "description": "d"}, token=token)
-        self.assertEqual((status, body["model"], body["draft"]), (200, False, None))
+        self.assertEqual((status, body["model"], body["draft"], body["details"]), (200, False, None, None))
         self.assertEqual(self.request("PUT", "/api/discover/profile", confirmed(), token=token)[0], 200)
 
     def test_failed_fetch_falls_back_to_description_and_model_failure_is_reported(self):
@@ -138,7 +163,9 @@ class ProfileHttpTests(unittest.TestCase):
     def test_invalid_requests_are_rejected(self):
         self.start(FakeModel(DRAFT), lambda url: "")
         token = self.signup("ann@example.com")
-        self.assertEqual(self.request("POST", "/api/discover/profile/draft", {"description": "d"}, token=token)[0], 400)
+        self.assertEqual(self.request("POST", "/api/discover/profile/draft", {}, token=token)[0], 400)
+        self.assertEqual(self.request("POST", "/api/discover/profile/draft", {"product": 5, "description": "d"},
+                                      token=token)[0], 400)
         self.assertEqual(self.request("POST", "/api/discover/profile/draft",
                                       {"product": "P", "url": "file:///etc/passwd"}, token=token)[0], 400)
         self.assertEqual(self.request("PUT", "/api/discover/profile", {"confirmed": True}, token=token)[0], 400)
