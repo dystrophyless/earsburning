@@ -232,8 +232,17 @@ def main():
                 step("a new account stays on onboarding until it has a product", gated)
 
                 def onboarding():
-                    # S1 validates the URL and stays on S1 on unreadable or sparse pages (needs_details).
+                    # S1 validates the URL, places the link icon inside the input, and stays on S1 on needs_details.
                     url = page.get_by_label("Product URL")
+                    label_box = page.locator("label", has_text="Product URL").bounding_box()
+                    input_box = url.bounding_box()
+                    icon_box = page.locator(".onboarding-url-icon").bounding_box()
+                    assert label_box and input_box and icon_box
+                    assert icon_box["x"] >= input_box["x"]
+                    assert icon_box["y"] >= input_box["y"]
+                    assert icon_box["y"] + icon_box["height"] <= input_box["y"] + input_box["height"]
+                    assert icon_box["y"] >= label_box["y"] + label_box["height"]
+
                     page.get_by_role("button", name="Analyze my product").click()
                     expect(page.get_by_text("Enter a website address, such as https://example.com.")).to_be_visible()
                     expect(url).to_be_focused()
@@ -250,7 +259,7 @@ def main():
                     expect(failed.get_by_role("button", name="Try again")).to_be_visible()
                     expect(failed.get_by_role("button", name="Describe my product")).to_be_visible()
                     expect(url).to_have_value("https://unreadable.example")
-                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
+                    expect(page.get_by_text("Step 2 of 3")).to_have_count(0)
                     failed.get_by_role("button", name="Try again").click()
                     expect(failed).to_be_visible()
 
@@ -261,7 +270,7 @@ def main():
                         has_text="We couldn't find enough product details on this page.",
                     )
                     expect(sparse).to_be_visible()
-                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
+                    expect(page.get_by_text("Step 2 of 3")).to_have_count(0)
 
                     # Switch to short 2-field input; send exclude_host from the last submitted URL.
                     sparse.get_by_role("button", name="Describe my product").click()
@@ -291,23 +300,40 @@ def main():
                     expect(page.get_by_label("What does it do, and who is it for?")).to_have_value(
                         "A shared content calendar for small teams.",
                     )
-                    expect(page.get_by_text("Step 2 of 2")).to_have_count(0)
+                    expect(page.get_by_text("Step 2 of 3")).to_have_count(0)
 
-                    # Retry opens S2 only when ready, with prefilled editable fields and found competitors.
+                    # Retry opens S2 only when ready, with prefilled editable fields and no competitors or discovery card.
                     model_state["search_mode"] = "found"
                     unavail.get_by_role("button", name="Try again").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
-                    expect(page.get_by_text("Step 2 of 2")).to_be_visible()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    expect(page.get_by_text("Step 2 of 3")).to_be_visible()
                     expect(page.get_by_text("Drafted with AI from your description")).to_be_visible()
                     expect(page.get_by_label("Product name")).to_have_value("Planner")
                     expect(page.get_by_label("What it does and who it's for")).to_have_value(
                         "A shared content calendar for small teams.",
                     )
-                    expect(page.get_by_role("heading", name="Automatic discovery settings")).to_be_visible()
-                    expect(page.get_by_text("2 capabilities")).to_be_visible()
-                    expect(page.get_by_text("3 search phrases")).to_be_visible()
-                    expect(page.get_by_text("5 communities")).to_be_visible()
-                    expect(page.get_by_text("1 audience")).to_be_visible()
+                    expect(page.get_by_text("Automatic discovery settings")).to_have_count(0)
+                    expect(page.locator('[data-competitor-group="suggested"]')).to_have_count(0)
+                    expect(page.locator('[data-competitor-group="selected"]')).to_have_count(0)
+                    expect(page.locator(".form-actions-sticky")).to_have_count(0)
+                    s2_card_box = page.locator(".settings-card").bounding_box()
+                    s2_actions_box = page.locator(".form-actions").bounding_box()
+                    assert s2_card_box and s2_actions_box
+                    assert s2_actions_box["y"] >= s2_card_box["y"] + s2_card_box["height"]
+
+                    # Edit description on S2 and advance to S3.
+                    page.get_by_label("What it does and who it's for").fill(
+                        "A shared content calendar for small teams and agencies.",
+                    )
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
+                    expect(page.get_by_text("Step 3 of 3")).to_be_visible()
+                    expect(page.get_by_text("Automatic discovery settings")).to_have_count(0)
+                    expect(page.locator(".form-actions-sticky")).to_have_count(0)
+                    s3_card_box = page.locator(".settings-card").bounding_box()
+                    s3_actions_box = page.locator(".form-actions").bounding_box()
+                    assert s3_card_box and s3_actions_box
+                    assert s3_actions_box["y"] >= s3_card_box["y"] + s3_card_box["height"]
 
                     # Own domain (www.sparse.example) was excluded and duplicates were collapsed.
                     suggested = page.locator('[data-competitor-group="suggested"]')
@@ -332,10 +358,18 @@ def main():
                     expect(suggested.get_by_role("button", name="Hootsuite")).to_have_count(1)
                     expect(selected.get_by_role("link", name="Buffer")).to_have_count(1)
 
-                    # Edit description on S2, then go Back to test waiting state, empty, and failed search states.
-                    page.get_by_label("What it does and who it's for").fill(
+                    # Back from S3 -> S2 -> S3 preserves product edits and selected competitors.
+                    page.get_by_role("button", name="Back").click()
+                    expect(page.get_by_text("Step 2 of 3")).to_be_visible()
+                    expect(page.get_by_label("What it does and who it's for")).to_have_value(
                         "A shared content calendar for small teams and agencies.",
                     )
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_text("Step 3 of 3")).to_be_visible()
+                    expect(page.locator('[data-competitor-group="selected"]').get_by_role("link", name="Buffer")).to_have_count(1)
+
+                    # Go Back S3 -> S2 -> S1 to test waiting state, empty, and failed search states.
+                    page.get_by_role("button", name="Back").click()
                     page.get_by_role("button", name="Back").click()
                     page.get_by_role("button", name="Use my website instead").click()
 
@@ -348,28 +382,36 @@ def main():
                     expect(page.get_by_text("slow.example", exact=True)).to_be_visible()
                     expect(page.get_by_role("button", name="Analyzing…")).to_be_visible()
                     expect(page.get_by_label("Product URL")).to_have_count(0)
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile", timeout=10000)
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details", timeout=10000)
                     expect(page.get_by_text("Drafted with AI from slow.example")).to_be_visible()
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
                     expect(page.get_by_text(
                         "No competitor suggestions were found for your product. You can continue without selecting any.",
                     )).to_be_visible()
 
                     page.get_by_role("button", name="Back").click()
+                    page.get_by_role("button", name="Back").click()
                     model_state["search_mode"] = "failed"
                     url.fill("search-fail.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
                     expect(page.get_by_text(
                         "Competitor search couldn't finish right now. You can still confirm your profile and start your feed.",
                     )).to_be_visible()
 
-                    # Return to found state, select Buffer, and confirm only by button.
+                    # Return to found state, advance S1 -> S2 -> S3, select Buffer, and confirm only by button on S3.
+                    page.get_by_role("button", name="Back").click()
                     page.get_by_role("button", name="Back").click()
                     model_state["search_mode"] = "found"
                     url.fill("planner.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
                     expect(page).to_have_url(base + "/onboarding")
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
                     page.locator('[data-competitor-group="suggested"]').get_by_role("button", name="Buffer").click()
                     with page.expect_request(
                         lambda r: r.url.endswith("/api/discover/profile") and r.method == "PUT",
@@ -385,7 +427,7 @@ def main():
                     assert len(saved_body["communities"]) == 5, saved_body
                     assert len(saved_body["audience"]) == 1, saved_body
                     expect(page).to_have_url(base + "/feed")
-                step("onboarding covers S1, S2 states, competitors, and opens the feed", onboarding)
+                step("onboarding covers S1, S2, S3 states, competitors, and opens the feed", onboarding)
 
                 def home():
                     for path in ("/", "/login", "/signup", "/onboarding"):
@@ -532,7 +574,9 @@ def main():
                     model_state["search_mode"] = "empty"
                     page.get_by_label("Product URL").fill("empty-comp.example")
                     page.get_by_role("button", name="Analyze my product").click()
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your search profile")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Review your product details")
+                    page.get_by_role("button", name="Next").click()
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Choose competitors to track")
                     expect(page.get_by_text(
                         "No competitor suggestions were found for your product. You can continue without selecting any.",
                     )).to_be_visible()
