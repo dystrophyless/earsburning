@@ -202,7 +202,25 @@ pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13.5px; line
 <section class="slide">
   <div class="kicker">3 · Most important feature</div>
   <h1>Discover feed + verified fit check + AI draft</h1>
-  <!-- DEMO-SHOTS -->
+  <div class="grid2" style="gap:24px">
+    <div>
+      <img class="shot" src="assets/fit.png" alt="Feed with 100%, 67% and 49% match badges and the tooltip of the 49% card">
+      <div class="cap">Badge tooltip: "Weak match. Asks for LinkedIn on the free plan, but your product facts contradict it (LinkedIn publishing on paid plans only). 4 of 5 requirements confirmed."</div>
+      <ul style="font-size:15px;margin-top:8px">
+        <li>One feed across sources; each card links to the original post</li>
+        <li>4 of 5 confirmed = 80%, but a contradicted <b>mandatory</b> requirement caps it at <b>49%</b></li>
+      </ul>
+    </div>
+    <div>
+      <img class="shot" src="assets/draft.png" alt="Reply field filled by Draft with AI with Copy and open post">
+      <div class="cap">Draft with AI fills an editable field. earsburning never posts: Copy &amp; open post, the founder replies on the platform.</div>
+      <ul style="font-size:15px;margin-top:8px">
+        <li>The draft states the paid-plan caveat instead of overselling</li>
+        <li>Skip / Reply decisions persist across reloads, per account</li>
+      </ul>
+    </div>
+  </div>
+  <div class="cap" style="margin-top:6px">Local run, 18 Dec 2026: real server, app and match code; posts, product facts and model replies are fixtures and test stubs.</div>
   <div class="foot"><span>Demo flow: PRD V1-2, V1-4, V1-7 · #224, #218, #152</span><span>3:45–5:15</span></div>
 </section>
 
@@ -230,6 +248,7 @@ pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 13.5px; line
       <div class="arrow" style="text-align:right;padding-right:60px">▼ alarm</div>
       <div class="row"><div class="b alert">SNS → Lambda → Telegram on the owner's phone<small>+ read-only AI on-call diagnostic packet</small></div></div>
       <div class="row" style="margin-top:10px"><div class="b ci">GitHub Actions → OIDC → ECR (immutable, scan on push) → approval → migrations → rolling deploy → smoke → auto-rollback</div></div>
+      <div class="cap">Green = live on AWS today. Other boxes are merged Terraform that passes CI and waits for the first production apply.</div>
     </div>
     <div>
       <h2>Evidence</h2>

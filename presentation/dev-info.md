@@ -73,8 +73,12 @@ Same source and method. Runs that reached a PR:
 
 \* usage partly unknown, so the total is a lower bound. The range $2–$100 per feature shows that planning on large Issues dominates spend. The fix was splitting the planner into specification, plan and task turns (#110) and then moving to the Markdown orchestrator (#166).
 
+## Red-team QA
+
+The `eb-redteam-qa` skill probed [PR #240](https://github.com/dystrophyless/earsburning/pull/240) (head `919b2c2`) on a local server with a throwaway SQLite file: 32 probes, 13 IDOR, 7 SQL injection, 4 XSS, 2 race and 6 rate-limit. The PR introduced no new weakness. Three findings sit in unchanged code: RT-1 (medium) parallel wrong passwords exceed the 5-failure login limit, observed 12 and 15 attempts in two runs; RT-2 (medium) sign-up has no per-client throttle; RT-3 (low) five wrong passwords lock a known email for 15 minutes. Report: `docs/agents/redteam-report.md` in [PR #256](https://github.com/dystrophyless/earsburning/pull/256) (open).
+
 ## Links
 
 - Issues: <https://github.com/dystrophyless/earsburning/issues> · PRs: <https://github.com/dystrophyless/earsburning/pulls>
 - DEV: `dev.earsburning.app` on ECS Fargate with GitHub OIDC ([#164](https://github.com/dystrophyless/earsburning/issues/164), [DEV contract](../docs/agents/DEV_CONTRACT.md)). Live verification is pending the #185 fix rerun.
-- Phone path: [PHONE.md](../docs/agents/PHONE.md). Red-team QA report: <!-- REDTEAM --> pending.
+- Phone path: [PHONE.md](../docs/agents/PHONE.md). Orchestrator FinOps with wall-clock time and retries per run: `docs/agents/FINOPS.md` in [PR #256](https://github.com/dystrophyless/earsburning/pull/256) (open).
