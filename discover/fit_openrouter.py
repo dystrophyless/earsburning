@@ -1,6 +1,7 @@
 """OpenRouter transport for verified Discover requirement checks."""
 
 import json
+from .live import CircuitBreaker
 from .telemetry import traced_open
 import math
 import os
@@ -107,7 +108,8 @@ class OpenRouterClient:
     """Call the configured route with an injectable urllib-style transport."""
 
     def __init__(self, key, route_path=ROUTE_PATH, *, opener=None, timeout=TIMEOUT,
-                 sleep=time.sleep, jitter=random.uniform, log=_stderr):
+                 sleep=time.sleep, jitter=random.uniform, log=_stderr, breaker=None):
+        self.breaker = breaker or CircuitBreaker()
         route = _load_route(route_path)
         self.model_id = route["model"]
         providers = route["providers"]
@@ -207,6 +209,11 @@ class OpenRouterClient:
 
     def check(self, title: str, excerpt: str, facts: tuple[str, ...]) -> list[Requirement]:
         """Check prepared fields and return the validated requirements."""
+        with self.breaker.guard(FitCheckError("circuit_open"),
+                                lambda error: str(error) == "transport_exhausted"):
+            return self._check(title, excerpt, facts)
+
+    def _check(self, title, excerpt, facts):
         body = {
             "model": self.model_id,
             "provider": self._routing,
