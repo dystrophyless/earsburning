@@ -3,6 +3,8 @@
  * the HttpOnly session cookie; the server keeps it SameSite=Strict.
  */
 
+import type { MatchSummary } from "@ds/discover/fit";
+
 export type FeedState = "pending" | "ready" | "empty" | "unavailable" | "stale";
 export type Decision = "pass" | "watch" | "ready" | "replied";
 
@@ -18,6 +20,8 @@ export interface FeedItem {
   intent?: string;
   matched_terms: string[];
   excerpt?: string;
+  /** Verified match summary from the feed. Older servers may omit it. */
+  match?: MatchSummary;
   decision: Decision | null;
   decided: string | null;
 }
