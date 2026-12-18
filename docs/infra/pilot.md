@@ -73,7 +73,7 @@ Budget estimate for 730 hours in Frankfurt at one task, without credits. One 0.2
 
 ### First release
 
-1. With the reviewed plan and a temporary operator session, generate a password locally without printing it, for example `export TF_VAR_db_password="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"`. Plan and apply with `app_release` empty. This creates the repository, log group, security groups, secret and database. Review that no pilot resource, domain record, certificate or table changes, apart from the added ALB egress rule.
+1. With the reviewed plan and a temporary operator session, generate a password locally without printing it, for example `export TF_VAR_db_password="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"` and `export TF_VAR_db_password_version=1`. Plan and apply with `app_release` empty. This creates the repository, log group, security groups, secret and database. Review that no pilot resource, domain record, certificate or table changes, apart from the added ALB egress rule.
 2. From the merged main revision, build the three images below for linux/amd64. Scan the images with Trivy (HIGH and CRITICAL fail), push the three tags, and check all ECR scans before continuing. Set `RELEASE` to the same short commit SHA for all three images and `REPO` to the `app_repository` Terraform output.
 3. Follow the migration gate below. After applying the approved service plan, wait for the target group to report healthy. Verify `/`, `/login`, `/signup`, `/healthz`, and a disposable sign-up through onboarding to `/feed`. Confirm that the worker refreshes the feed and that the account survives a forced new deployment.
 
@@ -121,7 +121,7 @@ If registration, launch, wait or verification fails, stop before deployment. Ins
 
 ### Rollback and rotation
 
-For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. To rotate the database password, set a new `TF_VAR_db_password`, increase `db_password_version`, apply, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
+For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. Terraform writes the database password only when it creates the database and secret, and ignores later version changes, so deploys run without it. To rotate the password, write a new value to a private file without printing it, run `aws rds modify-db-instance --db-instance-identifier earsburning-app --master-user-password file://<file> --apply-immediately` and `aws secretsmanager put-secret-value --secret-id earsburning-app-db --secret-string file://<file>`, delete the file, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
 
 ### Discover fit check (#226)
 
@@ -193,7 +193,7 @@ While `fit_check` is true, deploy or roll back only to a release that includes #
 | Where | Setting | Value |
 | --- | --- | --- |
 | `production` environment variables | `PROD_DEPLOY_ROLE_ARN`, `PROD_STATE_BUCKET` | Created by `infra/cicd` from the deploy role and the existing state bucket. |
-| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https`, `db_password_version`, and any configured mail or model settings. Set `fit_check` and `model_secret_arn` together when enabling the Discover fit check. Omit `app_release` and `db_password`. |
+| `production` environment secret | `PROD_TF_VARS` | JSON object with the deployed pilot inputs, such as `enable_https` and any configured mail or model settings. Set `fit_check` and `model_secret_arn` together when enabling the Discover fit check. Omit `app_release` and `db_password`. The deploy ignores `db_password_version`. |
 | Repository variables | `TF_PLAN_ROLE_ARN`, `TF_PLAN_PILOT_STATE_BUCKET`, `TF_PLAN_STANDING_STATE_BUCKET` | Created by `infra/cicd`. The plan runs on pull requests from branches in this repository that change `infra/`. |
 | Repository secrets | `TF_PLAN_PILOT_VARS`, `TF_PLAN_STANDING_VARS` | JSON objects with the relevant deployed inputs. Include the running `app_release` and pilot `image_tag` when configured, and `alert_email` for standing DEV. To see the switch-on changes in a PR plan, the owner adds `"fit_check": true` and the drafts `model_secret_arn` to `TF_PLAN_PILOT_VARS`. The plan summary lists each changed resource address and its actions. Omit `db_password`. |
 

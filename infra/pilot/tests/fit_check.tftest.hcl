@@ -5,9 +5,10 @@ mock_provider "archive" {}
 variables {
   app_release  = "0123456789ab"
   enable_https = false
-  # The mocked RDS and Secrets Manager schemas require a write-only value.
-  db_password      = join("-", ["terraform", "mock", "only"])
-  model_secret_arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:test-drafts-abcdef"
+  # The mocked RDS and Secrets Manager schemas require a write-only value at creation.
+  db_password         = join("-", ["terraform", "mock", "only"])
+  db_password_version = 1
+  model_secret_arn    = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:test-drafts-abcdef"
 }
 
 override_data {
