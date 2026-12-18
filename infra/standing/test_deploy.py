@@ -27,6 +27,26 @@ class Gates(unittest.TestCase):
     def test_approved(self):
         d.check(1, SHA)
 
+    def test_only_optional_security_workflow_checks_may_be_skipped(self):
+        checks = self.rows[f"commits/{SHA}/check-runs?per_page=100"]
+        job = dict(name="Terraform validate (pilot)", id=2, app=dict(slug="github-actions"), conclusion="skipped")
+        checks["check_runs"].append(job)
+        checks["total_count"] += 1
+        self.rows["actions/jobs/2"] = dict(run_id=2)
+        run = dict(path=".github/workflows/security.yml@refs/pull/1/merge", head_sha=SHA,
+                   event="pull_request", conclusion="success")
+        self.rows["actions/runs/2"] = run
+        d.check(1, SHA)
+
+        for row, key, value in [
+            (job, "name", "Gitleaks"),
+            (job, "conclusion", "failure"),
+            (run, "path", ".github/workflows/other.yml"),
+            (run, "conclusion", "failure"),
+        ]:
+            with patch.dict(row, {key: value}), self.assertRaises(ValueError):
+                d.check(1, SHA)
+
     def test_untrusted(self):
         for row, key, value in [
             (self.rows["pulls/1"]["head"]["repo"], "full_name", "fork"),
