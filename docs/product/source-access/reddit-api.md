@@ -2,7 +2,21 @@
 
 18 December 2026 · [Issue #154](https://github.com/dystrophyless/earsburning/issues/154) · Part of the [source access review](README.md)
 
-**Recommendation: apply for commercial access and keep Reddit off in V1 until a written agreement exists.** The terms need a separate agreement for commercial use. No price is published. The collection Issue (#155) runs on fixtures until then. **Owner decision needed:** approve the application and set the price ceiling at which Reddit is still worth keeping (see [cost](#monthly-cost)).
+**Superseded for collection by the [owner decision of 18 December 2026](#owner-decision-2026-12-18-187): Reddit is collected for all users without an official agreement.** The earlier recommendation follows: apply for commercial access and keep Reddit off in V1 until a written agreement exists. The terms need a separate agreement for commercial use. No price is published. The collection Issue (#155) runs on fixtures until then. **Owner decision needed:** approve the application and set the price ceiling at which Reddit is still worth keeping (see [cost](#monthly-cost)).
+
+## Owner decision 2026-12-18 (#187)
+
+The owner decided to collect Reddit posts for all users without an official agreement, the way comparable products do. The earlier analysis below is kept for reference. The decision:
+
+- **Source:** Monid only (changed the same day; the first version chained our own page retrieval and the Arctic Shift API). Community listings come from the AnyAPI listing endpoint and searches from the Litescrape search endpoint. Our page retrieval stays in code but is not wired because Reddit answered it only with challenge pages. Arctic Shift was removed: 8 to 16 hours of lag and failing search.
+- **Spending:** about $0.00032 per listing page and $0.00015 per search, about $6 a month per product with five communities. A daily cap (`MONID_DAILY_USD`, default $1) stops Monid until the next UTC day.
+- **No bypass:** the collector never bypasses, solves or evades bot protection. Challenge pages are reported as reason `challenge`.
+- **No user sessions:** user cookies or sessions are never used.
+- **Profile phrases:** profile phrases, competitor names and community names reach Monid.
+- **Removed posts:** removed posts are deleted and kept as ID-only tombstones for 30 days.
+- **Retired monitor:** the retired monitor's tables stay unused in existing databases until an owner-approved purge.
+- **Cadence:** 15 minutes is a target, not a guarantee. There is one sequential scheduler, long cycles delay the next one, and this is visible in the status command.
+- **Risk:** the owner accepts the terms-of-service risk.
 
 ## What was verified
 

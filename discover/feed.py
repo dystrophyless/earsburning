@@ -5,6 +5,7 @@ from html import unescape
 from http.client import HTTPException
 import json
 import re
+import threading
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -84,6 +85,16 @@ def collect(product, terms, fetch):
             if term not in rows[key]["matched_terms"]:
                 rows[key]["matched_terms"].append(term)
     return sorted(rows.values(), key=lambda item: item["posted"], reverse=True)
+
+
+_LOCKS, _LOCKS_GUARD = {}, threading.Lock()
+
+
+def _refresh_lock(path, account, product):
+    """One lock per (database, account, product); a single process only."""
+    key = (str(path), account, product)
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.Lock())
 
 
 class Store:
@@ -280,20 +291,39 @@ class Store:
                 kept += [i for i in previous if str(i.get("id", "")).startswith(prefix + ":")]
         return kept
 
+    def _read(self, source, product, terms):
+        if getattr(source, "per_account", False):
+            return source(product, terms, account=self.account)
+        return source(product, terms)
+
     def refresh(self, product, fetch=search, sources=None, scorer=None, retry_errors=False,
                 *, fit_check=None, match_targets=None):
         """sources: callables (product, terms) -> items; default is Ask HN via fetch.
         scorer: optional callable (store, product, items) run after a complete snapshot is saved.
         fit_check: optional match stage, batched when match_targets is provided.
         retry_errors: propagate a source failure after saving the feed status for queue redelivery.
+        Sources marked per_account receive account=. Refreshes of one (database, account, product)
+        read and write their snapshot one at a time, so a later refresh reads only after the earlier
+        one wrote. The match stage runs after the lock is released, so a slow check never holds the
+        next refresh. The lock covers a single process only.
         """
+        with _refresh_lock(self.path, self.account, product):
+            items = self._refresh(product, fetch, sources, scorer, retry_errors)
+        if fit_check is not None and items:
+            if match_targets is None:
+                fit_check.refresh([(self, product)])
+            else:
+                match_targets.append((self, product))
+
+    def _refresh(self, product, fetch, sources, scorer, retry_errors):
+        """Read the sources and save one snapshot. Returns the saved items, or None when every source failed."""
         terms = self.feed(product)["terms"]
         params = (self.account, product, json.dumps(terms))
         sources = sources or [lambda p, t: collect(p, t, fetch)]
         results, failed = [], []
         for source in sources:
             try:
-                results.append(list(source(product, terms)))
+                results.append(list(self._read(source, product, terms)))
             except (OSError, HTTPException, KeyError, TypeError, ValueError, OverflowError, AttributeError) as error:
                 failed.append((source, error))
         # Only named sources are isolated; an unnamed failure keeps the whole previous snapshot.
@@ -312,6 +342,7 @@ class Store:
                            (now(), *params))
             if retry_errors:
                 raise errors[0]
+            return None
         else:
             stamp = now()
             with closing(connect(self.path)) as db, db:
@@ -323,8 +354,4 @@ class Store:
                     scorer(self, product, items)
                 except (OSError, *database.Error, ValueError, KeyError, TypeError):
                     pass  # Scoring is retried on the next refresh and must never fail a refresh.
-            if fit_check is not None and items:
-                if match_targets is None:
-                    fit_check.refresh([(self, product)])
-                else:
-                    match_targets.append((self, product))
+            return items

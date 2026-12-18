@@ -11,8 +11,8 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit, reply, scoring,
-               social, social_schedule, stackexchange, status)
+from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reply,
+               scoring, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
@@ -25,7 +25,7 @@ from .verify import TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
 
 COOKIE = "eb_session"
-SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit.collect,
+SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_collect.FeedSource(".runs/discover.sqlite3"),
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
            "threads": social.source("threads"), "x": social.source("x")}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
@@ -468,8 +468,13 @@ TOKEN_HOLDERS = {}
 
 def tagged(source, name):
     """Name a source so a failure keeps its previous posts and is recorded in source status."""
-    def collect(product, terms):
-        return source(product, terms)
+    if getattr(source, "per_account", False):
+        def collect(product, terms, account):
+            return source(product, terms, account=account)
+        collect.per_account = True
+    else:
+        def collect(product, terms):
+            return source(product, terms)
     collect.prefix = getattr(source, "prefix", name)
     return collect
 
@@ -516,7 +521,8 @@ def check_tokens(names, environ):
 
 def collection_sources(names, path, environ, extra=()):
     """Named sources for a long-running collector; Threads and X go through the shared schedule."""
-    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS else tagged(SOURCES[n], n)
+    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS
+            else tagged(reddit_collect.FeedSource(path), n) if n == "reddit" else tagged(SOURCES[n], n)
             for n in names]
 
 
@@ -575,7 +581,8 @@ def main():
         parser.error("--se-sites takes comma-separated site names such as softwarerecs")
     if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", args.lemmy_instance):
         parser.error("--lemmy-instance takes a host name such as lemmy.world")
-    SOURCES.update(stackexchange=stackexchange.source(sites), lemmy=lemmy.source(args.lemmy_instance))
+    SOURCES.update(reddit=reddit_collect.FeedSource(args.db), stackexchange=stackexchange.source(sites),
+                   lemmy=lemmy.source(args.lemmy_instance))
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
@@ -629,6 +636,13 @@ def main():
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
         worker.start()
         Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
+        if "reddit" in names:
+            def refresh_one(account, product):
+                Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options,
+                       daemon=True).start()
+
+            Thread(target=reddit_collect.Scheduler(args.db, on_update=refresh_one).run, args=(stop,),
+                   daemon=True).start()
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()
