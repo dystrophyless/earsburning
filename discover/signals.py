@@ -29,18 +29,31 @@ EXCERPT_MAX = 1200
 LEAD = 30
 
 
-def clean_names(names):
+def _name_key(name):
+    return " ".join(name.split()).casefold()
+
+
+def _other_competitors(brand, competitors):
+    brand_key = _name_key(brand)
+    return [name for name in competitors if _name_key(name) != brand_key]
+
+
+def clean_names(names, *, brand=None):
     """Validate a founder's competitor list: 0-15 unique names of 1-80 characters."""
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
         raise ValueError("Competitors must be a list of names")
     out, seen = [], set()
+    brand_key = _name_key(brand) if brand is not None else None
     for name in names:
         name = " ".join(name.split())
         if not 1 <= len(name) <= NAME_MAX:
             raise ValueError(f"Each competitor needs 1 to {NAME_MAX} characters")
-        if name.casefold() in seen:
+        key = name.casefold()
+        if key == brand_key:
+            raise ValueError("Your product is already included in Brand Signals. Enter a competitor name.")
+        if key in seen:
             raise ValueError(f"{name} is listed twice")
-        seen.add(name.casefold())
+        seen.add(key)
         out.append(name)
     if len(out) > MAX_COMPETITORS:
         raise ValueError(f"Add at most {MAX_COMPETITORS} competitors")
@@ -106,7 +119,7 @@ def collect(brand, competitors, fetch=search, now=None):
     """Counts and share per name, and competitor posts newest first."""
     since = (now or time.time()) - WINDOW_DAYS * 86400
     counts, posts = [], {}
-    for name in [brand, *competitors]:
+    for name in [brand, *_other_competitors(brand, competitors)]:
         hits, total = fetch(name, since)
         found = 0
         for hit in hits:
@@ -206,8 +219,8 @@ class Competitors:
             row = db.execute("SELECT names FROM brand_competitors WHERE account=?", (self.account,)).fetchone()
         return None if row is None else json.loads(row[0])
 
-    def save(self, names):
-        names = clean_names(names)
+    def save(self, names, *, brand):
+        names = clean_names(names, brand=brand)
         with closing(connect(self.path)) as db, db:
             db.execute("""INSERT INTO brand_competitors(account, names) VALUES (?, ?)
                 ON CONFLICT(account) DO UPDATE SET names=excluded.names""", (self.account, json.dumps(names)))
@@ -227,6 +240,7 @@ class Signals:
         self.cache, self.lock = {}, Lock()
 
     def get(self, account, brand, competitors):
+        competitors = _other_competitors(brand, competitors)
         key = (brand, tuple(competitors))
         with self.lock:
             entry = self.cache.get(account)

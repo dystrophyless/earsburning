@@ -268,7 +268,7 @@ function CompetitorsDialog({ brand, value, onSave, onClose }: {
   const [names, setNames] = useState(value);
   const [adding, setAdding] = useState("");
   const [error, setError] = useState<string>();
-  const [failed, setFailed] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const full = names.length >= MAX;
 
@@ -284,6 +284,9 @@ function CompetitorsDialog({ brand, value, onSave, onClose }: {
     const name = clean(adding);
     if (!name) return current;
     if (name.length > 80) return "Use 80 characters or fewer.";
+    if (name.toLowerCase() === clean(brand).toLowerCase()) {
+      return "Your product is already included in Brand Signals. Enter a competitor name.";
+    }
     if (current.some((n) => n.toLowerCase() === name.toLowerCase())) return `${name} is already on your list.`;
     if (current.length >= MAX) return `${MAX} competitors added. Remove one to add another.`;
     return [...current, name];
@@ -324,12 +327,13 @@ function CompetitorsDialog({ brand, value, onSave, onClose }: {
     setNames(next);
     setAdding("");
     setSaving(true);
-    setFailed(false);
+    setSaveError(undefined);
     try {
       await onSave(next);
       dialog.current?.close();
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      setSaveError(e instanceof ApiError && e.status === 400
+        ? e.message : "Couldn't save competitors. Your changes are still here. Try again.");
     } finally {
       setSaving(false);
     }
@@ -375,8 +379,8 @@ function CompetitorsDialog({ brand, value, onSave, onClose }: {
           )}
         </fieldset>
 
-        {failed && (
-          <Notice tone="error" role="alert">Couldn't save competitors. Your changes are still here. Try again.</Notice>
+        {saveError && (
+          <Notice tone="error" role="alert">{saveError}</Notice>
         )}
         <div className="settings-actions">
           <Button variant="ghost" disabled={saving} onClick={() => dialog.current?.close()}>Cancel</Button>

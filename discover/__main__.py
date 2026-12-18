@@ -294,10 +294,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
 
         def put_competitors(self, scoped):
             data = self.read_json()
-            if data is None or scoped.current() is None:
+            current = scoped.current()
+            if data is None or current is None:
                 return self.send_json(400, {"error": "Set up your product, then send a JSON object with competitors"})
             try:
-                names = signals.Competitors(scoped.path, scoped.account).save(data.get("competitors"))
+                names = signals.Competitors(scoped.path, scoped.account).save(data.get("competitors"), brand=current)
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             self.send_json(200, {"competitors": names})

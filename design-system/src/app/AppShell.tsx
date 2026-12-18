@@ -91,7 +91,8 @@ export function AppShell({ current, account, products, productId, onProductChang
     const face = (
       <>
         <span className="product-avatar" aria-hidden="true">{initial(product.name)}</span>
-        <span className="product-switch-name">{product.name}<span className="visually-hidden">, switch product</span></span>
+        <span className="product-switch-name">{product.name}</span>
+        <span className="visually-hidden">, switch product</span>
       </>
     );
     const items: MenuItem[] = [
