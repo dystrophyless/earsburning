@@ -235,9 +235,10 @@ resource "aws_lambda_function" "alerts" {
     variables = {
       ALERT_SECRET_ARN = aws_secretsmanager_secret.alerts.arn
       ONCALL_HOOK_URL  = var.oncall_hook_url
+      ONCALL_FUNCTION  = aws_lambda_function.oncall.function_name
     }
   }
-  depends_on = [aws_iam_role_policy.alert_lambda, aws_cloudwatch_log_group.alert_lambda]
+  depends_on = [aws_iam_role_policy.alert_lambda, aws_iam_role_policy.alert_invokes_oncall, aws_cloudwatch_log_group.alert_lambda]
   tags       = local.obs_tags
 }
 resource "aws_lambda_permission" "alerts" {

@@ -70,6 +70,20 @@ If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsbu
 
 **Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
 
+**AI on-call responder (#208).** Lambda `earsburning-prod-oncall` (`infra/pilot/oncall.tf`, code in `infra/pilot/oncall_lambda/handler.py`) is invoked by the alert Lambda for every alarm notification (`ONCALL_FUNCTION`; `ONCALL_HOOK_URL` remains as a fallback). Within about 17 seconds it reads the last 15 minutes of evidence: Logs Insights on `/earsburning/app` (top errors, 5xx paths, slow requests with trace ids), X-Ray slow and faulty trace summaries, the alarm metric, the ECS service deployments with the release SHA from the task definition image tag, and the last five commits on `main` from the public GitHub API. Emails, tokens, cookies, long hex or base64 strings and query strings are redacted before any model call. If the Terraform variable `oncall_model_secret_arn` points to a secret with JSON `{"model_id": "...", "key": "...", "url": "<optional>"}`, the model returns a packet (suspected root cause, affected endpoint, recent commit summary, recommended rollback or fix, confidence); otherwise the Telegram message carries a deterministic evidence summary. The summary is capped at about 1500 characters and a failed responder never blocks the alert.
+
+*Read-only scope.* The role may only run `logs:StartQuery`, `GetQueryResults` and `FilterLogEvents` on the app log group, `xray:GetTraceSummaries` and `BatchGetTraces`, `cloudwatch:GetMetricData` and `DescribeAlarms`, `ecs:DescribeServices` and `DescribeTaskDefinition`, `secretsmanager:GetSecretValue` on the optional model secret, and write its own log stream. It never rolls back or changes anything; the operator decides from the recommendation. A unit test fails if a write verb appears in its policy.
+
+*Trigger a test diagnosis.* Invoke the responder directly with a sample alarm:
+
+```sh
+aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"alarm": {"AlarmName": "earsburning-prod-5xx", "NewStateValue": "ALARM"}}' out.json && cat out.json
+```
+
+Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
+
 ## Chaos drills
 
 Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
