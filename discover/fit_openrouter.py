@@ -1,6 +1,7 @@
 """OpenRouter transport for verified Discover requirement checks."""
 
 import json
+from .telemetry import traced_open
 import math
 import os
 import random
@@ -161,7 +162,7 @@ class OpenRouterClient:
         try:
             status = 200
             try:
-                with self._opener(request, timeout=self._timeout) as response:
+                with traced_open(self._opener, request, timeout=self._timeout) as response:
                     raw = response.read(MAX_RESPONSE_BYTES + 1)
             except HTTPError as failure:
                 status = failure.code

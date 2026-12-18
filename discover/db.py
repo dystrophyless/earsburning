@@ -13,6 +13,7 @@ The password is never part of the URL in production: libpq reads it from
 """
 import os
 import re
+from .telemetry import operation
 import sqlite3
 from threading import Lock
 
@@ -43,13 +44,26 @@ def dialect(target):
     return "postgres" if is_postgres(target) else "sqlite"
 
 
+def traced_sql(run, sql, params):
+    with operation("SQL") as header:
+        if header:
+            sql = f"/*trace_id={header.split('-')[1]}*/ " + sql
+        return run(sql, params)
+
+
+class SQLiteConnection(sqlite3.Connection):
+    def execute(self, sql, parameters=()):
+        return traced_sql(super().execute, sql, parameters)
+
+    def executemany(self, sql, parameters):
+        return traced_sql(super().executemany, sql, parameters)
+
+
 def connect(target, isolation_level=""):
     """Open a connection; ``isolation_level=None`` means autocommit with explicit BEGIN."""
     if is_postgres(target):
         return PgConnection(target, autocommit=isolation_level is None)
-    if isolation_level == "":
-        return sqlite3.connect(target)
-    return sqlite3.connect(target, isolation_level=isolation_level)
+    return sqlite3.connect(target, isolation_level=isolation_level, factory=SQLiteConnection)
 
 
 _once, _once_lock = set(), Lock()
@@ -202,7 +216,7 @@ class PgConnection:
     def executemany(self, sql, rows):
         cursor = self._conn.cursor()
         try:
-            cursor.executemany(translate(sql), rows)
+            traced_sql(cursor.executemany, translate(sql), rows)
         except psycopg.OperationalError:
             self._broken = True
             raise
@@ -216,7 +230,7 @@ class PgConnection:
     def _run(self, sql, params):
         cursor = self._conn.cursor()
         try:
-            cursor.execute(sql, params)
+            traced_sql(cursor.execute, sql, params)
         except psycopg.OperationalError:
             self._broken = True
             raise

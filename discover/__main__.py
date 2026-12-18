@@ -21,7 +21,8 @@ from .fit_contract import FitCheckError
 from .fit_openrouter import OpenRouterClient
 from .mailer import MailError, ResendMailer
 from .model import Model, ModelError
-from .telemetry import Telemetry, new_span_id, trace_context
+from contextvars import copy_context
+from .telemetry import current, Telemetry, new_span_id, trace_context
 from .verify import TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
 
@@ -104,18 +105,31 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
         account = None
         status = None
 
+        def parse_request(self):
+            parsed = super().parse_request()
+            if parsed and telemetry is not None:
+                self.trace, self.parent = trace_context(self.headers)
+                self.span = new_span_id()
+                self.trace_token = current.set((self.trace, self.span, telemetry.exporter))
+            return parsed
+
         def handle_one_request(self):
             if telemetry is None:
                 return super().handle_one_request()
+            self.trace_token = None
             start = (time.monotonic_ns(), time.time_ns())
             self.account, self.status, self.command = None, None, None
             try:
                 super().handle_one_request()
             finally:
+                if self.trace_token:
+                    current.reset(self.trace_token)
+                elif self.command:
+                    self.trace, self.parent = trace_context({})
+                    self.span = new_span_id()
                 if self.command:
-                    trace_id, parent = trace_context(getattr(self, "headers", None) or {})
-                    telemetry.request(self.command, self.path, self.status, start, trace_id, new_span_id(),
-                                      parent, self.account)
+                    telemetry.request(self.command, getattr(self, "path", ""), self.status, start,
+                                      self.trace, self.span, self.parent, self.account)
 
         def send_response(self, code, message=None):
             self.status = code
@@ -370,7 +384,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 except QueueUnavailable:
                     return self.send_json(503, {"error": "Saved, but collection could not be queued. Try again."})
             else:
-                Thread(target=scoped.refresh, args=(product,), kwargs=options, daemon=True).start()
+                Thread(target=copy_context().run, args=(scoped.refresh, product), kwargs=options, daemon=True).start()
             self.send_json(200, result)
 
         def put_profile(self, scoped):
