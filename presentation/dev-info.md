@@ -58,7 +58,13 @@ Total: 524 486 tokens (incomplete)
 Budget estimate: $7.83
 ```
 
-Telegram screenshots: <!-- TELEGRAM-SHOTS --> pending from the owner's phone.
+### Phone-to-Dev: Issue #266 (real Telegram screenshots)
+
+The owner asked from the phone (in Russian) for a short Quick start section in `docs/agents/PHONE.md` with the listener start command and the required environment variables. The bot answered "Request accepted.", then "Intake passed." with a link to [#266](https://github.com/dystrophyless/earsburning/issues/266). `/budget` for that Issue reports Intake 25 126 tokens, $0.06, total 25 126 tokens, cost $0.06. The run did not get past Intake: the PM stage was interrupted for a reason not yet known (the error text is hidden by `PhoneError`). No PM, Dev or QA cost is recorded for #266.
+
+| Request accepted, Intake passed | `/budget` for #266 |
+| --- | --- |
+| <img src="evidence/telegram-phone-intake-266.png" alt="Telegram: Request accepted, then Intake passed with a link to Issue 266" width="320"> | <img src="evidence/telegram-budget-266.png" alt="Telegram: /budget reply for Issue 266, Intake 25 126 tokens, $0.06" width="320"> |
 
 ## Cost per feature ($/feature)
 
@@ -79,7 +85,7 @@ The `eb-redteam-qa` skill probed [PR #240](https://github.com/dystrophyless/ears
 
 ## Links
 
-- Final sprint PRs on 18 Dec: [#245](https://github.com/dystrophyless/earsburning/pull/245) production 5xx alarm and DNS (#242), [#252](https://github.com/dystrophyless/earsburning/pull/252) Part 1.4 evidence (#251), [#254](https://github.com/dystrophyless/earsburning/pull/254) Discover SQL, SQS and client traces (#249), [#256](https://github.com/dystrophyless/earsburning/pull/256) skills, red-team QA and FinOps (#248), [#253](https://github.com/dystrophyless/earsburning/pull/253) this presentation (#246).
+- Final sprint PRs on 18 Dec: [#245](https://github.com/dystrophyless/earsburning/pull/245), [#252](https://github.com/dystrophyless/earsburning/pull/252), [#254](https://github.com/dystrophyless/earsburning/pull/254), [#256](https://github.com/dystrophyless/earsburning/pull/256), [#253](https://github.com/dystrophyless/earsburning/pull/253) (this presentation, #246).
 - Issues: <https://github.com/dystrophyless/earsburning/issues> · PRs: <https://github.com/dystrophyless/earsburning/pulls>
 - DEV: `dev.earsburning.app` on ECS Fargate with GitHub OIDC ([#164](https://github.com/dystrophyless/earsburning/issues/164), [DEV contract](../docs/agents/DEV_CONTRACT.md)). Live verification is pending the #185 fix rerun.
 - Phone path: [PHONE.md](../docs/agents/PHONE.md). Orchestrator FinOps with wall-clock time and retries per run: `docs/agents/FINOPS.md` in [PR #256](https://github.com/dystrophyless/earsburning/pull/256) (open).
