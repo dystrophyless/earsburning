@@ -19,7 +19,8 @@ from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
-STAGES = {"await_human", "await_dev", "escalate", "clarify", "rejected", "budget_exhausted"}
+STAGES = {"await_human", "await_dev", "escalate", "clarify", "rejected", "budget_exhausted",
+          "feedback", "blocked"}
 PRIVATE = re.compile(
     r"(?i)password|passwd|bearer|secret|private key|api[ _-]?key|token|"
     r"gh[pousr]_|github_pat_|sk-[a-z0-9]{8}|AKIA|[a-z0-9_-]{28,}|@|://|"
@@ -68,7 +69,8 @@ STARTED = {"pm": "Planning started.", "dev": "Development started.", "qa": "QA s
 # A slow Telegram call may delay a progress message, never hold the run for long.
 PROGRESS_WAIT = 10
 STOPPED = {"escalate": "needs human review", "clarify": "needs clarification",
-           "rejected": "request declined", "budget_exhausted": "budget exhausted"}
+           "rejected": "request declined", "budget_exhausted": "budget exhausted",
+           "feedback": "QA feedback is pending", "blocked": "QA feedback requires reconciliation"}
 
 
 class _Progress:
@@ -375,6 +377,8 @@ def _report(number, result):
         lines.append(stage)
     if stage in ("clarify", "rejected"):
         lines.append("Review this Issue with the operator. A new message starts a separate request.")
+    if stage in ("feedback", "blocked"):
+        lines.append("Ask the operator to reconcile the QA comment on this Issue and resume the original run.")
     pr = result.get("pr_url")
     if isinstance(pr, str) and re.fullmatch(re.escape(web) + r"/pull/[1-9]\d*", pr):
         lines.append(pr)
