@@ -10,11 +10,14 @@ from .feed import classify
 
 TOKENS = {"threads": "THREADS_ACCESS_TOKEN", "x": "X_BEARER_TOKEN"}
 MAX_BYTES = 2_000_000
+# Optional runtime token suppliers per platform (Secrets Manager on the deployed service).
+# Without one, the token comes from the environment variable in TOKENS.
+PROVIDERS = {}
 
 
 def token_for(platform):
     name = TOKENS[platform]
-    value = os.environ.get(name, "")
+    value = PROVIDERS[platform]() if platform in PROVIDERS else os.environ.get(name, "")
     if not value.isascii() or not value.isprintable() or not value or " " in value:
         raise ValueError(f"Set {name} for {platform}")
     return value
@@ -67,30 +70,44 @@ def normalize(platform, post):
     return platform + ":" + key, link, when.astimezone(timezone.utc).isoformat()
 
 
-def source(platform):
-    label = {"x": "X", "threads": "Threads"}[platform]
+def matches(platform, term, posts):
+    """Validated posts whose text literally contains term, as dicts with id, url, posted and text."""
+    found = []
+    for post in posts:
+        # Media-only Threads posts can omit text.
+        if platform == "threads" and post.get("text") is None:
+            normalize(platform, post)
+            continue
+        text = " ".join(post["text"].split())
+        if not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I):
+            continue
+        key, url, posted = normalize(platform, post)
+        found.append(dict(id=key, url=url, posted=posted, text=text))
+    return found
 
+
+def merge(platform, product, hits):
+    """Feed items from (term, match) pairs, one item per post with every matched term."""
+    label = {"x": "X", "threads": "Threads"}[platform]
+    rows = {}
+    for term, hit in hits:
+        text = hit["text"]
+        if hit["id"] not in rows:
+            rows[hit["id"]] = dict(id=hit["id"], productId=product, platform=platform, community=label,
+                                   title=text[:140], excerpt=text[:280], url=hit["url"], posted=hit["posted"],
+                                   intent="uncertain", matched_terms=[])
+        row = rows[hit["id"]]
+        if row["intent"] == "uncertain":
+            row["intent"] = classify(text, term)
+        if term not in row["matched_terms"]:
+            row["matched_terms"].append(term)
+    return list(rows.values())
+
+
+def source(platform):
+    """Direct source for local runs: one request per unique phrase on every refresh."""
     def collect(product, terms):
-        rows = {}
-        for term in dict.fromkeys(terms):
-            for post in search(platform, term):
-                # Media-only Threads posts can omit text.
-                if platform == "threads" and post.get("text") is None:
-                    normalize(platform, post)
-                    continue
-                text = " ".join(post["text"].split())
-                if not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I):
-                    continue
-                key, url, posted = normalize(platform, post)
-                if key not in rows:
-                    rows[key] = dict(id=key, productId=product, platform=platform, community=label,
-                                     title=text[:140], excerpt=text[:280], url=url, posted=posted,
-                                     intent="uncertain", matched_terms=[])
-                row = rows[key]
-                if row["intent"] == "uncertain":
-                    row["intent"] = classify(text, term)
-                if term not in row["matched_terms"]:
-                    row["matched_terms"].append(term)
-        return list(rows.values())
+        hits = [(term, hit) for term in dict.fromkeys(terms) for hit in matches(platform, term, search(platform, term))]
+        return merge(platform, product, hits)
 
     return collect
