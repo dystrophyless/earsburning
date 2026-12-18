@@ -11,9 +11,10 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (aws_secrets, db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reply,
-               scoring, social, social_schedule, stackexchange, status)
+from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reddit_sources,
+               reply, scoring, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
+from .billing import FEATURES, Billing, BillingError
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
 from .fit_contract import FitCheckError
@@ -27,10 +28,10 @@ from .work_queue import QueueUnavailable, WorkQueue
 COOKIE = "eb_session"
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_collect.FeedSource(".runs/discover.sqlite3"),
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
-           "threads": social.source("threads"), "x": social.source("x")}
+           **dict.fromkeys(social.PLATFORMS)}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/billing", "/billing/plans", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -89,8 +90,9 @@ def poll(store, product, stop, interval, **options):
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None):
+            reply_limiter=None, draft_limiter=None, billing=None):
     options = options or {}
+    billing = billing or Billing(None)
     reply_limiter = reply_limiter or reply.Limiter()
     draft_limiter = draft_limiter or reply.Limiter()
     provider = provider or scoring.RuleProvider()
@@ -225,6 +227,60 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return None
             return Store(auth.path, account=found[1])
 
+        def identity(self):
+            """(account, email) for billing, or None after sending 401/403."""
+            if auth is None:
+                return store.account, ""
+            found = self.lookup()
+            if found is None:
+                self.send_json(401, {"error": "Sign in required"})
+                return None
+            if verifier is not None and verifier.pending(found[0]):
+                self.send_json(403, {"error": "verify"})
+                return None
+            return found[1], found[0]
+
+        def get_billing(self):
+            who = self.identity()
+            if who is None:
+                return
+            try:
+                invoices, error = billing.invoices(who[0]), None
+                next_payment = billing.next_payment(who[0])
+            except BillingError as e:
+                invoices, error, next_payment = [], str(e), None
+            self.send_json(200, {"plan": billing.current_plan(invoices), "plans": billing.plans(),
+                                 "features": list(FEATURES), "invoices": invoices,
+                                 "configured": billing.configured, "server": billing.server, "error": error,
+                                 "next_payment": next_payment})
+
+        def get_invoice(self, order_id):
+            who = self.identity()
+            if who is None:
+                return
+            try:
+                url = billing.invoice_url(who[0], order_id)
+            except BillingError as e:
+                return self.send_json(404 if str(e) == "Unknown invoice" else 502, {"error": str(e)})
+            if url is None:
+                return self.send_json(202, {"error": "The invoice is being generated. Try again in a moment."})
+            self.send_json(200, {"url": url})
+
+        def post_checkout(self):
+            who = self.identity()
+            if who is None:
+                return
+            data = self.read_json()
+            plan = data.get("plan") if isinstance(data, dict) else None
+            if not isinstance(plan, str):
+                return self.send_json(400, {"error": "Choose a plan"})
+            return_url = f"http://127.0.0.1:{self.server.server_port}/billing?paid=1"
+            try:
+                url = billing.checkout(plan, who[0], who[1], return_url)
+            except BillingError as e:
+                return self.send_json(502 if "provider" in str(e) else 400, {"error": str(e)})
+            self.send_json(200, {"url": url})
+
         def do_GET(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
@@ -241,6 +297,10 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
             if not self.path.startswith("/api/"):
                 return self.static(urlsplit(self.path).path)
+            if self.path == "/api/billing":
+                return self.get_billing()
+            if self.path.startswith("/api/billing/invoice?id="):
+                return self.get_invoice(self.path.split("=", 1)[1])
             if self.path == "/api/discover/product":
                 return self.get_product()
             if self.path == "/api/discover/profile":
@@ -319,6 +379,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_error(403)
             if auth is not None and self.path.startswith("/api/auth/"):
                 return self.auth_post()
+            if self.path == "/api/billing/checkout":
+                return self.post_checkout()
             if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft", "/api/discover/reply/draft"):
                 return self.send_error(404)
             scoped = self.account_store()
@@ -462,10 +524,6 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
     return Feed
 
 
-SECRET_IDS = {"threads": "THREADS_TOKEN_SECRET_ID", "x": "X_BEARER_SECRET_ID"}
-TOKEN_HOLDERS = {}
-
-
 def tagged(source, name):
     """Name a source so a failure keeps its previous posts and is recorded in source status."""
     if getattr(source, "per_account", False):
@@ -479,51 +537,32 @@ def tagged(source, name):
     return collect
 
 
-def load_token(platform, environ):
-    """Read the platform token from Secrets Manager when its secret ID is configured."""
-    secret_id = environ.get(SECRET_IDS[platform])
-    if not secret_id:
-        return
-    client = aws_secrets.Client(environ=environ)
-    if platform == "threads":
-        holder = social_schedule.ThreadsToken(
-            client, secret_id, window_days=float(environ.get("EB_THREADS_RENEW_DAYS") or 7)).load()
-    else:
-        value = client.get(secret_id).strip()
-        holder = lambda: value  # noqa: E731
-    TOKEN_HOLDERS[platform] = holder
-    social.PROVIDERS[platform] = holder
-
-
 def scheduled(platform, path, extra, environ):
-    prefix = "EB_X_" if platform == "x" else "EB_THREADS_"
+    prefix = f"EB_{platform.upper()}_"
     cap, interval = environ.get(prefix + "DAILY_CAP"), environ.get(prefix + "INTERVAL_SECONDS")
-    holder = TOKEN_HOLDERS.get(platform)
-    renewing = isinstance(holder, social_schedule.ThreadsToken)
     return social_schedule.Scheduler(
-        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None, extra=extra,
-        before_tick=holder.maybe_renew if renewing else None,
-        on_rejected=holder.reload if renewing else None).source()
+        path, platform, cap=int(cap) if cap else None, interval=int(interval) if interval else None,
+        extra=extra).source()
 
 
 def check_tokens(names, environ):
-    """Load each enabled social token; log source_secret_missing and raise ValueError on failure."""
-    for name in names:
-        if name in social.TOKENS:
-            try:
-                load_token(name, environ)
-                social.token_for(name)
-            except (ValueError, aws_secrets.SecretError) as error:
-                secret = environ.get(SECRET_IDS[name]) or social.TOKENS[name]
-                events.emit("source_secret_missing", source=name, secret=secret, reason=type(error).__name__)
-                raise ValueError(str(error)) from None
+    """Report an unreadable Monid key at startup while the other sources stay available."""
+    if any(name in (*social.PLATFORMS, "reddit") for name in names) and not reddit_sources.monid_key(environ):
+        secret = environ.get("MONID_SECRET_ID") or "MONID_API_KEY"
+        events.emit("source_secret_missing", source="monid", secret=secret, reason="missing")
+        events.emit("monid_key_rejected", source="monid", reason="missing")
 
 
 def collection_sources(names, path, environ, extra=()):
-    """Named sources for a long-running collector; Threads and X go through the shared schedule."""
-    return [scheduled(n, path, list(extra), environ) if n in social.TOKENS
+    """Named sources for a long-running collector; the Monid platforms go through the shared schedule."""
+    return [scheduled(n, path, list(extra), environ) if n in social.PLATFORMS
             else tagged(reddit_collect.FeedSource(path), n) if n == "reddit" else tagged(SOURCES[n], n)
             for n in names]
+
+
+def server_collects_reddit(names, queue):
+    """The server runs the Reddit collector only without a work queue; with one, the worker does (#230)."""
+    return "reddit" in names and queue is None
 
 
 def make_verifier(path, environ, error):
@@ -586,15 +625,10 @@ def main():
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
-    try:
-        check_tokens(names, os.environ)
-    except ValueError as error:
-        parser.error(str(error))
+    check_tokens(names, os.environ)
     provider = scoring.provider_from_env(os.environ)
     fit_check = make_fit_check(args.fit_check, provider, os.environ)
     options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
-    if names != ["hn"]:
-        options["sources"] = [tagged(SOURCES[n], n) for n in names]
     if args.product is None and (args.once or not args.auth):
         parser.error("Supply a product, or use --auth so each user sets one up on the page")
     if not database.is_postgres(args.db):
@@ -607,6 +641,13 @@ def main():
         store = Store(args.db, account=args.account)
     except ValueError as e:
         parser.error(str(e))
+    if names != ["hn"]:
+        if args.once:
+            options["sources"] = [tagged(social.source(n, args.db) if n in social.PLATFORMS else SOURCES[n], n)
+                                  for n in names]
+        else:
+            extra = [(args.account, args.product)] if args.product is not None else []
+            options["sources"] = collection_sources(names, args.db, os.environ, extra)
     if args.product is not None:
         if args.terms:
             store.configure(args.product, args.terms)
@@ -621,22 +662,19 @@ def main():
     if args.once:
         print(json.dumps(store.feed(args.product)))
         return
-    if any(n in social.TOKENS for n in names):
-        # The long-running service shares one budget and queue per platform across instances.
-        extra = [(args.account, args.product)] if args.product is not None else []
-        options["sources"] = collection_sources(names, args.db, os.environ, extra)
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
-                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ))
+                  model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
+                  billing=Billing.from_env(os.environ))
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue)
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
         worker.start()
         Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
-        if "reddit" in names:
+        if server_collects_reddit(names, queue):
             def refresh_one(account, product):
                 Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options,
                        daemon=True).start()
