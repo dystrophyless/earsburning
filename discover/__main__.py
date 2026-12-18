@@ -11,8 +11,8 @@ from http.cookies import CookieError, SimpleCookie
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect, reddit_sources,
-               reply, scoring, social, social_schedule, stackexchange, status)
+from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect,
+               reddit_sources, reply, scoring, signals, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
 from .billing import FEATURES, Billing, BillingError
 from .feed import ACCOUNT_RE, Store
@@ -31,7 +31,7 @@ SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_
            **dict.fromkeys(social.PLATFORMS)}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/product", "/billing", "/billing/plans", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/signals", "/product", "/billing", "/billing/plans", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -90,9 +90,10 @@ def poll(store, product, stop, interval, **options):
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None):
+            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None):
     options = options or {}
     billing = billing or Billing(None)
+    brand_signals = brand_signals or signals.Signals(model=model)
     reply_limiter = reply_limiter or reply.Limiter()
     draft_limiter = draft_limiter or reply.Limiter()
     provider = provider or scoring.RuleProvider()
@@ -305,6 +306,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.get_product()
             if self.path == "/api/discover/profile":
                 return self.get_profile()
+            if self.path == "/api/discover/signals":
+                return self.get_signals()
             if self.path != "/api/discover":
                 return self.send_error(404)
             scoped = self.account_store()
@@ -333,6 +336,33 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             saved = profile.ProfileStore(scoped.path, scoped.account).get()
             self.send_json(200, {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
+        def competitors(self, scoped):
+            saved = signals.Competitors(scoped.path, scoped.account).get()
+            if saved is not None:
+                return saved
+            confirmed = profile.ProfileStore(scoped.path, scoped.account).get()
+            return [i["text"] for i in confirmed["competitors"]] if confirmed else []
+
+        def get_signals(self):
+            scoped = self.account_store()
+            if scoped is None:
+                return
+            current = scoped.current()
+            if current is None:
+                return self.send_json(404, {"error": "No product yet"})
+            self.send_json(200, brand_signals.get(scoped.account, current, self.competitors(scoped)))
+
+        def put_competitors(self, scoped):
+            data = self.read_json()
+            current = scoped.current()
+            if data is None or current is None:
+                return self.send_json(400, {"error": "Set up your product, then send a JSON object with competitors"})
+            try:
+                names = signals.Competitors(scoped.path, scoped.account).save(data.get("competitors"), brand=current)
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            self.send_json(200, {"competitors": names})
+
         def refresh_product(self, scoped, product, result):
             if queue is not None:
                 try:
@@ -352,19 +382,22 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            signals.Competitors(scoped.path, scoped.account).reset()
             self.refresh_product(scoped, saved["product"],
                                  {"profile": saved, "model": model is not None, "sources": list(source_names)})
 
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
-            if self.path not in ("/api/discover/product", "/api/discover/profile"):
+            if self.path not in ("/api/discover/product", "/api/discover/profile", "/api/discover/competitors"):
                 return self.send_error(404)
             scoped = self.account_store()
             if scoped is None:
                 return
             if self.path == "/api/discover/profile":
                 return self.put_profile(scoped)
+            if self.path == "/api/discover/competitors":
+                return self.put_competitors(scoped)
             data = self.read_json()
             if data is None:
                 return self.send_json(400, {"error": "Send a JSON object with product and phrases"})

@@ -119,6 +119,53 @@ export interface ProfileSaved {
   sources: string[];
 }
 
+export interface SignalCount {
+  name: string;
+  /** True for the founder's own product. */
+  brand: boolean;
+  count: number;
+  /** Percent of all counted mentions, one decimal. */
+  share: number;
+  /** More posts exist than were checked, so the count is a lower bound. */
+  capped: boolean;
+}
+
+export type Tone = "positive" | "neutral" | "negative";
+
+export interface SignalPost {
+  id: string;
+  title: string;
+  platform: string;
+  community: string;
+  url: string;
+  posted: string;
+  /** Set when the source reports one. */
+  author?: string;
+  /** Points and comments; Hacker News reports them for stories only. */
+  reactions?: number;
+  responses?: number;
+  /** The passage that names the first matched competitor. */
+  excerpt: string;
+  /** Attitude toward the first matched competitor, and whether the model or word rules judged it. */
+  tone: Tone;
+  tone_by: "ai" | "rules";
+  /** Competitors named in the post. */
+  matched: string[];
+}
+
+export interface Signals {
+  brand: string;
+  competitors: string[];
+  window_days: number;
+  state: "pending" | "ready" | "stale" | "unavailable";
+  checked: string | null;
+  refreshing: boolean;
+  counts: SignalCount[];
+  items: SignalPost[];
+  /** More posts exist than were checked or returned, so a filter can miss some. */
+  partial: boolean;
+}
+
 export interface Plan {
   slug: "starter" | "pro";
   name: string;
@@ -206,6 +253,8 @@ export const api = {
   feed: () => call<Feed>("GET", "/api/discover"),
   draftProfile: (details: ProfileDraftRequest) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
   saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
+  signals: () => call<Signals>("GET", "/api/discover/signals"),
+  saveCompetitors: (competitors: string[]) => call<{ competitors: string[] }>("PUT", "/api/discover/competitors", { competitors }),
   draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
   billing: () => call<Billing>("GET", "/api/billing"),
   checkout: (plan: Plan["slug"]) => call<{ url: string }>("POST", "/api/billing/checkout", { plan }),
