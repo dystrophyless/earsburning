@@ -36,7 +36,7 @@ cd app && npm run dev
 | --- | --- |
 | `/login`, `/signup` | Sign in and create an account. On production the landing page links here with Sign in and Get started |
 | `/verify` | The 6-digit code from the sign-up email, with a resend |
-| `/onboarding` | First run, step 1: product name and a website or description. `POST /api/discover/profile/draft` drafts the profile when a model is configured. Step 2: review what the product does, search phrases, communities, audience and alternatives, then save through `PUT /api/discover/profile`, which also creates the product and starts collecting posts |
+| `/onboarding` | First run, step 1: the product's website, or a name and description for a product without one. `POST /api/discover/profile/draft` reads the page and drafts the profile, including the name and description, when a model is configured. Step 2: review and edit the name, description, competitors, what the product does, search phrases, communities and audience, then save through `PUT /api/discover/profile`, which also creates the product and starts collecting posts |
 | `/feed` | Posts from `/api/discover` in the design-system feed, sorted by relevance or age, with feed preferences for the minimum match and the product's sources. Skip, Replied and Move to Inbox save a decision through `/api/discover/decisions` |
 | `/product` | Product name and up to ten search phrases on `/api/discover/product`. Product facts come from the product profile, which is still on the classic page at `/classic` |
 | `/settings` | Account email, password change, light, dark or system theme, sign out |
@@ -48,8 +48,11 @@ auth pages and onboarding lead to the feed, the home page. A failed product
 load shows a retry instead of onboarding. A lost session anywhere
 returns to sign in. Feed decisions: Inbox shows new and watched posts, Done
 shows skipped (`pass`) and replied (`replied`) ones. Reply drafts stay in this
-browser. AI drafts and match scores are not connected yet: Draft explains that,
-and the match badge reads "Not checked yet" until the fit check (#145) exists.
+browser. Draft with AI calls `POST /api/discover/reply/draft` with the post id
+and fills the field with an editable draft, asking before it replaces typed
+text; a failure shows the server's reason and leaves the text unchanged. Match
+scores are not connected yet: the match badge reads "Not checked yet" until the
+fit check (#145) exists.
 
 ## Layout
 

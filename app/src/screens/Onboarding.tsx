@@ -23,9 +23,10 @@ const LISTS: Record<Editable, ListSpec> = {
   phrases: { label: "Search phrases", hint: "What people write when they ask for a product like yours. Discover searches for these.", min: 1, max: 10, placeholder: "free social media scheduler", add: "Add a phrase" },
   communities: { label: "Communities", hint: "Subreddits where your buyers ask for help, without r/.", min: 1, max: 15, placeholder: "smallbusiness", add: "Add a community" },
   audience: { label: "Who it is for", hint: "Optional.", min: 0, max: 10, placeholder: "Solo creators", add: "Add an audience" },
-  competitors: { label: "Alternatives buyers compare", hint: "Optional.", min: 0, max: 15, placeholder: "Buffer", add: "Add an alternative" },
+  competitors: { label: "Competitors", hint: "Optional. Alternatives buyers compare you with.", min: 0, max: 15, placeholder: "Buffer", add: "Add a competitor" },
 };
-const ORDER: Editable[] = ["capabilities", "phrases", "communities", "audience", "competitors"];
+/* Competitors come right after the name and description so the founder checks them first. */
+const ORDER: Editable[] = ["competitors", "capabilities", "phrases", "communities", "audience"];
 
 let counter = 0;
 const newId = () => `row-${++counter}`;
@@ -36,7 +37,8 @@ const community = (text: string) => tidy(text).replace(/^\/?r\//i, "");
 function rowsFrom(draft: ProfileDraftResult["draft"], name: Editable): Row[] {
   const items = draft?.[name] ?? [];
   const rows: Row[] = items.map((item) => ({ id: newId(), text: item.text, source: item.source, from: item }));
-  const minimum = Math.max(LISTS[name].min, name === "audience" || name === "competitors" ? 0 : 1);
+  // Competitors always show one row, even when the AI found none, so the founder sees the list.
+  const minimum = Math.max(LISTS[name].min, name === "audience" ? 0 : 1);
   while (rows.length < minimum) rows.push(blankRow());
   return rows;
 }
@@ -71,20 +73,24 @@ function validUrl(url: string) {
 }
 
 /**
- * First-run onboarding: the founder describes the product, an AI draft fills
- * the profile when a model is configured, and the founder reviews it. Saving
- * the profile creates the product and its search phrases; the feed is next.
+ * First-run onboarding: the founder gives the product's website (or, without
+ * one, a name and description), an AI draft fills the profile when a model is
+ * configured, and the founder reviews and edits everything. Saving the profile
+ * creates the product and its search phrases; the feed is next.
  */
 export function OnboardingScreen({ email }: { email: string }) {
   const { reload } = useProduct();
   const { signOut } = useSession();
   const { toast } = useFeedback();
   const [step, setStep] = useState<1 | 2>(1);
+  const [mode, setMode] = useState<"website" | "manual">("website");
   const [details, setDetails] = useState({ product: "", url: "", description: "" });
+  const [profile, setProfile] = useState({ product: "", description: "" });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
   const [listErrors, setListErrors] = useState<Partial<Record<Editable, string>>>({});
   const [lists, setLists] = useState<Record<Editable, Row[]>>(() => ({
-    capabilities: [blankRow()], phrases: [blankRow()], communities: [blankRow()], audience: [], competitors: [],
+    capabilities: [blankRow()], phrases: [blankRow()], communities: [blankRow()], audience: [], competitors: [blankRow()],
   }));
   const [draftInfo, setDraftInfo] = useState<ProfileDraftResult>();
   const [pending, setPending] = useState(false);
@@ -100,21 +106,39 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const setDetail = (key: keyof typeof details, value: string) => {
     setDetails((d) => ({ ...d, [key]: value }));
-    setFieldErrors((e) => ({ ...e, [key]: "", source: "" }));
+    setFieldErrors((e) => ({ ...e, [key]: "" }));
   };
 
+  const setProfileField = (key: keyof typeof profile, value: string) => {
+    setProfile((p) => ({ ...p, [key]: value }));
+    setProfileErrors((e) => ({ ...e, [key]: "" }));
+  };
+
+  const switchMode = (next: "website" | "manual") => {
+    setMode(next);
+    setFieldErrors({});
+    setFailure(undefined);
+  };
+
+  /** Step 1: a website, or a name and description without one. */
   const checkDetails = () => {
     const errors: Record<string, string> = {};
+    if (mode === "website") {
+      const url = details.url.trim();
+      if (!url) errors.url = "Enter your website address.";
+      else if (url.length > URL_MAX) errors.url = `Use at most ${URL_MAX} characters.`;
+      else if (!validUrl(url)) errors.url = "Enter a full address starting with https://";
+      setFieldErrors(errors);
+      return Object.keys(errors).length ? null : { url };
+    }
     const name = tidy(details.product);
-    const url = details.url.trim();
+    const description = tidy(details.description);
     if (!name) errors.product = "Enter your product's name.";
     else if (name.length > NAME_MAX) errors.product = `Use at most ${NAME_MAX} characters.`;
-    if (url.length > URL_MAX) errors.url = `Use at most ${URL_MAX} characters.`;
-    else if (url && !validUrl(url)) errors.url = "Enter a full address starting with https://";
-    if (details.description.length > DESCRIPTION_MAX) errors.description = `Use at most ${DESCRIPTION_MAX} characters.`;
-    if (!url && !tidy(details.description)) errors.source = "Add your website or a short description.";
+    if (!description) errors.description = "Add a sentence about what it does and who it is for.";
+    else if (details.description.length > DESCRIPTION_MAX) errors.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     setFieldErrors(errors);
-    return Object.values(errors).every((e) => !e) ? { product: name, url, description: tidy(details.description) } : null;
+    return Object.keys(errors).length ? null : { product: name, description };
   };
 
   const submitDetails = async (event: FormEvent) => {
@@ -127,9 +151,13 @@ export function OnboardingScreen({ email }: { email: string }) {
     try {
       const result = await api.draftProfile(checked);
       setDraftInfo(result);
-      if (result.draft) {
-        setLists(Object.fromEntries(ORDER.map((name) => [name, rowsFrom(result.draft, name)])) as Record<Editable, Row[]>);
-      }
+      // The founder's own words win; otherwise use what the AI read from the page.
+      setProfile({
+        product: ("product" in checked && checked.product) || result.details?.product || "",
+        description: ("description" in checked && checked.description) || result.details?.description || "",
+      });
+      setProfileErrors({});
+      setLists(Object.fromEntries(ORDER.map((name) => [name, rowsFrom(result.draft, name)])) as Record<Editable, Row[]>);
       setListErrors({});
       setStep(2);
     } catch (e) {
@@ -142,24 +170,29 @@ export function OnboardingScreen({ email }: { email: string }) {
   const submitProfile = async (event: FormEvent) => {
     event.preventDefault();
     if (pending) return;
-    const checked = checkDetails();
-    if (!checked) { setStep(1); return; }
+    const fields: Record<string, string> = {};
+    const name = tidy(profile.product);
+    if (!name) fields.product = "Enter your product's name.";
+    else if (name.length > NAME_MAX) fields.product = `Use at most ${NAME_MAX} characters.`;
+    if (profile.description.length > DESCRIPTION_MAX) fields.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     const errors: Partial<Record<Editable, string>> = {};
     const items = {} as Record<Editable, ProfileItem[]>;
-    for (const name of ORDER) {
-      const result = collect(name, lists[name]);
-      if ("error" in result) errors[name] = result.error;
-      else items[name] = result.items;
+    for (const list of ORDER) {
+      const result = collect(list, lists[list]);
+      if ("error" in result) errors[list] = result.error;
+      else items[list] = result.items;
     }
+    setProfileErrors(fields);
     setListErrors(errors);
-    if (Object.keys(errors).length) {
-      setFailure("Fix the highlighted lists, then save again.");
+    if (Object.keys(fields).length || Object.keys(errors).length) {
+      setFailure("Fix the highlighted fields, then save again.");
       return;
     }
     setPending(true);
     setFailure(undefined);
     try {
-      await api.saveProfile({ confirmed: true, ...checked, ...items, limits: [], plans: [] });
+      const url = mode === "website" ? details.url.trim() : "";
+      await api.saveProfile({ confirmed: true, product: name, url, description: tidy(profile.description), ...items, limits: [], plans: [] });
       await reload();
       toast({ text: "Profile saved. Collecting posts from your sources…" });
       navigate("/feed", { replace: true, force: true });
@@ -185,7 +218,9 @@ export function OnboardingScreen({ email }: { email: string }) {
           </h1>
           <div className="auth-lead">
             {step === 1
-              ? "Discover uses this to find people who are asking for a product like yours."
+              ? mode === "website"
+                ? "Paste your website. We read it and draft your profile, so Discover can find people asking for a product like yours."
+                : "Discover uses this to find people who are asking for a product like yours."
               : "Check what Discover will look for. You can change it later on the Product page."}
           </div>
 
@@ -193,24 +228,40 @@ export function OnboardingScreen({ email }: { email: string }) {
 
           {step === 1 ? (
             <form className="form" noValidate onSubmit={(e) => void submitDetails(e)}>
-              <TextField label="Product name" value={details.product} maxLength={NAME_MAX + 20} autoComplete="organization"
-                autoFocus error={fieldErrors.product || undefined} onChange={(e) => setDetail("product", e.target.value)} />
-              <TextField label="Website" hint="Optional. We read the public page to draft your profile." type="url" inputMode="url"
-                placeholder="https://" value={details.url} error={fieldErrors.url || undefined}
-                onChange={(e) => setDetail("url", e.target.value)} />
-              <TextAreaField label="What it does and who it is for" hint="A sentence or two is enough." rows={4}
-                limit={DESCRIPTION_MAX} value={details.description} error={fieldErrors.description || undefined}
-                onChange={(e) => setDetail("description", e.target.value)} />
-              {fieldErrors.source && <Notice tone="error" role="alert">{fieldErrors.source}</Notice>}
+              {mode === "website" ? (
+                <TextField key="url" label="Website" hint="We read the public page. You can edit everything next." type="url"
+                  inputMode="url" placeholder="https://" autoComplete="url" autoFocus value={details.url}
+                  error={fieldErrors.url || undefined} onChange={(e) => setDetail("url", e.target.value)} />
+              ) : (
+                <>
+                  <TextField key="product" label="Product name" value={details.product} maxLength={NAME_MAX + 20}
+                    autoComplete="organization" autoFocus error={fieldErrors.product || undefined}
+                    onChange={(e) => setDetail("product", e.target.value)} />
+                  <TextAreaField label="What it does and who it is for" hint="A sentence or two is enough." rows={4}
+                    limit={DESCRIPTION_MAX} value={details.description} error={fieldErrors.description || undefined}
+                    onChange={(e) => setDetail("description", e.target.value)} />
+                </>
+              )}
               <div className="form-actions">
                 <Button variant="primary" type="submit" loading={pending}>
-                  {pending ? "Preparing your profile…" : "Continue"}
+                  {pending ? (mode === "website" ? "Reading your website…" : "Preparing your profile…") : "Build my profile"}
                 </Button>
               </div>
+              <p className="t-body">
+                <button type="button" className="link-button" disabled={pending}
+                  onClick={() => switchMode(mode === "website" ? "manual" : "website")}>
+                  {mode === "website" ? "I don't have a website" : "Use my website instead"}
+                </button>
+              </p>
             </form>
           ) : (
             <form className="form" noValidate onSubmit={(e) => void submitProfile(e)}>
               <DraftNotice info={draftInfo} />
+              <TextField label="Product name" value={profile.product} maxLength={NAME_MAX + 20} autoComplete="organization"
+                error={profileErrors.product || undefined} onChange={(e) => setProfileField("product", e.target.value)} />
+              <TextAreaField label="What it does and who it is for" hint="Optional. A sentence or two is enough." rows={4}
+                limit={DESCRIPTION_MAX} value={profile.description} error={profileErrors.description || undefined}
+                onChange={(e) => setProfileField("description", e.target.value)} />
               {ORDER.map((name) => (
                 <ListEditor key={name} name={name} rows={lists[name]} error={listErrors[name]}
                   onChange={(rows) => updateRows(name, rows)} />
@@ -237,16 +288,18 @@ function DraftNotice({ info }: { info?: ProfileDraftResult }) {
   if (!info) return null;
   if (info.draft) {
     return (
-      <Notice tone="info" title="We drafted this from your details.">
+      <Notice tone="info" title={info.page ? "We drafted this from your website." : "We drafted this from your details."}>
         Remove anything that is wrong and add what is missing.
         {info.page_failed && " We couldn't read your website, so the draft uses your description."}
       </Notice>
     );
   }
+  const title = info.page_failed
+    ? "We couldn't read your website."
+    : info.model ? "We couldn't draft your profile automatically." : "Fill in your profile.";
   return (
-    <Notice tone="info" title={info.model ? "We couldn't draft your profile automatically." : "Fill in your profile."}>
-      Add what your product does, a few phrases buyers write when they ask for it, and the communities where they ask.
-      {info.page_failed && " We couldn't read your website."}
+    <Notice tone="info" title={title}>
+      Add your product's name, what it does, a few phrases buyers write when they ask for it, and the communities where they ask.
     </Notice>
   );
 }
