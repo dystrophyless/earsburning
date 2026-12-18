@@ -1,0 +1,12 @@
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pgbouncer=1.24.1-1+deb13u3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 65534 -g 65534 /run/pgbouncer
+ADD --checksum=sha256:56a0cae044b6cc433971d964347401692a92ea0294e392753a3ebdaee54d8b84 \
+    https://truststore.pki.rds.amazonaws.com/eu-central-1/eu-central-1-bundle.pem /etc/ssl/rds-ca.pem
+RUN chmod 0444 /etc/ssl/rds-ca.pem
+COPY pgbouncer.py /srv/pgbouncer.py
+VOLUME ["/run/pgbouncer"]
+USER 65534:65534
+ENTRYPOINT ["python", "-B", "/srv/pgbouncer.py"]

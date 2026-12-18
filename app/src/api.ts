@@ -1,0 +1,198 @@
+/*
+ * Typed client for the Discover server (discover/__main__.py). Every call sends
+ * the HttpOnly session cookie; the server keeps it SameSite=Strict.
+ */
+
+import type { MatchSummary } from "@ds/discover/fit";
+
+export type FeedState = "pending" | "ready" | "empty" | "unavailable" | "stale";
+export type Decision = "pass" | "watch" | "ready" | "replied";
+
+export interface FeedItem {
+  id: string;
+  productId: string;
+  title: string;
+  platform: string;
+  community: string;
+  url: string;
+  /** ISO 8601 time the post was published. */
+  posted: string;
+  intent?: string;
+  matched_terms: string[];
+  excerpt?: string;
+  /** Verified match summary from the feed. Older servers may omit it. */
+  match?: MatchSummary;
+  decision: Decision | null;
+  decided: string | null;
+}
+
+export interface Feed {
+  productId: string;
+  terms: string[];
+  state: FeedState;
+  checked: string | null;
+  last_success: string | null;
+  items: FeedItem[];
+}
+
+export interface Product {
+  product: string;
+  phrases: string[];
+  sources: string[];
+}
+
+export interface Me {
+  email: string;
+  /** Absent when the server runs without --verify-email. */
+  verified?: boolean;
+}
+
+/** Where a profile item came from; the server accepts only these two. */
+export type ProfileSource = "product page" | "founder";
+
+export interface ProfileItem {
+  text: string;
+  source: ProfileSource;
+}
+
+export interface ProfileDetails {
+  product: string;
+  url: string;
+  description: string;
+}
+
+/** What the founder sends to draft a profile: a website or a description; the name is optional. */
+export interface ProfileDraftRequest {
+  url?: string;
+  product?: string;
+  description?: string;
+}
+
+/** POST /api/discover/profile/draft: a model draft, or null when no model is configured or it failed. */
+export interface ProfileDraftResult {
+  page: boolean;
+  page_failed: boolean;
+  model: boolean;
+  model_failed?: boolean;
+  draft: Partial<Record<ProfileList, ProfileItem[]>> | null;
+  /** The product name and description the model read from the page or description, when it drafted. */
+  details: { product: string; description: string } | null;
+}
+
+/** POST /api/discover/reply/draft: an AI reply draft for one feed post. */
+export interface ReplyDraft {
+  text: string;
+}
+
+export type ProfileList = "capabilities" | "limits" | "plans" | "audience" | "competitors" | "phrases" | "communities";
+
+export interface ProfileSave extends ProfileDetails {
+  confirmed: true;
+  capabilities: ProfileItem[];
+  limits: ProfileItem[];
+  plans: ProfileItem[];
+  audience: ProfileItem[];
+  competitors: ProfileItem[];
+  phrases: ProfileItem[];
+  communities: ProfileItem[];
+}
+
+export interface ProfileSaved {
+  profile: (ProfileDetails & { confirmed: string } & Record<ProfileList, ProfileItem[]>) | null;
+  model: boolean;
+  sources: string[];
+}
+
+export interface Plan {
+  slug: "starter" | "pro";
+  name: string;
+  price: number;
+  pitch: string;
+  /** Values in the order of Billing.features. */
+  features: string[];
+  /** False while checkout or this plan's Polar product is not configured. */
+  available: boolean;
+}
+
+export interface Invoice {
+  id: string;
+  created_at: string;
+  product: string;
+  /** Minor units, e.g. cents. */
+  amount: number;
+  currency: string;
+  status: string;
+  paid: boolean;
+}
+
+/** GET /api/billing: the account's plan, the plans on offer and its Polar orders. */
+export interface Billing {
+  plan: Plan["slug"] | null;
+  plans: Plan[];
+  features: string[];
+  invoices: Invoice[];
+  configured: boolean;
+  server: "sandbox" | "production";
+  error: string | null;
+  /** Renewal of the active Polar subscription; null without one. */
+  next_payment: { amount: number; currency: string; date: string } | null;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Listener = (status: 401 | 403) => void;
+let onSession: Listener = () => {};
+
+/** Called when a signed-in request finds the session gone (401) or unverified (403 verify). */
+export function onSessionLost(listener: Listener) {
+  onSession = listener;
+}
+
+/** Routes where 401 describes the request (wrong password), not a lost session. */
+const OWN_401 = new Set(["/api/auth/login", "/api/auth/password", "/api/auth/me"]);
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach earsburning. Check your connection and try again.");
+  }
+  const data = res.headers.get("Content-Type")?.startsWith("application/json") ? await res.json() : undefined;
+  if (res.ok) return data as T;
+  const message = typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
+  if (res.status === 401 && !OWN_401.has(path)) onSession(401);
+  if (res.status === 403 && data?.error === "verify") onSession(403);
+  throw new ApiError(res.status, message);
+}
+
+export const api = {
+  me: () => call<Me>("GET", "/api/auth/me"),
+  signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", { email, password }),
+  signIn: (email: string, password: string) => call<Me>("POST", "/api/auth/login", { email, password }),
+  verify: (code: string) => call<Me>("POST", "/api/auth/verify", { code }),
+  resend: () => call<void>("POST", "/api/auth/resend"),
+  signOut: () => call<void>("POST", "/api/auth/logout"),
+  changePassword: (current: string, next: string) => call<void>("POST", "/api/auth/password", { current, new: next }),
+  product: () => call<Product>("GET", "/api/discover/product"),
+  saveProduct: (product: string, phrases: string[]) => call<Product>("PUT", "/api/discover/product", { product, phrases }),
+  feed: () => call<Feed>("GET", "/api/discover"),
+  draftProfile: (details: ProfileDraftRequest) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
+  saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
+  draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
+  billing: () => call<Billing>("GET", "/api/billing"),
+  checkout: (plan: Plan["slug"]) => call<{ url: string }>("POST", "/api/billing/checkout", { plan }),
+  invoice: (id: string) => call<{ url?: string; error?: string }>("GET", `/api/billing/invoice?id=${encodeURIComponent(id)}`),
+  decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
+};

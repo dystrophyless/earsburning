@@ -80,8 +80,12 @@ class _Collector(HTMLParser):
             entry.setdefault(key, []).append(data)
 
 
-def parse_listing(html):
-    """Return feed items (without product-specific fields) from a feed or search page."""
+def parse_listing(html, include_gone=False):
+    """Return feed items (without product-specific fields) from a feed or search page.
+
+    With ``include_gone`` a removed or deleted post is returned as a marker
+    ``{"id", "gone": True, "posted"}``; the author is never output.
+    """
     posts = []
 
     def record(tag, attrs, parent):
@@ -117,8 +121,14 @@ def parse_listing(html):
         permalink = (attrs.get("permalink") or post.get("href") or "").split("?")[0]
         community = attrs.get("subreddit-prefixed-name") or post.get("sub") or ""
         posted = _utc(attrs.get("created-timestamp") or post.get("ts"))
-        if not key or key in items or not title or title in GONE or body in GONE \
+        if not key or key in items:
+            continue
+        if title in GONE or body in GONE \
                 or attrs.get("author") == "[deleted]" or any(f in attrs for f in GONE_FLAGS):
+            if include_gone:
+                items[key] = dict(id="reddit:" + key, gone=True, posted=posted)
+            continue
+        if not title:
             continue
         if not re.fullmatch(r"r/\w{1,32}", community) or not permalink.startswith("/r/") or not posted:
             continue

@@ -3,8 +3,10 @@ from contextlib import closing
 import hashlib
 import hmac
 import secrets
-import sqlite3
 import time
+
+from . import db as database
+from .db import connect
 
 CODE_SECONDS, MAX_ATTEMPTS, RESEND_SECONDS = 10 * 60, 5, 60
 
@@ -20,13 +22,18 @@ def _code_hash(email, code):
 class Verifier:
     def __init__(self, path, mailer, clock=time.time):
         self.path, self.mailer, self.clock = path, mailer, clock
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS email_codes (
-                email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires REAL NOT NULL,
-                attempts INTEGER NOT NULL, sent REAL NOT NULL)""")
+        if not database.once(path, "verify", self._create):
+            with closing(connect(path)) as db, db:
+                self._create(db)
+
+    @staticmethod
+    def _create(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS email_codes (
+            email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires REAL NOT NULL,
+            attempts INTEGER NOT NULL, sent REAL NOT NULL)""")
 
     def pending(self, email):
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             return db.execute("SELECT 1 FROM email_codes WHERE email=?", (email,)).fetchone() is not None
 
     def start(self, email):
@@ -35,7 +42,7 @@ class Verifier:
 
     def resend(self, email):
         """Send a new code; TooMany if the last one went out under a minute ago. False if verified."""
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT sent FROM email_codes WHERE email=?", (email,)).fetchone()
         if row is None:
             return False
@@ -47,15 +54,16 @@ class Verifier:
     def _issue(self, email):
         code = f"{secrets.randbelow(10 ** 6):06d}"
         now = self.clock()
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT OR REPLACE INTO email_codes VALUES (?, ?, ?, 0, ?)",
+        with closing(connect(self.path)) as db, db:
+            db.execute("""INSERT INTO email_codes VALUES (?, ?, ?, 0, ?) ON CONFLICT(email) DO UPDATE SET
+                hash=excluded.hash, expires=excluded.expires, attempts=0, sent=excluded.sent""",
                        (email, _code_hash(email, code), now + CODE_SECONDS, now))
         self.mailer.send_code(email, code)
 
     def check(self, email, code):
         """Return 'ok', 'wrong' or 'expired'. TooMany after MAX_ATTEMPTS wrong codes."""
         now = self.clock()
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with closing(connect(self.path)) as db, db:
             row = db.execute("SELECT hash, expires, attempts FROM email_codes WHERE email=?",
                              (email,)).fetchone()
             if row is None:
