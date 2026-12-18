@@ -1,6 +1,15 @@
+import { Link2, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Button, Card, Icon, IconButton, Notice, Skeleton, TextAreaField, TextField, Tray, TrayHead, useFeedback } from "@ds";
-import { api, ApiError, type ProfileDraftRequest, type ProfileDraftResult, type ProfileItem, type ProfileSource } from "../api";
+import { Button, Card, Notice, Skeleton, TextAreaField, TextField, Tray, TrayHead, useFeedback } from "@ds";
+import {
+  api,
+  ApiError,
+  type CompetitorSearchStatus,
+  type CompetitorSuggestion,
+  type ProfileDraftRequest,
+  type ProfileDraftResult,
+  type ProfileItem,
+} from "../api";
 import { navigate } from "../router";
 import { useProduct } from "../product";
 import { useSession } from "../session";
@@ -9,67 +18,29 @@ import { useSession } from "../session";
 const NAME_MAX = 80;
 const URL_MAX = 300;
 const DESCRIPTION_MAX = 1000;
-const ITEM_MAX = 80;
-const COMMUNITY_RE = /^[A-Za-z0-9_]{2,21}$/;
 /** After this long the waiting state offers a way out. */
 const SLOW_AFTER_MS = 60_000;
 
 const URL_ERROR = "Enter a website address, such as https://example.com.";
-const PAGE_FAILED = "We couldn't read this page. Check the address or describe your product instead.";
-const SLOW = "This is taking longer than usual. You can keep waiting or enter your details instead.";
+const PAGE_FAILED = "We couldn't read this page. Check the address, try again, or describe your product instead.";
+const PAGE_SPARSE = "We couldn't find enough product details on this page. Check the address, try again, or describe your product instead.";
+const MANUAL_SPARSE = "We need a bit more detail about what your product does and who it is for. Edit your description and try again.";
+const MODEL_UNAVAILABLE = "Automatic profile drafting is temporarily unavailable. Your input is saved—try again in a moment.";
+const SLOW = "This is taking longer than usual. You can keep waiting or describe your product instead.";
 
-/** One editable row. `from` keeps the draft text and source so an unchanged item keeps its source. */
-interface Row { id: string; text: string; source: ProfileSource; from?: ProfileItem }
-type Editable = "capabilities" | "phrases" | "communities" | "audience" | "competitors";
-type Lists = Record<Editable, Row[]>;
+type AutoListKey = "capabilities" | "limits" | "plans" | "audience" | "phrases" | "communities";
+type DraftedLists = Record<AutoListKey, ProfileItem[]>;
 
-interface ListSpec { label: string; hint?: string; min: number; max: number; placeholder: string; add: string; one: string; count?: boolean }
-
-const LISTS: Record<Editable, ListSpec> = {
-  competitors: { label: "Competitors", hint: "Alternatives buyers compare you with.", min: 0, max: 15, placeholder: "Buffer", add: "Add competitor", one: "competitor" },
-  capabilities: { label: "Capabilities", hint: "Short facts buyers might ask about, such as \"queues posts for 5 networks\".", min: 1, max: 20, placeholder: "Schedules posts in advance", add: "Add capability", one: "capability" },
-  phrases: { label: "Search phrases", hint: "What people write when they ask for a product like yours. Discover searches for these.", min: 1, max: 10, placeholder: "free social media scheduler", add: "Add phrase", one: "search phrase", count: true },
-  communities: { label: "Communities", hint: "Subreddits where your buyers ask for help, without r/.", min: 1, max: 15, placeholder: "smallbusiness", add: "Add community", one: "community" },
-  audience: { label: "Audience", hint: "Who buys it, such as \"solo creators\".", min: 0, max: 10, placeholder: "Solo creators", add: "Add audience", one: "audience" },
-};
-/* Validation and focus order follow the page: product details, what to look for, then the optional audience. */
-const ORDER: Editable[] = ["competitors", "capabilities", "phrases", "communities", "audience"];
-
-let counter = 0;
-const newId = () => `onboarding-row-${++counter}`;
-const blankRow = (): Row => ({ id: newId(), text: "", source: "founder" });
-const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
-const community = (text: string) => tidy(text).replace(/^\/?r\//i, "");
-const blankLists = (): Lists => ({
-  competitors: [], capabilities: [blankRow()], phrases: [blankRow()], communities: [blankRow()], audience: [],
+const emptyDraftedLists = (): DraftedLists => ({
+  capabilities: [],
+  limits: [],
+  plans: [],
+  audience: [],
+  phrases: [],
+  communities: [],
 });
 
-function rowsFrom(draft: NonNullable<ProfileDraftResult["draft"]>, name: Editable): Row[] {
-  const rows: Row[] = (draft[name] ?? []).map((item) => ({ id: newId(), text: item.text, source: item.source, from: item }));
-  // Required lists always show one row to fill; optional ones show only their Add button when empty.
-  while (rows.length < LISTS[name].min) rows.push(blankRow());
-  return rows;
-}
-
-/** The items to send, or an error message for the list. */
-function collect(name: Editable, rows: Row[]): { items: ProfileItem[] } | { error: string } {
-  const spec = LISTS[name];
-  const items: ProfileItem[] = [];
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const text = name === "communities" ? community(row.text) : tidy(row.text);
-    if (!text) continue;
-    if (text.length > ITEM_MAX) return { error: `Keep each item to ${ITEM_MAX} characters.` };
-    if (name === "communities" && !COMMUNITY_RE.test(text)) return { error: `"${text}" is not a subreddit name. Use 2 to 21 letters, digits or underscores.` };
-    const key = text.toLowerCase();
-    if (seen.has(key)) return { error: `"${text}" appears twice. Remove one.` };
-    seen.add(key);
-    items.push({ text, source: row.from && row.from.text === text ? row.from.source : "founder" });
-  }
-  if (items.length < spec.min) return { error: `Add at least one ${spec.one}.` };
-  if (items.length > spec.max) return { error: `Use at most ${spec.max} items.` };
-  return { items };
-}
+const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
 
 /** A full http(s) address, with https:// added to a bare domain; null when it is not a website address. */
 function websiteUrl(input: string): string | null {
@@ -86,19 +57,54 @@ function websiteUrl(input: string): string | null {
   }
 }
 
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 const hostOf = (url: string) => {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 };
 
+function sameCompetitor(a: CompetitorSuggestion, b: CompetitorSuggestion): boolean {
+  if (a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) return true;
+  const ua = safeHttpUrl(a.url);
+  const ub = safeHttpUrl(b.url);
+  return Boolean(ua && ub && ua.toLowerCase() === ub.toLowerCase());
+}
+
+function dedupeCompetitors(items: CompetitorSuggestion[]): CompetitorSuggestion[] {
+  const result: CompetitorSuggestion[] = [];
+  for (const item of items) {
+    if (!item.name.trim()) continue;
+    if (!result.some((existing) => sameCompetitor(existing, item))) {
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 type Phase = "form" | "waiting";
-/** Why step 2 opened without a full draft, or where the draft came from. */
-type Outcome = { kind: "drafted"; from: string } | { kind: "unavailable" } | { kind: "failed" } | { kind: "manual" };
+type NeedsDetailsNotice = { message: string; showDescribeAction: boolean };
 
 /**
  * First-run onboarding. Step 1: the product's website (or a name and
  * description), which an AI drafts into a search profile when a model is
- * configured. Step 2: the founder reviews and edits that profile; saving it
- * creates the product and its search phrases, and the feed is next.
+ * ready. Step 2: only opened for `draft_status === "ready"`; the founder
+ * reviews the editable name/description and selects suggested competitors,
+ * then confirms to save the profile and open the feed.
  */
 export function OnboardingScreen({ email }: { email: string }) {
   const { reload } = useProduct();
@@ -110,15 +116,16 @@ export function OnboardingScreen({ email }: { email: string }) {
   const [mode, setMode] = useState<"website" | "manual">("website");
   const [details, setDetails] = useState({ product: "", url: "", description: "" });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [pageFailed, setPageFailed] = useState(false);
+  const [needsDetails, setNeedsDetails] = useState<NeedsDetailsNotice | null>(null);
   const [failure, setFailure] = useState<string>();
   const [replace, setReplace] = useState<ProfileDraftRequest>();
   const [profile, setProfile] = useState({ product: "", description: "" });
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
-  const [lists, setLists] = useState<Lists>(blankLists);
-  const [listErrors, setListErrors] = useState<Partial<Record<Editable, string>>>({});
-  const [audienceOpen, setAudienceOpen] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>();
+  const [draftedLists, setDraftedLists] = useState<DraftedLists>(emptyDraftedLists);
+  const [competitorSearchStatus, setCompetitorSearchStatus] = useState<CompetitorSearchStatus>("not_run");
+  const [suggestions, setSuggestions] = useState<CompetitorSuggestion[]>([]);
+  const [selectedCompetitors, setSelectedCompetitors] = useState<CompetitorSuggestion[]>([]);
+  const [draftSource, setDraftSource] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<string>();
   const [checkFailed, setCheckFailed] = useState(false);
@@ -128,6 +135,8 @@ export function OnboardingScreen({ email }: { email: string }) {
   const firstRender = useRef(true);
   /** Only the latest draft request may change the screen; an escape or a new request ignores older answers. */
   const request = useRef(0);
+  /** Last full URL actually submitted by the founder, or "" if no URL has been submitted. */
+  const lastSubmittedUrl = useRef("");
   /** The input the review step was last built from, and whether the founder has edited it since. */
   const draftedFor = useRef<string>(undefined);
   const edited = useRef(false);
@@ -155,7 +164,7 @@ export function OnboardingScreen({ email }: { email: string }) {
     setMode(next);
     setFieldErrors({});
     setFailure(undefined);
-    setPageFailed(false);
+    setNeedsDetails(null);
     setReplace(undefined);
   };
 
@@ -179,7 +188,12 @@ export function OnboardingScreen({ email }: { email: string }) {
     setFieldErrors(errors);
     const first = ["product", "description"].find((k) => errors[k]);
     if (first) { form.current?.querySelector<HTMLElement>(`[data-key="${first}"]`)?.focus(); return null; }
-    return { product: name, description };
+    const req: ProfileDraftRequest = { product: name, description };
+    if (lastSubmittedUrl.current) {
+      const host = hostnameOf(lastSubmittedUrl.current);
+      if (host) req.exclude_host = host;
+    }
+    return req;
   };
 
   const submitDetails = (event: FormEvent) => {
@@ -197,9 +211,10 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const draft = async (input: ProfileDraftRequest) => {
     const id = ++request.current;
+    if (input.url) lastSubmittedUrl.current = input.url;
     setReplace(undefined);
     setFailure(undefined);
-    setPageFailed(false);
+    setNeedsDetails(null);
     setSlow(false);
     setPhase("waiting");
     let result: ProfileDraftResult;
@@ -210,36 +225,56 @@ export function OnboardingScreen({ email }: { email: string }) {
       setPhase("form");
       const message = e instanceof Error ? e.message : "Something went wrong. Try again.";
       if (input.url && e instanceof ApiError && e.status === 400) {
-        if (/read/i.test(message)) setPageFailed(true);
-        else { setFieldErrors({ url: message }); urlField.current?.focus(); }
+        setFieldErrors({ url: message });
+        urlField.current?.focus();
       } else {
         setFailure(message);
       }
       return;
     }
     if (id !== request.current) return;
-    if (result.page_failed && !result.draft) {
+
+    if (result.draft_status === "needs_details") {
       setPhase("form");
-      setPageFailed(true);
+      if (result.details) {
+        setDetails((d) => ({
+          ...d,
+          product: d.product || result.details?.product || "",
+          description: d.description || result.details?.description || "",
+        }));
+      }
+      setNeedsDetails({
+        message: input.url ? (result.page_failed ? PAGE_FAILED : PAGE_SPARSE) : MANUAL_SPARSE,
+        showDescribeAction: Boolean(input.url),
+      });
       return;
     }
+
+    if (result.draft_status !== "ready" || !result.draft) {
+      setPhase("form");
+      setFailure(MODEL_UNAVAILABLE);
+      return;
+    }
+
     // The founder's own words win; then what the AI read; then whatever step 2 already holds.
     setProfile((p) => ({
       product: input.product || result.details?.product || p.product,
       description: input.description || result.details?.description || p.description,
     }));
-    if (result.draft) {
-      const drafted = result.draft;
-      setLists(Object.fromEntries(ORDER.map((name) => [name, rowsFrom(drafted, name)])) as Lists);
-      setAudienceOpen(false);
-    }
-    setOutcome(
-      result.draft ? { kind: "drafted", from: result.page && input.url ? hostOf(input.url) : "your description" }
-        : !result.model ? { kind: "unavailable" }
-          : { kind: "failed" },
-    );
+    const drafted = result.draft;
+    setDraftedLists({
+      capabilities: drafted.capabilities ?? [],
+      limits: drafted.limits ?? [],
+      plans: drafted.plans ?? [],
+      audience: drafted.audience ?? [],
+      phrases: drafted.phrases ?? [],
+      communities: drafted.communities ?? [],
+    });
+    setCompetitorSearchStatus(result.competitor_search?.status ?? "not_run");
+    setSuggestions(dedupeCompetitors(result.competitor_search?.items ?? []));
+    setSelectedCompetitors([]);
+    setDraftSource(result.page && input.url ? hostOf(input.url) : "your description");
     setProfileErrors({});
-    setListErrors({});
     setCheckFailed(false);
     setSaveFailure(undefined);
     draftedFor.current = JSON.stringify(input);
@@ -248,14 +283,11 @@ export function OnboardingScreen({ email }: { email: string }) {
     setStep(2);
   };
 
-  /** Leave a long wait for the review step; the late answer is ignored. */
-  const enterManually = () => {
+  /** Leave a long wait back to step 1 manual entry; the late answer is ignored. */
+  const cancelSlowToManual = () => {
     request.current++;
-    setProfile((p) => ({ product: p.product || tidy(details.product), description: p.description || tidy(details.description) }));
-    setOutcome({ kind: "manual" });
-    draftedFor.current = undefined;
     setPhase("form");
-    setStep(2);
+    switchMode("manual");
   };
 
   /** Back to the review step without a new draft; step 1 words fill only fields that are still empty. */
@@ -276,50 +308,53 @@ export function OnboardingScreen({ email }: { email: string }) {
     markEdited();
   };
 
-  const updateRows = (name: Editable, rows: Row[]) => {
-    setLists((l) => ({ ...l, [name]: rows }));
-    setListErrors((e) => ({ ...e, [name]: undefined }));
+  const selectCompetitor = (item: CompetitorSuggestion) => {
+    setSuggestions((prev) => prev.filter((c) => !sameCompetitor(c, item)));
+    setSelectedCompetitors((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
+    markEdited();
+  };
+
+  const unselectCompetitor = (item: CompetitorSuggestion) => {
+    setSelectedCompetitors((prev) => prev.filter((c) => !sameCompetitor(c, item)));
+    setSuggestions((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
     markEdited();
   };
 
   const submitProfile = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
-    const website = mode === "website" ? websiteUrl(details.url) ?? "" : "";
+    const website = lastSubmittedUrl.current;
     const fields: Record<string, string> = {};
     const name = tidy(profile.product);
     if (!name) fields.product = "Enter your product's name.";
     else if (name.length > NAME_MAX) fields.product = `Use at most ${NAME_MAX} characters.`;
     if (profile.description.length > DESCRIPTION_MAX) fields.description = `Use at most ${DESCRIPTION_MAX} characters.`;
     else if (!website && !tidy(profile.description)) fields.description = "Add a sentence about what it does and who it is for.";
-    const errors: Partial<Record<Editable, string>> = {};
-    const items = {} as Record<Editable, ProfileItem[]>;
-    for (const list of ORDER) {
-      const result = collect(list, lists[list]);
-      if ("error" in result) errors[list] = result.error;
-      else items[list] = result.items;
-    }
     setProfileErrors(fields);
-    setListErrors(errors);
     setSaveFailure(undefined);
-    const problems = [...Object.keys(fields), ...ORDER.filter((l) => errors[l])];
+    const problems = Object.keys(fields);
     if (problems.length) {
       setCheckFailed(true);
-      if (errors.audience) setAudienceOpen(true);
       announce(`${problems.length} ${problems.length === 1 ? "field needs" : "fields need"} attention.`);
-      const first = problems[0] as string;
-      // Wait for the audience section to open before focusing inside it.
-      window.setTimeout(() => {
-        const box = form.current;
-        const target = box?.querySelector<HTMLElement>(`[data-key="${first}"]`)
-          ?? box?.querySelector<HTMLElement>(`[data-list="${first}"] input, [data-list="${first}"] button`);
-        target?.focus();
-      });
+      const first = problems[0];
+      form.current?.querySelector<HTMLElement>(`[data-key="${first}"]`)?.focus();
       return;
     }
     setSaving(true);
     try {
-      await api.saveProfile({ confirmed: true, product: name, url: website, description: tidy(profile.description), ...items, limits: [], plans: [] });
+      await api.saveProfile({
+        confirmed: true,
+        product: name,
+        url: website,
+        description: tidy(profile.description),
+        capabilities: draftedLists.capabilities,
+        limits: draftedLists.limits,
+        plans: draftedLists.plans,
+        audience: draftedLists.audience,
+        competitors: selectedCompetitors.map((c) => ({ text: c.name, source: "founder" as const })),
+        phrases: draftedLists.phrases,
+        communities: draftedLists.communities,
+      });
       await reload();
       toast({ text: "Profile saved. Collecting posts from your sources…" });
       navigate("/feed", { replace: true, force: true });
@@ -337,32 +372,32 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const waiting = phase === "waiting";
   const subject = mode === "website" ? hostOf(websiteUrl(details.url) ?? details.url) : tidy(details.product);
-  const phraseCount = lists.phrases.filter((r) => tidy(r.text)).length;
 
   return (
     <div className="auth">
-      <main className={`auth-main onboarding-main${step === 2 ? " onboarding-main-wide" : ""}`}>
+      <main className={`auth-main onboarding-main${step === 2 ? " onboarding-main-wide" : " onboarding-main-hero"}`}>
         <span className="logo auth-logo" role="img" aria-label="earsburning" />
         <p className="sr-only" role="status" aria-live="polite">
           {waiting ? (slow ? SLOW : "Preparing your product profile. Usually 10 to 60 seconds.") : ""}
         </p>
 
         {step === 1 && waiting && (
-          <div className="auth-card onboarding-card" aria-busy="true">
-            <p className="t-meta onboarding-step">Step 1 of 2</p>
-            <div className="onboarding-title">
-              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Preparing your product profile</h1>
-              {subject && <p className="t-body onboarding-subject">{subject}</p>}
+          <div className="onboarding-hero" aria-busy="true">
+            <div className="onboarding-hero-head">
+              <h1 className="t-h2 onboarding-hero-title" ref={heading} tabIndex={-1}>Analyzing your product…</h1>
+              <p className="onboarding-hero-lead">
+                {subject ? <>Reading <span className="onboarding-subject">{subject}</span> and drafting your profile.</> : "Drafting your profile."}
+              </p>
             </div>
             <div className="onboarding-preview" aria-hidden="true">
               <div><p className="t-label">Product name</p><Skeleton width="45%" height={14} /></div>
               <div><p className="t-label">What your product does</p><Skeleton width="85%" height={14} /><Skeleton width="60%" height={14} /></div>
-              <div><p className="t-label">Search phrases</p><Skeleton width="55%" height={14} /></div>
+              <div><p className="t-label">Competitors and subreddits</p><Skeleton width="55%" height={14} /></div>
             </div>
-            <Button variant="primary" block loading>Preparing your profile…</Button>
-            <p className="t-meta">Usually 10–60 seconds. You'll review everything before your feed starts.</p>
+            <Button variant="primary" block loading>Analyzing…</Button>
+            <p className="t-meta onboarding-hint">Usually 10–60 seconds. You'll review everything before your feed starts.</p>
             {slow && (
-              <Notice tone="neutral" actions={<Button size="sm" onClick={enterManually}>Enter my details</Button>}>
+              <Notice tone="neutral" actions={<Button size="sm" onClick={cancelSlowToManual}>Describe my product</Button>}>
                 {SLOW}
               </Notice>
             )}
@@ -370,21 +405,30 @@ export function OnboardingScreen({ email }: { email: string }) {
         )}
 
         {step === 1 && !waiting && (
-          <div className="auth-card onboarding-card">
-            <p className="t-meta onboarding-step">Step 1 of 2</p>
-            <div className="onboarding-title">
-              <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Find conversations about your product</h1>
-              <p className="t-body">Share your website so we can find people asking for a product like yours.</p>
+          <div className="onboarding-hero">
+            <div className="onboarding-hero-head">
+              <h1 className="t-h2 onboarding-hero-title" ref={heading} tabIndex={-1}>Welcome! Let's find your first buyers</h1>
+              <p className="onboarding-hero-lead">
+                {mode === "website"
+                  ? "Paste your product URL and we'll find people on Reddit asking for a product like yours."
+                  : "Tell us what you make and we'll find people on Reddit asking for a product like yours."}
+              </p>
             </div>
 
-            {failure && <Notice tone="error" role="alert">{failure}</Notice>}
-            {pageFailed && mode === "website" && (
+            {failure && (
+              <Notice tone="error" role="alert" actions={
+                <Button size="sm" onClick={() => { const c = checkDetails(); if (c) void draft(c); }}>Try again</Button>
+              }>{failure}</Notice>
+            )}
+            {needsDetails && (
               <Notice tone="error" role="alert" actions={
                 <>
                   <Button size="sm" onClick={() => { const c = checkDetails(); if (c) void draft(c); }}>Try again</Button>
-                  <Button size="sm" variant="ghost" onClick={() => switchMode("manual")}>Describe my product</Button>
+                  {needsDetails.showDescribeAction && (
+                    <Button size="sm" variant="ghost" onClick={() => switchMode("manual")}>Describe my product</Button>
+                  )}
                 </>
-              }>{PAGE_FAILED}</Notice>
+              }>{needsDetails.message}</Notice>
             )}
             {replace && (
               <Notice tone="neutral" role="alert" title="Replace your edited profile?" actions={
@@ -397,31 +441,35 @@ export function OnboardingScreen({ email }: { email: string }) {
 
             <form ref={form} className="form onboarding-form" noValidate onSubmit={submitDetails}>
               {mode === "website" ? (
-                <>
-                  <TextField key="url" ref={urlField} label="Product website" type="url" inputMode="url"
-                    placeholder="https://example.com" autoComplete="url" autoFocus spellCheck={false} autoCapitalize="off"
+                <div className="onboarding-url">
+                  <span className="onboarding-url-icon" aria-hidden="true"><Link2 size={18} /></span>
+                  <TextField key="url" ref={urlField} label="Product URL" type="url" inputMode="url"
+                    placeholder="https://yourproduct.com" autoComplete="url" autoFocus spellCheck={false} autoCapitalize="off"
                     value={details.url} error={fieldErrors.url || undefined}
-                    onChange={(e) => { setDetail("url", e.target.value); setPageFailed(false); }} />
-                  <p className="t-body">AI reads one public page and drafts your profile. You review it before we start.</p>
-                </>
+                    onChange={(e) => { setDetail("url", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
+                  <p className="t-meta onboarding-hint">We'll read your site and fill in your product details, competitors and subreddits for you.</p>
+                </div>
               ) : (
                 <>
                   <TextField key="product" label="Product name" data-key="product" value={details.product}
                     maxLength={NAME_MAX + 20} autoComplete="organization" autoFocus error={fieldErrors.product || undefined}
-                    onChange={(e) => setDetail("product", e.target.value)} />
+                    onChange={(e) => { setDetail("product", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
                   <TextAreaField label="What does it do, and who is it for?" data-key="description"
                     hint="One or two sentences is enough." rows={3} limit={DESCRIPTION_MAX} value={details.description}
-                    error={fieldErrors.description || undefined} onChange={(e) => setDetail("description", e.target.value)} />
+                    error={fieldErrors.description || undefined}
+                    onChange={(e) => { setDetail("description", e.target.value); setNeedsDetails(null); setFailure(undefined); }} />
                 </>
               )}
               <div className="onboarding-cta">
-                <Button variant="primary" type="submit" block>Draft my profile</Button>
-                <p className="t-meta">Usually 10–60 seconds</p>
+                <Button variant="primary" type="submit" block className="onboarding-submit">
+                  <Sparkles size={16} aria-hidden="true" />Analyze my product
+                </Button>
+                <p className="t-meta onboarding-hint">Usually 10–60 seconds. You review everything before we start.</p>
               </div>
               <p className="t-body onboarding-switch">
                 <button type="button" className="link-button hit"
                   onClick={() => switchMode(mode === "website" ? "manual" : "website")}>
-                  {mode === "website" ? "Describe my product instead" : "Use my website instead"}
+                  {mode === "website" ? "No website? Describe your product instead" : "Use my website instead"}
                 </button>
               </p>
             </form>
@@ -433,15 +481,9 @@ export function OnboardingScreen({ email }: { email: string }) {
             <div className="onboarding-title">
               <p className="t-meta">Step 2 of 2</p>
               <h1 className="t-h3 auth-title" ref={heading} tabIndex={-1}>Review your search profile</h1>
-              <p className="t-body">Check what Discover will look for. You can edit these details later in Product.</p>
-              {outcome?.kind === "drafted" && <p className="t-meta">Drafted with AI from {outcome.from}</p>}
+              <p className="t-body">Confirm your product details and choose any competitors to track. You can adjust everything later in Product.</p>
+              {draftSource && <p className="t-meta">Drafted with AI from {draftSource}</p>}
             </div>
-            {outcome?.kind === "unavailable" && (
-              <Notice tone="info">Automatic drafting is unavailable. Enter your product details to set up your feed.</Notice>
-            )}
-            {outcome?.kind === "failed" && (
-              <Notice tone="info">We couldn't draft your profile. You can fill it in yourself.</Notice>
-            )}
 
             <form ref={form} className="form" noValidate onSubmit={(e) => void submitProfile(e)} aria-busy={saving || undefined}>
               <Tray className="settings-section" aria-labelledby={`${uid}-product`}>
@@ -451,39 +493,92 @@ export function OnboardingScreen({ email }: { email: string }) {
                     autoComplete="organization" error={profileErrors.product || undefined}
                     onChange={(e) => setProfileField("product", e.target.value)} />
                   <TextAreaField label="What it does and who it's for" data-key="description"
-                    hint={mode === "website" ? "Optional. One or two sentences is enough." : "One or two sentences is enough."}
+                    hint={lastSubmittedUrl.current ? "Optional. One or two sentences is enough." : "One or two sentences is enough."}
                     rows={3} limit={DESCRIPTION_MAX} value={profile.description} error={profileErrors.description || undefined}
                     onChange={(e) => setProfileField("description", e.target.value)} />
-                  <ListEditor name="competitors" optional rows={lists.competitors} error={listErrors.competitors}
-                    onChange={(rows) => updateRows("competitors", rows)} />
                 </Card>
               </Tray>
 
-              <Tray className="settings-section" aria-labelledby={`${uid}-look`}>
-                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-look`}>What to look for</h2></TrayHead>
+              <Tray className="settings-section" aria-labelledby={`${uid}-competitors`}>
+                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-competitors`}>Competitors</h2></TrayHead>
                 <Card className="settings-card">
-                  <ListEditor name="capabilities" rows={lists.capabilities} error={listErrors.capabilities}
-                    onChange={(rows) => updateRows("capabilities", rows)} />
-                  <ListEditor name="phrases" rows={lists.phrases} error={listErrors.phrases} count={phraseCount}
-                    onChange={(rows) => updateRows("phrases", rows)} />
-                  <ListEditor name="communities" rows={lists.communities} error={listErrors.communities}
-                    onChange={(rows) => updateRows("communities", rows)} />
+                  {competitorSearchStatus === "empty" && (
+                    <p className="t-body">No competitor suggestions were found for your product. You can continue without selecting any.</p>
+                  )}
+                  {competitorSearchStatus === "failed" && (
+                    <Notice tone="info">Competitor search couldn't finish right now. You can still confirm your profile and start your feed.</Notice>
+                  )}
+                  {competitorSearchStatus !== "empty" && competitorSearchStatus !== "failed" && (
+                    <div className="onboarding-competitors">
+                      <div className="onboarding-competitor-group" role="group" aria-labelledby={`${uid}-selected-label`}>
+                        <span className="field-label" id={`${uid}-selected-label`}>Selected</span>
+                        {selectedCompetitors.length > 0 ? (
+                          <div className="onboarding-chip-wrap" data-competitor-group="selected">
+                            {selectedCompetitors.map((item) => {
+                              const href = safeHttpUrl(item.url);
+                              return (
+                                <span className="onboarding-chip" key={item.name}>
+                                  {href ? (
+                                    <a href={href} target="_blank" rel="noopener noreferrer" className="onboarding-chip-link">
+                                      {item.name}
+                                    </a>
+                                  ) : (
+                                    <span>{item.name}</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="onboarding-chip-remove"
+                                    aria-label={`Remove ${item.name}`}
+                                    onClick={() => unselectCompetitor(item)}
+                                  >
+                                    <X size={14} aria-hidden="true" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="t-meta" data-competitor-empty="selected">None selected yet. Click a suggestion below to add it.</p>
+                        )}
+                      </div>
+
+                      <div className="onboarding-competitor-group" role="group" aria-labelledby={`${uid}-suggested-label`}>
+                        <span className="field-label" id={`${uid}-suggested-label`}>Suggested</span>
+                        {suggestions.length > 0 ? (
+                          <div className="onboarding-chip-wrap" data-competitor-group="suggested">
+                            {suggestions.map((item) => (
+                              <button
+                                key={item.name}
+                                type="button"
+                                className="onboarding-suggestion"
+                                onClick={() => selectCompetitor(item)}
+                              >
+                                <Plus size={14} aria-hidden="true" />
+                                <span>{item.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="t-meta" data-competitor-empty="suggested">All suggestions selected.</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </Card>
               </Tray>
 
-              <details className="onboarding-optional" open={audienceOpen}
-                onToggle={(e) => setAudienceOpen(e.currentTarget.open)}>
-                <summary className="disclosure-button hit">
-                  Audience · Optional{lists.audience.length > 0 && ` (${lists.audience.length})`}
-                  <Icon name="chevronDown" size={12} />
-                </summary>
-                <Tray as="div">
-                  <Card className="settings-card">
-                    <ListEditor name="audience" rows={lists.audience} error={listErrors.audience} hideLabel
-                      onChange={(rows) => updateRows("audience", rows)} />
-                  </Card>
-                </Tray>
-              </details>
+              <Tray className="settings-section" aria-labelledby={`${uid}-auto`}>
+                <TrayHead className="settings-section-head"><h2 className="t-title" id={`${uid}-auto`}>Automatic discovery settings</h2></TrayHead>
+                <Card className="settings-card">
+                  <p className="t-body">AI prepared your discovery settings automatically and will use them right after you confirm.</p>
+                  <div className="onboarding-auto-list t-meta">
+                    <span>{draftedLists.capabilities.length} capabilities</span>
+                    <span>{draftedLists.phrases.length} search phrases</span>
+                    <span>{draftedLists.communities.length} communities</span>
+                    <span>{draftedLists.audience.length} audience</span>
+                  </div>
+                </Card>
+              </Tray>
 
               {saveFailure && <Notice tone="error" role="alert" title="Couldn't save your profile.">{saveFailure} Your edits are still here.</Notice>}
 
@@ -503,69 +598,6 @@ export function OnboardingScreen({ email }: { email: string }) {
           <button type="button" className="link-button hit" onClick={() => void signOut().catch(() => toast({ text: "Couldn't sign out. Try again." }))}>Sign out</button>
         </p>
       </main>
-    </div>
-  );
-}
-
-function ListEditor({ name, rows, error, count, optional, hideLabel, onChange }: {
-  name: Editable; rows: Row[]; error?: string; count?: number; optional?: boolean; hideLabel?: boolean; onChange: (rows: Row[]) => void;
-}) {
-  const spec = LISTS[name];
-  const uid = useId();
-  const labelId = `${uid}-label`;
-  const hintId = `${uid}-hint`;
-  const errorId = `${uid}-error`;
-  const addRef = useRef<HTMLButtonElement>(null);
-  const focusNext = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!focusNext.current) return;
-    const target = focusNext.current === "add" ? addRef.current : document.getElementById(focusNext.current);
-    target?.focus();
-    focusNext.current = null;
-  });
-
-  const setText = (id: string, text: string) =>
-    onChange(rows.map((r) => (r.id === id ? { ...r, text, source: r.from && r.from.text === tidy(text) ? r.from.source : "founder" } : r)));
-  const add = () => {
-    const row = blankRow();
-    focusNext.current = row.id;
-    onChange([...rows, row]);
-  };
-  const remove = (index: number) => {
-    const next = rows.filter((_, i) => i !== index);
-    focusNext.current = next.length ? next[Math.min(index, next.length - 1)].id : "add";
-    onChange(next);
-  };
-
-  return (
-    <div className="onboarding-list" role="group" data-list={name} aria-labelledby={labelId}
-      aria-describedby={[spec.hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined}>
-      <div className={`onboarding-list-head${hideLabel ? " sr-only" : ""}`}>
-        <span className="field-label" id={labelId}>
-          {spec.label}{optional && " · Optional"}
-        </span>
-        {count !== undefined && (
-          <span className="t-meta tnum">{count}/{spec.max}<span className="sr-only"> phrases</span></span>
-        )}
-      </div>
-      {spec.hint && <p className="field-hint" id={hintId}>{spec.hint}</p>}
-      {rows.map((row, index) => (
-        <div className="onboarding-row" key={row.id}>
-          <TextField id={row.id} label="" aria-label={`${spec.label} ${index + 1}`} value={row.text}
-            placeholder={index === 0 ? spec.placeholder : undefined} maxLength={ITEM_MAX + 20}
-            aria-invalid={error ? true : undefined} autoComplete="off"
-            onChange={(e) => setText(row.id, e.target.value)} />
-          <IconButton icon="remove" label={`Remove ${row.text.trim() || `${spec.one} ${index + 1}`}`} size="sm"
-            tooltipPlacement="end" onClick={() => remove(index)} />
-        </div>
-      ))}
-      {error && <p className="field-error" id={errorId}><Icon name="alert" size={12} />{error}</p>}
-      {rows.length < spec.max && (
-        <div>
-          <Button ref={addRef} type="button" size="sm" variant="ghost" icon="add" onClick={add}>{spec.add}</Button>
-        </div>
-      )}
     </div>
   );
 }

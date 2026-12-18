@@ -89,7 +89,7 @@ def poll(store, product, stop, interval, **options):
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None):
+            reply_limiter=None, draft_limiter=None, search_competitors=None):
     options = options or {}
     reply_limiter = reply_limiter or reply.Limiter()
     draft_limiter = draft_limiter or reply.Limiter()
@@ -350,9 +350,20 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(400, {"error": "Send a JSON object with the product details"})
             try:
                 profile.parse_input(data)
+                profile.parse_exclude_host(data)
                 if model is not None and not draft_limiter.take(scoped.account):
                     return self.send_json(429, {"error": PROFILE_LIMITED})
-                result = profile.start(scoped, data, model, fetch_page)
+                result = profile.start(scoped, data, model, fetch_page, search_competitors=search_competitors)
+            except profile.NeedsDetailsError:
+                return self.send_json(200, {
+                    "page": False,
+                    "page_failed": True,
+                    "model": model is not None,
+                    "draft": None,
+                    "details": None,
+                    "draft_status": "needs_details",
+                    "competitor_search": {"status": "not_run", "items": []},
+                })
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             self.send_json(200, result)
