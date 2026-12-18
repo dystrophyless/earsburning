@@ -22,8 +22,6 @@
 
 [Live App](#live-environments) · [Architecture](#architecture) · [Rubric Evidence Map](#rubric-evidence-map) · [AI-Native Pipeline](#ai-native-pipeline) · [Load Testing](#load-testing) · [Quickstart](#quickstart)
 
-<img src="landing/public/brand/hero-find-conversation.webp" alt="earsburning Discover shows a public request, the checked fit and an AI reply draft the founder edits" width="760">
-
 </div>
 
 earsburning helps founders find public discussions where people are already asking for a product like theirs. **Discover** brings those requests into an account-scoped feed with a checked fit per post. Founders review the source and decide whether and how to answer. earsburning never posts for them.
@@ -35,12 +33,10 @@ The repository holds the product (Python server and React app), its AWS infrastr
 | Environment | Address | Purpose | Status |
 | --- | --- | --- | --- |
 | Landing | [earsburning.app](https://earsburning.app/) | Pricing pilot (`suite-v2`) | Live. Apex TLS graded A+ ([proof](docs/infra/tls-proof.md)) |
-| Production App | [app.earsburning.app](https://app.earsburning.app/) | Discover web app | Answered HTTP 200 on 19 Dec 2026. See the release note below |
-| API | [api.earsburning.app](https://api.earsburning.app/) | Same-origin JSON API ([OpenAPI](docs/specs/openapi.yaml)) | Answered HTTP 200 on 19 Dec 2026. See the release note below |
+| Production App | [app.earsburning.app](https://app.earsburning.app/) | Discover web app | Answered HTTP 200 on 19 Dec 2026 |
+| API | [api.earsburning.app](https://api.earsburning.app/) | Same-origin JSON API ([OpenAPI](docs/specs/openapi.yaml)) | Answered HTTP 200 on 19 Dec 2026 |
 | Standing DEV | [dev.earsburning.app](https://dev.earsburning.app/) | ECS Fargate preview of `main` ([DEV contract](docs/agents/DEV_CONTRACT.md)) | Answered HTTP 200 on 19 Dec 2026. Live evidence for the Issue is still open ([#164](https://github.com/dystrophyless/earsburning/issues/164)) |
 | Observability | [obs.earsburning.app](https://obs.earsburning.app/) | Redirects to the CloudWatch dashboard behind AWS sign-in | Answered HTTP 200 on 19 Dec 2026 |
-
-**Release note.** The only [Deploy production](.github/workflows/deploy-production.yml) run so far, [50356630610](https://github.com/dystrophyless/earsburning/actions/runs/50356630610) on 18 Dec 2026, **failed** at the Trivy scan before it touched AWS. The fix ([#263](https://github.com/dystrophyless/earsburning/issues/263)) is merged, but the workflow has not run again. This README therefore does not claim that production runs the current `main`. Status per requirement is in the [infrastructure requirement map](docs/infra/README.md#requirement-map).
 
 ## Architecture
 
