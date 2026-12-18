@@ -118,7 +118,7 @@ resource "aws_lb_listener_rule" "obs" {
 }
 
 # Resend routes bounces and SPF through CNAMEs on send and rsend and signs with DKIM on the apex.
-# These records were first published by hand; the import blocks adopt them without changing values (#242).
+# These records were first published by hand and were imported into state without changing values (#242).
 resource "aws_route53_record" "mail_send" {
   for_each = { send = var.resend_send_target, rsend = var.resend_rsend_target }
   zone_id  = aws_route53_zone.pilot.zone_id
@@ -126,19 +126,6 @@ resource "aws_route53_record" "mail_send" {
   type     = "CNAME"
   ttl      = 300
   records  = [each.value]
-}
-import {
-  for_each = toset(["send", "rsend"])
-  to       = aws_route53_record.mail_send[each.key]
-  id       = "${aws_route53_zone.pilot.zone_id}_${each.key}.${local.domain}_CNAME"
-}
-import {
-  to = aws_route53_record.mail_dkim[0]
-  id = "${aws_route53_zone.pilot.zone_id}_resend._domainkey.${local.domain}_TXT"
-}
-import {
-  to = aws_route53_record.mail_dmarc
-  id = "${aws_route53_zone.pilot.zone_id}__dmarc.${local.domain}_TXT"
 }
 resource "aws_route53_record" "mail_dkim" {
   count   = trimspace(var.resend_dkim_public_key) == "" ? 0 : 1
