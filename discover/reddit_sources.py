@@ -1,23 +1,23 @@
-"""Reddit transports for the collector: Reddit pages first, Arctic Shift second (#187).
+"""Reddit transports for the collector (#187). Production reads through Monid only.
 
 A transport has ``name``, ``supports_search``, ``community(name, token=None)`` and
 ``search(query, token=None)``. Each returns ``(raws, token)``: raw posts newest
-first and the next paging token (``"before:<int epoch>"``) or None.
+first and the next paging token (``"before:<int epoch>"`` or ``"cursor:<opaque>"``) or None.
 
 A raw is either live (``id``, ``title``, ``selftext``, ``subreddit``,
 ``permalink``, ``created_utc``, ``removed_by_category`` None) or gone (``id``,
 ``removed_by_category`` non-empty, ``created_utc``). Author names are never copied.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
+import os
 import random
 import re
 from http.client import HTTPException
 import socket
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from . import reddit, reddit_fetch, reddit_html
@@ -25,11 +25,14 @@ from .reddit import Unavailable
 
 LOG = logging.getLogger("discover.reddit")
 
-REASONS = ("403", "429", "timeout", "connection", "unreadable", "challenge")
-STOPPING = ("challenge", "403", "429")
+REASONS = ("403", "429", "timeout", "connection", "unreadable", "challenge", "budget", "key")
+STOPPING = ("challenge", "403", "429", "budget", "key")
 BACKOFF = 3600
 PAGE_LIMIT = 100
-ARCTIC = "https://arctic-shift.photon-reddit.com/api/posts/search"
+MONID = "https://api.monid.ai"
+LISTING, LISTING_PRICE = "/reddit.subreddit_posts", 0.00035  # anyapi, a cheap route with post text
+SEARCH, SEARCH_PRICE = "/reddit/search", 0.0002  # litescrape, $0.00015 a call, titles only, one page
+DAILY_USD = 1.0
 GONE = ("[removed]", "[deleted]")
 MAX_BYTES = 8_000_000
 
@@ -40,43 +43,51 @@ class SourceFailure(Unavailable):
         self.source, self.reason = source, reason
 
 
-class JsonGetter:
-    """Paced JSON GET with an honest User-Agent and nothing else."""
+class MonidClient:
+    """POST one Monid run and wait for its result. Reads the key from MONID_API_KEY; never logs it."""
 
-    def __init__(self, opener=urlopen, sleep=time.sleep, clock=time.monotonic,
-                 min_delay=2.0, timeout=10, jitter=random.uniform):
+    def __init__(self, key=None, opener=urlopen, sleep=time.sleep, clock=time.monotonic,
+                 timeout=60, wait=90, poll=2.0, jitter=random.uniform):
+        self.key = key if key is not None else os.environ.get("MONID_API_KEY", "").strip()
         self.opener, self.sleep, self.clock = opener, sleep, clock
-        self.min_delay, self.timeout, self.jitter = min_delay, timeout, jitter
-        self.last = None
+        self.timeout, self.wait, self.poll, self.jitter = timeout, wait, poll, jitter
 
-    def _wait(self):
-        if self.last is not None:
-            gap = self.min_delay - (self.clock() - self.last)
-            if gap > 0:
-                self.sleep(gap)
-        self.last = self.clock()
+    def _send(self, path, body=None):
+        headers = {"Authorization": "Bearer " + self.key, "Accept": "application/json",
+                   "User-Agent": reddit.USER_AGENT}
+        data = None
+        if body is not None:
+            data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+        request = Request(MONID + path, data=data, headers=headers, method="POST" if body is not None else "GET")
+        with self.opener(request, timeout=self.timeout) as response:
+            raw = response.read(MAX_BYTES)
+        try:
+            return json.loads(raw)
+        except ValueError as error:
+            raise SourceFailure("monid", "unreadable") from error
 
-    def get(self, url):
+    def _attempt(self, path, body=None):
+        """One request with one retry on a server error, timeout or broken connection."""
         reason = "connection"
         for attempt in range(2):
-            self._wait()
-            request = Request(url, headers={"User-Agent": reddit.USER_AGENT, "Accept": "application/json"})
             try:
-                with self.opener(request, timeout=self.timeout) as response:
-                    data = response.read(MAX_BYTES)
-                try:
-                    return json.loads(data)
-                except ValueError as error:
-                    raise SourceFailure("json", "unreadable") from error
+                return self._send(path, body)
             except SourceFailure:
                 raise
             except HTTPError as error:
                 error.close()
                 if error.code == 429:
-                    raise SourceFailure("json", "429") from error
-                if error.code < 500:
-                    raise SourceFailure("json", "403") from error
-                reason = "connection"
+                    raise SourceFailure("monid", "429") from error
+                if error.code == 402:
+                    raise SourceFailure("monid", "budget", "Monid wallet is empty") from error
+                if error.code in (401, 403):
+                    raise SourceFailure("monid", "key") from error
+                if error.code == 408:
+                    reason = "timeout"
+                elif error.code < 500:
+                    raise SourceFailure("monid", "unreadable") from error
+                else:
+                    reason = "connection"
             except HTTPException:
                 reason = "connection"
             except (TimeoutError, socket.timeout):
@@ -86,21 +97,79 @@ class JsonGetter:
                     else "connection"
             if attempt == 0:
                 self.sleep(1 + self.jitter(0, 1))
-        raise SourceFailure("json", reason)
+        raise SourceFailure("monid", reason)
 
+    def run(self, provider, endpoint, given, max_cost):
+        """Run one endpoint with ``given`` (``{"body": ...}`` or ``{"queryParams": ...}``).
+
+        Returns (output, cost in micro-dollars)."""
+        if not self.key:
+            raise SourceFailure("monid", "key", "MONID_API_KEY is not set")
+        data = self._attempt("/v1/run", {"provider": provider, "endpoint": endpoint, "maxCost": max_cost,
+                                         "input": given})
+        deadline = self.clock() + self.wait
+        while isinstance(data, dict) and data.get("status") in ("RUNNING", "PENDING", "QUEUED") \
+                and isinstance(data.get("runId"), str) and re.fullmatch(r"[0-9A-Za-z]{1,64}", data["runId"]):
+            if self.clock() >= deadline:
+                raise SourceFailure("monid", "timeout")
+            self.sleep(self.poll)
+            data = self._attempt("/v1/runs/" + data["runId"])
+        if not isinstance(data, dict) or data.get("status") != "COMPLETED":
+            raise SourceFailure("monid", "connection", f"run ended as {data.get('status') if isinstance(data, dict) else '?'}")
+        upstream = data.get("providerResponse")
+        code = upstream.get("httpStatus") if isinstance(upstream, dict) else None
+        if isinstance(code, int) and code >= 400:
+            # A run can complete while the provider behind it refused or failed; nothing is charged then.
+            reason = {429: "429", 401: "key", 403: "key", 402: "budget", 408: "timeout"}.get(
+                code, "connection" if code >= 500 else "unreadable")
+            raise SourceFailure("monid", reason, f"provider answered {code}")
+        cost = data.get("cost") or {}
+        value = cost.get("value") if isinstance(cost, dict) else None
+        micro = round(value * 1_000_000) if isinstance(value, (int, float)) and not isinstance(value, bool) \
+            else round(max_cost * 1_000_000)
+        return data.get("output"), micro
+
+
+class Budget:
+    """Monid spending per UTC day in micro-dollars, shared by every product on one database."""
+
+    def __init__(self, db, clock=time.time, limit_usd=None):
+        self.db, self.clock = db, clock
+        if limit_usd is None:
+            try:
+                limit_usd = float(os.environ.get("MONID_DAILY_USD", DAILY_USD))
+            except ValueError:
+                limit_usd = DAILY_USD
+        self.limit = round(limit_usd * 1_000_000)
+
+    def setup(self):
+        self.db.execute("CREATE TABLE IF NOT EXISTS collected_spend(day TEXT PRIMARY KEY, micro INTEGER)")
+
+    def _day(self):
+        return datetime.fromtimestamp(self.clock(), timezone.utc).date().isoformat()
+
+    def spent(self):
+        row = self.db.execute("SELECT micro FROM collected_spend WHERE day=?", (self._day(),)).fetchone()
+        return int(row[0]) if row and row[0] is not None else 0
+
+    def allows(self, micro):
+        return self.spent() + micro <= self.limit
+
+    def add(self, micro):
+        with self.db:
+            self.db.execute("INSERT INTO collected_spend VALUES(?,?) ON CONFLICT(day) DO UPDATE SET "
+                            "micro=collected_spend.micro+excluded.micro", (self._day(), int(micro)))
 
 def _token(created):
     return f"before:{int(created)}" if created is not None else None
 
 
-def _epoch(token):
-    match = re.fullmatch(r"before:(\d{1,12})", token or "")
-    return int(match[1]) if match else None
-
-
 class PageTransport:
+    """Our own page retrieval and parser. Kept for later use; not in the production chain."""
     name = "pages"
     supports_search = True
+    continues = False
+    lagging = False
 
     def __init__(self, pages=None, parser=reddit_html):
         self.pages, self.parser = pages or reddit_fetch.Pages(), parser
@@ -146,60 +215,95 @@ class PageTransport:
         return raws, None
 
 
-class ArcticShiftTransport:
-    name = "arctic_shift"
+class MonidTransport:
+    """Reddit through Monid.
+
+    ``community`` reads a subreddit's newest posts with their text (AnyAPI listing, cursor
+    paging; tokens are ``cursor:<opaque>``, and a ``before:`` token restarts from the newest
+    page because the collector stops once it passes the interval it asked for).
+    ``search`` reads one page of the newest Reddit-wide matches of the last month
+    (Litescrape search: titles only, no further pages).
+    """
+    name = "monid"
     supports_search = True
+    lagging = False
 
-    def __init__(self, getter=None):
-        self.getter = getter or JsonGetter()
+    def __init__(self, client=None, budget=None):
+        self.client, self.budget = client or MonidClient(), budget
 
-    def _fetch(self, params, token):
-        params = dict(params, limit=PAGE_LIMIT, sort="desc")
-        if token is not None:
-            before = _epoch(token)
-            if before is None:
-                raise SourceFailure(self.name, "unreadable", "bad token")
-            params["before"] = before
+    def _run(self, provider, endpoint, given, price):
+        if self.budget is not None and not self.budget.allows(round(price * 1_000_000)):
+            raise SourceFailure(self.name, "budget", "daily Monid budget reached")
         try:
-            data = self.getter.get(ARCTIC + "?" + urlencode(params))
+            output, micro = self.client.run(provider, endpoint, given, price)
         except SourceFailure as error:
             raise SourceFailure(self.name, error.reason) from error
-        posts = data.get("data") if isinstance(data, dict) else None
-        if not isinstance(posts, list):
-            raise SourceFailure(self.name, "unreadable")
-        raws = [self._raw(post) for post in posts]
-        times = [r["created_utc"] for r in raws if r["created_utc"] is not None]
-        more = _token(min(times)) if len(posts) >= PAGE_LIMIT and times else None
-        return raws, more
-
-    def _raw(self, post):
-        try:
-            key, created = post["id"], post.get("created_utc")
-            if not isinstance(key, str) or not re.fullmatch("[0-9a-z]{1,16}", key):
-                raise ValueError
-            if created is not None and (isinstance(created, bool) or not isinstance(created, (int, float))):
-                raise ValueError
-            created = None if created is None else float(created)
-            title, body = post.get("title"), post.get("selftext") or ""
-            removed = post.get("removed_by_category")
-            if removed or title in GONE or body in GONE or post.get("author") == "[deleted]":
-                return dict(id=key, removed_by_category=removed if isinstance(removed, str) and removed
-                            else "deleted", created_utc=created)
-            sub, link = post["subreddit"], post["permalink"]
-            if not isinstance(title, str) or not isinstance(body, str) or created is None \
-                    or not isinstance(sub, str) or not re.fullmatch(r"\w{1,32}", sub) \
-                    or not isinstance(link, str) or not link.startswith("/r/"):
-                raise ValueError
-            return dict(id=key, title=title, selftext=body, subreddit=sub, permalink=link,
-                        created_utc=created, removed_by_category=None)
-        except (KeyError, TypeError, ValueError, AttributeError) as error:
-            raise SourceFailure(self.name, "unreadable") from error
+        if self.budget is not None:
+            self.budget.add(micro)
+        return output
 
     def community(self, name, token=None):
-        return self._fetch({"subreddit": name}, token)
+        body = {"subreddit": name, "sort": "new", "limit": PAGE_LIMIT, "max_cost_usd": LISTING_PRICE}
+        cursor = token[len("cursor:"):] if isinstance(token, str) and token.startswith("cursor:") else None
+        if cursor is not None:
+            if not re.fullmatch(r"[\w\-.~=+/]{1,512}", cursor):
+                raise SourceFailure(self.name, "unreadable", "bad token")
+            body["cursor"] = cursor
+        output = self._run("anyapi", LISTING, {"body": body}, LISTING_PRICE)
+        data = output.get("data") if isinstance(output, dict) else None
+        posts = data.get("posts") if isinstance(data, dict) else None
+        if not isinstance(posts, list):
+            raise SourceFailure(self.name, "unreadable")
+        raws = [r for r in (self._raw(post.get("id"), post.get("createdUtc"), post.get("title"),
+                                      post.get("selftext") or "", post.get("subreddit"), post.get("permalink"),
+                                      post.get("author")) if isinstance(post, dict) else self._bad()
+                            for post in posts) if r is not None]
+        nxt = data.get("nextCursor")
+        more = f"cursor:{nxt}" if posts and isinstance(nxt, str) and nxt and nxt != cursor else None
+        return raws, more
 
     def search(self, query, token=None):
-        return self._fetch({"query": query}, token)
+        params = {"q": query[:500], "sort": "new", "time": "month", "limit": PAGE_LIMIT}
+        output = self._run("litescrape", SEARCH, {"queryParams": params}, SEARCH_PRICE)
+        posts = output.get("posts") if isinstance(output, dict) else None
+        if not isinstance(posts, list):
+            raise SourceFailure(self.name, "unreadable")
+        raws = []
+        for post in posts:
+            if not isinstance(post, dict):
+                self._bad()
+            key, link, when = post.get("id"), post.get("link"), post.get("published_at")
+            try:
+                created = datetime.fromisoformat(when).timestamp() if isinstance(when, str) else None
+            except ValueError:
+                self._bad()
+            raw = self._raw(key.removeprefix("t3_") if isinstance(key, str) else key, created, post.get("title"),
+                            "", post.get("subreddit"),
+                            link.removeprefix(reddit_fetch.ROOT) if isinstance(link, str) else link,
+                            "[deleted]" if post.get("author") in ("[deleted]", "/u/[deleted]") else None)
+            if raw is not None:
+                raws.append(raw)
+        return raws, None
+
+    def _bad(self):
+        raise SourceFailure(self.name, "unreadable")
+
+    def _raw(self, key, created, title, body, sub, link, author):
+        """A live or gone raw, or None for a post outside a subreddit (a user profile post)."""
+        if not isinstance(key, str) or not re.fullmatch("[0-9a-z]{1,16}", key):
+            self._bad()
+        if created is not None and (isinstance(created, bool) or not isinstance(created, (int, float))):
+            self._bad()
+        created = None if created is None else float(created)
+        if not isinstance(sub, str) or not re.fullmatch(r"\w{1,32}", sub) or sub.startswith("u_") \
+                or not isinstance(link, str) or not link.startswith("/r/"):
+            return None
+        if title in GONE or body in GONE or author == "[deleted]":
+            return dict(id=key, removed_by_category="deleted", created_utc=created)
+        if not isinstance(title, str) or not isinstance(body, str) or created is None:
+            self._bad()
+        return dict(id=key, title=title, selftext=body, subreddit=sub, permalink=link,
+                    created_utc=created, removed_by_category=None)
 
 
 class Health:
@@ -244,13 +348,13 @@ class Failover:
     def __init__(self, transports, health, clock=time.time):
         self.transports, self.health, self.clock = list(transports), health, clock
         self.supports_search = any(getattr(t, "supports_search", True) for t in self.transports)
-        self.last_source = None
+        self.last_source, self.last_lagging = None, False
         self.stopped = set()
 
     def _call(self, kind, argument, token):
         candidates = self.transports
         if token is not None:
-            candidates = [t for t in self.transports if t.name == "arctic_shift"]
+            candidates = [t for t in self.transports if getattr(t, "continues", True)]
         reason = "connection"
         for transport in candidates:
             source = transport.name
@@ -272,7 +376,7 @@ class Failover:
                             source, kind, reason, int(self.clock()))
                 continue
             self.health.ok(source)
-            self.last_source = source
+            self.last_source, self.last_lagging = source, bool(getattr(transport, "lagging", False))
             return result
         raise SourceFailure("failover", reason)
 

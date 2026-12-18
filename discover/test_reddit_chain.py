@@ -35,7 +35,8 @@ class Source:
     def __init__(self, name, posts=(), size=100, tokens=True):
         self.name, self.size, self.tokens = name, size, tokens
         self.posts, self.calls, self.fail, self.supports_search = list(posts), [], None, True
-        self.last_source = None
+        self.last_source, self.lagging, self.last_lagging = None, name == "archive", False
+        self.continues = name != "pages"  # like the real page source, the stub pages cannot continue a token
 
     def _serve(self, kind, argument, token):
         self.calls.append((kind, argument, token))
@@ -47,7 +48,7 @@ class Source:
                        and (kind == "community" or word in (p["title"] + " " + p["selftext"]).lower())),
                       key=lambda p: -p["created_utc"])
         page = pool[:self.size]
-        self.last_source = self.name
+        self.last_source, self.last_lagging = self.name, self.lagging
         more = f"before:{int(page[-1]['created_utc'])}" if self.tokens and len(page) == self.size and page else None
         return page, more
 
@@ -104,7 +105,7 @@ class Base(unittest.TestCase):
 class PagingTests(Base):
     def test_a_sixty_page_backfill_completes_in_one_cycle(self):
         posts = [raw(f"p{i:04x}", NOW - 60 - i * 400) for i in range(6000)]
-        source = Source("arctic_shift", posts)
+        source = Source("archive", posts)
         self.assertEqual(self.run_at(source), "ready")
         self.assertEqual(len(self.ids()), 6000)
         self.assertGreaterEqual(len(source.calls), 60)
@@ -146,7 +147,7 @@ class PagingTests(Base):
         pages.posts = [raw("a1", NOW - 5000, removed="deleted")]
         self.run_at(pages, NOW + 900)
         self.assertEqual(self.ids(), set())
-        archive = Source("arctic_shift", [raw("a1", NOW - 4000), raw("a2", NOW - 3000)])
+        archive = Source("archive", [raw("a1", NOW - 4000), raw("a2", NOW - 3000)])
         self.run_at(archive, NOW + 1800)
         self.assertEqual(self.ids(), {"reddit:a2"})
 
@@ -154,7 +155,7 @@ class PagingTests(Base):
 class GapTests(Base):
     def test_a_failed_continuation_keeps_the_page_posts_and_is_filled_first_next_cycle(self):
         pages = Source("pages", [raw("a1", NOW - 5 * H), raw("a2", NOW - 6 * H)], size=2)
-        archive = Source("arctic_shift", [raw("a3", NOW - 7 * H), raw("a4", NOW - 8 * H)])
+        archive = Source("archive", [raw("a3", NOW - 7 * H), raw("a4", NOW - 8 * H)])
         archive.fail = "connection"
         self.assertEqual(self.run_at(self.failover(pages, archive)), "ready")
         self.assertEqual(self.ids(), {"reddit:a1", "reddit:a2"})
@@ -169,7 +170,7 @@ class GapTests(Base):
 
     def mixed(self, older):
         pages = Source("pages", [raw("h1", NOW - 1 * H), raw("h2", NOW - 2 * H)], size=2)
-        archive = Source("arctic_shift", older)
+        archive = Source("archive", older)
         self.run_at(self.failover(pages, archive))
         return pages, archive
 
@@ -204,7 +205,7 @@ class GapTests(Base):
         self.assertEqual(self.state()[1], [])
 
     def test_an_archive_only_head_with_eight_hours_of_lag_collects_a_late_post(self):
-        archive = Source("arctic_shift", [raw("a1", NOW - 8 * H), raw("a2", NOW - 9 * H)])
+        archive = Source("archive", [raw("a1", NOW - 8 * H), raw("a2", NOW - 9 * H)])
         self.run_at(self.failover(archive))
         archive.posts.append(raw("late", NOW - 7 * H))
         self.run_at(self.failover(archive), NOW + 900)
@@ -229,7 +230,7 @@ class ChannelTests(Base):
         class Timeout(Source):
             def search(self, query, token=None):
                 raise SourceFailure(self.name, "timeout")
-        self.assertEqual(self.run_at(Timeout("arctic_shift", [raw("a1", NOW - 5000)])), "ready")
+        self.assertEqual(self.run_at(Timeout("archive", [raw("a1", NOW - 5000)])), "ready")
         self.assertEqual(self.ids(), {"reddit:a1"})
 
     def test_the_same_id_from_both_sources_and_two_channels_is_stored_once(self):
@@ -240,7 +241,7 @@ class ChannelTests(Base):
         def challenge(query, token=None):
             raise SourceFailure("pages", "challenge")
         pages.search = challenge
-        archive = Source("arctic_shift", [post])
+        archive = Source("archive", [post])
         self.assertEqual(self.run_at(self.failover(pages, archive)), "ready")
         rows = rc.posts(self.db, "ann", "Planner")
         self.assertEqual([(p["id"], p["channels"]) for p in rows],
@@ -256,16 +257,16 @@ class ChannelTests(Base):
                 raise SourceFailure("pages", "challenge")
             return original(name, token)
         pages.community = once
-        archive = Source("arctic_shift", [raw("b1", NOW - 6000, community="saas")])
+        archive = Source("archive", [raw("b1", NOW - 6000, community="saas")])
         self.assertEqual(self.run_at(self.failover(pages, archive)), "ready")
-        self.assertEqual(self.db.execute("SELECT source FROM collected_status").fetchone()[0], "pages,arctic_shift")
+        self.assertEqual(self.db.execute("SELECT source FROM collected_status").fetchone()[0], "pages,archive")
 
 
 class FeedTests(Base):
     def test_a_recent_post_reaches_the_feed_after_one_cycle(self):
         store = feed.Store(self.path, account="ann")
         store.setup("Planner", ["scheduling tool"])
-        self.run_at(Source("arctic_shift", [raw("a1", NOW - 11 * H, title="Looking for a scheduling tool")]))
+        self.run_at(Source("archive", [raw("a1", NOW - 11 * H, title="Looking for a scheduling tool")]))
         items = rc.FeedSource(self.path)("Planner", [], account="ann")
         self.assertEqual([(i["id"], i["platform"]) for i in items], [("reddit:a1", "Reddit")])
         self.assertTrue(items[0]["url"].startswith("https://www.reddit.com/r/"))
@@ -275,9 +276,9 @@ class FeedTests(Base):
     def test_when_both_sources_fail_stored_posts_stay_and_an_hn_refresh_stays_ready(self):
         store = feed.Store(self.path, account="ann")
         store.setup("Planner", ["scheduling tool"])
-        source = Source("arctic_shift", [raw("a1", NOW - 5000)])
+        source = Source("archive", [raw("a1", NOW - 5000)])
         self.run_at(source)
-        down_pages, down_archive = Source("pages"), Source("arctic_shift")
+        down_pages, down_archive = Source("pages"), Source("archive")
         down_pages.fail = down_archive.fail = "connection"
         with self.assertLogs("discover.reddit", "WARNING") as logs:
             self.assertEqual(self.run_at(self.failover(down_pages, down_archive), NOW + 900), "unavailable")
@@ -298,7 +299,7 @@ class FeedTests(Base):
 class StatusTests(Base):
     def test_ranking_counts_with_zeros_and_status_prints_every_field(self):
         self.use(communities=["smallbusiness", "saas"], phrases=["scheduling tool"])
-        self.run_at(Source("arctic_shift", [raw("a1", NOW - 5000, title="A scheduling tool"),
+        self.run_at(Source("archive", [raw("a1", NOW - 5000, title="A scheduling tool"),
                                             raw("a2", NOW - 6000)]))
         self.assertEqual(rc.ranking(self.db, "ann", self.profile, lambda: NOW),
                          [{"community": "r/smallbusiness", "matches": 1}, {"community": "r/saas", "matches": 0}])
@@ -313,7 +314,7 @@ class StatusTests(Base):
         self.assertEqual({r["source"] for r in status["sources"]}, set())
 
     def test_live_check_prints_four_lines_and_creates_no_database(self):
-        pages, archive = Source("pages", [raw("a1", NOW - 3 * H)]), Source("arctic_shift", [])
+        pages, archive = Source("pages", [raw("a1", NOW - 3 * H)]), Source("archive", [])
 
         def challenge(argument, token=None):
             raise SourceFailure("pages", "challenge")
@@ -321,7 +322,7 @@ class StatusTests(Base):
         lines = rc.live_check("saas", "post", [pages, archive], lambda: NOW)
         self.assertEqual([(line["source"], line["page"], line["reason"]) for line in lines], [
             ("pages", "community", "challenge"), ("pages", "search", None),
-            ("arctic_shift", "community", None), ("arctic_shift", "search", None)])
+            ("archive", "community", None), ("archive", "search", None)])
         self.assertEqual((lines[1]["real_posts"], lines[1]["posts"], lines[1]["newest_lag_hours"]), (1, 1, 3.0))
         self.assertEqual([p.name for p in self.dir.iterdir()], ["d.sqlite"])
 

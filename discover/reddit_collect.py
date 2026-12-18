@@ -14,9 +14,11 @@ competitor names are also matched locally against every stored post.
 The transport is replaceable: any object with ``community(name, token)`` and
 ``search(query, token)``, each returning ``(posts, token)`` where ``posts`` are
 raw post dicts newest first and ``token`` is the next-page token or ``None``.
-``default_transport`` builds the production chain (Reddit pages, then Arctic
-Shift; see reddit_sources.py). A transport may set ``last_source`` (the source
-of its last call) and ``supports_search``. Tests use recorded fixtures.
+``default_transport`` builds the production chain (Monid only, with a daily
+spending cap; see reddit_sources.py). A transport may set ``last_source`` (the
+source of its last call), ``last_lagging`` (that source lags Reddit, so recent
+intervals are re-read) and ``supports_search``. Tests use recorded fixtures.
+Search channels are read at most once an hour; communities every cycle.
 
 A ``Scheduler`` collects every confirmed product of every account, one product
 at a time, each no sooner than 15 minutes after its previous cycle started.
@@ -34,21 +36,22 @@ import time
 from . import db as database, feed
 from .profile import ProfileStore
 from .reddit import Unavailable, excerpt
-from .reddit_sources import ArcticShiftTransport, Failover, Health, PageTransport
+from .reddit_sources import Budget, Failover, Health, MonidTransport
 
 LOG = logging.getLogger("discover.reddit")
 
 INTERVAL = 900
 BACKFILL_DAYS = 30
 LAG_GUARD = 12 * 3600
+SEARCH_INTERVAL = 3600
 ROOT = "https://www.reddit.com"
 GONE = ("[removed]", "[deleted]")
 ID_RE = re.compile("[0-9a-z]{1,16}")
 
 
 def default_transport(db, clock=time.time):
-    """The one place that builds the production chain."""
-    return Failover([PageTransport(), ArcticShiftTransport()], Health(db, clock), clock)
+    """The one place that builds the production chain: Monid only, under the daily budget."""
+    return Failover([MonidTransport(budget=Budget(db, clock))], Health(db, clock), clock)
 
 
 def channels(profile):
@@ -146,7 +149,7 @@ def _walk(transport, kind, argument, token, stop, now, guard, inclusive, rows, g
                 if created < stop or not inclusive:
                     continue
             rows.append((raw, normalize(raw)))
-        if guard and getattr(transport, "last_source", None) == "arctic_shift":
+        if guard and getattr(transport, "last_lagging", getattr(transport, "lagging", False)):
             top = _epoch(token) if token is not None else now
             bottom = stop
             if more and page_oldest is not None and not reached:
@@ -237,11 +240,13 @@ def setup(db):
             PRIMARY KEY(account, product, id));
     """)
     for table, column, kind in (("collected_channels", "open", "TEXT DEFAULT '[]'"),
+                                ("collected_channels", "read_at", "INTEGER"),
                                 ("collected_status", "source", "TEXT"),
                                 ("collected_status", "started", "INTEGER"),
                                 ("collected_status", "duration", "REAL")):
         _add_column(db, table, column, kind)
     Health(db).setup()
+    Budget(db).setup()
     db.commit()
 
 
@@ -273,15 +278,18 @@ def collect(db, account, profile, transport, clock=time.time):
     now = started
     floor = now - BACKFILL_DAYS * 86400
     collect.last_changed = False
-    rows_state = {c: (w, json.loads(o or "[]")) for c, w, o in db.execute(
-        "SELECT channel, watermark, open FROM collected_channels WHERE account=? AND product=?", key)}
+    rows_state, read_at = {}, {}
+    for c, w, o, r in db.execute("SELECT channel, watermark, open, read_at FROM collected_channels "
+                                 "WHERE account=? AND product=?", key):
+        rows_state[c], read_at[c] = (w, json.loads(o or "[]")), r
     found, gone, states, served = {}, {}, {}, []
     community_total = community_down = 0
     reason = "connection"
     search_ok = getattr(transport, "supports_search", True)
     try:
         for channel, kind, argument in channels(profile):
-            if kind == "search" and not search_ok:
+            if kind == "search" and (not search_ok or (read_at.get(channel) is not None
+                                                        and now - read_at[channel] < SEARCH_INTERVAL)):
                 continue
             mark, ranges = rows_state.get(channel, (None, []))
             rows, gone_ids, newest, ranges, seen, failed = read_channel(
@@ -313,9 +321,10 @@ def collect(db, account, profile, transport, clock=time.time):
         for channel in set(rows_state) - current:
             db.execute("DELETE FROM collected_channels WHERE account=? AND product=? AND channel=?", (*key, channel))
         for channel, (mark, ranges) in states.items():
-            db.execute("INSERT INTO collected_channels(account, product, channel, watermark, open) VALUES(?,?,?,?,?) "
-                       "ON CONFLICT(account, product, channel) DO UPDATE SET watermark=excluded.watermark, "
-                       "open=excluded.open", (*key, channel, mark, json.dumps(ranges)))
+            db.execute("INSERT INTO collected_channels(account, product, channel, watermark, open, read_at) "
+                       "VALUES(?,?,?,?,?,?) ON CONFLICT(account, product, channel) DO UPDATE SET "
+                       "watermark=excluded.watermark, open=excluded.open, read_at=excluded.read_at",
+                       (*key, channel, mark, json.dumps(ranges), now))
         for post_id, created in gone_ids.items():
             db.execute("DELETE FROM collected_posts WHERE account=? AND product=? AND id=?", (*key, post_id))
             db.execute("INSERT INTO collected_gone VALUES(?,?,?,?) ON CONFLICT(account, product, id) "
@@ -496,7 +505,7 @@ def _status(db, path):
 
 def live_check(community, query, transports=None, clock=time.time):
     """One request per source and kind, with no database. Never raises."""
-    makers = transports or [PageTransport, ArcticShiftTransport]
+    makers = transports or [MonidTransport]
     lines = []
     for maker in makers:
         for page, argument in (("community", community), ("search", query)):

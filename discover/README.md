@@ -94,9 +94,11 @@ Include `reddit` in the comma-separated `--sources` list to start the Reddit
 scheduler for every confirmed product of every user. The default is `hn`.
 The scheduler waits at least 15 minutes between the starts of two cycles
 for the same product, even if the first cycle fails. Long cycles delay the
-next one. The collector tries our Reddit page retrieval and parser first, then
-falls back to the Arctic Shift API. It matches profile phrases and competitor
-names locally. It excludes author names and deletes removed posts.
+next one. The collector reads Reddit through Monid: each community's newest
+posts every cycle and Reddit-wide searches at most once an hour. Set
+`MONID_API_KEY`; `MONID_DAILY_USD` caps Monid spending per UTC day (default 1).
+It matches profile phrases and competitor names locally. It excludes author
+names and deletes removed posts.
 
     python -m discover.reddit_collect status --db PATH
 

@@ -1,0 +1,91 @@
+{
+ "runId": "01BBBBBBBBBBBBBBBBBBBBBBBB",
+ "provider": "litescrape",
+ "endpoint": "/reddit/search",
+ "status": "COMPLETED",
+ "providerResponse": {
+  "httpStatus": 200
+ },
+ "cost": {
+  "value": 0.00015,
+  "currency": "USD"
+ },
+ "output": {
+  "search_parameters": {
+   "q": "alternative to Calendly",
+   "sort": "new"
+  },
+  "posts": [
+   {
+    "id": "t3_m3b001",
+    "title": "Is there an alternative to Calendly?",
+    "link": "https://www.reddit.com/r/smallbusiness/comments/m3b001/post/",
+    "author": "/u/dana",
+    "author_id": "t2_x",
+    "published_at": "2026-12-16T10:00:00+00:00",
+    "updated_at": null,
+    "content_html": null,
+    "subreddit": "smallbusiness",
+    "subreddit_id": "t5_x",
+    "score": 1,
+    "num_comments": 0,
+    "nsfw": false,
+    "spoiler": false
+   },
+   {
+    "id": "t3_m3b002",
+    "title": "alternative to Calendly for teams",
+    "link": "https://www.reddit.com/r/productivity/comments/m3b002/post/",
+    "author": "/u/dana",
+    "author_id": "t2_x",
+    "published_at": "2026-12-16T09:00:00+00:00",
+    "updated_at": null,
+    "content_html": null,
+    "subreddit": "productivity",
+    "subreddit_id": "t5_x",
+    "score": 1,
+    "num_comments": 0,
+    "nsfw": false,
+    "spoiler": false
+   },
+   {
+    "id": "t3_m3b003",
+    "title": "My video about Calendly",
+    "link": "https://www.reddit.com/user/someone/comments/m3b003/post/",
+    "author": "/u/dana",
+    "author_id": "t2_x",
+    "published_at": "2026-12-16T08:00:00+00:00",
+    "updated_at": null,
+    "content_html": null,
+    "subreddit": "u_someone",
+    "subreddit_id": "t5_x",
+    "score": 1,
+    "num_comments": 0,
+    "nsfw": false,
+    "spoiler": false
+   },
+   {
+    "id": "t3_m3b004",
+    "title": "[deleted]",
+    "link": "https://www.reddit.com/r/SaaS/comments/m3b004/post/",
+    "author": "[deleted]",
+    "author_id": "t2_x",
+    "published_at": "2026-12-16T07:00:00+00:00",
+    "updated_at": null,
+    "content_html": null,
+    "subreddit": "SaaS",
+    "subreddit_id": "t5_x",
+    "score": 1,
+    "num_comments": 0,
+    "nsfw": false,
+    "spoiler": false
+   }
+  ],
+  "pagination": {
+   "has_more": true,
+   "next_page": null,
+   "next_page_token": "ct2_opaque"
+  },
+  "billed": true
+ }
+}

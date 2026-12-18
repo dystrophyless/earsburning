@@ -108,9 +108,12 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(self.run_at(NOW + 900), "ready")
         later = self.transport.calls[before:]
         self.assertNotIn(("community:smallbusiness", "1"), later)  # stopped at the watermark on page one
-        self.assertEqual(len(later), 5)  # one page per channel, none paged
+        self.assertEqual(len(later), 3)  # one page per community; searches wait for their hour
         self.assertEqual(self.posts()["reddit:a9"]["channels"], ["community:smallbusiness"])
         self.assertEqual(len(self.posts()), 7)
+        before = len(self.transport.calls)
+        self.assertEqual(self.run_at(NOW + rc.SEARCH_INTERVAL), "ready")
+        self.assertEqual(len(self.transport.calls[before:]), 5)  # an hour later every channel is read
 
     def test_new_profile_channel_backfills_while_known_channels_stay_incremental(self):
         self.run_at()
