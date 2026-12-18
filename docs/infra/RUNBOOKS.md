@@ -87,3 +87,29 @@ Or run the full path with the `aws cloudwatch set-alarm-state` command above and
 ## Chaos drills
 
 Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
+
+## Threads and X sources
+
+Issues #192 and #212. The code collects Threads and X on a shared schedule: one budget per platform per UTC day in PostgreSQL, so every app and worker task draws from it. Production collects neither until `social_sources` is set.
+
+Enable:
+
+1. Owner prepares the accounts. Meta app: `threads_basic` and `threads_keyword_search`, a Threads tester, a long-lived token. Without App Review, search returns only the tester's own posts. X: a Bearer Token, funded credits and a spend cap in the developer console. The console cap is the outer guard.
+2. Set the secret values out of band, never in a logged command line:
+   - `earsburning/prod/threads-token`: `{"access_token": "<token>", "expires_at": "<ISO time with zone>"}`. A bare token is accepted and treated as expiring 60 days after first use.
+   - `earsburning/prod/x-bearer`: the Bearer Token as a plain string.
+3. Apply with `social_sources = "threads,x"` (or one of them) and, if needed, `x_daily_cap` (default 200 billed Post reads per day). Roll out a release that contains #192 and migration `0002`.
+
+Alarms go to the production alert topic:
+
+| Alarm | Meaning | Action |
+| --- | --- | --- |
+| `earsburning-prod-source_secret_missing` | An enabled source has no readable secret. The task exits at startup. | Set the secret value, or remove the source from `social_sources`. |
+| `earsburning-prod-threads_token_renewal_failed` | Renewal within 7 days of expiry failed. The current token stays in use and renewal retries hourly. | Generate a new long-lived token and replace the secret before `expires_at`. |
+| `earsburning-prod-threads_credential_rejected` | Meta rejected the token (401 or 403). The service reloads the secret. | Check the token, tester and permissions. |
+| `earsburning-prod-x_credential_rejected` | X rejected the Bearer Token. | Regenerate it and replace the secret. |
+| `earsburning-prod-x_daily_cap_reached` | The daily X budget is spent. X pauses until 00:00 UTC, the other sources continue. | Expected under load. Raise `x_daily_cap` only with a matching console cap. |
+
+Status: `python -m discover --source-status --db "$EB_DATABASE_URL"` in a one-off task prints each source's last success and last error.
+
+Disable: set `social_sources = ""` and apply. Posts already collected stay in the feeds.

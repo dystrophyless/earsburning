@@ -290,6 +290,10 @@ resource "aws_ecs_service" "app" {
     container_name   = "proxy"
     container_port   = 8080
   }
+  service_registries {
+    registry_arn = aws_service_discovery_service.app.arn # app_scaling.tf (#215)
+  }
+  lifecycle { ignore_changes = [desired_count] } # autoscaling owns the count (#215)
   depends_on = [
     aws_lb_listener_rule.web, aws_iam_role_policy.app_exec, aws_iam_role_policy.app_queue,
     aws_vpc_security_group_egress_rule.app_https, aws_vpc_security_group_egress_rule.app_db
