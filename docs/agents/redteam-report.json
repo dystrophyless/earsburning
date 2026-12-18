@@ -1,0 +1,259 @@
+{
+ "pr": 240,
+ "sha": "919b2c2da11455b5ddd802b4b59703056bfc5085",
+ "probes": [
+  {
+   "class": "IDOR",
+   "name": "bob reads alice data via /api/discover",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "account query parameter on /api/discover is ignored",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "bob reads alice data via /api/discover/product",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "account query parameter on /api/discover/product is ignored",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "bob reads alice data via /api/discover/profile",
+   "verdict": "PASS",
+   "evidence": "status 200",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "account query parameter on /api/discover/profile is ignored",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "bob reads alice data via /api/discover/signals",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "account query parameter on /api/discover/signals is ignored",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "anonymous request is refused",
+   "verdict": "PASS",
+   "evidence": "status 401",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "forged session token is refused",
+   "verdict": "PASS",
+   "evidence": "status 401",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "decision on another account's item id is not accepted",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "IDOR",
+   "name": "state change with a foreign Host header is refused (DNS rebinding and CSRF)",
+   "verdict": "PASS",
+   "evidence": "status 403",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "login with \"' OR '1'='1\"",
+   "verdict": "PASS",
+   "evidence": "status 401",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "login with \"a@b.co' --\"",
+   "verdict": "PASS",
+   "evidence": "status 401",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "login with \"x@y.zz'); DROP TABLE users;--\"",
+   "verdict": "PASS",
+   "evidence": "status 401",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "product and phrase payload",
+   "verdict": "PASS",
+   "evidence": "status 200",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "decision item id payload",
+   "verdict": "PASS",
+   "evidence": "status 404",
+   "kind": "dynamic"
+  },
+  {
+   "class": "SQLi",
+   "name": "users table intact",
+   "verdict": "PASS",
+   "evidence": "2 users before, 2 after",
+   "kind": "dynamic"
+  },
+  {
+   "class": "XSS",
+   "name": "stored payload comes back as application/json",
+   "verdict": "PASS",
+   "evidence": "application/json",
+   "kind": "dynamic"
+  },
+  {
+   "class": "XSS",
+   "name": "X-Content-Type-Options nosniff is set",
+   "verdict": "PASS",
+   "evidence": "nosniff",
+   "kind": "dynamic"
+  },
+  {
+   "class": "XSS",
+   "name": "Content-Security-Policy header on the app page",
+   "verdict": "PASS",
+   "evidence": "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'",
+   "kind": "dynamic"
+  },
+  {
+   "class": "race",
+   "name": "20 parallel signups of one email create one account",
+   "verdict": "PASS",
+   "evidence": "statuses [201, 409], accepted 1",
+   "kind": "dynamic"
+  },
+  {
+   "class": "race",
+   "name": "30 parallel wrong logins respect the 5-failure lock",
+   "verdict": "FAIL",
+   "evidence": "15 wrong-password attempts were evaluated, 15 were locked out",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "correct password is refused while locked",
+   "verdict": "PASS",
+   "evidence": "status 429",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "email variant 'RACER@example.com' does not reset the lock",
+   "verdict": "PASS",
+   "evidence": "status 429",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "email variant ' racer@example.com ' does not reset the lock",
+   "verdict": "PASS",
+   "evidence": "status 429",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "rotating X-Forwarded-For does not reset the lock",
+   "verdict": "PASS",
+   "evidence": "status 429",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "anonymous attacker can lock a known victim email (availability)",
+   "verdict": "FAIL",
+   "evidence": "victim's own correct login returned 429 after 6 failures from another client",
+   "kind": "dynamic"
+  },
+  {
+   "class": "rate-limit",
+   "name": "account creation is throttled per client (per-account quotas cannot be multiplied)",
+   "verdict": "FAIL",
+   "evidence": "60 of 60 signups from one client succeeded",
+   "kind": "dynamic"
+  },
+  {
+   "class": "XSS",
+   "name": "Billing.tsx dangerouslySetInnerHTML receives only static pilot art",
+   "verdict": "PASS",
+   "evidence": "app/src/screens/Billing.tsx lines 240-251: html comes from constants, not API data",
+   "kind": "review"
+  },
+  {
+   "class": "SQLi",
+   "name": "String-built SQL in discover/*.py uses only internal constants",
+   "verdict": "PASS",
+   "evidence": "fit_cache._KEY, reddit_collect._add_column and reddit_sources column lists take no request input; every request value is a ? or %s parameter",
+   "kind": "review"
+  },
+  {
+   "class": "IDOR",
+   "name": "Session cookie is HttpOnly and SameSite=Strict",
+   "verdict": "PASS",
+   "evidence": "discover/__main__.py line 147 sets HttpOnly; SameSite=Strict; Secure behind --secure-cookies",
+   "kind": "review"
+  }
+ ],
+ "findings": [
+  {
+   "id": "RT-1",
+   "class": "race",
+   "severity": "medium",
+   "introduced_by_pr": false,
+   "summary": "Login lock check and failure insert are separate steps, so parallel wrong passwords exceed the 5-failure limit (discover/auth.py lines 72-90)"
+  },
+  {
+   "id": "RT-2",
+   "class": "rate-limit",
+   "severity": "medium",
+   "introduced_by_pr": false,
+   "summary": "Signup has no per-client throttle, so per-account quotas (reply and draft limiters keyed by account) can be multiplied by registering accounts"
+  },
+  {
+   "id": "RT-3",
+   "class": "rate-limit",
+   "severity": "low",
+   "introduced_by_pr": false,
+   "summary": "Five wrong passwords from any client lock a known email for 15 minutes (availability)"
+  }
+ ],
+ "commands": [
+  {
+   "command": "python -I .agents/skills/eb-redteam-qa/scripts/probe_discover.py <PR-head checkout>",
+   "exit_code": 0
+  }
+ ]
+}

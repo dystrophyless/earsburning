@@ -9,5 +9,23 @@
       "plan-design-review",
       "plan-eng-review"
     ]
+  },
+  "owasp-top-10": {
+    "source": "https://github.com/droxey/skills",
+    "path": "owasp-top-10/SKILL.md",
+    "commit": "fa8b79dcb83b41f7a01b4d805f4096c0d9a5350b",
+    "use": "Security audit of discover/ and app/"
+  },
+  "secrets-scanner": {
+    "source": "https://github.com/cwinvestments/memstack",
+    "path": "skills/security/secrets-scanner/SKILL.md",
+    "commit": "b88be5919226a99540736beb1b2949f3f685206b",
+    "use": "Secret and credential check of the tree, ignore files and history"
+  },
+  "k6-load-test": {
+    "source": "https://github.com/grafana/xk6-subcommand-agent",
+    "path": "agents/skills/k6-load-test/SKILL.md",
+    "commit": "4eba7fe3da6e4806f420afc54216b0a8175cf636",
+    "use": "Review of loadtest/ against k6 guidance"
   }
 }
