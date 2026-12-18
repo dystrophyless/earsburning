@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from . import fault
 from .feed import classify
 
 USER_AGENT = "earsburning-Discover/0.1 (public post search; +https://github.com/dystrophyless/earsburning)"
@@ -26,7 +27,7 @@ class Unavailable(OSError):
 
 class Client:
     def __init__(self, timeout=10, retries=3, backoff=1.0, min_delay=2.0,
-                 opener=urlopen, sleep=time.sleep, clock=time.monotonic, jitter=random.uniform):
+                 opener=fault.guarded(urlopen), sleep=time.sleep, clock=time.monotonic, jitter=random.uniform):
         self.timeout, self.retries, self.backoff, self.min_delay = timeout, retries, backoff, min_delay
         self.opener, self.sleep, self.clock, self.jitter = opener, sleep, clock, jitter
         self.last = None
