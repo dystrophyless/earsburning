@@ -66,7 +66,9 @@ locals {
     Condition = { StringLike = { "s3:prefix" = prefixes } }
   } }
 
-  release_reads = [
+  # Preserve the existing preview statements and order. The deploy role uses
+  # the broader project reads below instead of duplicating this subset.
+  preview_release_reads = [
     # These discovery APIs do not expose a usable resource ARN for these calls.
     {
       Effect = "Allow", Resource = "*"
@@ -90,6 +92,9 @@ locals {
     { Effect = "Allow", Action = "ecs:ListTagsForResource", Resource = concat(local.app_tasks, [local.service, format(local.arn, "ecs", "cluster/${local.cluster}")]) },
     { Effect = "Allow", Action = ["iam:GetRole", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole"], Resource = local.ecs_roles },
     { Effect = "Allow", Action = ["logs:ListTagsForResource", "logs:ListTagsLogGroup"], Resource = format(local.arn, "logs", "log-group:/earsburning/app*") },
+  ]
+
+  release_reads = [
     { Effect = "Allow", Action = ["rds:DescribeDBInstances", "rds:DescribeDBSubnetGroups", "rds:ListTagsForResource"], Resource = [format(local.arn, "rds", "db:earsburning-app"), format(local.arn, "rds", "subgrp:earsburning-app")] },
     { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:ListSecretVersionIds"], Resource = format(local.arn, "secretsmanager", "secret:earsburning-app-db-*") },
     { Effect = "Allow", Action = ["sqs:GetQueueAttributes", "sqs:GetQueueUrl", "sqs:ListQueueTags"], Resource = format(local.arn, "sqs", "earsburning-app-collection*") },
@@ -98,17 +103,10 @@ locals {
     { Effect = "Allow", Action = ["route53:GetHostedZone", "route53:GetChange", "route53:ListResourceRecordSets", "route53:ListTagsForResource", "route53:GetDNSSEC"], Resource = ["arn:aws:route53:::hostedzone/*", "arn:aws:route53:::change/*"] },
   ]
 
-  # Additional reads for full previews of the pilot and standing roots.
-  plan_reads = [
-    {
-      Effect = "Allow", Resource = "*"
-      Action = [
-        "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules",
-        "elasticloadbalancing:Describe*", "ecs:DescribeTaskDefinition", "logs:DescribeLogGroups",
-        "route53:ListHostedZones", "acm:ListCertificates", "application-autoscaling:Describe*",
-        "application-autoscaling:ListTagsForResource", "ssm:DescribeParameters", "ce:ListCostAllocationTags",
-      ]
-    },
+  # Pilot refresh also reaches resources outside the release task graph (#273).
+  # Share only the project reads. The standing SSM parameter stays preview-only.
+  # AWS Budgets uses ViewBudget for DescribeBudget and its notification/subscriber reads.
+  project_reads = [
     {
       Effect = "Allow"
       Action = ["ecs:DescribeClusters", "ecs:DescribeServices", "ecs:ListTagsForResource"]
@@ -159,6 +157,41 @@ locals {
     },
     { Effect = "Allow", Action = ["s3:GetBucket*", "s3:GetAccelerateConfiguration", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:GetReplicationConfiguration", "s3:ListBucket"], Resource = "arn:aws:s3:::earsburning-build-*" },
     { Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectTagging"], Resource = "arn:aws:s3:::earsburning-build-*/build/*" },
+  ]
+
+  deploy_refresh = [
+    {
+      Effect = "Allow", Resource = "*"
+      Action = [
+        "ecs:DescribeTaskDefinition", "logs:DescribeLogGroups", "sts:GetCallerIdentity", "ec2:Describe*", "elasticloadbalancing:Describe*",
+        "elasticloadbalancing:GetLoadBalancerWebACL", "logs:DescribeMetricFilters",
+        "application-autoscaling:Describe*", "application-autoscaling:ListTagsForResource",
+        "wafv2:GetWebACLForResource", "wafv2:ListWebACLs",
+        # These tag and subscription reads need wildcard scope in IAM simulation.
+        "servicediscovery:ListTagsForResource", "sns:GetSubscriptionAttributes",
+      ]
+      Condition = { StringEquals = { "aws:RequestedRegion" = local.region } }
+    },
+    { Effect = "Allow", Action = ["wafv2:GetWebACL", "wafv2:ListTagsForResource", "wafv2:ListResourcesForWebACL"], Resource = format(local.arn, "wafv2", "regional/webacl/earsburning-*/*") },
+    { Effect = "Allow", Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetResourcePolicy", "secretsmanager:ListSecretVersionIds"], Resource = format(local.arn, "secretsmanager", "secret:earsburning/prod/*") },
+    { Effect = "Allow", Action = "sns:ListSubscriptionsByTopic", Resource = format(local.arn, "sns", "earsburning-*") },
+    { Effect = "Allow", Action = "s3:ListTagsForResource", Resource = "arn:aws:s3:::earsburning-build-*" },
+  ]
+
+  # Additional reads for full previews of the pilot and standing roots.
+  plan_reads = [
+    {
+      Effect = "Allow", Resource = "*"
+      Action = [
+        "ec2:DescribeVpcs", "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups", "ec2:DescribeSecurityGroupRules",
+        "elasticloadbalancing:Describe*", "ecs:DescribeTaskDefinition", "logs:DescribeLogGroups",
+        "route53:ListHostedZones", "acm:ListCertificates", "application-autoscaling:Describe*",
+        "application-autoscaling:ListTagsForResource", "ssm:DescribeParameters", "ce:ListCostAllocationTags",
+      ]
+    },
+  ]
+
+  standing_reads = [
     { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:ListTagsForResource"], Resource = format(local.arn, "ssm", "parameter/earsburning/dev/verified") },
   ]
 }
@@ -178,7 +211,7 @@ resource "aws_iam_role" "deploy" {
 resource "aws_iam_role_policy" "deploy" {
   name = "deploy-production"
   role = aws_iam_role.deploy.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.release_reads, [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.release_reads, local.project_reads, local.deploy_refresh, [
     local.state_list.deploy,
     { Effect = "Allow", Action = "s3:GetObject", Resource = [local.pilot, "${local.pilot}.tflock"] },
     { Effect = "Allow", Action = "s3:PutObject", Resource = [local.pilot, "${local.pilot}.tflock"] },
@@ -211,7 +244,7 @@ resource "aws_iam_role" "plan" {
 resource "aws_iam_role_policy" "plan" {
   name = "plan-read-only"
   role = aws_iam_role.plan.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.release_reads, local.plan_reads, [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat(local.preview_release_reads, local.release_reads, local.plan_reads, local.project_reads, local.standing_reads, [
     local.state_list.plan,
     { Effect = "Allow", Action = "s3:GetObject", Resource = [local.pilot, local.standing] },
   ]) })
