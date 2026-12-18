@@ -10,12 +10,12 @@ COPY design-system/ design-system/
 COPY app/ app/
 RUN cd app && npm run build
 
-FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS deps
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS deps
 COPY discover/requirements-postgres.txt discover/requirements-sqs.txt /tmp/
 RUN pip install --disable-pip-version-check --no-cache-dir --require-hashes -t /deps \
     -r /tmp/requirements-postgres.txt -r /tmp/requirements-sqs.txt
 
-FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/opt/deps
 # Amazon RDS certificate authorities for eu-central-1, for sslmode=verify-full.
 ADD --checksum=sha256:56a0cae044b6cc433971d964347401692a92ea0294e392753a3ebdaee54d8b84 \
