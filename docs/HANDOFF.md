@@ -6,7 +6,7 @@ Snapshot taken 17 December 2026 after merge of #71 (main `2ab75cf`). Submission 
 
 1. Read [PROJECT.md](PROJECT.md) and the root AGENTS.md. Run `git status -sb`, `git remote get-url origin` and `git log -1 --oneline`.
 2. Check [open Issues](https://github.com/dystrophyless/earsburning/issues) and [PRs](https://github.com/dystrophyless/earsburning/pulls). Compare the assigned branch, remote head and CI. Read the latest PR body, follow-up comments and any `docs/specs/features/issue-N/` artifacts. Continue the existing Issue, branch and PR.
-3. For a running job use [operator recovery](agents/PROCESS.md#recovery). Never resend a phone request or retry a pending external action just because the conversation ended. A policy change can invalidate a pinned run. Keep its original checkout and ledger until reconciled.
+3. For a running job use [operator recovery](agents/GRAPH.md#recovery). Never resend a phone request or retry a pending external action just because the conversation ended. A policy change can invalidate a pinned run. Keep its original checkout and ledger until reconciled.
 
 ## Priorities and evidence
 
@@ -26,4 +26,4 @@ Live-run evidence (private ledgers stay out of Git): the #51 run stopped `budget
 
 ## Keep the snapshot current
 
-The coordinator updates this file on material changes through a labeled Issue. Each workstream keeps its own PR or Issue current with head SHA, completed work, commands and results, blockers, owner decisions and the next safe action. Prefer newer verified evidence over this snapshot. Before submission check linked Issues, public history and secrets, defense files and the Moodle text file containing the public repository URL.
+The orchestrator updates the matching row in the PR of each change that alters project state, as [the process](agents/PROCESS.md) requires. A full refresh goes through its own labeled Issue. Each workstream keeps its own PR or Issue current with head SHA, completed work, commands and results, blockers, owner decisions and the next safe action. Prefer newer verified evidence over this snapshot. Before submission check linked Issues, public history and secrets, defense files and the Moodle text file containing the public repository URL.

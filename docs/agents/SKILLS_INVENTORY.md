@@ -19,6 +19,6 @@ Run [the checkout setup](BB.md) once. The [skill lock](../../scripts/skills-lock
 |---|---|---|
 | [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) | Validate PM output and retain each original checkbox | [Graph](../../orchestrator/graph.py) and [helper tests](../../orchestrator/test_skills.py) |
 | [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md) | Check criterion coverage, tested digest and command exits | [Retry trace](offline-trace.json) and [helper tests](../../orchestrator/test_skills.py) |
-| [eb-workflow](../../.bb/skills/eb-workflow/SKILL.md) | Coordinate a bb run through the repository dispatcher | [Routing tests](../../orchestrator/test_bb.py) and [scope of live checks](BB.md) |
+| [eb-workflow](../../.bb/skills/eb-workflow/SKILL.md) | Make a chat session the orchestrator of [the role process](PROCESS.md) | [Routing tests](../../orchestrator/test_bb.py) and [scope of live checks](BB.md) |
 
-The two Python validators run even when a client has no skill discovery. The bb skill tells the coordinator when to use the dispatcher. The dispatcher enforces routing and transitions.
+The two Python validators run even when a client has no skill discovery. The bb skill turns a feature request in chat into the role process. The legacy Python dispatcher enforces routing and transitions in code.
