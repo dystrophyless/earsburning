@@ -16,6 +16,8 @@ VERIFIED = "/earsburning/dev/verified"
 SERVICE = "earsburning-dev"
 ROOT = Path(__file__).resolve().parent
 QA = "earsburning/independent-qa"
+# Tracked sources staged into the image build context (#229).
+SOURCES = ("discover/", "app/", "design-system/")
 
 
 def run(*args, data=None):
@@ -72,12 +74,12 @@ def check(pr, sha):
 def build(sha, repo):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        listing = run("git", "ls-tree", "-rz", sha, "--", "discover/").strip("\0")
+        listing = run("git", "ls-tree", "-rz", sha, "--", *SOURCES).strip("\0")
         for entry in listing.split("\0"):
             meta, path = entry.split("\t", 1)
             mode, kind, obj = meta.split()
             if (mode not in ("100644", "100755") or kind != "blob"
-                    or not re.fullmatch(r"discover/[\w./-]+", path)
+                    or not re.fullmatch(r"(?:discover|app|design-system)/[\w./-]+", path)
                     or any(x.startswith(".") for x in path.split("/"))):
                 raise ValueError("Invalid source entry")
             file = root / path
@@ -93,8 +95,9 @@ def build(sha, repo):
         staged_config = root / "nginx.conf"
         staged_config.write_text(config)
         os.chmod(staged_config, 0o644)
-        for name, recipe in [("web", "Dockerfile"), ("proxy", "Proxyfile")]:
-            run("docker", "build", "--provenance=false", "--network=none", "-f", str(ROOT / recipe),
+        # The web recipe installs lockfile-pinned packages without scripts and builds the app with RUN --network=none.
+        for name, recipe, network in [("web", "Dockerfile", "default"), ("proxy", "Proxyfile", "none")]:
+            run("docker", "build", "--provenance=false", "--network=" + network, "-f", str(ROOT / recipe),
                 "-t", repo + ":" + name, tmp)
 
 

@@ -96,7 +96,9 @@ The [Starter/Pro pilot](../../pilot/index.html) offers a monthly preview at
 $19/$39, optional X at $29 and extra products at $15 each. It shows $0 due.
 The [operations record](../infra/pilot.md) documents a successful QA flow and
 zero qualified participants **at that check**. This is a dated observation.
-There is no conversion estimate from an empty cohort.
+There is no conversion estimate from an empty cohort. The [first results](../product/pilot-results.md)
+record 8 qualified visitors and 6 confirmations on 17 December 2026, all from
+hand-distributed links. That is too few for a verdict.
 
 The earlier [Discover landing](../../landing/src/pages/Landing.tsx) has a
 [different offer](../../landing/src/tiers.json) at $19/$39/$79 including
