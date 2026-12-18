@@ -1,11 +1,11 @@
 import { Sparkles } from "lucide-react";
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { Button, buttonClass, Icon, IconButton, Notice } from "../ui";
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Button, buttonClass, IconButton, Notice } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
-import { Hint } from "../ui/ChoiceMenu";
-import { ageLabel, Match, PostMetrics } from "./PostMetrics";
-import { PlatformLogo, platformName } from "./platforms";
+import { Match, PostMetrics } from "./PostMetrics";
+import { platformName } from "./platforms";
+import { PostReading } from "./PostCard";
 
 export interface PostActions {
   edit: (text: string) => void;
@@ -37,7 +37,6 @@ interface Props {
   actions: PostActions;
 }
 
-const EXCERPT_LINES = 2;
 const PHONE = "(max-width: 599.98px)";
 export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, draft, editorOpen, copy, onEditor, actions }, ref) {
   const uid = useId();
@@ -64,8 +63,6 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
     return () => window.removeEventListener("keydown", escape, true);
   }, [editorOpen, copy, actions.dismissCopy]);
   const anchor = useRef<number | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const long = c.post.join(" ").length > 160 || c.post.length > 1;
   const hasDraft = draft.text.trim().length > 0;
   const closed = c.replies.kind === "closed";
   const done = c.view === "done";
@@ -165,31 +162,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
 
   return (
     <article ref={articleRef} className={`post${editorOpen ? " is-writing" : ""}`} aria-labelledby={`${uid}-title`} data-id={c.id}>
-      <div className="post-head">
-        <p className="post-source t-meta">
-          <span><Hint text={c.illustrative ? `Illustrative post on ${c.platform}.` : `Posted on ${platformName(c.platform)}.`}><PlatformLogo platform={c.platform} /></Hint>{c.community === c.platform ? (c.author ?? platformName(c.platform)) : c.community}</span>
-          {c.community !== c.platform && c.author && <span>{c.author}</span>}
-          <span>{ageLabel(c.metrics.minutes)}</span>
-        </p>
-        <Match c={c} />
-      </div>
-
-      <h2 className="post-title" id={`${uid}-title`} ref={titleRef} tabIndex={-1}>
-        {c.title} <a className="post-open link-inline-icon" href={c.url} target="_blank" rel="noreferrer" aria-label={`Open the thread on ${c.platform} (new tab)`}>
-          <Icon name="external" size={16} />
-        </a>
-      </h2>
-
-      <blockquote className="post-quote" cite={c.url}>
-        <div className={expanded || !long ? "post-body" : "post-body is-clamped"} style={{ ["--lines" as string]: EXCERPT_LINES }} lang={c.lang} id={`${uid}-body`}>
-          {c.post.map((p, i) => <p key={i}>{p}</p>)}
-        </div>
-        {long && (
-          <button type="button" className={`quote-toggle hit${expanded ? " is-open" : ""}`} aria-expanded={expanded} aria-controls={`${uid}-body`} aria-label={expanded ? "Show less of the post" : "Show the whole post"} onClick={() => setExpanded(!expanded)}>
-            <Icon name="chevronDown" size={16} />
-          </button>
-        )}
-      </blockquote>
+      <PostReading c={c} uid={uid} titleRef={titleRef} badge={<Match c={c} />} />
 
       <div className="post-foot" ref={footRef}>
         <div className="post-metrics">

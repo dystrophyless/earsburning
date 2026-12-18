@@ -4,6 +4,8 @@
 
 **One documented proof, one conditional study, three methods required.** A founder can reproduce the static shortlist with ordinary tools. The part that survives a single prompt is following a changing conversation or permission across time and acting on the right version. A configured assistant with the same access, a ledger and an operator can do that too. We have no proof of incremental willingness to pay.
 
+The [one-session snapshot](snapshot.md) compares a scheduled prompt with the live feed. The feed keeps decisions and shows a failed source as stale. It returned no fresher requests, and the prompt side is pending.
+
 ## What would the buyer lose?
 
 The [separate ranking and drafting replay](queue.md) found a smaller advantage from sorting daily arrivals than from sorting a full backlog. No buyer assessed the drafts. The [final direct competitor screen](https://github.com/dystrophyless/earsburning/blob/d035666e8d86ea0b706a13a0b5163bfc28dc6c9e/docs/product/competitor-pain/expanded.md) found 14 use problems for EmbedSocial, seven with concrete consequences. No new method qualifies.

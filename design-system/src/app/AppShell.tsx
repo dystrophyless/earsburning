@@ -4,16 +4,17 @@ import { AppLink } from "./link";
 import { MenuButton, type MenuItem } from "./Menu";
 import { useLandmarks } from "./scope";
 
-export type AppSection = "feed" | "product" | "billing" | "settings";
+export type AppSection = "feed" | "signals" | "product" | "billing" | "settings";
 
 const sections: { id: AppSection; label: string; icon: IconName }[] = [
   { id: "feed", label: "Feed", icon: "feed" },
+  { id: "signals", label: "Brand Signals", icon: "popular" },
   { id: "product", label: "Product", icon: "product" },
   { id: "billing", label: "Billing", icon: "billing" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 
-export const defaultHrefs: Record<AppSection, string> = { feed: "/feed", product: "/product", billing: "/billing", settings: "/settings" };
+export const defaultHrefs: Record<AppSection, string> = { feed: "/feed", signals: "/signals", product: "/product", billing: "/billing", settings: "/settings" };
 
 export interface ShellProduct { id: string; name: string }
 
@@ -50,9 +51,9 @@ const initial = (s: string) => (s.trim()[0] ?? "?").toUpperCase();
 
 /**
  * Signed-in frame. From 900 px: a 232 px sidebar with the logo, the product
- * switcher, Feed / Product / Settings with icons, and the profile at the
+ * switcher, Feed / Brand Signals / Product / Settings with icons, and the profile at the
  * foot. Below 900 px: a 56 px top bar (logo, product switcher, profile) and a
- * bottom navigation bar with the same three destinations.
+ * bottom navigation bar with the same four destinations.
  * The page inside renders its own single h1.
  */
 export function AppShell({ current, account, products, productId, onProductChange, onAddProduct, productName, feedCount, onSignOut, hrefs, children }: AppShellProps) {
@@ -91,7 +92,8 @@ export function AppShell({ current, account, products, productId, onProductChang
     const face = (
       <>
         <span className="product-avatar" aria-hidden="true">{initial(product.name)}</span>
-        <span className="product-switch-name">{product.name}<span className="visually-hidden">, switch product</span></span>
+        <span className="product-switch-name">{product.name}</span>
+        <span className="visually-hidden">, switch product</span>
       </>
     );
     const items: MenuItem[] = [
