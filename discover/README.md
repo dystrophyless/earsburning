@@ -36,7 +36,7 @@ tables first:
     docker run -d --rm --name eb-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
     EB_TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:55432/postgres python -B -m unittest discover.test_postgres
 
-The Reddit monitor and collector command-line tools still use their own SQLite files.
+The Reddit collector and its command-line tool use the same database target as the server.
 
 ## Product setup
 
@@ -90,28 +90,26 @@ can fall out of the window. The demo does not track replies.
 
     python -m discover scheduler "scheduling tool" --sources hn,reddit
 
-`--sources` takes a comma-separated subset of `hn` and `reddit`; the default
-is `hn`. `discover/reddit.py` reads the public `search.json` listing without
-OAuth (latest 25 link posts per phrase from the past month) and returns items
-with platform `reddit`, community `r/<subreddit>`, the canonical post link and
-an `excerpt` of up to 280 characters with `u/` mentions masked. Author names
-are not stored. Removed or deleted posts are skipped; a post matched by several
-phrases appears once. Requests send a descriptive User-Agent, a 10 s timeout,
-at least 2 s between requests and up to 3 retries with exponential backoff and
-jitter on 429, 5xx or network errors. Any other error, or exhausted retries,
-fails the refresh, so the feed becomes unavailable or stale and keeps the last
-snapshot. Any callable `source(product, terms) -> items` can replace it via
-`Store.refresh(product, sources=[...])`. Offline tests: `discover/test_reddit.py`.
+Include `reddit` in the comma-separated `--sources` list to start the Reddit
+scheduler for every confirmed product of every user. The default is `hn`.
+The scheduler waits at least 15 minutes between the starts of two cycles
+for the same product, even if the first cycle fails. Long cycles delay the
+next one. The collector reads Reddit through Monid: each community's newest
+posts every cycle and Reddit-wide searches at most once an hour. Set
+`MONID_API_KEY`; `MONID_DAILY_USD` caps Monid spending per UTC day (default 1).
+It matches profile phrases and competitor names locally. It excludes author
+names and deletes removed posts.
 
-`discover/reddit_html.py` parses Reddit page HTML that the caller supplies and
-never fetches. `parse_listing(html)` reads feed and search pages
-(`shreddit-post` and search post units) into the same item shape, skipping
-removed posts and duplicates. `parse_thread(chunks)` returns comments with id,
-parent, depth, text and posted time, building the tree from each comment's
-explicit `parentid` so chunk order does not matter; the latest copy of an
-edited comment wins and deleted comments keep their place with no text.
-`reddit.html_source(provider)` turns `provider(phrases) -> [html, ...]` into a
-source; defaults are unchanged. Offline tests: `discover/test_reddit_html.py`.
+    python -m discover.reddit_collect status --db PATH
+
+prints the collection status, including the last cycle start and duration.
+
+    python -m discover.reddit_collect live-check --community NAME --query TEXT
+
+runs one live check of a community and query without writing to the database.
+
+The retired monitor no longer runs; its tables stay unused in existing
+databases. Run one server process per database.
 
 ## Stack Exchange and Lemmy sources
 

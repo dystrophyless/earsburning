@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from discover import reddit, reddit_html
+from discover import reddit_html
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -68,24 +68,6 @@ class ThreadTests(unittest.TestCase):
         self.assertIsNone(comments["reddit:c00002"]["text"])
         self.assertEqual(comments["reddit:c00003"]["text"], "Grandchild reply, thanks [user].")
         self.assertNotIn("frank", repr(comments))
-
-
-class HtmlSourceTests(unittest.TestCase):
-    def test_provider_pages_become_feed_items(self):
-        calls = []
-
-        def provider(phrases):
-            calls.append(phrases)
-            return [page("reddit_listing.html"), page("reddit_search.html")]
-
-        items = reddit.html_source(provider)("demo", ["scheduling tool", "Calendly"])
-        self.assertEqual(calls, [["scheduling tool", "Calendly"]])
-        self.assertEqual([i["id"] for i in items], ["reddit:1bb001", "reddit:1aa002", "reddit:1aa001",
-                                                    "reddit:1aa004"])
-        first = {i["id"]: i for i in items}["reddit:1aa001"]
-        self.assertEqual(first["productId"], "demo")
-        self.assertEqual(first["matched_terms"], ["scheduling tool", "Calendly"])
-        self.assertEqual(first["posted"], "2026-12-15T10:00:00+00:00")
 
 
 if __name__ == "__main__":
