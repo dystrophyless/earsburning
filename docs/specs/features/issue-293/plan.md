@@ -338,3 +338,9 @@ On 20 December 2026 the `adapt-select-tooltip` Dev found that `affect/select` ex
 - `ChoiceMenu` becomes an adapter over `affect/dropdown-menu` with radio items (`checked` set on every item), keeping its props, the `button` trigger with the current value and the `menuitemradio` roles.
 - The product form's fact kind, a native `<select>` today, uses a new `SelectField` adapter over `affect/select` exported from `ChoiceMenu.tsx`. It keeps the `combobox` role and its `data-key` on the trigger.
 - Both stay in the `adapt-select-tooltip` card's files. Criterion 7's "choice menu (select)" is met by these two registry components.
+
+On 20 December 2026 the `verify-app` Dev found that the `ThemeSwitch` adapter over `affect/segmented-control` exposes Light, Dark and System as radios, while main exposes toggle buttons with `aria-pressed` inside a `group`, which `app/e2e.py:529` relies on (criteria 21, 27). Decision, recorded in ui-spec screen `tabs-theme`:
+- `toggle-group` becomes the eleventh pinned item, imported with the same script and checked by the same offline check.
+- `ThemeSwitch` becomes an adapter over `affect/toggle-group` with `type="single"`. It ignores the `null` that a second press on the pressed item emits, so one option always stays on. `Tabs` stays on `affect/segmented-control`.
+- The patch layer covers `toggle-group` like the other items (token mapping, 44 px targets, focus ring), and every "ten items" text becomes "eleven".
+
