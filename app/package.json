@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
-    "e2e": "python e2e.py"
+    "e2e": "python e2e.py",
+    "gen:api": "npm ci --prefix tools/openapi-gen --no-audit --no-fund && node tools/openapi-gen/node_modules/openapi-typescript/bin/cli.js ../docs/specs/openapi.yaml -o src/generated/openapi.ts"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.5.0",

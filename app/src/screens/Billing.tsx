@@ -179,7 +179,7 @@ function BillingContent({ billing, state, access, onInvoice, onPortal, openingPo
   const ends = card === "trial" ? subscription?.trial_end : subscription?.current_period_end ?? (trial ? subscription?.trial_end : null);
   const end = ends ?? access.access_until;
   const nextDate = card === "trial" ? subscription?.trial_end : subscription?.current_period_end;
-  const next = nextDate && subscription?.amount != null
+  const next = nextDate && subscription?.amount != null && subscription.currency
     ? { amount: subscription.amount, currency: subscription.currency, date: nextDate }
     : card === "legacy" ? billing.next_payment : null;
   const ended = end ? date(end) : "";

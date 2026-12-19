@@ -16,4 +16,4 @@ WORKDIR /app
 COPY discover/ discover/
 COPY --from=web /src/app/dist app/dist
 USER 65534:65534
-ENTRYPOINT ["python","-B","-m","discover","--db","/tmp/dev.db","--auth","--secure-cookies","--port","8767"]
+ENTRYPOINT ["python","-B","-m","discover","--db","/tmp/dev.db","--auth","--secure-cookies","--port","8767","--trust-proxy-client-ip"]
