@@ -14,7 +14,12 @@ from http.client import HTTPConnection
 for port, path in [(8767, "/"), (8080, "/healthz")]:
     connection = HTTPConnection("127.0.0.1", port, timeout=1)
     connection.request("GET", path)
-    if connection.getresponse().status != 200:
+    response = connection.getresponse()
+    body = response.read().decode().strip()
+    if response.status != 200:
+        raise SystemExit(1)
+    if path == "/healthz" and (response.getheader("Content-Type", "").partition(";")[0].strip().lower() != "text/plain"
+                               or body != "ok"):
         raise SystemExit(1)
     connection.close()
 """

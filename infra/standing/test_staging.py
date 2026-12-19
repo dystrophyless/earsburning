@@ -70,3 +70,88 @@ class SmokeInput(unittest.TestCase):
                     smoke.main([sha])
                 docker.assert_not_called()
                 build.assert_not_called()
+
+
+class HealthzRouting(unittest.TestCase):
+    root = Path(__file__).resolve().parent
+
+    def conf(self):
+        return (self.root / "nginx.conf").read_text()
+
+    def test_healthz_location_is_plain_proxy_pass(self):
+        import re
+        block = re.search(r"location = /healthz \{(.*?)\}", self.conf(), re.S).group(1)
+        self.assertEqual(block.strip(), "proxy_pass http://127.0.0.1:8767;")
+        for word in ("rewrite", "return", "try_files", "alias"):
+            self.assertNotIn(word, block)
+
+    def test_real_ip_uses_last_forwarded_entry_from_private_range(self):
+        conf = self.conf()
+        self.assertIn("real_ip_header X-Forwarded-For;", conf)
+        self.assertIn("real_ip_recursive off;", conf)
+        self.assertIn("set_real_ip_from 172.16.0.0/12;", conf)
+        self.assertNotIn("0.0.0.0/0", conf)
+
+    def test_x_real_ip_only_at_server_level(self):
+        import re
+        conf = self.conf()
+        self.assertIn("proxy_set_header X-Real-IP $remote_addr;", conf)
+        for block in re.findall(r"location [^{]*\{(.*?)\}", conf, re.S):
+            self.assertNotIn("proxy_set_header", block)
+
+    def test_dockerfile_trusts_proxy_client_ip(self):
+        entry = [x for x in (self.root / "Dockerfile").read_text().splitlines() if x.startswith("ENTRYPOINT")]
+        self.assertIn("--trust-proxy-client-ip", entry[-1])
+
+    def test_probe_checks_content_type_and_body(self):
+        self.assertIn("text/plain", smoke.PROBE)
+        self.assertIn('"ok"', smoke.PROBE)
+
+
+class SmokeHealthz(unittest.TestCase):
+    sha = "a" * 40
+
+    def response(self, path, ctype, body, sha=None):
+        import io
+        r = io.BytesIO(body)
+        r.url = d.HOST + path
+        r.status = 200
+        r.headers = {"X-Preview-SHA": sha or self.sha, "Content-Type": ctype}
+        return r
+
+    def run_smoke(self, ctype, body, sha=None):
+        def fake(url, timeout):
+            path = url[len(d.HOST):]
+            if path == "/healthz":
+                return self.response(path, ctype, body, sha)
+            return self.response(path, "text/html", b"<html>", sha)
+        with patch.object(d.urllib.request, "urlopen", side_effect=fake):
+            d.smoke(self.sha)
+
+    def test_html_healthz_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "Wrong live revision"):
+            self.run_smoke("text/html", b"<html>ok</html>")
+
+    def test_plain_healthz_with_wrong_body_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "Wrong live revision"):
+            self.run_smoke("text/plain", b"nope")
+
+    def test_wrong_sha_raises(self):
+        with self.assertRaisesRegex(RuntimeError, "Wrong live revision"):
+            self.run_smoke("text/plain", b"ok", sha="b" * 40)
+
+    def test_plain_ok_passes(self):
+        self.run_smoke("text/plain; charset=utf-8", b"ok\n")
+
+
+class MediaTypeExact(SmokeHealthz):
+    def test_text_plainjunk_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "Wrong live revision"):
+            self.run_smoke("text/plainjunk", b"ok")
+
+    def test_text_plain_with_charset_passes(self):
+        self.run_smoke("text/plain; charset=utf-8", b"ok")
+
+    def test_probe_compares_media_type_exactly(self):
+        self.assertNotIn("startswith", smoke.PROBE)
+        self.assertIn('!= "text/plain"', smoke.PROBE)
