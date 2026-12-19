@@ -22,3 +22,11 @@ The [CloudWatch export](healthy-targets.csv) contains no sample at 17:47. All re
 ## Follow-up for Platform
 
 Add an independent external health probe with a shorter interval and alert on consecutive failures. Repeat the drill with timestamped probe responses and Telegram receipts, then check the two-minute objective. Review a two-task minimum against the cost budget before changing baseline capacity.
+
+## Follow-up status (#285)
+
+The external Route 53 health probe and the CloudWatch alarm `earsburning-prod-unreachable` are implemented in Terraform. The production `terraform apply` and verification drill are pending.
+
+The detection gap stays open until a real task-kill drill records both the ALARM time and the Telegram ALARM receipt time and verifies receipt within two minutes of the task stop. Use the [production drill checklist](chaos-drills.md#production-drill-checklist) to record both times.
+
+The AI On-Call region lookup is a known follow-up. It looks up alarms in `eu-central-1`, while the probe alarm lives in `us-east-1`, so the reply may have less alarm context.
