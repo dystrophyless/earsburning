@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
-    "e2e": "python e2e.py"
+    "e2e": "python e2e.py",
+    "build:prototype": "tsc --noEmit && vite build --config vite.prototype.config.ts",
+    "snap": "python snap.py"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.5.0",
