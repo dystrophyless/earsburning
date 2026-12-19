@@ -1,6 +1,7 @@
 """Local Discover server: feed API, sign-in, product setup and the web page."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import logging
 import os
@@ -55,6 +56,19 @@ PROFILE_LIMITED = "You've used 10 AI profile drafts this hour. Try again later."
 MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
 
 
+def client_key(value):
+    """Limiter key from an X-Real-IP value: IPv4 as is, IPv6 by its /64, else one shared key."""
+    try:
+        address = ipaddress.ip_address((value or "").strip())
+    except ValueError:
+        return "unknown"
+    if address.version == 6:
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(address)
+
+
 def refresh_all(store, product, queue=None, **options):
     """Refresh the process product and every account that saved a product through setup."""
     fit_check = options.get("fit_check") if queue is None else None
@@ -91,7 +105,8 @@ def poll(store, product, stop, interval, **options):
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None):
+            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None,
+            trust_client_ip=False):
     options = options or {}
     billing = billing or Billing(None)
     brand_signals = brand_signals or signals.Signals(model=model)
@@ -529,8 +544,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(400, {"error": "Invalid request"})
             email, password = data.get("email"), data.get("password")
             if self.path == "/api/auth/signup":
+                client = client_key(self.headers.get("X-Real-IP")) if trust_client_ip else None
                 try:
-                    email, token = auth.signup(email, password, data)
+                    email, token = auth.signup(email, password, data, client=client)
+                except Locked:
+                    return self.send_json(429, {"error": "Too many attempts, try again later"})
                 except ValueError:
                     return self.send_json(400, {"error": "Invalid email or password"})
                 except KeyError:
@@ -674,6 +692,8 @@ def main():
     parser.add_argument("--auth", action="store_true", help="require sign-in; account comes from the session")
     parser.add_argument("--verify-email", action="store_true",
                         help="send a one-time code through Resend before a new account can use Discover")
+    parser.add_argument("--trust-proxy-client-ip", action="store_true",
+                        help="limit signups per client using X-Real-IP from a trusted proxy")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
     if args.source_status:
@@ -738,7 +758,7 @@ def main():
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
-                  billing=Billing.from_env(os.environ))
+                  billing=Billing.from_env(os.environ), trust_client_ip=args.trust_proxy_client_ip)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue)
         worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)

@@ -1,9 +1,11 @@
 """Email and password sign-in with server-side sessions in the Discover database."""
-from contextlib import closing
+from collections import deque
+from contextlib import closing, contextmanager
 import hashlib
 import hmac
 import re
 import secrets
+import threading
 import time
 
 from . import db as database
@@ -19,6 +21,39 @@ class Locked(Exception):
     pass
 
 
+class SignupLimited(Locked):
+    pass
+
+
+class SignupLimiter:
+    """In-memory rolling window of signups per client key. Thread-safe, per process."""
+
+    def __init__(self, limit=5, window=3600, clock=time.monotonic):
+        self.limit, self.window, self.clock = limit, window, clock
+        self._slots, self._lock = {}, threading.Lock()
+
+    def reserve(self, key):
+        """Take a slot for key and return True, or return False when the window is full."""
+        with self._lock:
+            now = self.clock()
+            slots = self._slots.setdefault(key, deque())
+            while slots and slots[0] <= now - self.window:
+                slots.popleft()
+            if len(slots) >= self.limit:
+                return False
+            slots.append(now)
+            return True
+
+    def release(self, key):
+        """Give back the most recent slot of key."""
+        with self._lock:
+            slots = self._slots.get(key)
+            if slots:
+                slots.pop()
+                if not slots:
+                    del self._slots[key]
+
+
 def _hash(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, ITERATIONS)
 
@@ -28,8 +63,9 @@ def _token_hash(token):
 
 
 class Auth:
-    def __init__(self, path, clock=time.time):
+    def __init__(self, path, clock=time.time, signup_limiter=None):
         self.path, self.clock = path, clock
+        self.signup_limiter = signup_limiter or SignupLimiter()
         if not database.once(path, "auth", self._create):
             with closing(connect(path)) as db, db:
                 self._create(db)
@@ -63,13 +99,18 @@ class Auth:
                    (_token_hash(token), email, self.clock() + SESSION_SECONDS))
         return token
 
-    def signup(self, email, password, attribution=None):
-        """Return (email, token). ValueError on invalid input, KeyError if taken."""
+    def signup(self, email, password, attribution=None, client=None):
+        """Return (email, token). ValueError on invalid input, KeyError if taken.
+
+        With a client key, at most the limiter's quota of signups per window; SignupLimited beyond it.
+        """
         if not isinstance(email, str) or not isinstance(password, str):
             raise ValueError("Invalid input")
         email = email.strip().lower()
         if len(email) > 254 or not EMAIL_RE.fullmatch(email) or len(password) < 8 or len(password) > 1024:
             raise ValueError("Invalid email or password")
+        if client is not None and not self.signup_limiter.reserve(client):
+            raise SignupLimited(client)
         salt = secrets.token_bytes(16)
         digest = _hash(password, salt)
         with closing(connect(self.path)) as db, db:
@@ -78,6 +119,8 @@ class Auth:
                 db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
                            (email, account, salt, digest, self.clock()))
             except database.IntegrityError:
+                if client is not None:
+                    self.signup_limiter.release(client)
                 raise KeyError("Email taken") from None
             if attribution:
                 ref = attribution.get("ref")
@@ -94,25 +137,50 @@ class Auth:
                                (account, ref, *tags))
             return email, self._session(db, email)
 
+    @contextmanager
+    def _write(self):
+        """Short transaction holding the database write lock; commits on success."""
+        db = connect(self.path, isolation_level=None)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+        finally:
+            db.close()
+
+    def _reserve_failure(self, email):
+        """Record a failure for email before its password is checked; Locked at the limit.
+
+        The count and the insert share one write-locked transaction, so parallel
+        requests cannot all pass the check. A success later deletes the rows.
+        """
+        now = self.clock()
+        with self._write() as db:
+            failures = db.execute("SELECT COUNT(*) FROM login_failures WHERE email=? AND at>?",
+                                  (email, now - LOCK_SECONDS)).fetchone()[0]
+            if failures >= LOCK_FAILURES:
+                raise Locked(email)
+            db.execute("DELETE FROM login_failures WHERE at<=?", (now - LOCK_SECONDS,))
+            db.execute("INSERT INTO login_failures VALUES (?, ?)", (email, now))
+
     def login(self, email, password):
         """Return (email, token) or None. Raises Locked after repeated failures."""
         if not isinstance(email, str) or not isinstance(password, str) or len(password) > 1024:
             return None
         email = email.strip().lower()
-        now = self.clock()
-        with closing(connect(self.path)) as db, db:
-            failures = db.execute("SELECT COUNT(*) FROM login_failures WHERE email=? AND at>?",
-                                  (email, now - LOCK_SECONDS)).fetchone()[0]
-            if failures >= LOCK_FAILURES:
-                raise Locked(email)
+        self._reserve_failure(email)
+        with closing(connect(self.path)) as db:
             row = db.execute("SELECT salt, hash FROM users WHERE email=?", (email,)).fetchone()
-            ok = row is not None and hmac.compare_digest(_hash(password, bytes(row[0])), bytes(row[1]))
-            if row is None:
-                hmac.compare_digest(_hash(password, b"\0" * 16), self._dummy)
-            if not ok:
-                db.execute("DELETE FROM login_failures WHERE at<=?", (now - LOCK_SECONDS,))
-                db.execute("INSERT INTO login_failures VALUES (?, ?)", (email, now))
-                return None
+        ok = row is not None and hmac.compare_digest(_hash(password, bytes(row[0])), bytes(row[1]))
+        if row is None:
+            hmac.compare_digest(_hash(password, b"\0" * 16), self._dummy)
+        if not ok:
+            return None
+        with self._write() as db:
             db.execute("DELETE FROM login_failures WHERE email=?", (email,))
             return email, self._session(db, email)
 
@@ -130,19 +198,16 @@ class Auth:
             raise ValueError("Invalid input")
         if len(new) < 8 or len(new) > 1024:
             raise ValueError("Invalid password")
-        email, now = found[0], self.clock()
-        with closing(connect(self.path)) as db, db:
-            failures = db.execute("SELECT COUNT(*) FROM login_failures WHERE email=? AND at>?",
-                                  (email, now - LOCK_SECONDS)).fetchone()[0]
-            if failures >= LOCK_FAILURES:
-                raise Locked(email)
+        email = found[0]
+        self._reserve_failure(email)
+        with closing(connect(self.path)) as db:
             salt, digest = db.execute("SELECT salt, hash FROM users WHERE email=?", (email,)).fetchone()
-            if not hmac.compare_digest(_hash(current, bytes(salt)), bytes(digest)):
-                db.execute("DELETE FROM login_failures WHERE at<=?", (now - LOCK_SECONDS,))
-                db.execute("INSERT INTO login_failures VALUES (?, ?)", (email, now))
-                return False
-            salt = secrets.token_bytes(16)
-            db.execute("UPDATE users SET salt=?, hash=? WHERE email=?", (salt, _hash(new, salt), email))
+        if not hmac.compare_digest(_hash(current, bytes(salt)), bytes(digest)):
+            return False
+        salt = secrets.token_bytes(16)
+        new_digest = _hash(new, salt)
+        with self._write() as db:
+            db.execute("UPDATE users SET salt=?, hash=? WHERE email=?", (salt, new_digest, email))
             db.execute("DELETE FROM login_failures WHERE email=?", (email,))
             db.execute("DELETE FROM sessions WHERE email=? AND token<>?", (email, _token_hash(token)))
         return True
