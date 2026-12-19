@@ -36,6 +36,11 @@ class StaticBundle(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def end_headers(self):
+        # Allow local HTTP connections while Chromium blocks WebSocket handshakes.
+        self.send_header("Content-Security-Policy", f"connect-src http://127.0.0.1:{self.server.server_port}")
+        super().end_headers()
+
 
 @contextmanager
 def serve(bundle: Path):
@@ -190,7 +195,6 @@ def main(argv: list[str] | None = None) -> int:
                     "**/*",
                     lambda route: route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort(),
                 )
-                context.route_web_socket("**/*", lambda socket: socket.close())
                 page = context.new_page()
                 page.set_default_timeout(TIMEOUT_MS)
                 screens = read_screens(page, origin, args.feature)
