@@ -40,8 +40,8 @@ const emptyDraftedLists = (): DraftedLists => ({
 });
 
 const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
-/** Comparison key for competitor names: trimmed, single-spaced, case-insensitive. */
-const competitorKey = (text: string) => tidy(text).toLowerCase();
+/** Comparison key for competitor names: trimmed, single-spaced, case-insensitive like Python casefold (ß = SS). */
+const competitorKey = (text: string) => tidy(text).toUpperCase().toLowerCase();
 /** Mirrors MAX_COMPETITORS in discover/signals.py: the most competitors a profile can hold. */
 const COMPETITORS_MAX = 15;
 /** A selected chip; a typed one has no link and never returns to the suggestions. */
