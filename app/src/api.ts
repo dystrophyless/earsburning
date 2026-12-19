@@ -13,6 +13,12 @@ type JsonOf<P extends keyof paths, M extends keyof paths[P], Status extends numb
     ? Body
     : never;
 
+/** JSON body of one documented request. */
+type JsonBody<P extends keyof paths, M extends keyof paths[P]> =
+  paths[P][M] extends { requestBody: { content: { "application/json": infer Body } } }
+    ? Body
+    : never;
+
 export type Me = S["Identity"];
 export type Product = S["Product"];
 export type Feed = S["Feed"];
@@ -113,23 +119,31 @@ export const api = {
   signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", {
     email, password, ...Object.fromEntries([...new URLSearchParams(location.search)].filter(([name]) =>
       ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"].includes(name))),
-  }),
-  signIn: (email: string, password: string) => call<Me>("POST", "/api/auth/login", { email, password }),
-  verify: (code: string) => call<Me>("POST", "/api/auth/verify", { code }),
+  } satisfies JsonBody<"/api/auth/signup", "post">),
+  signIn: (email: string, password: string) =>
+    call<Me>("POST", "/api/auth/login", { email, password } satisfies S["Credentials"]),
+  verify: (code: string) =>
+    call<Me>("POST", "/api/auth/verify", { code } satisfies JsonBody<"/api/auth/verify", "post">),
   resend: () => call<void>("POST", "/api/auth/resend"),
   signOut: () => call<void>("POST", "/api/auth/logout"),
-  changePassword: (current: string, next: string) => call<void>("POST", "/api/auth/password", { current, new: next }),
+  changePassword: (current: string, next: string) =>
+    call<void>("POST", "/api/auth/password", { current, new: next } satisfies JsonBody<"/api/auth/password", "post">),
   product: () => call<Product>("GET", "/api/discover/product"),
-  saveProduct: (product: string, phrases: string[]) => call<Product>("PUT", "/api/discover/product", { product, phrases }),
+  saveProduct: (product: string, phrases: string[]) =>
+    call<Product>("PUT", "/api/discover/product", { product, phrases } satisfies S["ProductInput"]),
   feed: () => call<Feed>("GET", "/api/discover"),
   draftProfile: (details: ProfileDraftRequest) => call<ProfileDraftResult>("POST", "/api/discover/profile/draft", details),
   saveProfile: (profile: ProfileSave) => call<ProfileSaved>("PUT", "/api/discover/profile", profile),
   signals: () => call<Signals>("GET", "/api/discover/signals"),
-  saveCompetitors: (competitors: string[]) => call<S["Competitors"]>("PUT", "/api/discover/competitors", { competitors }),
-  draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
+  saveCompetitors: (competitors: string[]) =>
+    call<S["Competitors"]>("PUT", "/api/discover/competitors", { competitors } satisfies S["Competitors"]),
+  draftReply: (item: string) =>
+    call<ReplyDraft>("POST", "/api/discover/reply/draft", { item } satisfies JsonBody<"/api/discover/reply/draft", "post">),
   billing: () => call<Billing>("GET", "/api/billing"),
-  checkout: (plan: Plan["slug"]) => call<S["RedirectURL"]>("POST", "/api/billing/checkout", { plan }),
+  checkout: (plan: Plan["slug"]) =>
+    call<S["RedirectURL"]>("POST", "/api/billing/checkout", { plan } satisfies JsonBody<"/api/billing/checkout", "post">),
   // The wrapper merges the 200 RedirectURL and 202 Error responses into one shape.
   invoice: (id: string) => call<{ url?: string; error?: string }>("GET", `/api/billing/invoice?id=${encodeURIComponent(id)}`),
-  decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
+  decide: (item: string, decision: Decision) =>
+    call<FeedItem>("POST", "/api/discover/decisions", { item, decision } satisfies S["DecisionInput"]),
 };
