@@ -270,6 +270,8 @@ html[data-theme="dark"] .billing-pricing .offer-note { color: var(--dim); }
 .free-check-rerun > p { margin: 0; }
 .free-check-dialog { max-width: 28rem; width: calc(100% - 2 * var(--space-lg)); padding: var(--space-xl); border: 1px solid var(--border);
   border-radius: var(--radius-lg, 12px); background: var(--surface, var(--bg)); color: var(--ink); }
+.free-check-dialog:not([open]) { display: none; }
+.free-check-dialog[open] { display: grid; gap: var(--space-md); }
 .free-check-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .free-check-dialog h2, .free-check-dialog p { margin: 0; }
 .saved-drafts-intro { margin: 0 0 var(--space-lg); }

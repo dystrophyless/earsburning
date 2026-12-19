@@ -74,9 +74,9 @@ export function SavedDrafts() {
                     {row.post.title}<span className="visually-hidden"> (opens in a new tab)</span>
                   </a>
                 </h2>
-                <p className="t-meta">{platform} · {mediumDate(row.post.posted)} · from your check on {mediumDate(row.updated)}</p>
+                <p className="t-meta">{platform} · {mediumDate(row.post.posted)} · from your check on {mediumDate(row.check_finished || row.updated)}</p>
                 {match?.band && <p><Match c={{ match }} /></p>}
-                <TextAreaField label={`Your reply to ${platform}`} value={row.text} readOnly rows={4} />
+                <TextAreaField label={`Your reply to ${row.post.author || platform}`} value={row.text} readOnly rows={4} />
                 <div className="saved-draft-actions">
                   <Button onClick={() => void copy(row, key)}>Copy</Button>
                 </div>

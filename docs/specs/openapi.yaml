@@ -2134,6 +2134,7 @@ components:
       - text
       - kind
       - updated
+      - check_finished
       properties:
         check_id:
           type: integer
@@ -2156,6 +2157,9 @@ components:
               type: string
             posted:
               type: string
+            author:
+              type: string
+              description: The post author, present only when the stored post has one.
             match:
               $ref: '#/components/schemas/Match'
         text:
@@ -2166,6 +2170,9 @@ components:
           - own
         updated:
           type: string
+        check_finished:
+          type: string
+          description: When the check that produced the post finished.
     Plan:
       type: object
       required:

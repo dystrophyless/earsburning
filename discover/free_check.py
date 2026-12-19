@@ -393,6 +393,8 @@ class FreeChecks:
             if kind not in ("ai", "own") or not isinstance(text, str) or len(text) > 10_000:
                 raise ValueError("Invalid draft")
             post = {key: item_post[key] for key in ("title", "url", "platform", "posted", "match")}
+            if isinstance(item_post.get("author"), str) and item_post["author"]:
+                post["author"] = item_post["author"]
             db.execute("""INSERT INTO free_check_drafts (account, check_id, item, post, text, kind, updated)
                 VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account, check_id, item) DO UPDATE SET
                 text=excluded.text, kind=excluded.kind, updated=excluded.updated""",
@@ -409,6 +411,8 @@ class FreeChecks:
 
     def drafts(self, account):
         with closing(self._connect()) as db:
-            rows = db.execute("""SELECT check_id, item, post, text, kind, updated FROM free_check_drafts
-                WHERE account=? ORDER BY updated DESC, check_id DESC, item""", (account,)).fetchall()
+            rows = db.execute("""SELECT d.check_id, d.item, d.post, d.text, d.kind, d.updated,
+                    c.finished AS check_finished
+                FROM free_check_drafts d LEFT JOIN free_checks c ON c.id=d.check_id AND c.account=d.account
+                WHERE d.account=? ORDER BY d.updated DESC, d.check_id DESC, d.item""", (account,)).fetchall()
         return [dict(dict(row), post=json.loads(row["post"])) for row in rows]
