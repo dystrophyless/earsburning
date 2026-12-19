@@ -19,7 +19,7 @@ class SnapshotTests(TestCase):
         scratch = self.enterContext(TemporaryDirectory())
         self.output = Path(scratch) / "screens"
         self.output.mkdir()
-        self.old_file = self.output / "old.png"
+        self.old_file = self.output / "S0--old--desktop.png"
         self.old_file.write_bytes(b"previous screenshot")
 
     def run_snap(self, feature):
@@ -57,6 +57,49 @@ class SnapshotTests(TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Unknown prototype feature", result.stderr)
         self.assert_previous_output()
+
+    def test_unrelated_file_in_output_is_rejected_before_launch(self):
+        unrelated = self.output / "notes.txt"
+        unrelated.write_bytes(b"keep these notes")
+        errors = StringIO()
+        with patch.object(snap, "launch") as launch, redirect_stderr(errors):
+            code = snap.main(["example", "--out", str(self.output)])
+
+        self.assertEqual(code, 2)
+        launch.assert_not_called()
+        self.assertIn(unrelated.name, errors.getvalue())
+        self.assertEqual({item.name for item in self.output.iterdir()}, {self.old_file.name, unrelated.name})
+        self.assertEqual(unrelated.read_bytes(), b"keep these notes")
+        self.assertEqual(self.old_file.read_bytes(), b"previous screenshot")
+
+    def test_subdirectory_with_snapshot_name_is_rejected(self):
+        subdirectory = self.output / "S1--old--mobile.png"
+        subdirectory.mkdir()
+        note = subdirectory / "notes.txt"
+        note.write_bytes(b"keep these notes")
+
+        result = self.run_snap("example")
+
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(subdirectory.name, result.stderr)
+        self.assertEqual(note.read_bytes(), b"keep these notes")
+        self.assertEqual(self.old_file.read_bytes(), b"previous screenshot")
+
+    def test_unrelated_file_added_during_capture_is_preserved(self):
+        snap.previous_screenshots(self.output)
+        scratch = self.output.parent / "staging"
+        stage = scratch / "screens"
+        stage.mkdir(parents=True)
+        (stage / "S1--default--desktop.png").write_bytes(b"new screenshot")
+        unrelated = self.output / "late.txt"
+        unrelated.write_bytes(b"added during capture")
+
+        with self.assertRaisesRegex(snap.InvalidOutputError, "late.txt"):
+            snap.replace_output(stage, self.output)
+
+        self.assertEqual(unrelated.read_bytes(), b"added during capture")
+        self.assertEqual(self.old_file.read_bytes(), b"previous screenshot")
+        self.assertEqual(set(self.output.parent.iterdir()), {self.output, scratch})
 
     def test_missing_bundle_leaves_existing_output(self):
         errors = StringIO()

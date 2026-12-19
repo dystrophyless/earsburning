@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-import shutil
+import re
+import stat
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -20,9 +21,14 @@ VIEWPORTS = {"desktop": {"width": 1440, "height": 900}, "mobile": {"width": 390,
 TIMEOUT_MS = 10_000
 READY = "[data-prototype-ready]"
 FAILURE = "[data-prototype-error]"
+SCREENSHOT_NAME = re.compile(r'[^/\\:*?"<>|]+--[^/\\:*?"<>|]+--(?:desktop|mobile)\.png')
 
 
 class SnapshotError(Exception):
+    pass
+
+
+class InvalidOutputError(SnapshotError):
     pass
 
 
@@ -94,26 +100,43 @@ def capture(
         raise SnapshotError(f"{screen} / {state} / {size}: {exc}") from exc
 
 
+def previous_screenshots(output: Path) -> list[Path]:
+    if output.is_symlink():
+        raise InvalidOutputError(f"Output must be a directory: {output}")
+    if not output.exists():
+        return []
+    if not output.is_dir() or output.resolve() != output:
+        raise InvalidOutputError(f"Output must be a directory: {output}")
+
+    files = list(output.iterdir())
+    for file in files:
+        if not SCREENSHOT_NAME.fullmatch(file.name) or not stat.S_ISREG(file.lstat().st_mode):
+            raise InvalidOutputError(f"Output contains an entry that is not a snapshot file: {file}")
+    return files
+
+
 def replace_output(stage: Path, output: Path) -> None:
     if not output.exists():
         stage.rename(output)
         return
-    if not output.is_dir() or output.resolve() != output:
-        raise SnapshotError(f"Output must be a directory: {output}")
 
     # Keep the previous set outside the automatically cleaned staging folder
     # so it can be recovered even if restoring its name fails.
     backup = stage.parent.with_name(f"{stage.parent.name}-previous")
     output.rename(backup)
     try:
+        # Check the moved directory for changes made during capture.
+        files = previous_screenshots(backup)
         stage.rename(output)
-    except OSError:
+    except (OSError, InvalidOutputError):
         try:
             backup.rename(output)
         except OSError as exc:
             raise SnapshotError(f"Could not restore output. Previous screenshots are at {backup}") from exc
         raise
-    shutil.rmtree(backup)
+    for file in files:
+        file.unlink()
+    backup.rmdir()
 
 
 def snapshot(page: Page, origin: str, feature: str, screens: dict[str, list[str]], output: Path) -> int:
@@ -153,6 +176,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
+        output = args.out or FEATURES / args.feature / "design" / "screens"
+        output = output.parent.resolve() / output.name
+        if output == ROOT or output in ROOT.parents:
+            raise InvalidOutputError(f"Output cannot contain the app: {output}")
+        previous_screenshots(output)
+
         with serve(DIST) as origin, sync_playwright() as playwright:
             browser = launch(playwright.chromium)
             try:
@@ -169,13 +198,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Unknown prototype feature: {args.feature}", file=sys.stderr)
                     return 2
 
-                output = args.out or FEATURES / args.feature / "design" / "screens"
-                output = output.parent.resolve() / output.name
-                if output == ROOT or output in ROOT.parents:
-                    raise SnapshotError(f"Output cannot contain the app: {output}")
                 count = snapshot(page, origin, args.feature, screens, output)
             finally:
                 browser.close()
+    except InvalidOutputError as exc:
+        print(f"Snapshot refused: {exc}", file=sys.stderr)
+        return 2
     except (Error, OSError, SnapshotError) as exc:
         print(f"Snapshot failed: {exc}", file=sys.stderr)
         return 1
