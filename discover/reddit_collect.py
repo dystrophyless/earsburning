@@ -20,7 +20,7 @@ source of its last call), ``last_lagging`` (that source lags Reddit, so recent
 intervals are re-read) and ``supports_search``. Tests use recorded fixtures.
 Search channels are read at most once an hour; communities every cycle.
 
-A ``Scheduler`` collects every confirmed product of every account, one product
+A ``Scheduler`` collects confirmed products for eligible accounts, one product
 at a time, each no sooner than 15 minutes after its previous cycle started.
 ``FeedSource`` serves the stored posts to the feed without any network access.
 """
@@ -30,10 +30,11 @@ from datetime import datetime, timezone
 import json
 import logging
 import math
+import os
 import re
 import time
 
-from . import db as database, feed
+from . import access, db as database, feed
 from .profile import ProfileStore
 from .reddit import Unavailable, excerpt
 from .reddit_sources import Budget, Failover, Health, MonidTransport
@@ -420,8 +421,12 @@ class Scheduler:
         self.idle, self.gap = idle, gap
 
     def _profiles(self):
+        allowed = (access.Access(self.path, None, os.environ, clock=self.clock).polling_accounts()
+                   if access.payments_on(os.environ) else None)
         found = []
         for account in feed.Store.setup_accounts(self.path):
+            if allowed is not None and account not in allowed:
+                continue
             profile = ProfileStore(self.path, account).get()
             if profile is not None:
                 found.append((account, profile))
@@ -548,6 +553,9 @@ def main():
         return
     if not args.account:
         cli.error("--account is required")
+    if args.action == "once" and access.payments_on(os.environ):
+        if not access.Access(args.db, None, os.environ).allows(args.account):
+            raise SystemExit("This account is excluded from collection")
     profile = ProfileStore(args.db, args.account).get()
     if profile is None:
         cli.error("Confirm a product profile first")

@@ -2,6 +2,8 @@
 
 Managed work from chat now follows [the engineering process](PROCESS.md), where the chat session is the orchestrator. [ADR 0002](../adr/0002-markdown-orchestrator.md) records the change. This page describes the earlier Python graph. It still serves the offline proof, the Telegram path and in-flight runs. Its Issue template moved to the [process](PROCESS.md#issue-template).
 
+The [design step](PROCESS.md#design-step) and `UI: minor` belong to the Markdown process only, while the legacy graph has no design stage and accepts only `UI: none` and `UI: required`.
+
 This is the bootstrap for [Issue 37](https://github.com/dystrophyless/earsburning/issues/37). It covers engineering automation tasks only. The coordinator follows the [Zoomcamp role model](https://aishippingblog.com/p/ai-native-development-specifications) and [parallel execution guidance](https://aishippingblog.com/p/coding-agent-building-blocks-reusable). Each new Issue has a separate worktree, branch and PR. Only run independent scopes concurrently. Serialize integration and recheck the head before merge.
 
 ## Try it without credentials

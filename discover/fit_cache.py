@@ -4,12 +4,14 @@ import hashlib
 import json
 import logging
 from contextlib import closing
+from copy import copy
 from pathlib import Path
 from threading import Lock
 
 from . import db as database
 from . import fit, scoring
 from .db import connect
+from .fit_openrouter import OpenRouterClient
 from .profile import LISTS, ProfileStore
 
 
@@ -41,6 +43,15 @@ def _facts_digest(profile):
 def _lookup(db, key):
     row = db.execute(f"SELECT summary FROM fit_matches WHERE {_KEY}", key).fetchone()
     return json.loads(row[0]) if row is not None else None
+
+
+def _save(path, key, summary):
+    with closing(connect(path)) as db, db:
+        db.execute("""INSERT INTO fit_matches
+            (account, product, post, post_digest, facts_digest, model, evaluator, summary)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
+            DO NOTHING""", (*key, json.dumps(summary)))
 
 
 class FitCheck:
@@ -80,6 +91,61 @@ class FitCheck:
                 LOG.warning("Fit check cache read failed")
         return feed
 
+    @property
+    def enabled(self):
+        return self.client is not None
+
+    def check_items(self, store, product, items, attempts):
+        """Attach match summaries and return this batch's reported model usage."""
+        usage = dict(calls=0, input_tokens=0, output_tokens=0, cost_usd=0.0, usage_missing=0)
+        for item in items:
+            item["match"] = self.neutral.copy()
+        if not self.enabled:
+            return usage
+        profile = getattr(store, "profile", None)
+        if profile is None:
+            profile = ProfileStore(store.path, store.account).get()
+        facts = fit.confirmed_facts(profile)
+        client = self.client
+        if isinstance(client, OpenRouterClient):
+            # Keep per-batch usage local, while sharing the original circuit breaker.
+            client = copy(client)
+            original_log = client._log
+
+            def log(entry):
+                original_log(entry)
+                usage["calls"] += 1
+                for name in ("input_tokens", "output_tokens", "cost_usd"):
+                    usage[name] += entry[name] or 0
+                usage["usage_missing"] += entry["input_tokens"] is None or entry["output_tokens"] is None
+
+            client._log = log
+
+        with closing(connect(store.path)) as db:
+            misses = []
+            for item, key in self._keys(store, dict(productId=product, items=items), profile):
+                summary = _lookup(db, key)
+                if summary is None:
+                    misses.append((item, key))
+                else:
+                    item["match"] = summary
+        for item, key in misses:
+            finding = scoring.hard_rule_finding(profile, item)
+            calls_before = usage["calls"]
+            for _ in range(attempts):
+                summary = fit.evaluate(item, facts, client.check, finding)
+                item["match"] = summary
+                if summary["state"] in ("checked", "no_requirements"):
+                    try:
+                        _save(store.path, key, summary)
+                    except database.Error:
+                        LOG.warning("Fit check cache write failed")
+                    break
+                # The OpenRouter client already retries transport failures.
+                if usage["calls"] - calls_before >= attempts:
+                    break
+        return usage
+
     def refresh(self, targets):
         """Check a shared batch of (Store, product) scopes after #145 scoring."""
         if self.client is None:
@@ -107,12 +173,7 @@ class FitCheck:
                     failures[key] = self._generation
                     continue
                 try:
-                    with closing(connect(scope[0])) as db, db:
-                        db.execute("""INSERT INTO fit_matches
-                            (account, product, post, post_digest, facts_digest, model, evaluator, summary)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                            ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
-                            DO NOTHING""", (*key, json.dumps(summary)))
+                    _save(scope[0], key, summary)
                 except database.Error:
                     LOG.warning("Fit check cache write failed")
                     failures[key] = self._generation

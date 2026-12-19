@@ -1,0 +1,4 @@
+ARG PGBOUNCER_IMAGE
+FROM ${PGBOUNCER_IMAGE}
+
+COPY --chmod=0644 pgbouncer.py /srv/pgbouncer.py

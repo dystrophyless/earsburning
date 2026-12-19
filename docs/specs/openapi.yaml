@@ -540,6 +540,7 @@ paths:
   /api/discover/decisions:
     post:
       summary: Record a decision for an item in the current feed
+      description: With payments on and the account restricted, the route returns 403 with code frozen and changes nothing.
       responses:
         '200':
           description: Record a decision for an item in the current feed.
@@ -566,7 +567,7 @@ paths:
               schema:
                 type: string
         '403':
-          description: Email verification required (JSON) or rejected Host header (HTML).
+          description: Email verification required (JSON), a restricted account with code frozen, or a rejected Host header (HTML).
           content:
             text/html:
               schema:
@@ -583,6 +584,8 @@ paths:
   /api/discover/reply/draft:
     post:
       summary: Draft a reply for a current feed item
+      description: |
+        With payments on and the account restricted, the item must belong to the account's current free-check result. The route reserves one of 3 free AI drafts before the model call and refunds it on a model failure. The reply then carries check_id, drafts_used and current. A 4th draft returns 403 with code draft_limit and no model call. Any other item returns 403 with code frozen.
       responses:
         '200':
           description: Draft a reply for a current feed item.
@@ -595,6 +598,17 @@ paths:
                 properties:
                   text:
                     type: string
+                  check_id:
+                    type: integer
+                    description: Free-check result charged for this draft. Present only in restricted mode.
+                  drafts_used:
+                    type: integer
+                    minimum: 0
+                    maximum: 3
+                    description: Drafts used on that check. Present only in restricted mode.
+                  current:
+                    type: boolean
+                    description: False when a rerun replaced that check while the draft ran. Present only in restricted mode.
         '401':
           description: Sign-in required.
           content:
@@ -638,7 +652,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '403':
-          description: Email verification required (JSON) or rejected Host header (HTML).
+          description: Email verification required (JSON), a restricted account with code frozen or draft_limit, or a rejected Host header (HTML).
           content:
             text/html:
               schema:
@@ -728,6 +742,7 @@ paths:
   /api/billing:
     get:
       summary: Read plan, invoices and renewal from the billing integration
+      description: With payments on, the plan and next payment come from the synced access record (at most one Polar sync every 3 seconds per account), and the reply adds subscription, trial_eligible, pending and provider_error.
       responses:
         '200':
           description: Read plan, invoices and renewal from the billing integration.
@@ -753,7 +768,7 @@ paths:
   /api/billing/webhook:
     post:
       summary: Authenticate and acknowledge a Polar notification
-      description: Verify HMAC-SHA256 over the ID, timestamp and raw body within five minutes. Orders remain authoritative.
+      description: Verify HMAC-SHA256 over the ID, timestamp and raw body within five minutes. With payments on, a verified notification yields only the customer reference and triggers a forced Polar sync. The body is never applied to access. Orders remain authoritative.
       security: []
       parameters:
       - name: webhook-id
@@ -802,6 +817,8 @@ paths:
   /api/billing/checkout:
     post:
       summary: Create a Polar checkout URL
+      description: |
+        With payments on, an account has at most one live checkout session for both plans. An open session is reused with its product switched, and an eligible account gets a 7-day trial that requires a payment method. An ineligible account is charged at once. While the outcome of an earlier request is unknown, or while a payment return is being confirmed, the route returns 409 with code pending and does not call Polar. An account that already has access gets 409 with code active.
       responses:
         '200':
           description: Create a Polar checkout URL.
@@ -821,8 +838,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: Code pending while a checkout outcome or payment return is unresolved, or code active when the subscription already gives access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '502':
-          description: Billing provider failed.
+          description: Billing provider failed. An ambiguous failure keeps the reservation, so a retry never creates a second session.
           content:
             application/json:
               schema:
@@ -849,6 +872,234 @@ paths:
                   enum:
                   - starter
                   - pro
+  /api/access:
+    get:
+      summary: Read the session account's access mode and free-check summary
+      description: Syncs from Polar at most every 60 seconds, or every 3 seconds while a checkout is pending. Reports only the session account.
+      responses:
+        '200':
+          description: Access state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Access'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/free-check:
+    get:
+      summary: Read the account's free-check attempt and current result
+      description: The attempt is the latest numbered check in any state. The result is the latest check that finished. While a rerun runs or has failed, the first result stays.
+      responses:
+        '200':
+          description: Attempt and result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreeCheck'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No free check yet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Start a free check
+      description: Takes an empty body. Runs once as a 30-day backfill of every configured source. A second check needs a changed description or phrase list, and a third is refused. Failed attempts are not counted.
+      responses:
+        '202':
+          description: Check accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreeCheckSummary'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Code not_restricted, profile_required, running, rerun_unavailable or checks_used.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Code unavailable when the fit check is off or the shared source budget is spent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/free-check/drafts:
+    get:
+      summary: List the account's free-check drafts
+      description: Includes drafts from a replaced first check.
+      responses:
+        '200':
+          description: Drafts, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FreeCheckDraft'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Save the founder's own draft for a free-check post
+      description: Allowed only while the account is restricted. At most 10,000 characters. Does not use the AI draft allowance.
+      responses:
+        '204':
+          description: Draft saved.
+        '400':
+          description: Invalid check ID, item or text.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: The check or post is not the caller's.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - check_id
+              - item
+              - text
+              properties:
+                check_id:
+                  type: integer
+                item:
+                  type: string
+                text:
+                  type: string
+                  maxLength: 10000
+  /api/billing/return:
+    post:
+      summary: Start payment-return confirmation
+      description: Called when the app opens /billing?paid=1. Starts a 15-minute window that disables checkout until Polar shows access. Ignored for active accounts.
+      responses:
+        '204':
+          description: Confirmation recorded.
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/billing/portal:
+    post:
+      summary: Open the Polar customer portal
+      description: Returns a portal URL for the session account.
+      responses:
+        '200':
+          description: Portal URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RedirectURL'
+        '401':
+          description: Sign-in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Email verification required (JSON) or rejected Host header (HTML).
+          content:
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: Billing provider failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/billing/invoice:
     get:
       summary: Get the download URL for an invoice owned by the account
@@ -912,6 +1163,9 @@ components:
       properties:
         error:
           type: string
+        code:
+          type: string
+          description: Machine-readable reason on paid-access routes, such as frozen, draft_limit, pending, active, not_restricted, profile_required, running, rerun_unavailable, checks_used or unavailable.
     Credentials:
       type: object
       required:
@@ -1631,6 +1885,294 @@ components:
               date:
                 type: string
           - type: 'null'
+        subscription:
+          anyOf:
+          - $ref: '#/components/schemas/Subscription'
+          - type: 'null'
+          description: Present only with payments on.
+        trial_eligible:
+          type: boolean
+          description: Present only with payments on. False once any Polar subscription had a trial.
+        pending:
+          type: boolean
+          description: Present only with payments on. True while a checkout outcome or payment return is unresolved. Both plan buttons stay disabled.
+        provider_error:
+          type: boolean
+          description: Present only with payments on. True when the last Polar read failed.
+    Subscription:
+      type: object
+      required:
+      - id
+      - status
+      - plan
+      - trial_end
+      - current_period_end
+      - cancel_at_period_end
+      - amount
+      - currency
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        plan:
+          anyOf:
+          - enum:
+            - starter
+            - pro
+          - type: 'null'
+        trial_end:
+          type: ['string', 'null']
+        current_period_end:
+          type: ['string', 'null']
+        cancel_at_period_end:
+          type: boolean
+        amount:
+          type: ['integer', 'null']
+        currency:
+          type: ['string', 'null']
+    Access:
+      type: object
+      required:
+      - payments
+      - mode
+      - plan
+      - status
+      - access_until
+      - ended
+      - trial_eligible
+      - pending_checkout
+      - provider_error
+      - saved_posts
+      - has_profile
+      - free_check
+      properties:
+        payments:
+          type: boolean
+          description: The EB_PAYMENTS switch. Off reports mode open.
+        mode:
+          enum:
+          - open
+          - active
+          - restricted
+        plan:
+          anyOf:
+          - enum:
+            - starter
+            - pro
+          - type: 'null'
+        status:
+          anyOf:
+          - enum:
+            - trialing
+            - active
+            - past_due
+            - canceled
+          - type: 'null'
+        access_until:
+          type: ['string', 'null']
+          format: date-time
+        ended:
+          anyOf:
+          - type: object
+            required:
+            - plan
+            - kind
+            - date
+            properties:
+              plan:
+                type: string
+              kind:
+                enum:
+                - trial
+                - plan
+              date:
+                type: string
+          - type: 'null'
+        trial_eligible:
+          type: boolean
+        pending_checkout:
+          type: boolean
+        provider_error:
+          type: boolean
+        saved_posts:
+          type: boolean
+        has_profile:
+          type: boolean
+        free_check:
+          $ref: '#/components/schemas/FreeCheckSummary'
+    FreeCheckSummary:
+      type: object
+      required:
+      - attempt
+      - checks_used
+      - rerun
+      - drafts_used
+      - saved_drafts
+      properties:
+        attempt:
+          enum:
+          - none
+          - running
+          - failed
+          - done
+        checks_used:
+          type: integer
+          minimum: 0
+          maximum: 2
+        rerun:
+          enum:
+          - unavailable
+          - available
+          - used
+        drafts_used:
+          type: integer
+          minimum: 0
+          maximum: 3
+        saved_drafts:
+          type: integer
+          minimum: 0
+    FreeCheck:
+      type: object
+      required:
+      - attempt
+      - result
+      properties:
+        attempt:
+          type: object
+          required:
+          - check_id
+          - seq
+          - state
+          - started
+          - error
+          properties:
+            check_id:
+              type: integer
+            seq:
+              enum:
+              - 1
+              - 2
+            state:
+              enum:
+              - running
+              - failed
+              - done
+            started:
+              type: string
+            error:
+              type: ['string', 'null']
+              description: source or scoring when the attempt failed.
+        result:
+          anyOf:
+          - type: object
+            required:
+            - check_id
+            - seq
+            - finished
+            - window
+            - sources
+            - terms
+            - items
+            - qualifying
+            - unscored
+            - outcome
+            - drafts_used
+            properties:
+              check_id:
+                type: integer
+              seq:
+                enum:
+                - 1
+                - 2
+              finished:
+                type: string
+              window:
+                type: object
+                required:
+                - start
+                - end
+                properties:
+                  start:
+                    type: string
+                  end:
+                    type: string
+              sources:
+                type: array
+                items:
+                  type: string
+              terms:
+                type: array
+                items:
+                  type: string
+              items:
+                type: array
+                maxItems: 20
+                items:
+                  $ref: '#/components/schemas/FeedItem'
+              qualifying:
+                type: integer
+                description: Posts at 70% or higher.
+              unscored:
+                type: integer
+              outcome:
+                enum:
+                - offer
+                - quiet
+                description: offer when qualifying is at least 3.
+              drafts_used:
+                type: integer
+                minimum: 0
+                maximum: 3
+          - type: 'null'
+    FreeCheckDraft:
+      type: object
+      required:
+      - check_id
+      - item
+      - post
+      - text
+      - kind
+      - updated
+      - check_finished
+      properties:
+        check_id:
+          type: integer
+        item:
+          type: string
+        post:
+          type: object
+          required:
+          - title
+          - url
+          - platform
+          - posted
+          - match
+          properties:
+            title:
+              type: string
+            url:
+              type: string
+            platform:
+              type: string
+            posted:
+              type: string
+            author:
+              type: string
+              description: The post author, present only when the stored post has one.
+            match:
+              $ref: '#/components/schemas/Match'
+        text:
+          type: string
+        kind:
+          enum:
+          - ai
+          - own
+        updated:
+          type: string
+        check_finished:
+          type: string
+          description: When the check that produced the post finished.
     Plan:
       type: object
       required:

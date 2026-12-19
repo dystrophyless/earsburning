@@ -13,10 +13,14 @@ import time
 from functools import partial
 import uuid
 
+from . import diagnostics
+
 
 REPO = "dystrophyless/earsburning"
 REMOTE = f"git@github.com:{REPO}.git"
 SSH = ("ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes")
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+QA_CONTEXT = "earsburning/independent-qa"
 
 
 # A candidate cannot revise the gate that evaluates it. Changes to the gate need human review.
@@ -75,8 +79,7 @@ def check_origin(cwd, repo):
 def trusted_identity():
     login = os.environ.get("EB_AGENT_LOGIN", "")
     ident = os.environ.get("EB_AGENT_IDENT", "")
-    require(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", login),
-            "Missing or invalid EB_AGENT_LOGIN")
+    require(GITHUB_LOGIN.fullmatch(login), "Missing or invalid EB_AGENT_LOGIN")
     require(re.fullmatch(r"[^<>\s][^<>\r\n]* <[^<>\s@]+@[^<>\s@]+>", ident),
             "Missing or invalid EB_AGENT_IDENT")
     return login, ident
@@ -118,6 +121,69 @@ def verify_commit_identity(cwd, ident):
                 "Wrong commit identity")
 
 
+def verify_identity(cwd, repo):
+    login, ident = trusted_identity()
+    if product_transport():
+        verify_product(cwd)
+        return
+    check_origin(cwd, repo)
+    require(command(cwd, *SSH, "-T", "git@github.com", accepted=(1,))
+            .startswith(f"Hi {login}! You've successfully authenticated,"),
+            "Wrong transport account")
+    verify_commit_identity(cwd, ident)
+
+
+class Unauthorized(RuntimeError):
+    def __init__(self, check):
+        super().__init__(check)
+        self.check = check
+
+
+def gate_login(root: Path) -> str | None:
+    try:
+        text = (root / "infra" / "standing" / "deploy.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+    matches = re.findall(r'status\["creator"\]\["login"\] != "([^"\r\n]*)"', text)
+    if len(matches) == 1 and GITHUB_LOGIN.fullmatch(matches[0]):
+        return matches[0]
+    return None
+
+
+@contextmanager
+def _authorization_check(check):
+    try:
+        yield
+    except RuntimeError as error:
+        if diagnostics.marked(error):
+            raise
+        raise diagnostics.carry(error, Unauthorized(check)) from error
+
+
+def verify_authorized(root: Path) -> str:
+    """Verify and return the standing DEV gate's authorized login."""
+    with _authorization_check("transport"):
+        require(not product_transport(), "Expected SSH transport")
+    login = gate_login(root)
+    if login is None:
+        raise Unauthorized("gate_login")
+    with _authorization_check("agent_login"):
+        agent, ident = trusted_identity()
+        require(agent == login, "Wrong agent login")
+    with _authorization_check("api_login"):
+        require(command(root, "gh", "api", "user", "--jq", ".login") == login,
+                "Wrong GitHub login")
+    with _authorization_check("ssh_login"):
+        require(command(root, *SSH, "-T", "git@github.com", accepted=(1,))
+                .startswith(f"Hi {login}! You've successfully authenticated,"),
+                "Wrong transport account")
+    with _authorization_check("commit_identity"):
+        verify_commit_identity(root, ident)
+    with _authorization_check("origin"):
+        check_origin(root, REPO)
+    return login
+
+
 def command(cwd, *args, data=None, accepted=(0,)):
     # Do not echo command output, Issue text or scanner findings on failure.
     blocked = ("GIT_", "BB_", "EB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_", "CLAUDE_")
@@ -144,7 +210,11 @@ def command(cwd, *args, data=None, accepted=(0,)):
                     *(PRODUCT_URL if arg == "origin" else arg for arg in args[1:]))
     process = subprocess.run(args, cwd=cwd, env=env, input=data or b"",
                              capture_output=True, timeout=120)
-    require(process.returncode in accepted, f"{args[0]} failed during delivery")
+    if process.returncode not in accepted:
+        error = RuntimeError(f"{args[0]} failed during delivery")
+        status, detail = diagnostics.github_detail(process.stderr) if args[0] == "gh" else (None, None)
+        diagnostics.record_once(error, diagnostics.operation(args), "failed", status=status, detail=detail)
+        raise error
     output = process.stderr if args[0] == "ssh" else process.stdout
     return output.decode("utf-8").rstrip("\r\n")
 
@@ -201,15 +271,7 @@ class Delivery:
         return dict(number=self.issue, title=row["title"], body=body, labels=labels)
 
     def _identity(self, cwd):
-        login, ident = trusted_identity()
-        if product_transport():
-            verify_product(cwd)
-            return
-        check_origin(cwd, self.repo)
-        require(command(cwd, *SSH, "-T", "git@github.com", accepted=(1,))
-                .startswith(f"Hi {login}! You've successfully authenticated,"),
-                "Wrong transport account")
-        verify_commit_identity(cwd, ident)
+        verify_identity(cwd, self.repo)
 
     def _pulls(self):
         pages = self._api("pulls?state=all&per_page=100", "--paginate", "--slurp")
@@ -362,6 +424,78 @@ class Delivery:
         """Copy one task's own changes into the candidate."""
         self._check_tree()
         write(self.tree, files)
+
+    def attest(self, pr_url: str, sha: str) -> str:
+        match = (re.fullmatch(rf"https://github\.com/{re.escape(self.repo)}/pull/([1-9][0-9]*)", pr_url)
+                 if isinstance(pr_url, str) else None)
+        if not match or not isinstance(sha, str) or not re.fullmatch("[a-f0-9]{40}", sha):
+            diagnostics.record("github:attest", "pr_url")
+            return "refused"
+        try:
+            login = verify_authorized(self.root)
+            pr = self._api(f"pulls/{match[1]}")
+            head = pr.get("head") or {}
+            checks = (
+                ("state", pr.get("state") == "open"),
+                ("draft", pr.get("draft") is False),
+                ("base", (pr.get("base") or {}).get("ref") == "main"),
+                ("head_repo", (head.get("repo") or {}).get("full_name") == self.repo),
+                ("head_ref", head.get("ref") == self.branch),
+                ("head_sha", head.get("sha") == sha),
+            )
+            for code, passed in checks:
+                if not passed:
+                    diagnostics.record("github:attest", code)
+                    return "refused"
+            ref = self._api(f"git/ref/heads/{self.branch}")
+            if (ref.get("object") or {}).get("sha") != sha:
+                diagnostics.record("github:attest", "branch_ref")
+                return "refused"
+            pages = self._api(f"commits/{sha}/statuses?per_page=100", "--paginate", "--slurp")
+            require(isinstance(pages, list) and all(isinstance(page, list) for page in pages),
+                    "Unexpected status pages")
+            if any(row.get("state") == "success" and row.get("context") == QA_CONTEXT
+                   and (row.get("creator") or {}).get("login") == login for page in pages for row in page):
+                return "exists"
+            body = {"state": "success", "context": QA_CONTEXT,
+                    "description": "Graph QA passed on this exact commit"}
+            self._api(f"statuses/{sha}", "--method", "POST", "--input", "-", data=json.dumps(body).encode())
+            return "posted"
+        except Unauthorized as error:
+            diagnostics.record_once(error, "github:attest", "unauthorized")
+            return "refused"
+        except Exception as error:
+            diagnostics.record_once(error, "github:attest", "failed")
+            return "failed"
+
+    def _deployment_for(self, sha):
+        rows = self._api(f"deployments?environment=dev&sha={sha}&per_page=10")
+        return max((row for row in rows if row["sha"] == sha and row["environment"] == "dev"),
+                   key=lambda row: int(row["id"]), default=None)
+
+    def preview_for(self, sha: str) -> str:
+        url = os.environ.get("EB_DEV_URL", "")
+        if not re.fullmatch(r"https://dev\.[a-z0-9.-]+/?", url):
+            return ""
+        try:
+            row = self._deployment_for(sha)
+            if row is not None:
+                statuses = self._api(f"deployments/{int(row['id'])}/statuses?per_page=1")
+                if statuses and statuses[0].get("state") == "success" and statuses[0].get("environment_url") == url:
+                    return url
+        except (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError):
+            return ""
+        return ""
+
+    def superseded(self, sha: str) -> bool:
+        try:
+            row = self._deployment_for(sha)
+            if row is None:
+                return False
+            latest = self._api("deployments?environment=dev&per_page=1")
+            return bool(latest and latest[0]["sha"] != sha and int(latest[0]["id"]) > int(row["id"]))
+        except (RuntimeError, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            return False
 
     def _preview(self, sha):
         url = os.environ.get("EB_DEV_URL", "")

@@ -6,6 +6,13 @@ You verify the whole change independently. You are a fresh child thread of the o
 - Check every acceptance criterion against the actual behavior. Try at least one negative case per criterion where it applies. Do not trust Dev's notes as evidence.
 - Review the diff for security problems, leaked credentials or private data, changes outside the task files and edits to existing tests.
 
+## Design verification
+
+- For `UI: required` and `UI: minor`, run the [design checklist](../design-checklist.md). Render the implemented routes in every reachable state at widths of 1440 px and 390 px. Use the local Discover server with a fake mailer and fake source, as [app/e2e.py](../../../app/e2e.py) does. Keep the captured screenshots outside the repository.
+- For `UI: required`, use the approved `ui-spec.md` to pair each capture with the approved screenshot for the same screen, state and width in `docs/specs/features/issue-N/design/screens/`. Compare each pair side by side. Use `git diff` against the design approval commit to confirm that the approved view files are unchanged.
+- For `UI: minor`, check the approved edits and the existing layout against the checklist using the approved specification and any existing design artifacts. Attach screenshots of the affected screens. Compare each capture side by side with the matching approved screenshot when one exists. For a screen without an approved screenshot, render the same route and state at both widths from the baseline before the change and compare with those captures.
+- Report each visible difference. Cite the owner's approval for an approved difference. Give a `file:line` fix for each unapproved difference and return `FAIL` if there are any.
+
 Reply with:
 
 ```md
