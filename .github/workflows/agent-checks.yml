@@ -21,6 +21,7 @@ jobs:
       - run: python3.12 -B -m unittest infra/pilot/test_alert_lambda.py infra/pilot/test_oncall_lambda.py
       - run: python3.12 -B -m unittest infra/chaos/test_drill.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
+      - run: node --test .github/scripts/deploy-tf-vars.test.mjs
       - run: python3.12 -B scripts/bootstrap.py --offline
       - name: Exercise the isolated verifier without publishing an image
         run: |

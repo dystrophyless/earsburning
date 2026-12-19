@@ -123,6 +123,57 @@ If registration, launch, wait or verification fails, stop before deployment. Ins
 
 For an app regression, use the previous known-good release with all three images. An older release from before #196 needs its previous task definition, so let the deployment circuit breaker roll back the first failed #196 deployment. Keep forward migrations applied during rollback. To take the app off the domain while keeping data, apply with `app_release` empty. Terraform writes the database password only when it creates the database and secret, and ignores later version changes, so deploys run without it. To rotate the password, write a new value to a private file without printing it, run `aws rds modify-db-instance --db-instance-identifier earsburning-app --master-user-password file://<file> --apply-immediately` and `aws secretsmanager put-secret-value --secret-id earsburning-app-db --secret-string file://<file>`, delete the file, then force a new deployment so all containers read the new secret. Never disable deletion protection without a fresh manual snapshot. See the [cost estimate](finops.md#production-app-with-postgresql-189).
 
+### AI profile drafts (#281)
+
+After the owner merges the guardrail PR, the Platform, SRE & Load Lead follows this checklist for a separately approved production release. Use the [operator sequence in the plan](../specs/features/issue-281/plan.md#operator-sequence-after-the-merge) for the scoped queries and [ADR 0005](../adr/0005-bound-deploy-inputs-and-draft-suppression.md) for the release controls.
+
+The web app's `OPENROUTER_API_KEY` enables both profile and reply drafts. Keep the fit check off, the worker without a key, and the model, spending limits and per-account draft limit unchanged. `suppress_model_drafts` defaults to `false`. Setting it to `true` requires the ARN, a non-empty effective model ID and the fit check off. It removes both web model settings while keeping the execution-role grant.
+
+#### Preflight and recovery preparation
+
+1. **A. Pin infrastructure and images for every forward and recovery run.** Pin the merged `main` tip as the infrastructure SHA used for dispatch. `terraform output -raw app_release` must match `^[0-9a-f]{12}$`. Substitute that release ID in `git fetch origin main && git rev-list origin/main | grep -E '^<release>'`. Require exactly one line matching `^[0-9a-f]{40}$`, an exact match of its first 12 characters with the release ID, and a successful `git merge-base --is-ancestor <sha> origin/main`. Pin the three running image digests and use the plan's ECR query to confirm `app-<release>`, `proxy-<release>` and `pgbouncer-<release>` resolve to them. Stop on any missing or mismatched pin.
+2. **B. Read only scoped metadata.** Stop if required evidence is missing or Terraform state and IAM disagree. Keep scoped evidence private and keep credentials, private details and raw logs out of the handoff.
+
+   - Use the plan's `describe-services` and `describe-task-definition` queries for the active service and deployments, the `app` image, command and secret names, and the images and secret names of all containers including the worker. Record the exact `EB_MODEL_ID` or `absent`. Inspect the worker command for `--fit-check`.
+   - Record the migration image and secret names from the definition identified by `app_migration_task_arn`.
+   - Run `describe-secret` for `earsburning/prod/openrouter-key` with `{deleted:DeletedDate,stages:VersionIdsToStages}`. Require an existing secret with `AWSCURRENT` and no scheduled deletion. Never call `get-secret-value` or create, rotate or copy a key.
+   - Read `aws_iam_role_policy.app_exec` from Terraform state and IAM. Record yes or no in each for an exact `secretsmanager:GetSecretValue` grant to the designated ARN.
+
+3. **C. Reconcile inputs and scopes.** Use the authoritative full record of the prior effective `PROD_TF_VARS`. Without it, confirm the secret is absent in every applicable scope and the prior run used the `{}` fallback. Otherwise stop. Candidate **E** is those prior inputs plus `model_secret_arn`. Candidate **R** adds the same ARN and `"suppress_model_drafts": true` to the prior inputs. Record each applicable scope as absent or with its exact `updated_at`. Check the `production` environment, repository and owner organization if applicable. Use the following write gate for both candidates.
+4. **D. Check the baseline against the grant.** If the grant exists, record **Pre-existing** and use R with the existing default model ID, even if the prior inputs lacked the ARN. The service, migrate and policy plans must be no-op. Never revoke a pre-existing grant. If the grant is absent, use the prior authoritative inputs and require no-op targeted service and migrate plans with `-var="app_release=<release>"`. Stop on any conflict between the grant and plans.
+5. **E. Add the grant only if absent.** Target `aws_iam_role_policy.app_exec` with `model_secret_arn` set. Review a saved plan whose sole change adds the designated ARN to the existing `secretsmanager:GetSecretValue` permissions. Apply it after owner approval. Record **Added by #281** only when state and IAM both show the grant. Reconcile any uncertain apply without retrying and stop if state and IAM disagree. Keep the recorded ownership through all retries and recovery.
+6. **F. Classify the actual state and review both candidates.** Repeat the scoped reads in B and reconcile the active definition with Terraform state. For both candidates, require no-op migrate and policy plans, the same pins, and an unchanged worker and migration. Use the table below. Before dispatching E, confirm the offline suppression transitions and digest tests passed, and prepare the canonical recovery inputs and same-image recovery procedure.
+
+| Actual state | Required service plans |
+| --- | --- |
+| **Not active**. `app` has neither model setting, including when R is active. | R is no-op. E adds only `OPENROUTER_API_KEY` and `EB_MODEL_ID` to `app` in a new task definition revision and updates the service pointer. |
+| **E active**. `app` has both model settings. | E is no-op. R removes only those two `app` settings in a new task definition revision and updates the service pointer. |
+| **Mixed or unknown**. Settings are partial, unexpected, or state differs from ECS. | Stop and report. |
+
+Canonicalize each candidate from a private directory in Bash and hash the exact bytes, including the final LF. Repeat the commands with separate filenames for R. On Windows use `jq -bcS` to prevent CRLF conversion and keep Bash redirection. Stop if validation, canonicalization or hashing fails.
+
+```bash
+jq -es 'length == 1 and (.[0] | type == "object")' E.json >/dev/null &&
+  jq -cS . E.json > E.canonical.json &&
+  sha256sum E.canonical.json
+```
+
+Record the 64-character lowercase hex digests privately. Every #281 forward and recovery dispatch requires the matching `tf_vars_sha256`. The digest is visible in run metadata. Candidate files must contain no credential values.
+
+#### Write gate and protected release
+
+**Write gate (C).** Immediately before every E or R write, recheck all scopes against the last reconciled record, including this rollout's earlier writes, and confirm an exclusive single-writer window. Write the full canonical file to `PROD_TF_VARS` in the `production` environment. Confirm only that environment entry changed and record its new `updated_at`. Recheck all scopes before approval and after completion. Stop on drift or an uncertain write.
+
+**G. Release.** Pass the write gate and write E. Dispatch [Deploy production](#deploy-and-rollback) from `main` with the full pinned release SHA as `ref` and E's digest as `tf_vars_sha256`. Before approval, a separate human reviewer checks that the run commit equals the infrastructure SHA, `ref` passes A, the digest equals E's, the scopes match the reconciled record, `main` has stayed at the pinned tip, and the ECR tags still match all three pinned digests. Never retry uncertain writes.
+
+**H. Verify.** After the service stabilizes, repeat B. Check that `app_service_task_arn` equals the active definition, `app` has `OPENROUTER_API_KEY` by name only and the exact expected `EB_MODEL_ID`, and `--fit-check` is absent from the web and worker commands. Verify the worker, migration and pins again. With a test account, make one draft attempt at onboarding step 1 using a public website. Require a `ready` draft, leave it unsaved and make no second attempt. Stop and report if a check fails. Recheck the scopes and close the window after verification. Report evidence to the orchestrator for the handoff, with prepared after F, released after G succeeds and verified after H succeeds.
+
+#### Drift, recovery and cleanup
+
+- **Drift.** If `main` moves, a pin, scope, digest or tag changes, the guard rejects a plan, the run fails or automatic rollback runs, stop or reject the run and wait until no run is in progress. Reconcile the workflow outcome, active ECS service and task definitions, and Terraform state before any further action. Keep the original grant ownership and never rerun D or E blindly. Redo A through C, then use F on the actual state. Automatic rollback reuses the dispatch inputs, so a rollback that reused E counts as E active once ECS and state agree. Stop if anything is mixed, unknown or still drifting.
+- **Recovery.** Require a separate human approval and F's **E active** result. Pass the write gate, write R and run the protected same-image deploy with R's digest and all G checks. Verify stability, matching ECS and state, both web settings absent, unchanged pins, worker and migration, and passing smoke checks. Recheck the scopes and close the window after recovery. Never remove IAM first, bypass the guard or apply a rejected plan as administrator.
+- **Cleanup.** Grant removal is a separate owner-approved change after verified stability, only for **Added by #281**. Keep any **Pre-existing** grant.
+
 ### Discover fit check (#226)
 
 In `infra/pilot`, the boolean `fit_check` defaults to `false`. Turning it on adds `--fit-check` to the web app and the queue worker. ECS also injects `OPENROUTER_API_KEY` into the worker through `model_secret_arn`, the reference to the drafts secret `earsburning/prod/openrouter-key`. The plan fails if either `model_secret_arn` or `model_id` is empty. AI profile and reply drafts share this key with the fit check, so spend and revocation affect both.

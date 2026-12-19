@@ -57,12 +57,23 @@ variable "fit_check" {
   }
 }
 
+variable "suppress_model_drafts" {
+  type        = bool
+  default     = false
+  description = "Disable web profile and reply drafts while retaining the execution role's model secret grant."
+  validation {
+    condition     = !var.suppress_model_drafts || (var.model_secret_arn != "" && var.model_id != "" && !var.fit_check)
+    error_message = "Draft suppression requires a model secret ARN, a model ID and the fit check turned off."
+  }
+}
+
 locals {
   app_name   = "earsburning-app"
   app_on     = var.app_release != ""
   app_tags   = { Issue = "189", Stage = "production" }
   verify     = var.resend_secret_arn != ""
   model      = var.model_secret_arn != "" && var.model_id != ""
+  model_web  = local.model && !var.suppress_model_drafts
   fit        = var.fit_check && local.model
   app_logs   = "${aws_cloudwatch_log_group.app.arn}:*"
   app_secret = compact([aws_secretsmanager_secret.db.arn, var.resend_secret_arn, local.model ? var.model_secret_arn : ""])
@@ -244,12 +255,12 @@ resource "aws_ecs_task_definition" "app" {
         local.app_data_environment,
         local.app_otel_env, # observability.tf (#195)
         local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
-        local.model ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
+        local.model_web ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
       )
       secrets = concat(
         [local.app_db_secret],
         local.verify ? [{ name = "RESEND_API_KEY", valueFrom = var.resend_secret_arn }] : [],
-        local.model ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : []
+        local.model_web ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : []
       )
       dependsOn = local.app_pool_ready
       healthCheck = {
