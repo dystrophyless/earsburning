@@ -77,7 +77,7 @@ There are no changes to the backend, the API types or the design system.
 Build the app with `npm --prefix app run build`, then run:
 
 - `python -B -m unittest discover -s app -p "test_onboarding*.py"`
-- `python -B -m unittest discover -s discover -t .`
+- `python -B -m unittest discover -s discover -p "test_*.py"` (the CI form; `discover/` is not a package)
 
 | Criteria | Check |
 | --- | --- |
