@@ -14,7 +14,7 @@ import time
 import uuid
 
 
-from . import graph, project_map
+from . import graph, project_map, reasons
 from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin, ci_outcome, command, repository, verify_product
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,9 +74,11 @@ STOPPED = {"escalate": "needs human review", "clarify": "needs clarification",
 class _Progress:
     """Best-effort, at-most-once owner notifications for one phone update."""
 
-    def __init__(self, db, token, owner, uid):
+    def __init__(self, db, token, owner, uid, issue=None, state_dir=None):
         self.db, self.token, self.owner, self.uid = db, token, owner, uid
+        self.issue, self.state_dir = issue, state_dir
         self.stage = None
+        self.stopped = None
 
     def send(self, key, text):
         try:
@@ -89,6 +91,9 @@ class _Progress:
 
     def __call__(self, event):
         stage, target = event.get("stage"), event.get("target")
+        if self.issue is not None and self.state_dir is not None and target in STOPPED:
+            self.stopped = (stage, target, reasons.reason_code(stage, target, event.get("reason")))
+            return
         if stage not in LABELS:
             return
         key = f"{stage}:{event.get('attempt')}"
@@ -101,7 +106,11 @@ class _Progress:
 
     def interrupted(self):
         where = f" during {LABELS[self.stage]}" if self.stage in LABELS else ""
-        return f"Task interrupted{where}. Check the private receipt ledger before retrying."
+        text = f"Task interrupted{where}. Check the private receipt ledger before retrying."
+        if self.issue is None:
+            return text
+        return "\n".join([text, "Reason: interrupted", _issue_url(self.issue),
+                          *_budget_lines(self.state_dir, self.issue)])
 
 
 VOICE_LIMIT = 5 * 1024 * 1024
@@ -298,12 +307,17 @@ def _intake(db, uid, scope, text, agent, budget, mode):
                    (json.dumps(dict(scope=scope, state=state, events=events, messages=messages)),))
     graph.finish_node(state, draft, agent, None, budget)
     events.append(event)
-    summary = " ".join(state["outputs"].get("intake", "").split())
+    summary = state["outputs"].get("intake", "")
     stage = state["stage"]
+    split = summary.startswith("SPLIT ") and stage != "budget_exhausted"
+    summary = " ".join((summary.removeprefix("SPLIT ") if split else summary).split())
     catalog = project["catalog"]
     match = re.fullmatch(r"WORK (\d+)[.:]? (.+)", summary)
     reference = None
-    if match and match[1] in catalog:
+    if split:
+        stage = state["stage"] = event["target"] = "clarify"
+        event["reason"] = "Request too large"
+    elif match and match[1] in catalog:
         reference = dict(catalog[match[1]], number=int(match[1]))
         summary = match[2]
     elif re.match(r"WORK\b", summary):
@@ -334,6 +348,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     elif stage == "rejected":
         reply = summary
     elif stage == "pm":
+        state["compact"] = True
         state["outputs"]["intake"] = summary
         state["project_evidence"] = project
         state["project_evidence"]["prior_matches"] = [e["reference"] for e in events if "reference" in e]
@@ -398,6 +413,7 @@ def _report(number, result):
 
 _BUDGET_STAGES = (("intake", "Intake"), ("pm", "PM"), ("consistency_review", "Review"),
                   ("dev", "Dev"), ("qa", "QA"), ("deploy_dev", "Deploy"))
+_BUDGET_UNAVAILABLE = "Budget data unavailable."
 
 
 def _known(tokens, cost):
@@ -405,20 +421,21 @@ def _known(tokens, cost):
             and type(cost) in (int, float) and math.isfinite(cost) and cost >= 0)
 
 
-def budget_report(db, state_dir):
-    """Read-only per-stage usage of the latest phone-created Issue. Fixed text only."""
-    row = db.execute("SELECT issue FROM receipts WHERE issue IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
-    if row is None or state_dir is None:
-        return "No task budget recorded yet."
-    unavailable = "Budget data unavailable."
+def _issue_url(number):
+    return f"https://github.com/{repository()}/issues/{number}"
+
+
+def _journal_uri(state_dir: Path | None, number: int) -> str:
+    if state_dir is None or type(number) is not int or number < 1:
+        raise ValueError("Invalid journal reference")
+    file = Path(state_dir) / f"issue-{number}.sqlite3"
+    return f"{file.resolve().as_uri()}?mode=ro"
+
+
+def _budget_lines(state_dir: Path | None, number: int) -> list[str]:
+    unavailable = [_BUDGET_UNAVAILABLE]
     try:
-        number = row[0]
-        if type(number) is not int or number < 1:
-            return unavailable
-        file = Path(state_dir) / f"issue-{number}.sqlite3"
-        if not file.is_file():
-            return unavailable
-        with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True)) as journal:
+        with closing(sqlite3.connect(_journal_uri(state_dir, number), uri=True)) as journal:
             run = journal.execute("SELECT data FROM run WHERE id=1").fetchone()
             rows = journal.execute("SELECT data FROM trace ORDER BY rowid").fetchall()
         state = json.loads(run[0])
@@ -443,7 +460,7 @@ def budget_report(db, state_dir):
                     entry[1] += cost
     except (sqlite3.Error, ValueError, KeyError, TypeError, OSError, AttributeError, IndexError):
         return unavailable
-    lines = [f"https://github.com/{repository()}/issues/{number}"]
+    lines = []
     for stage, label in _BUDGET_STAGES:
         if stage in sums:
             tokens, cost, partial = sums[stage]
@@ -452,7 +469,54 @@ def budget_report(db, state_dir):
     incomplete = any(entry[2] for entry in sums.values())
     lines.append(f"Total: {_token_count(total)} tokens" + (" (incomplete)" if incomplete else ""))
     lines.append(f"{'Budget estimate' if estimated else 'Cost'}: ${spent:.2f}")
-    return "\n".join(lines)
+    return lines
+
+
+def budget_report(db, state_dir):
+    """Read-only per-stage usage of the latest phone-created Issue. Fixed text only."""
+    row = db.execute("SELECT issue FROM receipts WHERE issue IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None or state_dir is None:
+        return "No task budget recorded yet."
+    number = row[0]
+    lines = _budget_lines(state_dir, number)
+    if lines == [_BUDGET_UNAVAILABLE]:
+        return _BUDGET_UNAVAILABLE
+    return "\n".join([_issue_url(number), *lines])
+
+
+def _last_event(state_dir: Path | None, number: int) -> dict | None:
+    try:
+        with closing(sqlite3.connect(_journal_uri(state_dir, number), uri=True)) as journal:
+            row = journal.execute("SELECT data FROM trace ORDER BY rowid DESC LIMIT 1").fetchone()
+        if row is None:
+            return None
+        event = json.loads(row[0])
+        if isinstance(event, dict):
+            fields = {key: event.get(key) for key in ("stage", "target", "reason")}
+            if all(value is None or isinstance(value, str) for value in fields.values()):
+                return fields
+    except (sqlite3.Error, ValueError, TypeError, OSError, RuntimeError):
+        pass
+    return None
+
+
+def _final(number: int, result: dict, progress: _Progress | None, state_dir: Path | None) -> str:
+    target = result.get("stage")
+    if isinstance(target, str) and target in STOPPED:
+        if progress is not None and progress.stopped is not None:
+            stage, target, code = progress.stopped
+        else:
+            event = _last_event(state_dir, number) or {}
+            stage = event.get("stage")
+            code = reasons.reason_code(stage, target, event.get("reason"))
+        label = f"Stopped at {LABELS[stage]}" if stage in LABELS else "Stopped"
+        lines = [f"{label}: {STOPPED[target]}.", f"Reason: {code}", _issue_url(number)]
+    elif target == "await_dev":
+        lines = [_report(number, result | {"dev_url": ""}),
+                 "DEV deployment pending. Operator checklist step 7 in docs/agents/PHONE.md."]
+    else:
+        lines = [_report(number, result)]
+    return "\n".join([*lines, *_budget_lines(state_dir, number)])
 
 
 def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_dir=None):
@@ -489,11 +553,12 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_d
         db.execute("UPDATE receipts SET status='creating' WHERE id=?", (uid,))
     try:
         number, state["issue_hash"] = _create_issue(goal, state["outputs"]["intake"], uid)
+        progress.issue, progress.state_dir = number, state_dir
         with db:
             db.execute("UPDATE receipts SET issue=?, status='running' WHERE id=?", (number, uid))
         progress.send("intake", f"Intake passed. https://github.com/{repository()}/issues/{number}")
         result = run_issue(number, (state, events), progress)
-        report = _report(number, result)
+        report = _final(number, result, progress, state_dir)
     except Exception:
         _send(token, owner, progress.interrupted())
         raise PhoneError("Phone dispatch halted for reconciliation.") from None
@@ -505,7 +570,7 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_d
         db.execute("UPDATE receipts SET status=? WHERE id=?", (status, uid))
 
 
-def _previews(db, token, owner, recheck):
+def _previews(db, token, owner, recheck, state_dir=None):
     rows = db.execute("SELECT id,issue FROM receipts WHERE status='await_dev' ORDER BY id").fetchall()
     for uid, number in rows:
         result = recheck(number)
@@ -515,7 +580,7 @@ def _previews(db, token, owner, recheck):
             claim = db.execute("UPDATE receipts SET status='report_pending' "
                                "WHERE id=? AND status='await_dev'", (uid,))
         if claim.rowcount:
-            _send(token, owner, _report(number, result))
+            _send(token, owner, _final(number, result, None, state_dir))
             with db:
                 db.execute("UPDATE receipts SET status='reported' WHERE id=?", (uid,))
 
@@ -536,7 +601,7 @@ def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
         offset = 0
         while True:
             if recheck and os.environ.get("EB_DEV_URL"):
-                _previews(db, token, owner, recheck)
+                _previews(db, token, owner, recheck, state_dir)
             updates = _telegram(token, "getUpdates", allowed_updates=["message"],
                                 timeout=25, limit=10, offset=offset)
             if not isinstance(updates, list):
