@@ -15,11 +15,13 @@ Environment:
 import base64
 import hashlib
 import hmac
-import time
 import json
 import re
+import time
+from dataclasses import dataclass
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 SERVERS = {"sandbox": "https://sandbox-api.polar.sh/v1", "production": "https://api.polar.sh/v1"}
@@ -34,18 +36,50 @@ PLANS = (
                   "Email, Telegram, Slack, Discord, webhooks"]},
 )
 ORDER_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
+# Polar documents 24-hour checkout sessions. No sandbox replay window has
+# been established, so ambiguous creates cannot be retried automatically.
+CHECKOUT_MAX_LIFETIME = 24 * 60 * 60
+POLAR_IDEMPOTENCY_WINDOW = 0
 
 
 class BillingError(Exception):
     """Polar is not configured or the call failed."""
 
 
-def _call(method, url, token, body=None, timeout=20):
+class CheckoutDefinite(BillingError):
+    """Polar rejected the create request before creating a session."""
+
+
+class CheckoutAmbiguous(BillingError):
+    """The checkout session may have been created."""
+
+
+@dataclass(frozen=True)
+class Created:
+    id: str
+    url: str
+    expires: str
+
+
+def _https_url(value):
+    if isinstance(value, str):
+        try:
+            url = urlsplit(value)
+            if url.scheme == "https" and url.hostname and not url.username:
+                return value
+        except ValueError:
+            pass
+    raise BillingError("Billing provider error")
+
+
+def _call(method, url, token, body=None, timeout=20, *, idempotency_key=None):
     data = None if body is None else json.dumps(body).encode()
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "discover-billing"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    if method == "POST":
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
+    elif method == "POST":
         # Collapse retries of the same write within a five-minute bucket.
         material = json.dumps([url, body, int(time.time()) // 300], sort_keys=True)
         headers["Idempotency-Key"] = hashlib.sha256(material.encode()).hexdigest()
@@ -78,26 +112,41 @@ class Billing:
                    products=products, webhook_secret=environ.get("POLAR_WEBHOOK_SECRET", "").strip(),
                    success_url=(environ.get("POLAR_SUCCESS_URL") or "").strip() or None)
 
-    def webhook(self, headers, raw):
-        """Authenticate and acknowledge only. Entitlements always come from Polar orders."""
+    def webhook(self, headers, raw, *, customer_reference=False):
+        """Verify a delivery. Opt in to the customer reference when scheduling an API sync."""
+        status, account = self._webhook_customer(headers, raw)
+        return (status, account) if customer_reference else status
+
+    def _webhook_customer(self, headers, raw):
         if not self._secret:
-            return 503
+            return 503, None
         event_id = headers.get("webhook-id", "")
         stamp = headers.get("webhook-timestamp", "")
         if not event_id or not re.fullmatch("[0-9]{1,12}", stamp) or abs(int(time.time()) - int(stamp)) > 300:
-            return 401
+            return 401, None
         signed = f"{event_id}.{stamp}.".encode() + raw
         expected = b"v1," + base64.b64encode(hmac.digest(self._secret, signed, "sha256"))
         if not any(hmac.compare_digest(expected, sig.encode())
                    for sig in headers.get("webhook-signature", "").split()):
-            return 401
+            return 401, None
         try:
             event = json.loads(raw)
         except (ValueError, RecursionError):
-            return 400
+            return 400, None
         if not isinstance(event, dict) or not isinstance(event.get("type"), str) or not event["type"]:
-            return 400
-        return 200
+            return 400, None
+        data = event.get("data")
+        if not isinstance(data, dict):
+            return 200, None
+        kind = event["type"]
+        customer = data.get("customer")
+        if kind.startswith("customer."):
+            account = data.get("external_id")
+        else:
+            account = customer.get("external_id") if isinstance(customer, dict) else None
+            if not account and kind.startswith("checkout."):
+                account = data.get("external_customer_id") or data.get("customer_external_id")
+        return 200, account if isinstance(account, str) and account else None
 
     @property
     def configured(self):
@@ -112,7 +161,7 @@ class Billing:
             if e.code == 404:
                 return None
             raise BillingError("Billing provider error") from None
-        except (URLError, OSError, ValueError):
+        except (URLError, OSError, HTTPException, ValueError):
             raise BillingError("Billing provider unavailable") from None
 
     def plans(self):
@@ -179,6 +228,82 @@ class Billing:
         if not isinstance(url, str) or not url.startswith("https://"):
             raise BillingError("Billing provider error")
         return url
+
+    def subscriptions(self, account):
+        """Read every status, including historical subscriptions used for trial eligibility."""
+        rows, page = [], 1
+        while True:
+            found = self._request("GET", "/subscriptions/?" + urlencode({
+                "external_customer_id": account, "page": page, "limit": 100,
+            }))
+            if not isinstance(found, dict) or not isinstance(found.get("items"), list):
+                raise BillingError("Billing provider error")
+            items = found["items"]
+            if any(not isinstance(row, dict) or not row.get("id") or not row.get("status") for row in items):
+                raise BillingError("Billing provider error")
+            rows.extend(items)
+            pagination = found.get("pagination")
+            if not isinstance(pagination, dict) or not isinstance(pagination.get("max_page"), int):
+                raise BillingError("Billing provider error")
+            if page >= pagination["max_page"]:
+                return rows
+            page += 1
+
+    def checkout_body(self, plan, account, email, return_url, trial):
+        other = {"starter": "pro", "pro": "starter"}.get(plan)
+        if not self.configured or not other or not all(self.products.get(p) for p in (plan, other)):
+            raise BillingError("This plan is not available yet")
+        # Polar selects the first product in this list.
+        body = {"products": [self.products[plan], self.products[other]],
+                "external_customer_id": account, "allow_trial": trial}
+        if self.success_url or return_url:
+            body["success_url"] = self.success_url or return_url
+        if email:
+            body["customer_email"] = email
+        if trial:
+            body.update(trial_interval="day", trial_interval_count=7)
+        return body
+
+    def create_checkout(self, body, idempotency_key):
+        if not self.configured:
+            raise CheckoutDefinite("Billing is not configured")
+        try:
+            result = self.call("POST", self.base + "/checkouts/", self._token, body,
+                               idempotency_key=idempotency_key)
+            if not isinstance(result, dict):
+                raise CheckoutAmbiguous("Billing provider error")
+            checkout_id, expires = result.get("id"), result.get("expires_at")
+            if not isinstance(checkout_id, str) or not ORDER_ID.fullmatch(checkout_id) or not expires:
+                raise CheckoutAmbiguous("Billing provider error")
+            return Created(checkout_id, _https_url(result.get("url")), expires)
+        except HTTPError as error:
+            # Treat timeout and conflict responses as uncertain alongside transport failures.
+            if 400 <= error.code < 500 and error.code not in (408, 409, 425, 429):
+                raise CheckoutDefinite("Billing provider rejected checkout") from None
+            raise CheckoutAmbiguous("Billing provider unavailable") from None
+        except (BillingError, URLError, OSError, HTTPException, ValueError):
+            raise CheckoutAmbiguous("Billing provider unavailable") from None
+
+    def checkout_status(self, checkout_id):
+        found = self._request("GET", "/checkouts/" + quote(checkout_id, safe=""))
+        if not isinstance(found, dict) or found.get("status") not in (
+            "open", "confirmed", "succeeded", "expired", "failed"
+        ):
+            raise BillingError("Billing provider error")
+        return found["status"]
+
+    def select_checkout_product(self, checkout_id, plan):
+        product = self.products.get(plan)
+        if not product:
+            raise BillingError("This plan is not available yet")
+        found = self._request("PATCH", "/checkouts/" + quote(checkout_id, safe=""), {"product_id": product})
+        if not isinstance(found, dict) or found.get("status") != "open":
+            raise BillingError("Billing provider error")
+        return _https_url(found.get("url"))
+
+    def portal_url(self, account):
+        found = self._request("POST", "/customer-sessions/", {"external_customer_id": account})
+        return _https_url(found.get("customer_portal_url") if isinstance(found, dict) else None)
 
     def invoice_url(self, account, order_id):
         """Hosted invoice PDF for one of this account's orders, or None while Polar generates it."""

@@ -14,12 +14,13 @@ const iconFor: Record<NoticeTone, IconName> = {
  * Persistent in-place message. Use role="alert" only for failures that need
  * attention now; everything else is announced politely by the live region.
  */
-export function Notice({ tone = "neutral", title, children, actions, role, id, icon }: { tone?: NoticeTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; role?: "alert" | "status"; id?: string; icon?: IconName }) {
+export function Notice({ tone = "neutral", title, children, actions, role, id, icon, heading }: { tone?: NoticeTone; title?: ReactNode; children?: ReactNode; actions?: ReactNode; role?: "alert" | "status"; id?: string; icon?: IconName; heading?: "h2" }) {
+  const Title = heading ?? "p";
   return (
     <div className={`notice notice-${tone}`} role={role} id={id}>
       <Icon name={icon ?? iconFor[tone]} />
       <div className="notice-body">
-        {title && <p className="notice-title">{title}</p>}
+        {title && <Title className="notice-title t-body" tabIndex={heading ? -1 : undefined}>{title}</Title>}
         {children && <div>{children}</div>}
         {actions && <div className="notice-actions">{actions}</div>}
       </div>
