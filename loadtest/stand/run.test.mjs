@@ -209,3 +209,47 @@ test('plan is offline and prints the total against the cap', async (t) => {
   assert.equal(w.runTasks.length, before);
   void aws;
 });
+
+const envOf = (call, name) => Object.fromEntries(call.overrides.containerOverrides.find((c) => c.name === name)
+  .environment.map((e) => [e.name, e.value]));
+const flag = (call, name) => call.args[call.args.indexOf(name) + 1];
+
+test('every run-task carries the stand tag and propagates task definition tags', async (t) => {
+  const w = world(t);
+  await w.runner.init();
+  assert.equal(await w.runner.run(['tier', '1K']), 0);
+  assert.ok(w.runTasks.length >= 3);
+  for (const call of w.runTasks) {
+    assert.equal(flag(call, '--propagate-tags'), 'TASK_DEFINITION');
+    assert.equal(flag(call, '--tags'), 'key=Stand,value=eb-loadtest');
+  }
+  assert.ok(w.runTasks.some((c) => c.td === 'td-protocol') && w.runTasks.some((c) => c.td === 'td-inventory'));
+});
+
+test('--arrival-rate reaches protocol shards, is recorded and is validated', async (t) => {
+  const w = world(t);
+  await w.runner.init();
+  assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate', '2']), 0);
+  const protocol = w.runTasks.filter((c) => c.td === 'td-protocol');
+  assert.ok(protocol.length >= 1);
+  for (const call of protocol) assert.equal(envOf(call, 'k6').ARRIVAL_RATE, '2');
+  assert.equal(envOf(w.runTasks.find((c) => c.td === 'td-browser'), 'k6').ARRIVAL_RATE, undefined);
+  const result = JSON.parse(readFileSync(join(w.dir, 'results', '1K-before.json'), 'utf8'));
+  assert.equal(result.arrivalRateOverride, 2);
+  assert.equal(result.configSnapshot.arrivalRateOverride, 2);
+  assert.ok(readLedger(join(w.dir, 'ledger.json')).entries.some((e) => e.kind === 'tier' && e.status === 'done'));
+  const before = w.runTasks.length;
+  for (const bad of ['0', '-1', '1.5', 'x', '']) {
+    assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate', bad]), 2);
+  }
+  assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate']), 2);
+  assert.equal(w.runTasks.length, before);
+});
+
+test('plan includes one rehearsal of the first tier', async (t) => {
+  const w = world(t);
+  await w.runner.init();
+  await w.runner.run(['plan', '--arrival-rate', '2']);
+  assert.ok(w.lines.some((l) => l.startsWith('rehearsal 1K at arrival rate 2:')));
+  assert.ok(w.lines.some((l) => l.startsWith('Total:')));
+});
