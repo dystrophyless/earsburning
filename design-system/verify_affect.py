@@ -847,12 +847,21 @@ def source_checks():
     repo = ROOT.parent
     paths = ["design-system/verify.py", "design-system/tests/*.test.mjs", "app/e2e.py",
              "app/test_*.py", "discover/test_*.py"]
+    remote_main = subprocess.run(
+        ["git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"], cwd=repo,
+    )
+    if remote_main.returncode != 1:
+        remote_main.check_returncode()
+    baseline = "main" if remote_main.returncode == 1 else "origin/main"
+    merge_base = subprocess.check_output(
+        ["git", "merge-base", "HEAD", baseline], cwd=repo, text=True,
+    ).strip()
     main_differences = subprocess.check_output(
-        ["git", "diff", "main", "--diff-filter=CDMRTUXB", "--name-only", "--", *paths],
+        ["git", "diff", baseline, "--diff-filter=CDMRTUXB", "--name-only", "--", *paths],
         cwd=repo, text=True,
     ).splitlines()
     previous_tests = subprocess.check_output(
-        ["git", "diff", "main...HEAD", "--diff-filter=CDMRTUXB", "--name-only", "--", *paths],
+        ["git", "diff", merge_base, "HEAD", "--diff-filter=CDMRTUXB", "--name-only", "--", *paths],
         cwd=repo, text=True,
     ).splitlines()
     working_tests = subprocess.check_output(
@@ -860,7 +869,7 @@ def source_checks():
         cwd=repo, text=True,
     ).splitlines()
     check(not previous_tests and not working_tests, f"criterion 27: existing tests changed {previous_tests + working_tests}")
-    check(not main_differences, f"criterion 27: existing-test differences relative to current main {main_differences}")
+    check(not main_differences, f"criterion 27: existing-test differences relative to {baseline} {main_differences}")
     readme = (ROOT / "affect/README.md").read_text(encoding="utf-8")
     check(all(name in readme for name in HAND_BUILT[:-1]) and "catalog" in readme.lower(),
           "criterion 4: provenance README lists retained controls")
