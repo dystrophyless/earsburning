@@ -140,7 +140,7 @@
     - the single sign-in, the refresh, the valid-state check, the guarded-source log check and its window;
     - confirming the original revision is serving before reporting recovery;
     - the HN scope note.
-    
+
     Dry run makes no AWS or HTTP calls.
   - **No auth material in output.** Never print or store the email, password or cookie.
 - Files: `infra/chaos/drill.py`, `infra/chaos/test_drill_probe.py`, `infra/chaos/test_drill_upstream.py`

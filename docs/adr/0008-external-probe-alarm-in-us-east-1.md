@@ -27,4 +27,3 @@ Stopping the only production app task in the 18 December 2026 drill (#207) produ
 - The AI On-Call Responder looks up alarms in eu-central-1, so its summary for this alarm may be thinner until it learns the region.
 - The two-minute objective remains a claim until a real drill records the alarm and Telegram receipt times.
 - About $2.60 a month extra.
-
