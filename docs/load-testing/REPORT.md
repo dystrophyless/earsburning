@@ -40,3 +40,46 @@ These runs use the production app image tagged 60abf2c177b7 with the Discover an
 Counts and inclusive percentiles use k6 JSON protocol completions from 30 to 120 seconds after preflight, truncated on abort. Vitals cover all feed reloads. Both 1K runs finished 199 protocol sessions with zero failed checks and nine successful browser journeys. Each recorded nine failed browser requests out of 198. All four runs reported zero dropped iterations.
 
 At 5K the fixture repeatedly logged `sqlite3.OperationalError: database is locked`. On the same database between runs, execute `PRAGMA journal_mode=WAL;` through SQLite and verify the returned mode before repeating. This lets readers proceed during writes. Overall HTTP errors including preflight fell from 68/1083 (6.28% rounded) to 85/1662 (5.11%). Overall throughput rose from 16.28 to 22.33 requests/s. The second run still logged 86 lock-error lines. Both runs crossed the 5% abort threshold and exited 99, so the durations and request mixes differ. WAL only partially mitigated contention. Stop here and use a private PostgreSQL fixture before raising the load. This limit does not measure production capacity. The [CloudWatch export](../infra/healthy-targets.csv) belongs to the separate task-kill drill.
+
+## Cloud stand (#287)
+
+Issue [#287](https://github.com/dystrophyless/earsburning/issues/287). The seven cloud rows in the table at the top stay `Pending` until the owner supplies the artifacts of a real run. This section holds the method and the empty slots for the results. No value below is measured.
+
+### Method
+
+- **Stand.** An isolated AWS stand in `eu-central-1` runs the production image of one commit, pinned by digest, on PostgreSQL behind PgBouncer, with ECS Fargate autoscaling and ADOT telemetry. Exact steps are in the [operator checklist](../../infra/loadtest/README.md).
+- **Sharding.** The load generator runs on Fargate Spot in the same VPC. Protocol starts are split exactly across protocol shards, and one task runs the Chromium journey. All tasks of a tier share one `START_AT` and run with `EARLY_ABORT=0`. A Spot interruption gets one rerun, recorded as a separate attempt.
+- **Hold windows.** Results use the hold window of the existing tier model: a 2-minute ramp, 5-minute hold and 30-second down ramp up to 10K, and a 1-minute ramp and 2-minute hold from 25K. The runner records the UTC stage boundaries and merges all shards.
+- **Breach and saturation rules.** A tier that fails the error or latency thresholds is recorded as a breach, and the runner continues with the next tier. Classification uses the collected data, not the k6 exit code. A tier also counts as saturated when it shows dropped starts, generator saturation or the app at its maximum task count. The first breached or saturated tier is the tuning target.
+- **Verification before each tier.** The runner waits until the service has one completed deployment with every task running. It then checks every serving task: the task definition, the proxy image digest, the pool settings in the task definition and the pool line that PgBouncer logged. The nginx configuration is bound to its digest: the build reads `nginx.conf` out of the built image and compares its SHA-256 with the rendered file. A mismatch blocks the tier and the runner exits with code 6.
+- **Index inventory.** The runner records the stand database's index list before each tier and after the tuning indexes. The Before/After table compares them.
+- **Worst-case ledger.** Before every task launch the runner saves a reservation in a private ledger. A fixed reservation covers the maximum app capacity for the whole lifetime, storage after expiry and allowances. A launch is refused when the ledger total would exceed $60. Prior spend and estimates below zero, missing or not numeric are rejected.
+- **Reap and final cleanup.** At expiry a reaper stops the hourly-billed resources. At final cleanup it deletes the data, before AWS could restart a stopped database. `teardown.sh` and the post-teardown check remove and verify everything that carries the stand tag.
+- **Not-run rules.** When the next tier would exceed the cap, that tier and every later tier read `Not run: budget cap reached after <tier>` with a link to the last real result.
+- **Vitals.** A vital with no samples reads `no samples` with its count. It is never estimated.
+- **Tuning cycle.** One cycle reruns the tuning-target tier changed only in the PgBouncer pool, stand-only indexes and nginx limits. The Before configuration equals the production values.
+
+### Limitations
+
+- The stand makes no third-party calls and has no internet egress. The app uses its built-in offline behavior, so model, source and email latency is not measured.
+- Proxy, pool and index changes in the After run are stand only. Production keeps its settings until a separate Issue carries them over.
+- When the generator saturates or drops starts, the share of load it really delivered is reported next to the results, and capacity conclusions wait for that share.
+- Results come from one synthetic data set, one commit and one database size. The database is a single small instance.
+- Results exist only for tiers the $60 budget allowed.
+
+### Configuration per tier
+
+_Pending the owner's run. One block per tier: commit and image digests, task sizes, minimum, maximum and peak replicas, database class, effective PgBouncer pool and nginx limits, indexes present, seed volume, generator tasks and size, and every environment override._
+
+### Screenshots
+
+_Pending the owner's run. Links to PNG files under `loadtest/evidence/<run>/<tier>/`: CloudWatch dashboard, X-Ray trace map and trace list for each tier, and for the After run._
+
+### Before/After for the tuning target
+
+_Pending the owner's run. One table for the tuning-target tier with the same metrics for both runs. Every changed setting and index is marked "stand only" and recommended for a separate Issue that carries it to production._
+
+### Cost
+
+_Pending the owner's run. The reconciled total stand cost from Cost Explorer for the stand tag, at most $60, and the attempts it covers._
+

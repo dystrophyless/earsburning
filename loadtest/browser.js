@@ -1,26 +1,14 @@
 import { browser } from 'k6/browser';
 import exec from 'k6/execution';
 import { Rate } from 'k6/metrics';
-import { browserUsers, load, origin, preflight, summaryTrendStats } from './lib/runtime.js';
+import { entryOptions } from './lib/options.js';
+import { plan } from './lib/plan.js';
+import { browserUsers, origin, preflight, summaryTrendStats, tiers } from './lib/runtime.js';
 
 const errors = new Rate('browser_journey_errors');
 
-export const options = {
-  summaryTrendStats,
-  scenarios: {
-    browser: {
-      exec: 'journey', executor: 'constant-vus', vus: load.browserVus,
-      duration: `${load.duration}s`, gracefulStop: '45s',
-      options: { browser: { type: 'chromium' } },
-    },
-  },
-  thresholds: {
-    browser_journey_errors: ['rate<0.05'],
-    [`browser_web_vital_lcp{url:${origin}/feed}`]: ['p(95)<4000'],
-    [`browser_web_vital_fcp{url:${origin}/feed}`]: ['p(95)<3000'],
-    [`browser_web_vital_inp{url:${origin}/feed}`]: ['p(95)<500'],
-  },
-};
+const load = plan(tiers, { ...__ENV, ROLE: 'browser' });
+export const options = entryOptions(load, origin, summaryTrendStats);
 
 export function setup() {
   preflight(false, true);
@@ -32,12 +20,20 @@ export async function journey() {
   let page;
   let step = 'landing';
   try {
-    context = await browser.newContext();
+    context = await browser.newContext({ ignoreHTTPSErrors: load.tlsInsecure });
     page = await context.newPage();
     page.setDefaultTimeout(10000);
     await page.goto(origin + '/');
     await page.waitForTimeout(1200);
-    await page.locator('nav a[href="/login"]').click();
+    let login;
+    for (const link of await page.$$('a[href="/login"]')) {
+      if (await link.isVisible()) {
+        login = link;
+        break;
+      }
+    }
+    if (!login) throw new Error('No visible sign-in link');
+    await login.click();
     step = 'login';
     await page.locator('input[type="email"]').type(user.email, { delay: 25 });
     await page.locator('input[type="password"]').type(user.password, { delay: 25 });
