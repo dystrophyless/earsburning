@@ -150,10 +150,11 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [openingFocus, setOpeningFocus] = useState<"first" | "last" | null>(null);
   const [list, setList] = useState<HTMLElement | null>(null);
-  const name = account.name?.trim() || account.email;
-  const initials = (name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("") || "?").toUpperCase();
+  const open = openingFocus !== null;
+  const name = account.name?.trim() || "";
+  const initials = ((name || account.email).split(/\s+/).slice(0, 2).map((part) => part[0]).join("") || "?").toUpperCase();
 
   useLayoutEffect(() => {
     const menu = open ? root.current?.querySelector<HTMLElement>('.ui-pm__items[role="menu"]') ?? null : null;
@@ -165,19 +166,21 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
   }, [open, id]);
 
   useLayoutEffect(() => {
-    if (open && list) menuRows(list)[0]?.focus({ preventScroll: true });
-  }, [open, list]);
+    if (!openingFocus || !list) return;
+    const rows = menuRows(list);
+    rows.at(openingFocus === "last" ? -1 : 0)?.focus({ preventScroll: true });
+  }, [openingFocus, list]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      if (!root.current?.contains(event.target as Node)) setOpeningFocus(null);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => setOpeningFocus(null);
   const closeAndFocus = () => {
     trigger.current?.focus({ preventScroll: true });
     close();
@@ -194,13 +197,13 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
         if (open) onMenuKey(event, list, closeAndFocus);
         else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          setOpen(true);
+          setOpeningFocus(event.key === "ArrowUp" && up ? "last" : "first");
         }
       }}
     >
       <button type="button" ref={trigger} className="menu-trigger hit" aria-label={nameFromContent ? undefined : label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}>
+        onClick={() => setOpeningFocus(open ? null : "first")}>
         {children}
       </button>
       {open && <ProfileMenu className="ui-pm--account" name={name} email={account.email} items={[]} />}
@@ -211,8 +214,8 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
               <span><span className="profile-avatar">{initials}</span></span>
             </span>
             <span className="ui-pm__who">
-              <span className="ui-pm__name" dir="auto" title={name}>{name}</span>
-              <span className="ui-pm__email" dir="auto" title={account.email}>{account.email}</span>
+              {name && <span className="ui-pm__name" dir="auto" title={name}>{name}</span>}
+              <span className={name ? "ui-pm__email" : "ui-pm__name"} dir="auto" title={account.email}>{account.email}</span>
             </span>
           </div>
           {items.map((item) => {

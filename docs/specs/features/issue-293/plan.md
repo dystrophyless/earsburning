@@ -159,7 +159,7 @@ Dev runs `npm run affect:import` once and commits the output.
   - status labels on the registry badge without the live dot, with Still active keeping the Warm look (brand tint, brand-text label, static brand-red dot);
   - hints below the input;
   - the matte Button kept.
-  
+
   The OTP shimmer exception stays unchanged (criterion 5).
 - `docs/HANDOFF.md`: the matching row.
 
