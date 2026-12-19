@@ -36,14 +36,14 @@ class AddCompetitorTest(TestCase):
             return playwright.chromium.launch()
 
     @contextmanager
-    def _s3(self, *, status="found", items=None, viewport=None):
+    def _s3(self, *, status="found", items=None, viewport=None, product=PRODUCT):
         with sync_playwright() as playwright, closing(self._launch(playwright)) as browser:
-            yield self._open_s3(browser, status, items, viewport)
+            yield self._open_s3(browser, status, items, viewport, product)
 
-    def _open_s3(self, browser, status, items, viewport):
+    def _open_s3(self, browser, status, items, viewport, product=PRODUCT):
         page = browser.new_page(viewport=viewport or {"width": 1280, "height": 900})
         payload = draft_payload(
-            details={"product": PRODUCT, "description": "Finds Reddit buyer threads."},
+            details={"product": product, "description": "Finds Reddit buyer threads."},
             draft=READY_DRAFT,
             competitor_status=status,
             competitor_items=COMPETITORS if items is None else items,
@@ -75,7 +75,7 @@ class AddCompetitorTest(TestCase):
         page.route("**/*", respond)
         page.goto(self.origin + "/onboarding")
         page.get_by_role("button", name="Describe your product instead").click()
-        page.get_by_label("Product name").fill(PRODUCT)
+        page.get_by_label("Product name").fill(product)
         page.get_by_label("What does it do, and who is it for?").fill("Finds Reddit buyer threads.")
         page.get_by_role("button", name="Analyze my product").click()
         expect(page.get_by_role("heading", name="Review your product")).to_be_visible()
@@ -155,6 +155,18 @@ class AddCompetitorTest(TestCase):
                     expect(page.get_by_text("Selected · 1")).to_be_visible()
                     field.fill("")
                     expect(page.locator(".field-error")).to_have_count(0)
+
+    def test_non_ascii_names_match_like_casefold(self):
+        with self._s3(product="Straße") as page:
+            field = page.get_by_label("Add a competitor")
+            self._add(page, "STRASSE")
+            expect(field).to_have_attribute("aria-invalid", "true")
+            expect(page.get_by_text("Selected · 0")).to_be_visible()
+            self._add(page, "Fußball")
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
+            self._add(page, "FUSSBALL")
+            expect(field).to_have_attribute("aria-invalid", "true")
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
 
     def test_limit_of_fifteen_and_recovery(self):
         with self._s3() as page:
