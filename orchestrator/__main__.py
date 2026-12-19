@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
-import subprocess
+import sys
 import time
 import uuid
 
-from . import bb, phone
+from . import bb, diagnostics, phone, preflight
 from .backend import ClaudeCli
 from .checks import verify
 from .delivery import Delivery, ci_outcome
@@ -24,7 +24,8 @@ RUNS = ROOT / ".runs"
 
 def report(state):
     return {key: state[key] for key in (
-        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "ci", "summary", "estimated"
+        "stage", "issue", "tokens", "cost_usd", "retries", "pr_url", "dev_url", "ci", "summary", "estimated",
+        "qa_status", "dev_superseded",
     ) if key in state}
 
 
@@ -62,6 +63,14 @@ def live(issue, budget=None, *, preview_only=False, intake=None, progress=None):
                                              reason=state["summary"]))
                     return report(state)
             url = delivery.recheck(state["pr_url"], state["sha"])
+            if url == "" and callable(preview_for := getattr(delivery, "preview_for", None)):
+                preview_url = preview_for(state["sha"])
+                if isinstance(preview_url, str):
+                    url = preview_url
+            if url and callable(superseded := getattr(delivery, "superseded", None)):
+                dev_superseded = superseded(state["sha"])
+                if isinstance(dev_superseded, bool):
+                    state["dev_superseded"] = dev_superseded
             if state["stage"] == "await_dev":
                 if url and outcome == "pass":
                     state.update(stage="await_human", dev_url=url)
@@ -93,6 +102,7 @@ def live(issue, budget=None, *, preview_only=False, intake=None, progress=None):
 
 
 def main():
+    diagnostics.configure(RUNS)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
@@ -147,13 +157,20 @@ def main():
     if args.command == "phone":
         if min(budget.turn_tokens, budget.turn_usd, budget.turn_max_tokens, budget.turn_max_usd) == 0:
             raise ValueError("Invalid run limits")
-        if bb.mode() == "bb":
+        mode = bb.mode()
+        if mode == "bb":
             bb.planning_rate()
             bb.excluded_providers()
-            bb.check_catalog(bb.routes())
+        gated = mode in ("live", "bb")  # bb.mode() only returns these; other values are offline stubs
+        try:
+            if gated:
+                preflight.run(ROOT, mode, baseline=True, seconds=budget.seconds)
+        except preflight.PreflightError as error:
+            raise SystemExit(f"Preflight failed: {error.check}. Private diagnostic in .runs/diagnostics.log.") from None
         return phone.poll(lambda n, intake, progress: live(n, budget, intake=intake, progress=progress), RUNS,
-                          agent=agent_for(ROOT), budget=budget, mode=bb.mode(),
-                          recheck=lambda n: live(n, preview_only=True))
+                          agent=agent_for(ROOT), budget=budget, mode=mode,
+                          recheck=lambda n: live(n, preview_only=True),
+                          preflight=lambda: preflight.run(ROOT, bb.mode(), baseline=False, seconds=budget.seconds))
     if args.command == "alert":
         def diagnose(event):
             result = agent_for(ROOT)(
@@ -168,11 +185,23 @@ def main():
 
 if __name__ == "__main__":
     try:
-        output = main()
-    except sqlite3.IntegrityError:
-        raise SystemExit("Run already exists. Inspect with trace before using resume.")
-    except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
-        if isinstance(error, RuntimeError) and str(error).startswith(("Unavailable model", "Set a positive bb", "Incomplete bb", "Run in a bb")):
-            raise SystemExit(str(error))
-        raise SystemExit(f"Stopped ({type(error).__name__}). Check prerequisites and private trace.")
-    print(json.dumps(output, indent=2))
+        print(json.dumps(main(), indent=2))
+    except Exception as error:
+        name = sys.argv[1] if len(sys.argv) > 1 else ""
+        if name not in ("phone", "start", "resume", "trace", "retire", "recover", "alert", "proof", "roles", "bb-check"):
+            name = "other"
+        diagnostics.record_once(error, "cli:" + name, "exception")
+        if isinstance(error, sqlite3.IntegrityError):
+            raise SystemExit("Run already exists. Inspect with trace before using resume.") from None
+        if isinstance(error, RuntimeError):
+            for message in (
+                "Incomplete bb context", "Run in a bb project thread", "Set a positive bb planning rate",
+                *(f"Unavailable model or reasoning for {role}" for role in bb.ROLE_PROMPTS),
+            ):
+                if error.args == (message,):
+                    raise SystemExit(message) from None
+        error_type = type(error).__name__
+        if error_type not in diagnostics.ERROR_TYPES:
+            error_type = "other"
+        raise SystemExit(f"Stopped ({error_type}). Check prerequisites and private trace. "
+                         "Private diagnostic in .runs/diagnostics.log.") from None
