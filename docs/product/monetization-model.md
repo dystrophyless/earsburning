@@ -73,7 +73,7 @@ A niche product can go a week without one eligible request. The [HN recurrence c
 ## Recommended first run
 
 1. Sign up and confirm the email code.
-2. Run one free check without a payment method. It covers the last 30 days for one product, shows up to 20 cards with match percentages and allows two or three AI drafts. It does not start ongoing polling.
+2. Run one free check without a payment method. It covers the last 30 days for one product, shows up to 20 cards with match percentages and allows three AI drafts. It does not start ongoing polling.
 3. If the check finds eligible requests, offer Starter at $19 with a 7-day trial and a payment method on file. Send a reminder two days before the charge.
 4. If the check finds few or none, say the category is quiet, show what was searched and do not push a trial.
 5. Offer a first-month refund when no eligible request is found during that month. A refund costs less than repeated free months, which keep data costs running and can reward poor matches ([pricing review](discovery-pricing-review.md)).
@@ -89,9 +89,11 @@ A niche product can go a week without one eligible request. The [HN recurrence c
 - Monid and OpenRouter cost per free check and per trial, from invoices rather than list prices.
 - Renewal by day 35, as in the [pricing strategy](pricing-strategy.md).
 
-## Open decisions for the owner
+## Owner decisions, 19 December 2026
 
-- Whether the trial requires a payment method.
-- The refund rule and who approves refunds.
-- Which features the check withholds, and whether polling stops for accounts without a plan.
-- Whether existing beta accounts keep free access, and for how long.
+- The trial requires a payment method.
+- A first-month refund applies when no eligible request was found that month. It is given on the customer's request. The Product & Growth Lead checks the account's feed and issues the refund in Polar. No automatic refunds.
+- The free check shows up to 20 posts from the last 30 days and allows three AI drafts. It does not start ongoing polling.
+- Accounts created before payment is switched on follow the same path as new accounts. Their feed freezes until they start a trial or pay.
+
+Implementation needs its own specification and Issue.
