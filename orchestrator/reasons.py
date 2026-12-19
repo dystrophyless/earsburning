@@ -26,6 +26,8 @@ def reason_code(stage: str | None, target: str, reason: str | None) -> str:
     if target == "await_dev":
         return "deploy_pending"
     if target == "escalate":
+        if text == "Independent QA status refused":
+            return "deploy_pending"
         if text.startswith("PM output too long"):
             return "output_overflow"
         if (
