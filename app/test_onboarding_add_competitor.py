@@ -168,6 +168,47 @@ class AddCompetitorTest(TestCase):
             expect(field).to_have_attribute("aria-invalid", "true")
             expect(page.get_by_text("Selected · 1")).to_be_visible()
 
+    def test_length_counts_code_points(self):
+        with self._s3() as page:
+            self._add(page, "a" * 79 + "\U0001f600")
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
+            expect(page.locator(".field-error")).to_have_count(0)
+
+    def test_product_strasse_rejects_strasse_with_sharp_s(self):
+        with self._s3(product="STRASSE") as page:
+            self._add(page, "Straße")
+            expect(page.get_by_label("Add a competitor")).to_have_attribute("aria-invalid", "true")
+            expect(page.get_by_text("Selected · 0")).to_be_visible()
+
+    def test_capital_sharp_s_then_ascii_is_a_duplicate(self):
+        with self._s3() as page:
+            self._add(page, "STRA\u1e9eE")
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
+            self._add(page, "strasse")
+            expect(page.get_by_label("Add a competitor")).to_have_attribute("aria-invalid", "true")
+            expect(page.locator(".field-error")).to_contain_text("already selected")
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
+
+    def test_renaming_the_product_to_a_selected_name_blocks_saving_until_removed(self):
+        with self._s3() as page:
+            self._add(page, "Syften")
+            page.get_by_role("button", name="Back").click()
+            page.get_by_label("Product name").fill("syften")
+            page.get_by_role("button", name="Next").click()
+            conflict = page.get_by_role("alert").filter(has_text="matches your product's name")
+            expect(conflict).to_have_text("Syften matches your product's name. Remove it to save.")
+            expect(conflict).to_have_class("field-error")
+            page.get_by_role("button", name="Save and start my feed").click()
+            remove = page.locator('[data-competitor-group="selected"] button[aria-label="Remove Syften"]')
+            expect(remove).to_be_focused()
+            self.assertEqual(self.saves, [])
+            remove.click()
+            expect(conflict).to_have_count(0)
+            page.get_by_role("button", name="Save and start my feed").click()
+            expect(page).to_have_url(self.origin + "/feed")
+            self.assertEqual(len(self.saves), 1)
+            self.assertEqual(self.saves[0]["competitors"], [])
+
     def test_limit_of_fifteen_and_recovery(self):
         with self._s3() as page:
             for index in range(15):

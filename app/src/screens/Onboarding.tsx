@@ -9,6 +9,7 @@ import {
   type ProfileDraftResult,
   type ProfileItem,
 } from "../api";
+import { COMPETITORS_MAX, competitorNameError, foldName, tidyName } from "../competitor-names";
 import { navigate } from "../router";
 import { useProduct } from "../product";
 import { useSession } from "../session";
@@ -39,11 +40,7 @@ const emptyDraftedLists = (): DraftedLists => ({
   communities: [],
 });
 
-const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
-/** Comparison key for competitor names: trimmed, single-spaced, case-insensitive like Python casefold (ß = SS). */
-const competitorKey = (text: string) => tidy(text).toUpperCase().toLowerCase();
-/** Mirrors MAX_COMPETITORS in discover/signals.py: the most competitors a profile can hold. */
-const COMPETITORS_MAX = 15;
+const tidy = tidyName;
 /** A selected chip; a typed one has no link and never returns to the suggestions. */
 type SelectedCompetitor = CompetitorSuggestion & { typed?: true };
 
@@ -84,7 +81,7 @@ const hostOf = (url: string) => {
 };
 
 function sameCompetitor(a: CompetitorSuggestion, b: CompetitorSuggestion): boolean {
-  if (a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) return true;
+  if (foldName(a.name) === foldName(b.name)) return true;
   const ua = safeHttpUrl(a.url);
   const ub = safeHttpUrl(b.url);
   return Boolean(ua && ub && ua.toLowerCase() === ub.toLowerCase());
@@ -133,6 +130,7 @@ export function OnboardingScreen({ email }: { email: string }) {
   const [competitorInput, setCompetitorInput] = useState("");
   const [competitorError, setCompetitorError] = useState<string | undefined>();
   const competitorField = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
   const [draftSource, setDraftSource] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<string>();
@@ -318,6 +316,9 @@ export function OnboardingScreen({ email }: { email: string }) {
     markEdited();
   };
 
+  // A chip can match the product after the founder renames it on step 2; Brand Signals would drop it.
+  const productConflict = selectedCompetitors.find((c) => foldName(c.name) === foldName(profile.product));
+
   const refuseCompetitor = (message: string) => {
     setCompetitorError(message);
     announce(message);
@@ -343,19 +344,13 @@ export function OnboardingScreen({ email }: { email: string }) {
   };
 
   const addTypedCompetitor = () => {
-    const name = tidy(competitorInput);
-    const key = competitorKey(name);
-    let error: string | undefined;
-    if (!name) error = "Enter a competitor name.";
-    else if (name.length > NAME_MAX) error = `Use at most ${NAME_MAX} characters.`;
-    else if (key === competitorKey(profile.product)) error = "That's your product. Enter a competitor's name.";
-    else if (selectedCompetitors.some((c) => competitorKey(c.name) === key)) error = `${name} is already selected.`;
-    else if (selectedCompetitors.length >= COMPETITORS_MAX) error = limitMessage;
+    const name = tidyName(competitorInput);
+    const error = competitorNameError(competitorInput, profile.product, selectedCompetitors.map((c) => c.name));
     if (error) {
       refuseCompetitor(error);
       return;
     }
-    const match = suggestions.find((c) => competitorKey(c.name) === key);
+    const match = suggestions.find((c) => foldName(c.name) === foldName(name));
     if (match) selectCompetitor(match);
     else {
       setSelectedCompetitors((prev) => [...prev, { name, url: "", typed: true }]);
@@ -401,6 +396,12 @@ export function OnboardingScreen({ email }: { email: string }) {
     const valid = validateProductFields();
     if (!valid) {
       setStep(2);
+      return;
+    }
+    if (productConflict) {
+      // The alert under the chips already tells the founder; focus goes to the chip to remove.
+      const index = selectedCompetitors.indexOf(productConflict);
+      chipsRef.current?.children[index]?.querySelector<HTMLElement>(".chip-remove")?.focus();
       return;
     }
     const website = lastSubmittedUrl.current;
@@ -621,11 +622,13 @@ export function OnboardingScreen({ email }: { email: string }) {
                         Selected · {selectedCompetitors.length}
                       </span>
                       {selectedCompetitors.length > 0 ? (
-                        <div className="onboarding-chips" data-competitor-group="selected">
+                        <div className="onboarding-chips" data-competitor-group="selected" ref={chipsRef}>
                           {selectedCompetitors.map((item) => (
-                            <Chip key={item.name} href={safeHttpUrl(item.url)} onRemove={() => unselectCompetitor(item)}>
-                              {item.name}
-                            </Chip>
+                            <span key={item.name} data-remove={item.name}>
+                              <Chip href={safeHttpUrl(item.url)} onRemove={() => unselectCompetitor(item)}>
+                                {item.name}
+                              </Chip>
+                            </span>
                           ))}
                         </div>
                       ) : (
@@ -633,6 +636,12 @@ export function OnboardingScreen({ email }: { email: string }) {
                           {suggestions.length > 0
                             ? "Nothing selected yet. Tap a suggestion or type a name to add it."
                             : "Nothing selected yet. Type a name to add it."}
+                        </p>
+                      )}
+                      {productConflict && (
+                        <p className="field-error" id={`${uid}-conflict`} role="alert">
+                          <Icon name="alert" size={12} />
+                          {productConflict.name} matches your product's name. Remove it to save.
                         </p>
                       )}
                       <div className="onboarding-add">
