@@ -1,6 +1,18 @@
 # Production observability (#195): ADOT sidecar for traces and metrics, the
 # earsburning-prod dashboard, SLO alarms and the SNS -> Telegram alert relay.
 
+provider "aws" {
+  alias  = "us_east_1"
+  region = "us-east-1"
+  default_tags {
+    tags = {
+      Project = "earsburning"
+      Issue   = "36"
+      Stage   = "pilot"
+    }
+  }
+}
+
 variable "oncall_hook_url" {
   type        = string
   default     = ""
@@ -102,6 +114,17 @@ resource "aws_cloudwatch_dashboard" "prod" {
     ], local.app_on ? [{ type = "alarm", x = 0, y = 18, width = 24, height = 3, properties = {
       title  = "SLO alarms"
       alarms = [for a in concat(aws_cloudwatch_metric_alarm.down, aws_cloudwatch_metric_alarm.errors, aws_cloudwatch_metric_alarm.latency) : a.arn]
+      } }] : [], local.app_on ? [{ type = "metric", x = 0, y = 21, width = 12, height = 6, properties = {
+      title = "Service CPU and memory (%)", region = "eu-central-1", period = 60, view = "timeSeries"
+      metrics = [
+        ["AWS/ECS", "CPUUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "Average", label = "CPU average" }],
+        ["AWS/ECS", "CPUUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "Maximum", label = "CPU maximum" }],
+        ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "Average", label = "Memory average" }],
+        ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "Maximum", label = "Memory maximum" }]
+      ]
+      } }] : [], local.app_on ? [{ type = "metric", x = 12, y = 21, width = 12, height = 6, properties = {
+      title   = "External probe (Route 53, us-east-1)", region = "us-east-1", stat = "Minimum", period = 60, view = "timeSeries"
+      metrics = [["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.app[0].id]]
   } }] : []) })
 }
 
@@ -256,3 +279,68 @@ resource "aws_sns_topic_subscription" "alerts" {
 
 output "alerts_topic" { value = aws_sns_topic.alerts.arn }
 output "alerts_secret" { value = aws_secretsmanager_secret.alerts.arn }
+
+# External outage probe. Route 53 publishes health-check metrics in us-east-1.
+resource "aws_route53_health_check" "app" {
+  count             = local.alarm_count
+  type              = "HTTPS"
+  fqdn              = local.hosts.app
+  port              = 443
+  resource_path     = "/healthz"
+  request_interval  = 10
+  failure_threshold = 3
+  enable_sni        = true
+  measure_latency   = false
+  tags              = merge(local.obs_tags, { Name = "earsburning-prod-app-healthz" })
+}
+
+resource "aws_sns_topic" "alerts_us_east_1" {
+  provider = aws.us_east_1
+  count    = local.alarm_count
+  name     = "earsburning-prod-alerts-us-east-1"
+}
+
+resource "aws_lambda_permission" "alerts_us_east_1" {
+  count         = local.alarm_count
+  statement_id  = "AllowSnsUsEast1"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.alerts.function_name
+  principal     = "sns.amazonaws.com"
+  source_arn    = aws_sns_topic.alerts_us_east_1[0].arn
+}
+
+resource "aws_sns_topic_subscription" "alerts_us_east_1" {
+  provider  = aws.us_east_1
+  count     = local.alarm_count
+  topic_arn = aws_sns_topic.alerts_us_east_1[0].arn
+  protocol  = "lambda"
+  endpoint  = aws_lambda_function.alerts.arn
+
+  depends_on = [aws_lambda_permission.alerts_us_east_1]
+}
+
+resource "aws_cloudwatch_metric_alarm" "unreachable" {
+  provider            = aws.us_east_1
+  count               = local.alarm_count
+  alarm_name          = "earsburning-prod-unreachable"
+  alarm_description   = "External Route 53 probe of https://app.earsburning.app/healthz failed 3 times at 10 s intervals. Runbook: Production SLOs and alerts."
+  namespace           = "AWS/Route53"
+  metric_name         = "HealthCheckStatus"
+  dimensions          = { HealthCheckId = aws_route53_health_check.app[0].id }
+  statistic           = "Minimum"
+  period              = 60
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "LessThanThreshold"
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alerts_us_east_1[0].arn]
+  ok_actions          = [aws_sns_topic.alerts_us_east_1[0].arn]
+  tags                = local.obs_tags
+
+  depends_on = [aws_sns_topic_subscription.alerts_us_east_1]
+}
+
+output "unreachable_alarm" {
+  value = local.app_on ? aws_cloudwatch_metric_alarm.unreachable[0].alarm_name : null
+}
