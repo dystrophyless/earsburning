@@ -1,0 +1,206 @@
+"""Exercise adding a competitor by name on onboarding S3 (#294) against the built app.
+
+Supported invocation, from the worktree root: run npm --prefix app run build, then
+python -B -m unittest discover -s app -p "test_onboarding*.py".
+Requires Playwright for Python and Chrome or Playwright Chromium.
+"""
+
+from contextlib import closing, contextmanager
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from unittest import TestCase
+
+from playwright.sync_api import Error, expect, sync_playwright
+
+from test_onboarding import COMPETITORS, READY_DRAFT, StaticApp, draft_payload
+
+PRODUCT = "PulseDesk"
+NO_PRODUCT_TEXT = "later in Product"
+
+
+class AddCompetitorTest(TestCase):
+    def setUp(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), StaticApp)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.origin = f"http://127.0.0.1:{server.server_port}"
+        self.saves = []
+
+    def _launch(self, playwright):
+        try:
+            return playwright.chromium.launch(channel="chrome")
+        except Error:
+            return playwright.chromium.launch()
+
+    @contextmanager
+    def _s3(self, *, status="found", items=None, viewport=None):
+        with sync_playwright() as playwright, closing(self._launch(playwright)) as browser:
+            yield self._open_s3(browser, status, items, viewport)
+
+    def _open_s3(self, browser, status, items, viewport):
+        page = browser.new_page(viewport=viewport or {"width": 1280, "height": 900})
+        payload = draft_payload(
+            details={"product": PRODUCT, "description": "Finds Reddit buyer threads."},
+            draft=READY_DRAFT,
+            competitor_status=status,
+            competitor_items=COMPETITORS if items is None else items,
+        )
+        state = {"has_product": False}
+
+        def respond(route):
+            path = route.request.url.removeprefix(self.origin)
+            if path == "/api/auth/me":
+                route.fulfill(json={"email": "founder@example.com"})
+            elif path == "/api/discover/product":
+                if state["has_product"]:
+                    route.fulfill(json={"product": PRODUCT, "phrases": ["x"], "sources": ["reddit"]})
+                else:
+                    route.fulfill(status=404, json={"error": "no product"})
+            elif path == "/api/discover":
+                route.fulfill(json={"productId": "p", "state": "pending", "terms": [], "checked": None, "last_success": None, "items": []})
+            elif path == "/api/discover/profile/draft":
+                route.fulfill(json=payload)
+            elif path == "/api/discover/profile":
+                self.saves.append(route.request.post_data_json)
+                state["has_product"] = True
+                route.fulfill(json={"profile": None, "model": True, "sources": ["reddit"]})
+            elif path.startswith("/") and not path.startswith("/api/"):
+                route.continue_()
+            else:
+                route.abort()
+
+        page.route("**/*", respond)
+        page.goto(self.origin + "/onboarding")
+        page.get_by_role("button", name="Describe your product instead").click()
+        page.get_by_label("Product name").fill(PRODUCT)
+        page.get_by_label("What does it do, and who is it for?").fill("Finds Reddit buyer threads.")
+        page.get_by_role("button", name="Analyze my product").click()
+        expect(page.get_by_role("heading", name="Review your product")).to_be_visible()
+        page.get_by_role("button", name="Next").click()
+        expect(page.get_by_role("heading", name="Choose competitors to track")).to_be_visible()
+        return page
+
+    def _add(self, page, text):
+        field = page.get_by_label("Add a competitor")
+        field.fill(text)
+        field.press("Enter")
+
+    def test_field_shows_in_every_status_without_later_in_product(self):
+        for status, items in (("found", None), ("empty", []), ("failed", []), ("not_run", [])):
+            with self.subTest(status=status), self._s3(status=status, items=items) as page:
+                expect(page.get_by_label("Add a competitor")).to_be_visible()
+                expect(page.get_by_role("button", name="Add", exact=True)).to_be_visible()
+                expect(page.locator(".settings-card")).not_to_contain_text(NO_PRODUCT_TEXT)
+
+    def test_empty_selected_text_without_suggestions(self):
+        with self._s3(status="not_run", items=[]) as page:
+            expect(page.locator('[data-competitor-empty="selected"]')).to_have_text("Nothing selected yet. Type a name to add it.")
+
+    def test_enter_and_button_add_a_plain_chip_without_saving(self):
+        with self._s3() as page:
+            selected = page.locator('[data-competitor-group="selected"]')
+            field = page.get_by_label("Add a competitor")
+            self._add(page, "Syften")
+            expect(selected.get_by_text("Syften")).to_be_visible()
+            expect(selected.get_by_role("link")).to_have_count(0)
+            expect(field).to_have_value("")
+            expect(field).to_be_focused()
+            expect(page.get_by_text("Step 3 of 3")).to_be_visible()
+            field.fill("RedShip")
+            page.get_by_role("button", name="Add", exact=True).click()
+            expect(selected.get_by_text("RedShip")).to_be_visible()
+            expect(field).to_have_value("")
+            expect(page.get_by_text("Step 3 of 3")).to_be_visible()
+            self.assertEqual(self.saves, [])
+
+    def test_removed_typed_chip_is_not_suggested(self):
+        with self._s3() as page:
+            self._add(page, "Syften")
+            page.get_by_role("button", name="Remove Syften").click()
+            expect(page.locator('[data-competitor-group="suggested"]').get_by_text("Syften")).to_have_count(0)
+            expect(page.locator('[data-competitor-group="selected"]')).to_have_count(0)
+
+    def test_name_matching_a_suggestion_selects_it_with_its_link(self):
+        with self._s3() as page:
+            self._add(page, " f5bot ")
+            selected = page.locator('[data-competitor-group="selected"]')
+            expect(selected.get_by_role("link")).to_have_count(1)
+            expect(selected.get_by_role("link", name="F5Bot")).to_have_attribute("href", "https://f5bot.com/")
+            expect(page.locator('[data-competitor-group="suggested"]').get_by_role("button", name="F5Bot")).to_have_count(0)
+
+    def test_invalid_names_are_rejected_and_text_is_kept(self):
+        cases = {
+            "spaces": ("   ", None),
+            "too long": ("x" * 81, "80"),
+            "product name": ("pulsedesk", None),
+            "duplicate": ("SYFTEN", None),
+        }
+        with self._s3() as page:
+            self._add(page, "Syften")
+            selected = page.locator('[data-competitor-group="selected"]')
+            field = page.get_by_label("Add a competitor")
+            for label, (text, expected) in cases.items():
+                with self.subTest(case=label):
+                    self._add(page, text)
+                    expect(field).to_have_value(text)
+                    expect(field).to_have_attribute("aria-invalid", "true")
+                    error = page.locator(".field-error")
+                    expect(error).to_have_count(1)
+                    if expected:
+                        expect(error).to_contain_text(expected)
+                    expect(selected.get_by_text("Syften")).to_have_count(1)
+                    expect(page.get_by_text("Selected · 1")).to_be_visible()
+                    field.fill("")
+                    expect(page.locator(".field-error")).to_have_count(0)
+
+    def test_limit_of_fifteen_and_recovery(self):
+        with self._s3() as page:
+            for index in range(15):
+                self._add(page, f"Rival {index}")
+            expect(page.get_by_text("Selected · 15")).to_be_visible()
+            self._add(page, "Rival 16")
+            expect(page.locator(".field-error")).to_contain_text("15")
+            expect(page.get_by_text("Selected · 15")).to_be_visible()
+            page.get_by_role("button", name="Remove Rival 0").click()
+            self._add(page, "Rival 16")
+            expect(page.get_by_text("Selected · 15")).to_be_visible()
+            expect(page.locator(".field-error")).to_have_count(0)
+
+    def test_saved_payload_holds_typed_and_tapped_names(self):
+        with self._s3() as page:
+            page.locator('[data-competitor-group="suggested"]').get_by_role("button", name="GummySearch").click()
+            self._add(page, "Syften")
+            page.get_by_role("button", name="Save and start my feed").click()
+            expect(page).to_have_url(self.origin + "/feed")
+            self.assertEqual(
+                self.saves[0]["competitors"],
+                [{"text": "GummySearch", "source": "founder"}, {"text": "Syften", "source": "founder"}],
+            )
+
+    def test_saving_from_empty_with_no_competitors_reaches_feed(self):
+        with self._s3(status="empty", items=[]) as page:
+            page.get_by_role("button", name="Save and start my feed").click()
+            expect(page).to_have_url(self.origin + "/feed")
+            self.assertEqual(self.saves[0]["competitors"], [])
+
+    def test_keyboard_only_add_and_error_description(self):
+        with self._s3(status="empty", items=[]) as page:
+            field = page.get_by_label("Add a competitor")
+            page.get_by_role("heading", name="Choose competitors to track").focus()
+            for _ in range(5):
+                if field.evaluate("el => el === document.activeElement"):
+                    break
+                page.keyboard.press("Tab")
+            expect(field).to_be_focused()
+            page.keyboard.type("Syften")
+            page.keyboard.press("Enter")
+            expect(page.locator('[data-competitor-group="selected"]').get_by_text("Syften")).to_be_visible()
+            page.keyboard.press("Enter")
+            error = page.locator(".field-error")
+            expect(error).to_have_count(1)
+            described = field.get_attribute("aria-describedby")
+            self.assertIn(error.get_attribute("id"), described.split())
+            self.assertEqual(self.saves, [])
