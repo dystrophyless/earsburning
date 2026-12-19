@@ -55,7 +55,7 @@ This is a pure TypeScript module with no React and no syntax that Node cannot st
 - **Editing the field.** `onChange` clears `competitorError`.
 - **Removing a chip.** `unselectCompetitor` returns an item to the suggestions only when it is not `typed`. It calls `markEdited()`.
 - **Tapping a suggestion.** At 15 selected, `selectCompetitor` refuses the tap, shows the limit error under the field and announces it.
-- **Saving.** `submitProfile` checks `productConflict` first. If there is one, it sends no request, calls `announce(conflictText)`, focuses that chip's remove button and returns. Otherwise it maps every selected chip to `{ text: c.name, source: "founder" }`. Text still in the input is not saved.
+- **Saving.** `submitProfile` checks `productConflict` first. If there is one, it sends no request and focuses that chip's remove button, then returns. The conflict message's `role="alert"` already announced it when it appeared, so the save does not announce it again. Otherwise it maps every selected chip to `{ text: c.name, source: "founder" }`. Text still in the input is not saved.
 - **Rule source.** All comparisons in this screen use `foldName` and `tidyName` from the module, so there is no local `toLowerCase` comparison for competitor names. `sameCompetitor` keeps its URL comparison and compares names with `foldName`.
 - **New draft.** The reset after a new draft also clears the input and the error.
 
