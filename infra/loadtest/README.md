@@ -66,7 +66,7 @@ Do the steps in order. Stop at the first step whose output differs from the expe
    node loadtest/stand/run.mjs plan
    ```
 
-   Expected: `Fixed reservation: $…`, one line per task and tier, and `Total: $… of $60`. The total includes the plan line `rehearsal 1K at arrival rate 1` (pass `--arrival-rate <n>` to `plan` if you use a different rate in step 11) and the maximum app capacity for the whole lifetime. It must be at most $60, and the command exits 3 otherwise. If it is over, lower `app_max_tasks` or `stand_lifetime_hours`, repeat the phase-1 apply with the new `-var` values and plan again. Do not continue over $60.
+   Expected: `Fixed reservation: $…`, one line per task and tier, and `Total: $… of $60`. The total includes the plan line `rehearsal 1K at arrival rate 0.1` (pass `--arrival-rate <n>` to `plan` if you use a different rate in step 11) and the maximum app capacity for the whole lifetime. It must be at most $60, and the command exits 3 otherwise. If it is over, lower `app_max_tasks` or `stand_lifetime_hours`, repeat the phase-1 apply with the new `-var` values and plan again. Do not continue over $60.
 
 6. **Phase 1: apply the foundation.**
 
@@ -116,10 +116,10 @@ Do the steps in order. Stop at the first step whose output differs from the expe
 
     Expected: the migration task and the parallel seed tasks stop with exit code 0, then `Seed complete; suite uploaded`. The session manifest stays in the private results bucket and under `loadtest/private/stand/`. It prints no token.
 
-11. **Rehearse on the 1K tier with a small arrival rate.** `--arrival-rate` is the session arrival rate in sessions per second. It must be a whole number from 1 to 999999. Any other value, such as `0.1`, exits 2 without launching anything. It sets `ARRIVAL_RATE` on every protocol shard only, so the browser task is unaffected, and the runner records it as `arrivalRateOverride` in the result.
+11. **Rehearse on the 1K tier with a small arrival rate.** `--arrival-rate` is the session arrival rate in sessions per second. It accepts a decimal from 1/60 (about 0.017) to 1000. An out-of-range or non-numeric value exits 2 without reserving or launching anything. It sets `ARRIVAL_RATE` on every protocol shard only, so the browser task is unaffected, and the runner records it as `arrivalRateOverride` in the result.
 
     ```sh
-    node loadtest/stand/run.mjs tier 1K --arrival-rate 1
+    node loadtest/stand/run.mjs tier 1K --arrival-rate 0.1
     ```
 
     Expected: `1K (before): ok` or `1K (before): breach`. Either one proves the path. A refusal exits 3, and a configuration mismatch exits 6 without launching anything. Check that the result file under `loadtest/private/stand/results/` has `arrivalRateOverride` set, and that the stand dashboard (`terraform output dashboard`) and the X-Ray trace map show data. The rehearsal is one reserved attempt that the `plan` total from step 5 already includes. A rehearsal is not a measurement of the tier. Step 12 overwrites the rehearsal's `1K-before.json` result, and the 1K row of the report comes from that full-rate run, which has no override.
