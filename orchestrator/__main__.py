@@ -102,6 +102,7 @@ def main():
     recover.add_argument("issue", type=int)
     for name in ("start", "resume", "trace", "retire", "phone", "alert"):
         cmd = commands.add_parser(name)
+        is_phone = name == "phone"
         if name in ("start", "resume", "trace", "retire"):
             cmd.add_argument("issue", type=int)
         if name == "retire":
@@ -109,10 +110,15 @@ def main():
         if name == "alert":
             cmd.add_argument("export", type=Path)
         if name in ("start", "phone", "alert"):
-            cmd.add_argument("--tokens", required=True, type=int)
-            cmd.add_argument("--usd", required=True, type=float)
+            cmd.add_argument("--tokens", required=not is_phone, type=int, default=1_000_000 if is_phone else None)
+            cmd.add_argument("--usd", required=not is_phone, type=float, default=5.0 if is_phone else None)
             cmd.add_argument("--seconds", type=int, default=300)
             cmd.add_argument("--retries", type=int, default=2)
+        if name in ("start", "phone"):
+            cmd.add_argument("--turn-tokens", type=int, default=25_000 if is_phone else 0)
+            cmd.add_argument("--turn-usd", type=float, default=0.25 if is_phone else 0.0)
+            cmd.add_argument("--turn-max-tokens", type=int, default=250_000 if is_phone else 0)
+            cmd.add_argument("--turn-max-usd", type=float, default=1.0 if is_phone else 0.0)
     args = parser.parse_args()
     if args.command == "roles":
         return bb.routes()
@@ -133,8 +139,14 @@ def main():
                     "pending": journal.load()["pending"]}
     if args.command == "resume":
         return live(args.issue)
-    budget = Budget(args.tokens, args.usd, args.retries, args.seconds)
+    budget = Budget(
+        args.tokens, args.usd, args.retries, args.seconds,
+        getattr(args, "turn_tokens", 0), getattr(args, "turn_usd", 0.0),
+        getattr(args, "turn_max_tokens", 0), getattr(args, "turn_max_usd", 0.0),
+    )
     if args.command == "phone":
+        if min(budget.turn_tokens, budget.turn_usd, budget.turn_max_tokens, budget.turn_max_usd) == 0:
+            raise ValueError("Invalid run limits")
         if bb.mode() == "bb":
             bb.planning_rate()
             bb.excluded_providers()
