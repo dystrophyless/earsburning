@@ -94,12 +94,13 @@ export function createRunner({
     return readJson(path);
   }
 
-  function shardPlan(tier, vusPerShard) {
-    const full = plan(tiersConfig, { TIER: tier });
+  function shardPlan(tier, vusPerShard, arrivalRate) {
+    const extra = arrivalRate === undefined ? {} : { ARRIVAL_RATE: String(arrivalRate) };
+    const full = plan(tiersConfig, { TIER: tier, ...extra });
     const cap = Math.max(1, standConfig().generatorMaxTasks - 1);
     const shards = Math.min(cap, Math.max(1, Math.ceil(full.protocolVus / vusPerShard)));
     const loads = Array.from({ length: shards }, (_, i) =>
-      plan(tiersConfig, { TIER: tier, SHARD: `${i + 1}/${shards}`, ROLE: 'protocol' }));
+      plan(tiersConfig, { TIER: tier, SHARD: `${i + 1}/${shards}`, ROLE: 'protocol', ...extra }));
     return { full, shards, loads, plannedStarts: full.ratePerMinute * full.hold / 60,
       maxSeconds: Math.min(14_400, full.duration + full.gracefulStop + 120) };
   }
@@ -136,7 +137,8 @@ export function createRunner({
   async function runTask(spec) {
     const response = await aws(['ecs', 'run-task', '--cluster', out(outputs, 'cluster'),
       '--task-definition', out(outputs, 'task_definitions')[spec.definition], '--count', '1',
-      '--started-by', 'eb-loadtest-runner', ...spec.placement,
+      '--started-by', 'eb-loadtest-runner', '--propagate-tags', 'TASK_DEFINITION',
+      '--tags', 'key=Stand,value=eb-loadtest', ...spec.placement,
       '--network-configuration', networkFor(spec.securityGroup),
       '--overrides', JSON.stringify({ containerOverrides: spec.containers })]);
     if (response?.failures?.length || !response?.tasks?.[0]?.taskArn) {
@@ -179,7 +181,8 @@ export function createRunner({
         placement: ['--capacity-provider-strategy', 'capacityProvider=FARGATE_SPOT,weight=1'],
         containers: [
           { name: 'fetch', environment: envList({ RUN: run, TOKENS_KEY: `${run}/tokens/${tier}/${name}.json` }) },
-          { name: 'k6', environment: envList({ ...base, SHARD: shard }) },
+          { name: 'k6', environment: envList({ ...base, SHARD: shard,
+            ...(role === 'protocol' && params.arrivalRate !== undefined ? { ARRIVAL_RATE: params.arrivalRate } : {}) }) },
           { name: 'upload', environment: envList({ RUN: run, OUTPUT_PREFIX: `${run}/results/${tier}-${config}-a${params.attempt}/${name}` }) },
         ],
       }));
@@ -232,7 +235,7 @@ export function createRunner({
     return 0;
   }
 
-  function planCommand(tuningTier = tierNames.at(-1)) {
+  function planCommand(tuningTier = tierNames.at(-1), rehearsalRate = 1) {
     const stand = standConfig();
     const prices = getPricing();
     const fixed = fixedReservation(stand, prices);
@@ -241,9 +244,10 @@ export function createRunner({
     const line = (label, usd) => { total += usd; log(`${label}: $${usd.toFixed(2)}`); };
     log(`Fixed reservation: $${fixed.toFixed(2)}`);
     const one = (kind, tasks = 1) => estimate(kind, { maxSeconds: DEFAULT_SECONDS[kind], argsList: Array(tasks).fill([]) });
-    const tierCost = (tier) => { const s = shardPlan(tier, vus);
+    const tierCost = (tier, rate) => { const s = shardPlan(tier, vus, rate);
       return estimate('tier', { maxSeconds: s.maxSeconds, shards: s.shards, plan: s.full }); };
     line('migrate', one('migrate'));
+    line(`rehearsal ${tierNames[0]} at arrival rate ${rehearsalRate}`, one('inventory') + tierCost(tierNames[0], rehearsalRate));
     line(`seed (${SEED_SESSIONS / SEED_PER_TASK} tasks)`, one('seed', SEED_SESSIONS / SEED_PER_TASK));
     for (const tier of tierNames) { line(`inventory ${tier}`, one('inventory')); line(`tier ${tier}`, tierCost(tier)); }
     line('indexes', one('indexes'));
@@ -321,7 +325,7 @@ export function createRunner({
     }
   }
 
-  async function runTier(tier, config) {
+  async function runTier(tier, config, arrivalRate) {
     const stand = standConfig();
     if (Date.parse(stand.expiresAt) <= now()) throw new StandExpired('The stand has expired');
     const { run, vusPerShard } = await state();
@@ -331,7 +335,7 @@ export function createRunner({
       for (const m of verified.mismatches) log(`Mismatch ${m.taskId ?? ''} ${m.field}: expected ${JSON.stringify(m.expected)}, actual ${JSON.stringify(m.actual)}`);
       throw new ConfigNotVerified('Configuration not verified');
     }
-    const sp = shardPlan(tier, vusPerShard);
+    const sp = shardPlan(tier, vusPerShard, arrivalRate);
     let launched;
     let startAt;
     let indexInventory;
@@ -340,7 +344,7 @@ export function createRunner({
       for (let tries = 0; tries < 2; tries++) {
         startAt = Math.floor(now() / 1000) + START_DELAY_SECONDS;
         launched = await launch('tier', { tier, config, shards: sp.shards, plan: sp.full, maxSeconds: sp.maxSeconds,
-          startAt, run });
+          startAt, run, arrivalRate });
         if (launched.status !== 'interrupted') break;
       }
     } catch (error) {
@@ -368,7 +372,8 @@ export function createRunner({
       plannedStarts: sp.plannedStarts, expectedShards: names.length }, out(outputs, 'alb_url'));
     const resultPath = join(await resultsDir(), `${tier}-${config}.json`);
     if (!summary.shardsComplete) {
-      await writeJson(resultPath, { tier, status: 'incomplete', summary, coverageDegraded: late });
+      await writeJson(resultPath, { tier, status: 'incomplete', summary, coverageDegraded: late,
+        ...(arrivalRate === undefined ? {} : { arrivalRateOverride: arrivalRate }) });
       throw new AwsFailure(`Incomplete k6 results for ${tier}; partial results kept`);
     }
     const collected = await d.collectTier({ outputs, window: { start: startAt * 1000, holdStart,
@@ -376,7 +381,9 @@ export function createRunner({
     dir: join(base, 'collect'), shardTaskArns: launched.arns, effective: verified.effective, indexInventory,
     imagesJson: imagesPath });
     const status = classify(summary);
-    await writeJson(resultPath, { tier, status, summary, ...collected, coverageDegraded: late,
+    const override = arrivalRate === undefined ? {} : { arrivalRateOverride: arrivalRate };
+    if (collected.configSnapshot) Object.assign(collected.configSnapshot, override);
+    await writeJson(resultPath, { tier, status, summary, ...collected, ...override, coverageDegraded: late,
       saturated: saturated(collected.infra, collected.configSnapshot?.appMaxTasks) });
     log(`${tier} (${config}): ${status}${late ? ' (coverage degraded)' : ''}`);
     return status;
@@ -480,7 +487,7 @@ export function createRunner({
     const opts = { positional: [] };
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i];
-      if (['--tier', '--config', '--measured'].includes(arg)) {
+      if (['--tier', '--config', '--measured', '--arrival-rate'].includes(arg)) {
         if (rest[i + 1] === undefined) throw new UsageError(`${arg} needs a value`);
         opts[arg.slice(2)] = rest[++i];
       } else if (['--confirm-applied', '--publish'].includes(arg)) opts[arg.slice(2)] = true;
@@ -491,19 +498,25 @@ export function createRunner({
     if (!['before', 'after'].includes(config)) throw new UsageError('--config must be before or after');
     const tier = command === 'tier' ? opts.positional[0] : opts.tier;
     if (tier !== undefined && !tierNames.includes(tier)) throw new UsageError(`Unknown tier ${tier}`);
-    return { command, opts, config, tier };
+    let arrivalRate;
+    if (opts['arrival-rate'] !== undefined) {
+      if (command !== 'tier' && command !== 'plan') throw new UsageError('--arrival-rate applies to tier and plan');
+      if (!/^[1-9]\d{0,5}$/.test(opts['arrival-rate'])) throw new UsageError('--arrival-rate must be a positive integer');
+      arrivalRate = Number(opts['arrival-rate']);
+    }
+    return { command, opts, config, tier, arrivalRate };
   }
 
   async function run(argv) {
     try {
-      const { command, opts, config, tier } = parse(argv);
+      const { command, opts, config, tier, arrivalRate } = parse(argv);
       switch (command) {
         case 'init': return await init();
-        case 'plan': return planCommand(tier);
+        case 'plan': return planCommand(tier, arrivalRate);
         case 'seed': return await seed();
         case 'tier':
           if (!tier) throw new UsageError('tier needs a tier name');
-          await runTier(tier, config);
+          await runTier(tier, config, arrivalRate);
           return 0;
         case 'all': return await all(config);
         case 'tune': return await tune(opts['confirm-applied'] === true);
