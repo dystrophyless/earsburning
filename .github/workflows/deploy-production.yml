@@ -132,12 +132,14 @@ jobs:
           (umask 077; curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE")
           tf() { terraform -chdir=infra/pilot "$@"; }
-          # Apply only a saved plan for the requested task or service. Dependencies
-          # are refreshed, but infrastructure changes belong to an administrator.
-          release_apply() {
+          # Save a plan for the requested task or service. Dependencies are
+          # refreshed, but infrastructure changes belong to an administrator.
+          # Explicit returns keep the check intact when errexit is suspended.
+          release_plan() {
             local release=$1 target=$2 plan="$RUNNER_TEMP/release.tfplan" unexpected
+            rm -f "$plan"
             tf plan -input=false -no-color -lock-timeout=2m -var-file="$VARS" \
-              -var="app_release=$release" -target="$target" -out="$plan"
+              -var="app_release=$release" -target="$target" -out="$plan" || return
             unexpected=$(tf show -json "$plan" | jq -r --arg target "$target" '
               .resource_changes[]?
               | select(.mode == "managed" and
@@ -148,12 +150,17 @@ jobs:
                       or (.address == "aws_ecs_task_definition.app[0]" and (.change.actions | index("create") != null))
                     else (.address == "aws_ecs_task_definition.app_migrate[0]" and (.change.actions | index("create") != null))
                     end) | not))
-              | .address')
+              | .address') || return
             if [[ -n "$unexpected" ]]; then
               echo "::error::Administrator apply required for changes to: ${unexpected//$'\n'/, }"
               return 1
             fi
-            tf apply -input=false -no-color -lock-timeout=2m "$plan"
+          }
+          release_apply() {
+            release_plan "$1" "$2" || return
+            # From here on the service may change, so a failure needs the rollback.
+            if [[ "$2" == aws_ecs_service.app ]]; then : > "$RUNNER_TEMP/service-applied"; fi
+            tf apply -input=false -no-color -lock-timeout=2m "$RUNNER_TEMP/release.tfplan"
           }
           wait_release() {
             aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE" || return
@@ -243,7 +250,10 @@ jobs:
             exit 1
           fi
           previous=${matches[0]}
-          echo "release=$previous" >> "$GITHUB_OUTPUT"
+          {
+            echo "release=$previous"
+            echo "definition=$definition"
+          } >> "$GITHUB_OUTPUT"
           echo "Release ${RELEASE} from ${SHA}; running release: $previous" >> "$GITHUB_STEP_SUMMARY"
       - name: Push images to ECR
         run: |
@@ -264,6 +274,11 @@ jobs:
             docker tag "eb-$kind:$RELEASE" "$repo:$kind-$RELEASE"
             docker push "$repo:$kind-$RELEASE"
           done
+      - name: Check the service plan before migrating
+        run: |
+          source "$RUNNER_TEMP/prod.sh"
+          # Stop before the schema changes if the service apply would be rejected.
+          release_plan "$RELEASE" aws_ecs_service.app
       - name: Run the migration task
         run: |
           source "$RUNNER_TEMP/prod.sh"
@@ -302,8 +317,17 @@ jobs:
           (steps.apply.outcome == 'failure' || steps.smoke.outcome == 'failure')
         env:
           PREVIOUS: ${{ steps.previous.outputs.release }}
+          PREVIOUS_DEFINITION: ${{ steps.previous.outputs.definition }}
         run: |
           source "$RUNNER_TEMP/prod.sh"
+          if [[ ! -e "$RUNNER_TEMP/service-applied" ]]; then
+            active=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" --query 'services[0].taskDefinition' --output text)
+            if [[ -n "$PREVIOUS_DEFINITION" && "$active" == "$PREVIOUS_DEFINITION" ]]; then
+              echo "::notice::Release $RELEASE was not applied; the service still runs $PREVIOUS ($active)."
+              echo "Release $RELEASE was not applied; production still runs $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           echo "::error::Release $RELEASE failed; re-applying $PREVIOUS."
           release_apply "$PREVIOUS" aws_ecs_service.app
           wait_release
@@ -311,4 +335,4 @@ jobs:
           echo "Rolled back to $PREVIOUS." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove credentials and plans
         if: always()
-        run: rm -f "$RUNNER_TEMP/prod-oidc" "$RUNNER_TEMP/prod.tfvars.json" "$RUNNER_TEMP/release.tfplan" "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/reused.tar" "$RUNNER_TEMP/prod.sh"
+        run: rm -f "$RUNNER_TEMP/prod-oidc" "$RUNNER_TEMP/prod.tfvars.json" "$RUNNER_TEMP/release.tfplan" "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/reused.tar" "$RUNNER_TEMP/prod.sh" "$RUNNER_TEMP/service-applied"
