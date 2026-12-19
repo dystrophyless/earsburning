@@ -2,6 +2,22 @@
 # Each task runs the web app, proxy, PgBouncer, worker and collector, so scaling
 # tasks also scales queue consumers. Six tasks keep PgBouncer server connections
 # well inside the db.t4g.micro connection limit.
+variable "app_min_capacity" {
+  type        = number
+  default     = 1
+  description = "Minimum app tasks. 1 saves cost; 2 keeps one task serving while another is replaced (HA and demos)."
+
+  validation {
+    condition     = var.app_min_capacity >= 1 && var.app_min_capacity <= 6 && floor(var.app_min_capacity) == var.app_min_capacity
+    error_message = "app_min_capacity must be a whole number from 1 to the autoscaling maximum (6)."
+  }
+}
+
+locals {
+  # Keep the validation literal for app_min_capacity in sync with this maximum.
+  app_max_capacity = 6
+}
+
 resource "aws_service_discovery_service" "app" {
   name = "app"
   dns_config {
@@ -17,8 +33,8 @@ resource "aws_service_discovery_service" "app" {
 
 resource "aws_appautoscaling_target" "app" {
   count              = local.app_on ? 1 : 0
-  min_capacity       = 1
-  max_capacity       = 6
+  min_capacity       = var.app_min_capacity
+  max_capacity       = local.app_max_capacity
   resource_id        = "service/${aws_ecs_cluster.pilot.name}/${aws_ecs_service.app[0].name}"
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"
