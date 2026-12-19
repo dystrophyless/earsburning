@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 export const PINNED = Object.freeze([
   "text-field", "text-area", "select", "segmented-control", "skeleton",
-  "tooltip", "dropdown-menu", "profile-menu", "empty-state", "badge",
+  "tooltip", "dropdown-menu", "profile-menu", "empty-state", "toggle-group", "badge",
 ]);
 
 export const REGISTRY = "https://www.affectui.com/r";

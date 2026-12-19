@@ -82,7 +82,7 @@
   .ui-sel[data-size] { --h: var(--target-min); }
 }
 
-/* Keep tabs and theme options at the 44 px target on every screen. */
+/* Keep tabs at the 44 px target on every screen. */
 .ui-seg__opt { min-height: var(--target-min); }
 
 /* Keep the leading icon inside the input geometry used by the onboarding forms. */
@@ -105,6 +105,44 @@
   --ui-seg-count: var(--selected-row);
   --ui-seg-accent-soft: var(--info-tint);
   --ui-seg-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border);
+}
+
+/* Use themed selection colors, edges and shadows for both toggle group variants. */
+.ui-tgl {
+  --ui-tgl-tray: var(--tray);
+  --ui-tgl-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border);
+  --ui-tgl-line-strong: var(--field-border);
+  --ui-tgl-fill: var(--selected-row);
+  --ui-tgl-wash: var(--ghost-hover);
+}
+
+/* Keep every toggle button at least 44 px tall and wide at every input size. */
+.ui-tgl[data-size] { --ui-tgl-h: var(--target-min); }
+
+/* Reserve room for the keyboard ring inside the scrolling toggle tray. */
+.ui-tgl[data-variant="tray"] {
+  padding: max(var(--ui-tgl-pad), var(--space-xs));
+  scroll-padding-inline: var(--space-xs);
+}
+
+/* Draw the full keyboard ring above adjacent buttons, including in the tray. */
+.ui-tgl[data-variant] .ui-tgl__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 2;
+}
+
+/* Use the themed edge and shadow on unpressed buttons. */
+.ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"]) {
+  box-shadow: inset 0 0 0 1px var(--ui-tgl-line), var(--shadow-card);
+}
+
+/* Use the themed shadow and stronger edge on hover. */
+@media (hover: hover) {
+  /* Keep the stronger hover edge on available, unpressed buttons. */
+  .ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"]):not(:disabled):hover {
+    box-shadow: inset 0 0 0 1px var(--ui-tgl-line-strong), var(--shadow-card);
+  }
 }
 
 /* Use the application tray as the static loading fill. */

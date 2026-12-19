@@ -335,11 +335,14 @@ function Components({ theme, onTheme }: { theme: ThemeChoice; onTheme: (theme: T
         </div>
       </RegistrySpecimen>
 
-      <RegistrySpecimen name="segmented-control" title="Tabs and theme switch" use="Arrow keys move between options.">
+      <RegistrySpecimen name="segmented-control" title="Tabs" use="Arrow keys move between options.">
         <Row label="Tabs">
           <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "history", label: "Done", count: 2 }]} />
           <p className="t-meta" id="demo-panel" role="tabpanel" aria-labelledby={`demo-tab-${tab}`}>Showing {tab}.</p>
         </Row>
+      </RegistrySpecimen>
+
+      <RegistrySpecimen name="toggle-group" title="Theme switch" use="Move with the arrow keys and choose a theme with Space or Enter.">
         <Row label="Theme">
           <ThemeSwitch label="Preview theme" value={theme} onChange={onTheme} icons />
         </Row>
