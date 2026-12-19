@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -150,29 +150,43 @@ class SnapshotTests(TestCase):
     def test_snapshot_blocks_http_and_websocket_requests_to_another_origin(self):
         with TemporaryDirectory() as bundle, snap.serve(Path(bundle)) as other_origin:
             dist = Path(bundle)
+            (dist / "allowed.txt").write_text("local fixture", encoding="utf-8")
             (dist / "prototype.html").write_text(
                 '<script>window.__EB_PROTOTYPES__ = {"example": {"S1": ["default"]}};</script>'
                 '<script type="module">'
                 f'const other = {json.dumps(other_origin)};'
-                'await Promise.all(['
-                '  fetch(`${other}/unexpected-http`, {mode: "no-cors"}).catch(() => {}),'
-                '  new Promise(resolve => {'
-                '    const socket = new WebSocket(`${other.replace("http:", "ws:")}/unexpected-ws`);'
-                '    socket.addEventListener("close", resolve);'
-                '  }),'
-                ']);'
-                'document.body.setAttribute("data-prototype-ready", "");'
+                'if (location.search) {'
+                '  const local = await fetch("/allowed.txt");'
+                '  await Promise.all(['
+                '    fetch(`${other}/unexpected-http`, {mode: "no-cors"}).catch(() => {}),'
+                '    new Promise(resolve => {'
+                '      const socket = new WebSocket(`${other.replace("http:", "ws:")}/unexpected-ws`);'
+                '      socket.addEventListener("error", resolve);'
+                '      socket.addEventListener("close", resolve);'
+                '    }),'
+                '  ]);'
+                '  if (await local.text() === "local fixture") {'
+                '    document.body.setAttribute("data-prototype-ready", "");'
+                '  }'
+                '}'
                 '</script>',
                 encoding="utf-8",
             )
             with (
-                patch.object(snap, "DIST", dist),
                 patch.object(snap.StaticBundle, "do_GET", autospec=True, side_effect=snap.StaticBundle.do_GET) as get,
+                TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log,
             ):
-                code = snap.main(["example", "--out", str(self.output)])
-            paths = {call.args[0].path for call in get.call_args_list}
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c",
+                     "from pathlib import Path; import snap, sys; "
+                     "snap.DIST = Path(sys.argv.pop(1)); sys.exit(snap.main())",
+                     str(dist), "example", "--out", str(self.output)],
+                    cwd=snap.ROOT, stdout=log, stderr=subprocess.STDOUT, timeout=30,
+                )
+                paths = {call.args[0].path for call in get.call_args_list}
+                log.seek(0)
+                self.assertEqual(result.returncode, 0, log.read())
 
-        self.assertEqual(code, 0)
-        self.assertTrue(any(path.startswith("/prototype.html?feature=example") for path in paths))
+        self.assertEqual(len(list(self.output.glob("*.png"))), 2)
         self.assertNotIn("/unexpected-http", paths)
         self.assertNotIn("/unexpected-ws", paths)

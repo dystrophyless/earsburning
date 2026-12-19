@@ -1,4 +1,4 @@
-import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";
+import { Component, StrictMode, type ErrorInfo, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "@ds/styles/index.css";
 import "../app.css";
@@ -74,6 +74,11 @@ function Ready({ children }: { children: ReactNode }) {
   return <div data-prototype-ready>{children}</div>;
 }
 
+/** Runs the state callback during render, so a throw reaches the boundary. */
+function Rendered({ render }: { render: () => ReactElement }) {
+  return render();
+}
+
 function View() {
   const q = new URLSearchParams(location.search);
   const feature = q.get("feature");
@@ -88,7 +93,9 @@ function View() {
   if (!render) return <Failure message={`Unknown state: ${state}`} />;
   return (
     <Boundary>
-      <Ready>{render()}</Ready>
+      <Ready>
+        <Rendered render={render} />
+      </Ready>
     </Boundary>
   );
 }
