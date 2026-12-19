@@ -150,7 +150,10 @@ def check_link(page, base, trigger_selector, menu_selector, name, path, click_ty
     context = page.context
     if click_type == "plain click":
         opened = []
-        record_page = opened.append
+
+        def record_page(tab):
+            opened.append(tab)
+
         context.on("page", record_page)
         try:
             # A same-origin reload would lose this property even if it landed on the right path.
