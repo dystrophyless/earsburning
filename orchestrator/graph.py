@@ -279,6 +279,20 @@ def accept_tasks(text):
     return "\n".join("```json tasks\n" + found + "\n```" for found in tasks.BLOCK.findall(text))
 
 
+def complete_card(card):
+    """True when every required task field is present with real content. Limits are checked later."""
+    def words(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def listed(value, item):
+        return isinstance(value, list) and bool(value) and all(map(item, value))
+
+    return (isinstance(card, dict) and set(card) == tasks.KEYS and words(card["id"])
+            and words(card["goal"]) and listed(card["files"], words) and listed(card["tests"], words)
+            and listed(card["criteria"], lambda c: type(c) is int)
+            and isinstance(card["depends"], list) and all(words(d) for d in card["depends"]))
+
+
 def malformed_error(exc):
     return isinstance(exc, json.JSONDecodeError) or (
         type(exc) is RuntimeError and str(exc) in BB_MALFORMED)
@@ -373,8 +387,7 @@ def pm_turns(state, agent, context, issue, budget):
                             if len(found) != 1:
                                 raise ValueError("Expected exactly one task block")
                             cards = json.loads(found[0])
-                            if (not isinstance(cards, list) or not cards
-                                    or any(not isinstance(c, dict) or set(c) != tasks.KEYS for c in cards)):
+                            if not isinstance(cards, list) or not all(map(complete_card, cards)) or not cards:
                                 raise ValueError("Task cards lack the required fields")
                     except LookupError:
                         return ("clarify", "PM omitted an original criterion"), None, None
