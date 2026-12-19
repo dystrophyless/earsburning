@@ -331,3 +331,10 @@ New test files:
 | 25 | Fake `fetch` rejects, returns 404, returns non-JSON, or returns JSON without `files`: expect exit 2, the item and reason printed, and no "current" text. |
 | 26 | The tests set `globalThis.fetch` to throw. CI and `npm test` never call `affect:import` or `affect:versions`, which `affect-port.test.mjs` checks by reading the `test` and `build` scripts in `package.json`. The existing CI job is unchanged. |
 | 27 | `git diff main -- design-system/verify.py design-system/tests/*.test.mjs app/e2e.py app/test_*.py discover/test_*.py` is empty, except for the new test files, and all suites pass (row 6). |
+
+## Orchestrator decision during implementation
+
+On 20 December 2026 the `adapt-select-tooltip` Dev found that `affect/select` exposes `combobox` and `option`, while the toolbar `ChoiceMenu` exposes `button` and `menuitemradio`, which `app/test_feed_match.py` and screen readers rely on (criteria 21, 27). Decision, recorded in ui-spec screen `select`:
+- `ChoiceMenu` becomes an adapter over `affect/dropdown-menu` with radio items (`checked` set on every item), keeping its props, the `button` trigger with the current value and the `menuitemradio` roles.
+- The product form's fact kind, a native `<select>` today, uses a new `SelectField` adapter over `affect/select` exported from `ChoiceMenu.tsx`. It keeps the `combobox` role and its `data-key` on the trigger.
+- Both stay in the `adapt-select-tooltip` card's files. Criterion 7's "choice menu (select)" is met by these two registry components.

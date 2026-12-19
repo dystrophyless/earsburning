@@ -1,10 +1,15 @@
 import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { Button } from "./Button";
 import { Icon } from "./Icon";
+import { TextField as AffectTextField } from "./affect/text-field";
+import { installFocusSource } from "./focus-source";
+
+installFocusSource();
 
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
   label: ReactNode;
   hint?: ReactNode;
-  /** Render the hint under the input instead of under the label; an error replaces it. */
+  /** Kept for compatibility. Hints always appear below the input. */
   hintBelow?: boolean;
   /** Field-level error. Shown under the field and linked with aria-describedby. */
   error?: string;
@@ -23,51 +28,51 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
  * The label is always visible and the placeholder never carries information.
  */
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField(
-  { label, hint, hintBelow, error, leading, trailing, labelAction, size = "md", id, className, ...rest },
+  { label, hint, hintBelow: _hintBelow, error, leading, trailing, labelAction, size = "md", id, className, type, ...rest },
   ref,
 ) {
   const auto = useId();
   const fieldId = id ?? auto;
-  const hintId = `${fieldId}-hint`;
-  const errorId = `${fieldId}-error`;
-  const showHint = Boolean(hint && (!hintBelow || !error));
-  const describedBy = [showHint && hintId, error && errorId, rest["aria-describedby"]].filter(Boolean).join(" ");
-  const wrapClass = ["input-wrap", leading && "has-leading", trailing && "has-trailing"].filter(Boolean).join(" ");
-  const inputClass = ["input", size === "lg" && "input-lg"].filter(Boolean).join(" ");
+  const labelId = `${fieldId}-label`;
+  // HTML input types are case-insensitive. The registry's lowercase check
+  // would add a second reveal control alongside PasswordField's text button.
+  const inputType = type === "password" ? "PASSWORD" : type;
+  const field = (
+    <AffectTextField
+      {...rest}
+      ref={ref}
+      id={fieldId}
+      type={inputType}
+      size={size}
+      label={labelAction ? undefined : label}
+      aria-labelledby={rest["aria-labelledby"] ?? (labelAction && !rest["aria-label"] ? labelId : undefined)}
+      hint={hint}
+      error={error ? (
+        <span className="field-error">
+          <Icon name="alert" size={12} />
+          {error}
+        </span>
+      ) : undefined}
+      prefix={leading ? <span className="input-leading" aria-hidden="true">{leading}</span> : undefined}
+      suffix={trailing}
+      className={labelAction ? undefined : className}
+    />
+  );
+  if (!labelAction) return field;
   return (
     <div className={["field", className].filter(Boolean).join(" ")}>
       <div className="field-label-row">
-        <label className="field-label" htmlFor={fieldId}>{label}</label>
+        <label className="field-label" id={labelId} htmlFor={fieldId}>{label}</label>
         {labelAction}
       </div>
-      {hint && !hintBelow && <p className="field-hint" id={hintId}>{hint}</p>}
-      <div className={wrapClass}>
-        {leading && <span className="input-leading" aria-hidden="true">{leading}</span>}
-        <input
-          ref={ref}
-          id={fieldId}
-          className={inputClass}
-          {...rest}
-          aria-invalid={error ? true : rest["aria-invalid"]}
-          aria-describedby={describedBy || undefined}
-        />
-        {trailing && <span className="input-trailing">{trailing}</span>}
-      </div>
-      {error ? (
-        <p className="field-error" id={errorId}>
-          <Icon name="alert" size={12} />
-          {error}
-        </p>
-      ) : (
-        hint && hintBelow && <p className="field-hint" id={hintId}>{hint}</p>
-      )}
+      {field}
     </div>
   );
 });
 
 export type PasswordFieldProps = Omit<TextFieldProps, "type" | "trailing">;
 
-/** Password input with a Show/Hide toggle that keeps focus and caret in place. */
+/** Password input with a Show/Hide text toggle. */
 export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(function PasswordField(props, ref) {
   const [shown, setShown] = useState(false);
   return (
@@ -78,15 +83,16 @@ export const PasswordField = forwardRef<HTMLInputElement, PasswordFieldProps>(fu
       autoCapitalize="off"
       {...props}
       trailing={
-        <button
-          type="button"
-          className="input-toggle hit"
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={props.disabled}
           aria-pressed={shown}
           aria-label={shown ? "Hide password" : "Show password"}
-          onClick={() => setShown(!shown)}
+          onClick={() => setShown((current) => !current)}
         >
           {shown ? "Hide" : "Show"}
-        </button>
+        </Button>
       }
     />
   );

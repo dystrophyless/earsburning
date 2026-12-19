@@ -1,5 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../ui";
+import { DropdownMenu } from "../ui/affect/dropdown-menu";
+import { ProfileMenu } from "../ui/affect/profile-menu";
 import { AppLink } from "./link";
 
 export interface MenuItem {
@@ -16,11 +19,44 @@ export interface MenuItem {
   divider?: boolean;
 }
 
-/**
- * A button that opens a small menu. Arrow keys move, Home and End jump,
- * Escape and Tab close and return focus to the button. The menu opens
- * downward, or upward with `up` (for the profile at the foot of the sidebar).
- */
+const menuRows = (menu: HTMLElement) =>
+  Array.from(menu.querySelectorAll<HTMLElement>(':scope > [role^="menuitem"]:not([aria-disabled="true"])'));
+
+function onMenuKey(event: KeyboardEvent, menu: HTMLElement | null, closeAndFocus: () => void) {
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") event.preventDefault();
+    closeAndFocus();
+    return;
+  }
+
+  if (!menu) return;
+  const rows = menuRows(menu);
+  const current = rows.indexOf(document.activeElement as HTMLElement);
+  const last = rows.length - 1;
+  const next = {
+    ArrowDown: current < last ? current + 1 : 0,
+    ArrowUp: current > 0 ? current - 1 : last,
+    Home: 0,
+    End: last,
+  };
+
+  if (Object.hasOwn(next, event.key)) {
+    event.preventDefault();
+    const row = rows[next[event.key as keyof typeof next]];
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function onLinkClick(event: MouseEvent, close: () => void, onSelect?: () => void) {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  // AppLink's renderer handles routing in the same click before the menu unmounts.
+  queueMicrotask(() => {
+    close();
+    onSelect?.();
+  });
+}
+
 export function MenuButton({ label, children, items, className = "", menuClassName = "", up = false, header, nameFromContent = false }: {
   /** Accessible name of the button. */
   label: string;
@@ -35,71 +71,159 @@ export function MenuButton({ label, children, items, className = "", menuClassNa
   /** The button's visible text is its name; `label` then names only the menu. */
   nameFromContent?: boolean;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const actions = items.filter((item) => !item.href).map((item) => ({
+    label: item.text ?? (typeof item.label === "string" ? item.label : item.id),
+    icon: item.icon && <Icon name={item.icon} />,
+    checked: item.checked,
+    divider: item.divider,
+    onSelect: item.onSelect,
+  }));
+
+  useLayoutEffect(() => {
+    // The registry puts the trigger and this instance's menu in one wrapper.
+    setList(open ? trigger.current?.parentElement?.querySelector<HTMLElement>('.ui-dm__list[role="menu"]') ?? null : null);
+  }, [open]);
+
+  const close = () => setOpen(false);
+  const closeAndFocus = () => {
+    trigger.current?.focus({ preventScroll: true });
+    close();
+  };
+
+  return (
+    <>
+      <DropdownMenu
+        open={open}
+        onOpenChange={setOpen}
+        items={actions}
+        empty={items.length ? null : undefined}
+        className={`menu ${className}`}
+        menuClassName={menuClassName}
+        side={up ? "top" : "bottom"}
+        header={header}
+        aria-label={label}
+        trigger={({ triggerProps }) => (
+          <button type="button" ref={trigger} className="menu-trigger hit" aria-label={nameFromContent ? undefined : label} {...triggerProps}>
+            {children}
+          </button>
+        )}
+      />
+      {open && list && createPortal(items.map((item) => item.href && (
+        <Fragment key={item.id}>
+          {item.divider && <span className="ui-dm__sep" role="separator" />}
+          <AppLink
+            href={item.href}
+            role="menuitem"
+            tabIndex={-1}
+            className="ui-dm__item"
+            data-menu-link=""
+            aria-label={item.text}
+            onKeyDown={(event) => onMenuKey(event, list, closeAndFocus)}
+            onClick={(event) => onLinkClick(event, close, item.onSelect)}
+            onBlur={(event) => {
+              if (event.relatedTarget && !trigger.current?.parentElement?.contains(event.relatedTarget)) close();
+            }}
+          >
+            {item.icon && <span className="ui-dm__icon" aria-hidden="true"><Icon name={item.icon} /></span>}
+            <span className="ui-dm__label"><span className="ui-dm__text">{item.label}</span></span>
+          </AppLink>
+        </Fragment>
+      )), list)}
+    </>
+  );
+}
+
+export function ProfileMenuButton({ label, up = false, account, items, children, nameFromContent = false }: {
+  label: string;
+  up?: boolean;
+  account: { name?: string; email: string };
+  items: MenuItem[];
+  children: ReactNode;
+  nameFromContent?: boolean;
+}) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [index, setIndex] = useState<number | null>(null);
-  const open = index !== null;
-  const start = Math.max(0, items.findIndex((i) => i.checked));
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const name = account.name?.trim() || account.email;
+  const initials = (name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("") || "?").toUpperCase();
+
+  useLayoutEffect(() => {
+    const menu = open ? root.current?.querySelector<HTMLElement>('.ui-pm__items[role="menu"]') ?? null : null;
+    if (menu) {
+      menu.id = id;
+      menu.setAttribute("aria-label", label);
+    }
+    setList(menu);
+  }, [open, id, label]);
+
+  useLayoutEffect(() => {
+    if (open && list) menuRows(list)[0]?.focus({ preventScroll: true });
+  }, [open, list]);
 
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setIndex(null); };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    const onPointerDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
-  useEffect(() => {
-    if (index !== null) root.current?.querySelectorAll<HTMLElement>("[data-menu-item]")[index]?.focus();
-  }, [index]);
-  const close = (refocus = true) => { setIndex(null); if (refocus) trigger.current?.focus(); };
+
+  const close = () => setOpen(false);
+  const closeAndFocus = () => {
+    trigger.current?.focus({ preventScroll: true });
+    close();
+  };
 
   return (
-    <div className={`menu ${className}`} ref={root}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setIndex(null); }}
-      onKeyDown={(e) => {
-        const n = items.length;
-        if (e.key === "Escape" && open) { e.preventDefault(); close(); return; }
-        if (e.key === "Tab" && open) { setIndex(null); return; }
-        const keys: Record<string, number> = {
-          ArrowDown: index === null ? start : (index + 1) % n,
-          ArrowUp: index === null ? (up ? n - 1 : start) : (index + n - 1) % n,
-          Home: 0, End: n - 1,
-        };
-        if (Object.hasOwn(keys, e.key) && (open || e.key.startsWith("Arrow"))) { e.preventDefault(); setIndex(keys[e.key]); }
-      }}>
+    <div
+      className={up ? "menu shell-profile" : "menu profile-compact"}
+      ref={root}
+      onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
+      }}
+      onKeyDown={(event) => {
+        if (open) onMenuKey(event, list, closeAndFocus);
+        else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
       <button type="button" ref={trigger} className="menu-trigger hit" aria-label={nameFromContent ? undefined : label}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={() => setIndex(open ? null : start)}>
+        onClick={() => setOpen(!open)}>
         {children}
       </button>
-      {open && (
-        <div className={`menu-list${up ? " menu-up" : ""} ${menuClassName}`} id={id} role="menu" aria-label={label}>
-          {header && <div className="menu-header" role="presentation">{header}</div>}
-          {items.map((item) => {
-            const role = item.checked === undefined ? "menuitem" : "menuitemradio";
-            const body = (
-              <>
-                {item.icon && <Icon name={item.icon} />}
-                <span className="menu-label">{item.label}</span>
-                {item.checked && <Icon name="check" />}
-              </>
-            );
-            const common = {
-              "data-menu-item": "",
-              role,
-              tabIndex: -1,
-              "aria-checked": item.checked,
-              "aria-label": item.text,
-              className: `menu-item${item.divider ? " has-divider" : ""}`,
-            };
-            return item.href ? (
-              <AppLink key={item.id} href={item.href} {...common} onClick={() => { close(false); item.onSelect?.(); }}>{body}</AppLink>
-            ) : (
-              <button key={item.id} type="button" {...common} onClick={() => { close(); item.onSelect?.(); }}>{body}</button>
-            );
-          })}
-        </div>
-      )}
+      {open && <ProfileMenu name={name} email={account.email} avatar={<span aria-hidden="true"><span className="profile-avatar">{initials}</span></span>} items={[]} />}
+      {open && list && createPortal(items.map((item) => {
+        const common = {
+          className: "ui-pm__item",
+          role: "menuitem",
+          tabIndex: -1,
+          "aria-label": item.text,
+        };
+        const body = (
+          <>
+            <span className="ui-pm__icon" aria-hidden="true">{item.icon && <Icon name={item.icon} />}</span>
+            <span className="ui-pm__label" dir="auto">{item.label}</span>
+          </>
+        );
+        return item.href ? (
+          <AppLink key={item.id} href={item.href} {...common} onClick={(event) => onLinkClick(event, close, item.onSelect)}>
+            {body}
+          </AppLink>
+        ) : (
+          <button key={item.id} type="button" {...common} onClick={() => { closeAndFocus(); item.onSelect?.(); }}>
+            {body}
+          </button>
+        );
+      }), list)}
     </div>
   );
 }
