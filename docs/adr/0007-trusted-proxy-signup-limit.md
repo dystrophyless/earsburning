@@ -1,6 +1,6 @@
 # ADR 0007. Limit signups per client using a proxy-supplied address only when explicitly trusted
 
-Status: Proposed. Issue #284.
+Status: Superseded by 0013. Issue #284.
 
 ## Context
 
