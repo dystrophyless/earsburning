@@ -421,6 +421,8 @@ def checked_answer(items, spec, stage, observed, session, tree, prompt, child, r
 
 
 class BbAgent:
+    caps_spend = False  # a bb thread has no per-call spend cap
+
     def __init__(self, worktree, *, command=command, rate=None, excluded=None):
         self.tree = Path(worktree).resolve()
         self.call = command
