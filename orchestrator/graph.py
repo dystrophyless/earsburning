@@ -340,6 +340,8 @@ def pm_turns(state, agent, context, issue, budget):
                     raise
                 bad = exc
                 spent = charge_failed(state, record, exc)
+                if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
+                    return ("budget_exhausted", "Provider exceeded allowance, output discarded"), None, None
             if bad is None:
                 charge(state, "pm", result, record)
                 spent = (result["tokens"], result["cost_usd"])
@@ -370,7 +372,10 @@ def pm_turns(state, agent, context, issue, budget):
                             found = tasks.BLOCK.findall(text)
                             if len(found) != 1:
                                 raise ValueError("Expected exactly one task block")
-                            json.loads(found[0])
+                            cards = json.loads(found[0])
+                            if (not isinstance(cards, list) or not cards
+                                    or any(not isinstance(c, dict) or set(c) != tasks.KEYS for c in cards)):
+                                raise ValueError("Task cards lack the required fields")
                     except LookupError:
                         return ("clarify", "PM omitted an original criterion"), None, None
                     except ValueError:

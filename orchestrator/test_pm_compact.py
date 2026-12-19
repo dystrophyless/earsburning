@@ -166,6 +166,38 @@ class RepairTests(Base):
         self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
         self.assertEqual(self.steps(twice), ["specification", "plan", "tasks", "tasks"])
 
+    def test_card_missing_a_required_field_is_malformed(self):
+        broken = {k: v for k, v in CARD.items() if k != "goal"}
+        once = Scripted(self.dir, tasks=[task_block([broken]), task_block([broken]), task_block([CARD])])
+        _, state = self.go(once)
+        self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
+        self.assertEqual(self.steps(once), ["specification", "plan", "tasks", "tasks"])
+        repaired = Scripted(self.dir, tasks=[task_block([broken]), task_block([CARD])])
+        _, state = self.go(repaired, max_steps=2)
+        self.assertEqual(state["stage"], "consistency_review")
+        self.assertEqual(self.steps(repaired), ["specification", "plan", "tasks", "tasks"])
+
+    def test_well_formed_cards_over_the_limit_keep_the_task_repair_path(self):
+        cards = [dict(CARD, id=f"t{n}", files=[f"f{n}.py"]) for n in range(4)]
+        agent = Scripted(self.dir, tasks=[task_block(cards)])
+        _, state = self.go(agent, Budget(1000, 5, retries=0))
+        self.assertEqual(state["summary"], "Invalid task plan")
+
+    def test_overrun_by_a_malformed_reply_is_budget_exhausted(self):
+        rate = {name: 2.0 for name in bb.RATE_ENV}
+        state = dict(mode="bb", rate=rate, tokens=0, cost_usd=0, pending={}, compact=True, outputs={})
+
+        def agent(stage, context, usd, tokens, seconds):
+            error = decode_error()
+            error.known_tokens = 7
+            raise error
+
+        agent.caps_spend = True
+        stop, _, _ = pm_turns(state, agent, {}, Scripted(self.dir).read_issue(), Budget(12, 5))
+        self.assertEqual(stop, ("budget_exhausted", "Provider exceeded allowance, output discarded"))
+        self.assertEqual(state["tokens"], 14)
+        self.assertEqual(len(state["pending"]["pm_steps"]), 2)
+
     def test_non_compact_missing_task_block_keeps_old_path(self):
         agent = Scripted(self.dir, tasks=["No block here"])
         _, state = self.go(agent, compact=False, budget=Budget(1000, 5, retries=0))
