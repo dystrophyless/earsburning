@@ -61,6 +61,9 @@
   --ui-sel-danger-wash: var(--error-tint);
 }
 
+/* Show field hints and errors at full contrast as soon as they appear. */
+.ui-tf__message, .ui-ta__message, .ui-sel__message { animation: none; }
+
 /* Use the reading type size for text users enter. */
 .ui-tf .ui-tf__input,
 .ui-ta .ui-ta__input {
