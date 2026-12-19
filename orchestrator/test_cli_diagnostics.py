@@ -66,7 +66,16 @@ class DiagnosticExitTests(unittest.TestCase):
             patch.object(bb, "routes", side_effect=RuntimeError("Incomplete bb context")).start()
         """)
         self.assertEqual((record["where"], record["code"]), ("cli:roles", "exception"))
-        self.assertEqual(message, "Incomplete bb context")
+        self.assertEqual(message, "Incomplete bb context Private diagnostic in .runs/diagnostics.log.")
+
+    def test_bb_check_incomplete_context_names_the_log(self):
+        record, message = self.run_cli("bb-check", """
+            os.environ["BB_PROJECT_ID"] = "x"
+            os.environ["BB_ENVIRONMENT_ID"] = "y"
+            os.environ.pop("BB_THREAD_ID", None)
+        """)
+        self.assertEqual(record["code"], "exception")
+        self.assertEqual(message, "Incomplete bb context Private diagnostic in .runs/diagnostics.log.")
 
 
 class PhonePreflightTests(unittest.TestCase):
