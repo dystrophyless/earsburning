@@ -137,8 +137,7 @@ export function createRunner({
   async function runTask(spec) {
     const response = await aws(['ecs', 'run-task', '--cluster', out(outputs, 'cluster'),
       '--task-definition', out(outputs, 'task_definitions')[spec.definition], '--count', '1',
-      '--started-by', 'eb-loadtest-runner', '--propagate-tags', 'TASK_DEFINITION',
-      '--tags', 'key=Stand,value=eb-loadtest', ...spec.placement,
+      '--started-by', 'eb-loadtest-runner', '--tags', 'key=Stand,value=eb-loadtest', ...spec.placement,
       '--network-configuration', networkFor(spec.securityGroup),
       '--overrides', JSON.stringify({ containerOverrides: spec.containers })]);
     if (response?.failures?.length || !response?.tasks?.[0]?.taskArn) {
@@ -235,7 +234,7 @@ export function createRunner({
     return 0;
   }
 
-  function planCommand(tuningTier = tierNames.at(-1), rehearsalRate = 1) {
+  function planCommand(tuningTier = tierNames.at(-1), rehearsalRate = 0.1) {
     const stand = standConfig();
     const prices = getPricing();
     const fixed = fixedReservation(stand, prices);
@@ -501,8 +500,11 @@ export function createRunner({
     let arrivalRate;
     if (opts['arrival-rate'] !== undefined) {
       if (command !== 'tier' && command !== 'plan') throw new UsageError('--arrival-rate applies to tier and plan');
-      if (!/^[1-9]\d{0,5}$/.test(opts['arrival-rate'])) throw new UsageError('--arrival-rate must be a positive integer');
-      arrivalRate = Number(opts['arrival-rate']);
+      const raw = opts['arrival-rate'];
+      arrivalRate = /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw) ? Number(raw) : NaN;
+      if (!(arrivalRate >= 1 / 60 && arrivalRate <= 1000)) {
+        throw new UsageError('--arrival-rate must be a decimal from 1/60 to 1000');
+      }
     }
     return { command, opts, config, tier, arrivalRate };
   }

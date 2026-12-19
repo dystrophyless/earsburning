@@ -220,7 +220,7 @@ test('every run-task carries the stand tag and propagates task definition tags',
   assert.equal(await w.runner.run(['tier', '1K']), 0);
   assert.ok(w.runTasks.length >= 3);
   for (const call of w.runTasks) {
-    assert.equal(flag(call, '--propagate-tags'), 'TASK_DEFINITION');
+    assert.ok(!call.args.includes('--propagate-tags'));
     assert.equal(flag(call, '--tags'), 'key=Stand,value=eb-loadtest');
   }
   assert.ok(w.runTasks.some((c) => c.td === 'td-protocol') && w.runTasks.some((c) => c.td === 'td-inventory'));
@@ -239,7 +239,7 @@ test('--arrival-rate reaches protocol shards, is recorded and is validated', asy
   assert.equal(result.configSnapshot.arrivalRateOverride, 2);
   assert.ok(readLedger(join(w.dir, 'ledger.json')).entries.some((e) => e.kind === 'tier' && e.status === 'done'));
   const before = w.runTasks.length;
-  for (const bad of ['0', '-1', '1.5', 'x', '']) {
+  for (const bad of ['0', '-1', 'x', '', '1001', '0.01', 'abc', '1e2', 'NaN', '999999']) {
     assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate', bad]), 2);
   }
   assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate']), 2);
@@ -249,7 +249,24 @@ test('--arrival-rate reaches protocol shards, is recorded and is validated', asy
 test('plan includes one rehearsal of the first tier', async (t) => {
   const w = world(t);
   await w.runner.init();
-  await w.runner.run(['plan', '--arrival-rate', '2']);
-  assert.ok(w.lines.some((l) => l.startsWith('rehearsal 1K at arrival rate 2:')));
+  await w.runner.run(['plan']);
+  assert.ok(w.lines.some((l) => l.startsWith('rehearsal 1K at arrival rate 0.1:')));
   assert.ok(w.lines.some((l) => l.startsWith('Total:')));
+});
+
+test('decimal and boundary arrival rates are accepted; out-of-range exit 2 before reserving', async (t) => {
+  const w = world(t);
+  await w.runner.init();
+  assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate', '0.1']), 0);
+  assert.equal(envOf(w.runTasks.find((c) => c.td === 'td-protocol'), 'k6').ARRIVAL_RATE, '0.1');
+  // 1000 passes validation; the budget path may still refuse it (exit 3), never a usage error.
+  assert.notEqual(await w.runner.run(['tier', '1K', '--arrival-rate', '1000']), 2);
+  const ledger = join(w.dir, 'ledger.json');
+  const entries = readLedger(ledger).entries.length;
+  const runs = w.runTasks.length;
+  for (const bad of ['1001', '0', '0.01', 'abc', '1e2']) {
+    assert.equal(await w.runner.run(['tier', '1K', '--arrival-rate', bad]), 2);
+  }
+  assert.equal(readLedger(ledger).entries.length, entries);
+  assert.equal(w.runTasks.length, runs);
 });
