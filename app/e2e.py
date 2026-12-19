@@ -220,7 +220,7 @@ def main():
                     code = mailer.sent[0][1]
                     page.get_by_label("Email code, 6 digits").fill(code)
                     expect(page).to_have_url(base + "/onboarding")
-                    expect(page.get_by_role("heading", level=1)).to_have_text("Welcome to earsburning")
+                    expect(page.get_by_role("heading", level=1)).to_have_text("Welcome to nowhere")  # DELIBERATE FAILURE for #283 criteria 14-15; reverted next commit
                 step("the emailed code opens onboarding", enter_code)
 
                 def gated():
