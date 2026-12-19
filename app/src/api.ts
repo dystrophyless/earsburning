@@ -98,6 +98,9 @@ export interface ProfileDraftResult {
 /** POST /api/discover/reply/draft: an AI reply draft for one feed post. */
 export interface ReplyDraft {
   text: string;
+  check_id?: number;
+  drafts_used?: number;
+  current?: boolean;
 }
 
 export type ProfileList = "capabilities" | "limits" | "plans" | "audience" | "competitors" | "phrases" | "communities";
@@ -188,6 +191,71 @@ export interface Invoice {
   paid: boolean;
 }
 
+export interface FreeCheckSummary {
+  attempt: "none" | "running" | "failed" | "done";
+  checks_used: number;
+  rerun: "unavailable" | "available" | "used";
+  drafts_used: number;
+  saved_drafts: number;
+}
+
+export interface Access {
+  payments: boolean;
+  mode: "open" | "active" | "restricted";
+  plan: Plan["slug"] | null;
+  status: "trialing" | "active" | "past_due" | "canceled" | null;
+  access_until: string | null;
+  trial_eligible: boolean;
+  pending_checkout: boolean;
+  provider_error: boolean;
+  ended: { plan: Plan["slug"]; kind: "trial" | "plan"; date: string } | null;
+  saved_posts: boolean;
+  has_profile: boolean;
+  free_check: FreeCheckSummary;
+}
+
+export interface FreeCheckView {
+  attempt: {
+    check_id: number;
+    seq: 1 | 2;
+    state: "running" | "failed" | "done";
+    started: string;
+    error: "source" | "scoring" | null;
+  };
+  result: {
+    check_id: number;
+    seq: 1 | 2;
+    finished: string;
+    window: { start: string; end: string };
+    sources: string[];
+    terms: string[];
+    items: (FeedItem & { match: MatchSummary })[];
+    qualifying: number;
+    unscored: number;
+    outcome: "offer" | "quiet";
+    drafts_used: number;
+  } | null;
+}
+
+export interface SavedDraft {
+  check_id: number;
+  item: string;
+  post: Pick<FeedItem, "title" | "url" | "platform" | "posted" | "match">;
+  text: string;
+  kind: "ai" | "own";
+  updated: string;
+}
+
+export interface Subscription {
+  status: string;
+  plan: Plan["slug"];
+  trial_end: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  amount: number | null;
+  currency: string;
+}
+
 /** GET /api/billing: the account's plan, the plans on offer and its Polar orders. */
 export interface Billing {
   plan: Plan["slug"] | null;
@@ -199,13 +267,19 @@ export interface Billing {
   error: string | null;
   /** Renewal of the active Polar subscription; null without one. */
   next_payment: { amount: number; currency: string; date: string } | null;
+  subscription: Subscription | null;
+  trial_eligible: boolean;
+  pending: boolean;
+  provider_error: boolean;
 }
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -235,9 +309,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const data = res.headers.get("Content-Type")?.startsWith("application/json") ? await res.json() : undefined;
   if (res.ok) return data as T;
   const message = typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
+  const code = typeof data?.code === "string" ? data.code : undefined;
   if (res.status === 401 && !OWN_401.has(path)) onSession(401);
-  if (res.status === 403 && data?.error === "verify") onSession(403);
-  throw new ApiError(res.status, message);
+  if (res.status === 403 && (code === "verify" || data?.error === "verify")) onSession(403);
+  throw new ApiError(res.status, message, code);
 }
 
 export const api = {
@@ -260,7 +335,15 @@ export const api = {
   signals: () => call<Signals>("GET", "/api/discover/signals"),
   saveCompetitors: (competitors: string[]) => call<{ competitors: string[] }>("PUT", "/api/discover/competitors", { competitors }),
   draftReply: (item: string) => call<ReplyDraft>("POST", "/api/discover/reply/draft", { item }),
+  access: () => call<Access>("GET", "/api/access"),
+  startFreeCheck: () => call<FreeCheckSummary>("POST", "/api/free-check"),
+  freeCheck: () => call<FreeCheckView>("GET", "/api/free-check"),
+  savedDrafts: () => call<SavedDraft[]>("GET", "/api/free-check/drafts"),
+  saveDraft: (checkId: number, item: string, text: string) =>
+    call<void>("PUT", "/api/free-check/drafts", { check_id: checkId, item, text }),
   billing: () => call<Billing>("GET", "/api/billing"),
+  billingReturned: () => call<void>("POST", "/api/billing/return"),
+  billingPortal: () => call<{ url: string }>("POST", "/api/billing/portal"),
   checkout: (plan: Plan["slug"]) => call<{ url: string }>("POST", "/api/billing/checkout", { plan }),
   invoice: (id: string) => call<{ url?: string; error?: string }>("GET", `/api/billing/invoice?id=${encodeURIComponent(id)}`),
   decide: (item: string, decision: Decision) => call<FeedItem>("POST", "/api/discover/decisions", { item, decision }),
