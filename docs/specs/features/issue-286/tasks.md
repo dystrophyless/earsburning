@@ -1,0 +1,180 @@
+### graph-guards
+- **Goal:** Add per-turn spend guards, compact PM mode and malformed-reply repair to the graph. Runs that are not compact, and old ledgers, must behave exactly as before.
+- **`graph.Budget`** gains `turn_tokens: int = 0`, `turn_usd: float = 0.0`, `turn_max_tokens: int = 0` and `turn_max_usd: float = 0.0`. `__post_init__` rejects, with `ValueError("Invalid run limits")`:
+  - values that are negative, non-finite or of the wrong type;
+  - `turn_tokens > tokens`, `turn_usd > usd`, `turn_max_tokens > tokens` and `turn_max_usd > usd`.
+- **New `turn_refused(budget, agent, tokens, usd) -> str | None`:**
+  - Returns `"Below the per-turn minimum"` when `tokens < max(1, budget.turn_tokens)` or `usd < max(0.0001, budget.turn_usd)`.
+  - Returns `"Below one uncapped turn"` when `getattr(agent, "caps_spend", True)` is false and `tokens < budget.turn_max_tokens` or `usd < budget.turn_max_usd`.
+- **Where it runs:** before every agent call.
+  - In `step`, replace the bare allowance check and return `("budget_exhausted", reason)`.
+  - In `pm_turns`, before each step and before each repair.
+  - In `wave`, the minimum applies to each task's share. For an uncapped agent, cut the batch to the first `n >= 1` ready tasks that the remaining allowance covers at one `turn_max` each. If none is covered, return `budget_exhausted`.
+- **Overruns:** keep the existing terminal `"Provider exceeded allowance, output discarded"` path.
+- **Compact mode** applies when `state.get("compact") is True`:
+  - `state["pm_passes"]` counts `pm_turns` calls that start with no `pm_accepted`. Before a third full pass, return `("escalate", "PM retry limit reached")`.
+  - After `tasks.parse`, more than 3 tasks or any goal over 1,000 characters raises `ValueError` inside the existing `try`, so it reuses the task-repair path.
+  - Pass `compact=True` in the PM context.
+- **Malformed replies.** In compact mode `pm_turns` treats these as malformed:
+  - the agent raises `json.JSONDecodeError`;
+  - the agent raises `RuntimeError` with a message in (`Invalid role verdict`, `Invalid summary`, `Missing bb verdict`);
+  - the result summary is in `backend.MALFORMED`;
+  - `accept_spec` or `accept_plan` raises `ValueError`.
+- **On a malformed reply:**
+  - Charge the known usage from `bb.failed_usage(exc)` (priced with `bb.price` and `state["rate"]` in bb mode) to the state and the step record, with `usage_unknown`.
+  - The first malformed reply sets `record["repair"] = True` and reruns the same step once with `repair=True` in the context.
+  - A second one returns `("escalate", "Malformed PM reply")`.
+  - In non-compact mode the code path is unchanged.
+- **`backend.py`:**
+  - `ClaudeCli.caps_spend = True`.
+  - `MALFORMED`: a frozenset of the fixed `_parse` summaries for a missing or invalid structured verdict or an empty summary.
+  - `build_prompt` adds an Intake rule: a request needing more than about 3 task cards, or changing cloud resources, DNS, deployment workflows or secrets, returns clarify with a summary starting `SPLIT ` that asks the owner to split or move it.
+  - Compact text when `context["compact"]`: at most 3 task cards, goals under 1,000 characters, criteria verbatim.
+  - A fixed repair instruction when `context["repair"]`.
+- **`bb.py`:** only `BbAgent.caps_spend = False`.
+- **Files:** `orchestrator/graph.py`, `orchestrator/backend.py`, `orchestrator/bb.py`, `orchestrator/test_turn_budget.py`, `orchestrator/test_pm_compact.py`
+- **Depends:** none
+- **Criteria:** 4, 5, 6, 7, 8, 10, 12, 14, 15, 16, 17, 18, 26
+- **Tests:**
+  - Below the minimum on tokens, then on dollars: `budget_exhausted` with zero agent calls.
+  - The `ClaudeCli.build_argv` `--max-budget-usd` value is at most the remaining allowance.
+  - An uncapped agent below `turn_max` is never called, and the wave batch is cut.
+  - An overrun turn ends `budget_exhausted`, its output is not stored, and the trace holds the real amounts.
+  - A #88 replay (PM spends past the limit) makes one PM call, then stops.
+  - `Budget` rejects turn values above the run limits.
+  - Compact mode rejects 4 cards or a long goal, and accepts 3. Non-compact still accepts 4.
+  - One `JSONDecodeError` then a valid reply continues, with 2 calls.
+  - Two malformed replies give `"Malformed PM reply"` with no third call, and `known_tokens` is charged.
+  - Two failed full passes give `"PM retry limit reached"` with no third pass.
+  - A #68 replay where review returns `OK` reaches `dev`.
+  - The Intake prompt contains the `SPLIT` size and infrastructure rule.
+
+### reasons
+- **Goal:** Create `orchestrator/reasons.py`, a pure module with no I/O.
+- **`CODES`** is the tuple `budget_exhausted`, `retry_limit`, `malformed_reply`, `output_overflow`, `review_blocked`, `qa_failed`, `deploy_pending`, `request_too_large`, `needs_clarification`, `declined`, `interrupted`.
+- **`reason_code(stage, target, reason) -> str`** accepts `stage` and `reason` as `None` and always returns a member of `CODES`. The first match wins, in this order:
+  - target `budget_exhausted` → `budget_exhausted`
+  - target `rejected` → `declined`
+  - target `clarify` → `request_too_large` if the reason is `"Request too large"`, otherwise `needs_clarification`. This includes `"Issue changed during review"`, `"PM omitted an original criterion"` and `"Possible duplicate"`.
+  - target `await_dev` → `deploy_pending`
+  - target `escalate`, depending on the reason:
+    - starts with `"PM output too long"` → `output_overflow`
+    - contains `"Malformed"`, equals `"Invalid consistency review"` or ends with `"stopped: JSONDecodeError"` → `malformed_reply`
+    - equals `"Consistency blockers need human review"` → `review_blocked`
+    - at stage `qa`, or starts with `"CI failed"` → `qa_failed`
+    - contains `"retry limit"` (case-insensitive) or equals `"Invalid task plan"` → `retry_limit`
+    - anything else → `interrupted`
+- **Explicit `interrupted` list** to pin in the tests: `"Sensitive planner output"`, `"Read-only role changed the workspace"`, `"Routing or metering changed"`, `"Missing consistency review"`, `"No runnable task"`, `"A task outgrew one context window"`, `"Task x changed files it does not own"`, `"dev stopped: TypeError"` and `None`.
+- **Files:** `orchestrator/reasons.py`, `orchestrator/test_reasons.py`
+- **Depends:** none
+- **Criteria:** 16, 17, 22, 26
+- **Tests:**
+  - Each mapped graph reason gives its code.
+  - The explicit unmapped list gives `interrupted`.
+  - `Issue changed during review` gives `needs_clarification`.
+  - Every output is in `CODES`.
+
+### phone-stop
+- **Goal:** Phone-side handling of split requests, the compact handoff, a single fixed stop or final message, and the DEV-pending message. Only fixed labels, numbers, validated URLs and codes may be sent, never agent text.
+- **`_intake`:**
+  - A summary starting `SPLIT ` forces `stage = "clarify"` whatever the verdict was, the same way duplicate detection does. Set `event["reason"] = "Request too large"`, strip the prefix for the owner reply and never create an Issue. The 3-round limit still applies.
+  - On approval (`stage == "pm"`), set `state["compact"] = True`.
+- **Journal helpers:**
+  - Refactor `budget_report` into `_budget_lines(state_dir, number) -> list[str]` plus the existing wrapper. `/budget` output must stay byte-identical.
+  - Add `_last_event(state_dir, number) -> dict | None`, which reads the journal read-only (same URI mode as `budget_report`) and returns the last trace event's `stage`, `target` and `reason`. It returns `None` when the journal is missing or unreadable.
+- **`_Progress`** gains `issue=None` and `state_dir=None`.
+  - Without them, behavior is unchanged.
+  - With them, a stop event sends nothing and claims nothing in `progress`. It records `self.stopped = (stage, target, reasons.reason_code(stage, target, event.get("reason")))` in memory.
+- **New `_final(number, result, progress, state_dir) -> str`:**
+  - **Stop stage** (`result["stage"]` in `STOPPED`):
+    - Use `progress.stopped`.
+    - If it is missing, use `target = result["stage"]`, and take `stage` and `reason` from `_last_event`, with the code from `reason_code`.
+    - If the journal is also unreadable, use no stage and `reason_code(None, target, None)`.
+    - Text: `"Stopped at {LABELS[stage]}: {STOPPED[target]}."`, or `"Stopped: {STOPPED[target]}."` when the stage is unknown. Then `"Reason: {code}"`, the Issue URL, then the budget lines.
+  - **`await_dev`:** `_report(...)`, then `"DEV deployment pending. Operator checklist step 7 in docs/agents/PHONE.md."`, then the budget lines.
+  - **`await_human`:** `_report(...)`, then the budget lines.
+  - `_report` itself is unchanged.
+- **Sending.** Do not add `progress` keys or tables.
+  - `_handle` sets `progress.issue` and `progress.state_dir` after creating the Issue. It keeps its receipt sequence `report_pending` → `_send(token, owner, text)` (default wait 40) → `reported` or `await_dev`. Only the text becomes `_final(...)`.
+  - `_previews(db, token, owner, recheck, state_dir=None)` keeps its conditional `UPDATE ... WHERE status='await_dev'` claim, sends `_final(number, result, None, state_dir)`, then sets `reported`. `poll` passes `state_dir`.
+  - When the Issue is known, `interrupted()` keeps its text and adds `"Reason: interrupted"`, the Issue URL and the budget lines.
+- **Do not change** `Delivery._preview`. Cover it with tests that stub `_api`.
+- **Files:** `orchestrator/phone.py`, `orchestrator/test_phone_stop.py`, `orchestrator/test_dev_preview.py`
+- **Depends:** reasons, graph-guards
+- **Criteria:** 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 26
+- **Tests:**
+  - A `SPLIT` reply for a large request and for an infrastructure request creates no Issue and makes no PM call.
+  - A short request creates an Issue.
+  - The stop message has the stage, outcome, code, Issue URL and real budget lines from a temporary journal.
+  - With no `progress.stopped`, the message uses the last journal event. With an unreadable journal, it sends `"Stopped: …"` with a code.
+  - `await_dev` gives the pending message naming step 7 with no preview.
+  - A secret-like or free-text summary never appears in any message.
+  - Redelivering the same update, or running a fresh `poll` on the same database, sends nothing more.
+  - A second `_previews` pass sends nothing.
+  - The `progress` table gets no `final` or `preview` key.
+  - `_preview` returns the URL only for a matching SHA, `success` and the configured origin. An older SHA, another origin or `failure` gives `""`, and `_previews` sends nothing.
+
+### phone-docs
+- **Goal:** Update `docs/agents/PHONE.md`, using role names only.
+- **Quick start** section, in this order: prerequisites; required secrets and environment (`EB_TELEGRAM_TOKEN`, `EB_TELEGRAM_OWNER_ID`, `EB_TELEGRAM_CHAT_ID`, `EB_AGENT_LOGIN`, `GH_TOKEN`, `EB_DEV_URL`, optional `OPENROUTER_API_KEY`, `EB_REPOSITORY` on forks); the start command `python -m orchestrator phone` with its defaults; the first text and voice request; what each reply means; `/budget`; how to stop.
+- **Default limits:**
+  - 1,000,000 tokens and $5 per run.
+  - Per-turn minimum: 25,000 tokens and $0.25.
+  - Uncapped turn maximum: 250,000 tokens and $1.00.
+  - Override options: `--tokens`, `--usd`, `--turn-tokens`, `--turn-usd`, `--turn-max-tokens`, `--turn-max-usd`.
+  - Turn values may not exceed the run limits. With the defaults the smallest valid run limits are `--usd 1` and `--tokens 250000`, unless the turn options are lowered too. Startup rejects anything else.
+- **Other new sections:**
+  - **Phone run limits:** overruns end the run with no retry and report the real amount.
+  - **Compact planning and request size:** at most 3 task cards, one repair per malformed PM reply, at most 2 full PM passes; Intake asks the owner to split large or infrastructure requests.
+  - **Stop messages and reason codes:**
+    - The message format: stage, outcome, `Reason:` code, Issue link, budget lines. The fallback is `"Stopped: …"` when the stage is unknown.
+    - A table of the 11 codes from `reasons.CODES`.
+    - An "unmapped" row stating that sensitive planner output, read-only workspace changes, routing or metering changes, a missing consistency review, no runnable task, an oversized task, a task changing files it does not own and unexpected exceptions all show as `interrupted` and need operator review.
+    - A note that `Issue changed during review` shows as `needs_clarification`.
+  - **DEV deployment pending.**
+  - **Live acceptance checklist:** numbered steps covering AWS and DEV prerequisites owned by the Platform, SRE & Load Lead; the exact short message to send; the expected Telegram replies per stage; the artifacts to collect (redacted phone screenshot, Issue, graph trace, PR, verified DEV URL, `/budget` reply); redaction rules. Step 7 must be the DEV-pending step.
+- **Verification section:** name the offline end-to-end tests (`python -B -m unittest orchestrator.test_phone_e2e -v`). State that offline fixtures have zero real usage.
+- **Files:** `docs/agents/PHONE.md`
+- **Depends:** none
+- **Criteria:** 1, 25, 26
+- **Tests:** none new. `test_phone_limits` checks the documented command and defaults.
+
+### cli-limits
+- **Goal:** In `orchestrator/__main__.py`:
+  - **`phone`:** `--tokens` defaults to 1,000,000 and `--usd` to 5.0, no longer required, each overridable on its own. Add `--turn-tokens` (25000), `--turn-usd` (0.25), `--turn-max-tokens` (250000) and `--turn-max-usd` (1.0).
+  - **`start`:** add the same four options with default 0.
+  - **`alert`:** no new options. Build the shared `Budget` as `Budget(args.tokens, args.usd, args.retries, args.seconds, getattr(args, "turn_tokens", 0), getattr(args, "turn_usd", 0.0), getattr(args, "turn_max_tokens", 0), getattr(args, "turn_max_usd", 0.0))`, so `alert` never raises `AttributeError`.
+  - Validate the `Budget` before `phone.poll`. Invalid values give the existing `SystemExit`, and polling never starts. Invalid means zero, negative, `nan`, `inf`, non-numeric, or a turn value above the run limit, such as `--usd 0.5` with the default `--turn-max-usd 1.0`.
+- **Files:** `orchestrator/__main__.py`, `orchestrator/test_phone_limits.py`
+- **Depends:** graph-guards, phone-docs
+- **Criteria:** 1, 9, 10, 26
+- **Tests:**
+  - With `phone.poll` patched, `main()` uses 1,000,000 tokens and $5 by default.
+  - `--tokens` and `--usd` each override independently.
+  - Zero, negative, `nan`, non-numeric values, `--usd 0.5` and `--tokens 200000` with the default turn values never call `poll`.
+  - `alert` builds its `Budget` without an `AttributeError`.
+  - The defaults and command shown in `docs/agents/PHONE.md` match the parser.
+
+### phone-e2e
+- **Goal:** Add an offline end-to-end proof in a new test file. Use no network; label it a fixture with zero real usage.
+- **Setup:**
+  - Drive `phone._handle` with a temporary state directory, so the real `_request`, `_intake` and `_create_issue` run.
+  - Set `EB_AGENT_LOGIN` and `EB_DEV_URL=https://dev.example.org`.
+  - Patch the Telegram transport (record sent texts), `repository`, `check_origin`, `verify_product`, `_project` and `_gh`.
+  - The `_gh` stub returns the login for `user`. For the Issue POST it records the payload and returns an open Issue 90 with the matching `html_url`, `user.login` and labels from the payload.
+- **Text path:**
+  - A scripted agent answers each stage: Intake pass; a compact PM spec, plan and ≤3 task cards with criteria verbatim; review `OK`; a Dev change; QA PASS JSON.
+  - `run_issue` runs the real `Journal.start(issue, budget, mode, intake=intake)` and `graph.run(..., progress=progress)` against a fixture delivery and `issue-90.sqlite3` in the state directory. The fixture's `read_issue` returns `number=90` plus the recorded payload's title, body and labels. Its `publish` returns a repository PR URL, the DEV URL and the SHA with `ci=[]`.
+  - Assert the posted payload's labels are `{"ai-agent","phone-triggered"}`, the stage order intake → pm → consistency_review → dev → qa → deploy_dev → await_human, and exactly one final message containing the preview URL, the PR URL, `QA PASS` and the per-stage budget lines.
+- **Voice path:** the same flow with the Telegram file download and the transcription HTTP call patched to return a scripted transcript.
+- **Also cover:**
+  - A secret-like (`sk-…`) and free-text agent summary never appears in any sent message.
+  - A `SPLIT` Intake reply ends with no Issue POST.
+- **Files:** `orchestrator/test_phone_e2e.py`
+- **Depends:** graph-guards, phone-stop
+- **Criteria:** 2, 3, 11, 13, 23, 26
+- **Tests:**
+  - Text request reaches a verified preview reply with the real Issue payload labels.
+  - Voice request reaches the same reply.
+  - No agent text leaks into any message.
+  - A large request ends at Intake with no Issue.
