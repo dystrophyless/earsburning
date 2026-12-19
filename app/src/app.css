@@ -252,3 +252,38 @@ html[data-theme="dark"] .billing-pricing .offer-note { color: var(--dim); }
   .billing-table td[data-label="Status"] { grid-area: status; justify-self: end; }
   .billing-table .billing-view { grid-area: view; width: auto; }
 }
+
+/* Free check, saved drafts and the paused feed (#298) */
+.free-check-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
+.free-check-links { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.free-check-flow { display: grid; gap: var(--space-md); min-width: 0; }
+.free-check-start { padding: var(--space-xl); }
+.free-check-start h2, .free-check-start p { margin: 0; }
+.free-check-details { margin: 0; display: grid; gap: var(--space-xs); }
+.free-check-details > div { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.free-check-details dt { color: var(--text-muted); min-width: 4.5rem; }
+.free-check-details dd { margin: 0; }
+.free-check-summary { display: grid; gap: var(--space-xs); }
+.free-check-summary p { margin: 0; }
+.free-check-summary-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
+.free-check-rerun { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
+.free-check-rerun > p { margin: 0; }
+.free-check-dialog { max-width: 28rem; width: calc(100% - 2 * var(--space-lg)); padding: var(--space-xl); border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px); background: var(--surface, var(--bg)); color: var(--ink); }
+.free-check-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+.free-check-dialog h2, .free-check-dialog p { margin: 0; }
+.saved-drafts-intro { margin: 0 0 var(--space-lg); }
+.saved-draft { padding: var(--space-lg); display: grid; gap: var(--space-md); min-width: 0; }
+.saved-draft h2, .saved-draft p { margin: 0; }
+.saved-draft-actions { display: flex; }
+@media (max-width: 599.98px) {
+  .free-check-heading { align-items: flex-start; flex-direction: column; }
+  .free-check-links { gap: var(--space-md); }
+  .free-check-start { padding: var(--space-lg); }
+  .free-check-start .notice-actions, .free-check .notice-actions { flex-direction: column; align-items: stretch; }
+  .free-check-summary-actions { flex-direction: column; align-items: flex-start; }
+  .free-check-dialog { position: fixed; inset: auto 0 0 0; margin: 0; width: 100%; max-width: none; border-radius: 12px 12px 0 0;
+    padding-bottom: calc(var(--space-xl) + env(safe-area-inset-bottom, 0px)); }
+  .free-check-dialog .notice-actions { flex-direction: column-reverse; }
+  .saved-draft-actions .btn, .saved-draft-actions button { width: 100%; }
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../api";
 import { Button, FactsUnavailable, Notice, PageHeader, ProductForm, Skeleton, useFeedback } from "@ds";
 import { navigate, setLeaveGuard, type Path } from "../router";
 import { useProduct } from "../product";
@@ -8,6 +9,7 @@ export function ProductScreen() {
   const { toast } = useFeedback();
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<Path>();
+  const [rerunStatus, setRerunStatus] = useState("");
   const first = product === null;
 
   // Unsaved edits: ask before an in-app link leaves the page, and let the browser ask on reload or close.
@@ -58,6 +60,15 @@ export function ProductScreen() {
             } catch (e) {
               throw { title: "Couldn't save the product.", text: e instanceof Error ? e.message : undefined };
             }
+            if (!first) {
+              try {
+                const access = await api.access();
+                setRerunStatus(access.payments && access.mode === "restricted" && access.free_check.rerun === "available"
+                  ? "Saved. You can run one more free check from the feed." : "");
+              } catch {
+                setRerunStatus("");
+              }
+            }
             if (first) {
               toast({ text: "Product saved. Searching your sources…" });
               navigate("/feed", { force: true });
@@ -65,6 +76,7 @@ export function ProductScreen() {
           }}
         />
       )}
+      <p className="t-meta product-rerun-status" role="status" aria-live="polite">{rerunStatus}</p>
     </div>
   );
 }

@@ -1,0 +1,24 @@
+.billing-pricing .billing-trial-line { margin: var(--space-xs) 0 0; color: var(--dim); }
+.billing-pricing .billing-trial-button { white-space: normal; line-height: 1.2; }
+.billing-pricing .btn.primary[aria-disabled="true"] {
+  opacity: .55;
+  cursor: not-allowed;
+  transform: none;
+}
+.billing-pricing .btn.primary[aria-disabled="true"]:hover {
+  background: #222225;
+  transform: none;
+}
+html[data-theme="dark"] .billing-pricing .btn.primary[aria-disabled="true"]:hover {
+  background: var(--primary);
+}
+.billing-pricing .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.billing-plan-name, .billing-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); }
+.billing-subscription-action { justify-self: start; }
+.billing-none .billing-trial-note { margin-top: var(--space-xs); color: var(--text-muted); }
+.product-rerun-status:not(:empty) { margin: 0; color: var(--text-muted); }
+
+@media (width < 600px) {
+  .billing-pricing .prices .billing-trial-button .billing-plan-suffix { display: none; }
+  .billing-pricing .billing-trial-button { padding-inline: 3px; font-size: 13px; }
+}

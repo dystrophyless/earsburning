@@ -14,15 +14,18 @@ from urllib.parse import urlsplit
 from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect,
                reddit_sources, reply, scoring, signals, social, social_schedule, stackexchange, status)
 from .auth import SESSION_SECONDS, Auth, Locked
-from .billing import FEATURES, Billing, BillingError
+from .access import Access, Active, Ambiguous, Definite, Pending, Reuse, payments_on
+from .billing import FEATURES, Billing, BillingError, CheckoutDefinite, Created
 from .feed import ACCOUNT_RE, Store
 from .fit_cache import FitCheck
 from .fit_contract import FitCheckError
 from .fit_openrouter import OpenRouterClient
+from .free_check import FreeChecks, FreeCheckRefused, default_collectors, digest, snapshot
 from .mailer import MailError, ResendMailer
 from .model import Model, ModelError
 from contextvars import copy_context
 from .telemetry import current, Telemetry, new_span_id, trace_context
+from .trial_reminder import send_due
 from .verify import TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
 
@@ -32,7 +35,8 @@ SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_
            **dict.fromkeys(social.PLATFORMS)}
 APP = Path(__file__).resolve().parent.parent / "app" / "dist"
 # Client-side routes of the app; each returns index.html and the app picks the screen.
-ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/signals", "/product", "/billing", "/billing/plans", "/settings"})
+ROUTES = frozenset({"/", "/login", "/signup", "/verify", "/onboarding", "/feed", "/feed/drafts", "/signals",
+                    "/product", "/billing", "/billing/plans", "/settings"})
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8",
@@ -53,21 +57,24 @@ REPLY_FAILED = "The AI couldn't draft a reply. Try again or write it yourself."
 REPLY_LIMITED = "You've used 10 AI drafts this hour. Try again later."
 PROFILE_LIMITED = "You've used 10 AI profile drafts this hour. Try again later."
 MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm run build\n"
+FROZEN = "Your feed is paused. Choose a plan to make changes."
+BILLING_FAILED = "We couldn't reach our payment provider. Try again in a moment."
+CHECKOUT_PENDING = "We're confirming your subscription. This may take a moment."
 
 
-def refresh_all(store, product, queue=None, **options):
+def refresh_all(store, product, queue=None, *, access=None, **options):
     """Refresh the process product and every account that saved a product through setup."""
     fit_check = options.get("fit_check") if queue is None else None
     targets = []
     if fit_check is not None:
         options["match_targets"] = targets
 
+    eligible = access.polling_accounts() if access is not None else None
+
     def refresh(scoped, current):
-        if queue is None:
-            scoped.refresh(current, **options)
-        else:
+        if eligible is None or scoped.account in eligible:
             try:
-                queue.enqueue(scoped.account, current)
+                refresh_account(scoped, current, queue, options)
             except QueueUnavailable:
                 print("Scheduled collection could not be queued", flush=True)
 
@@ -84,14 +91,28 @@ def refresh_all(store, product, queue=None, **options):
         fit_check.refresh(targets)
 
 
-def poll(store, product, stop, interval, **options):
+def refresh_account(scoped, product, queue, options, *, background=False):
+    if queue is not None:
+        queue.enqueue(scoped.account, product)
+    elif background:
+        Thread(target=copy_context().run, args=(scoped.refresh, product), kwargs=options, daemon=True).start()
+    else:
+        scoped.refresh(product, **options)
+
+
+def poll(store, product, stop, interval, *, access=None, auth_path=None, mailer=None, app_url=None, **options):
     while not stop.wait(interval):
-        refresh_all(store, product, **options)
+        if access is not None:
+            access.reconcile()
+            if auth_path is not None and mailer is not None and app_url:
+                send_due(access, auth_path, mailer, app_url, access.clock)
+        refresh_all(store, product, access=access, **options)
 
 
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
-            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None):
+            reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None,
+            access=None, free_checks=None):
     options = options or {}
     billing = billing or Billing(None)
     brand_signals = brand_signals or signals.Signals(model=model)
@@ -100,6 +121,26 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
     provider = provider or scoring.RuleProvider()
     fit_check = options.get("fit_check") or FitCheck(provider)
     app_dir = Path(app_dir).resolve()
+    path = auth.path if auth is not None else store.path
+    access = access or Access(path, billing, os.environ)
+    if free_checks is None and payments_on(access.environ):
+        free_checks = FreeChecks(path, default_collectors(path, source_names), fit_check)
+
+    def sync_access(account, **kwargs):
+        try:
+            activated = access.sync(account, **kwargs)
+        except BillingError:
+            return
+        if activated:
+            scoped = Store(path, account=account)
+            saved = scoped.current()
+            if saved is None and account == store.account:
+                saved = product
+            if saved is not None and access.allows(account):
+                try:
+                    refresh_account(scoped, saved, queue, options, background=True)
+                except QueueUnavailable:
+                    logging.getLogger(__name__).warning("Paid access refresh could not be queued")
 
     class Feed(BaseHTTPRequestHandler):
         account = None
@@ -229,11 +270,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             morsel = jar.get(COOKIE)
             return morsel.value if morsel else None
 
-        def account_store(self):
+        def account_store(self, *, require_session=False):
             """Store for this request, or None after sending 401."""
-            if auth is None:
+            if auth is None and not require_session:
                 return store
-            found = self.lookup()
+            found = self.lookup() if auth is not None else None
             if found is None:
                 self.send_json(401, {"error": "Sign in required"})
                 return None
@@ -242,11 +283,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return None
             return Store(auth.path, account=found[1])
 
-        def identity(self):
+        def identity(self, *, require_session=False):
             """(account, email) for billing, or None after sending 401/403."""
-            if auth is None:
+            if auth is None and not require_session:
                 return store.account, ""
-            found = self.lookup()
+            found = self.lookup() if auth is not None else None
             if found is None:
                 self.send_json(401, {"error": "Sign in required"})
                 return None
@@ -255,10 +296,70 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return None
             return found[1], found[0]
 
+        def get_access(self, scoped):
+            sync_access(scoped.account)
+            state = access.state(scoped.account)
+            state.pop("subscription")
+            saved = profile.ProfileStore(scoped.path, scoped.account).get()
+            try:
+                items = scoped.feed(scoped.current() or product)["items"]
+            except KeyError:
+                items = []
+            try:
+                current_digest = digest(snapshot(scoped, saved))
+            except FreeCheckRefused:
+                current_digest = None
+            summary = (free_checks.summary(scoped.account, current_digest) if state["payments"]
+                       else dict(attempt="none", checks_used=0, rerun="unavailable", drafts_used=0, saved_drafts=0))
+            self.send_json(200, dict(state, saved_posts=bool(items), has_profile=saved is not None,
+                                     free_check=summary))
+
+        def start_free_check(self, scoped):
+            if access.allows(scoped.account):
+                return self.send_json(409, {"code": "not_restricted", "error": "Free checks require restricted access."})
+            if not fit_check.enabled:
+                return self.free_check_unavailable()
+            saved = profile.ProfileStore(scoped.path, scoped.account).get()
+            try:
+                summary = free_checks.start(scoped.account, scoped, saved)
+            except FreeCheckRefused as e:
+                if e.code == "unavailable":
+                    return self.free_check_unavailable()
+                return self.send_json(409, {"code": e.code, "error": "The free check couldn't start."})
+            self.send_json(202, summary)
+
+        def free_check_unavailable(self):
+            self.send_json(503, {"code": "unavailable", "error": "The free check is temporarily unavailable."})
+
+        def get_free_check(self, scoped):
+            result = free_checks.view(scoped.account) if free_checks is not None else None
+            if result is None:
+                return self.send_json(404, {"error": "No free check yet."})
+            self.send_json(200, result)
+
+        def put_free_check_draft(self, scoped):
+            if access.allows(scoped.account):
+                return self.frozen()
+            data = self.read_json(limit=65_536)
+            if (data is None or type(data.get("check_id")) is not int
+                    or not 0 < data["check_id"] <= 2**63 - 1 or not isinstance(data.get("item"), str)
+                    or not isinstance(data.get("text"), str) or len(data["text"]) > 10_000):
+                return self.send_json(400, {"error": "Send a check ID, an item and draft text."})
+            try:
+                free_checks.save_draft(scoped.account, data["check_id"], data["item"], data["text"], "own")
+            except KeyError:
+                return self.send_json(404, {"error": "That post is no longer in your check."})
+            self.send_json(204)
+
+        def frozen(self):
+            self.send_json(403, {"code": "frozen", "error": FROZEN})
+
         def get_billing(self):
             who = self.identity()
             if who is None:
                 return
+            if payments_on(access.environ):
+                return self.get_paid_billing(who[0])
             try:
                 invoices, error = billing.invoices(who[0]), None
                 next_payment = billing.next_payment(who[0])
@@ -268,6 +369,29 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                                  "features": list(FEATURES), "invoices": invoices,
                                  "configured": billing.configured, "server": billing.server, "error": error,
                                  "next_payment": next_payment})
+
+        def get_paid_billing(self, account):
+            sync_access(account, min_interval=3)
+            state = access.state(account)
+            active = state["mode"] == "active"
+            subscription = state["subscription"]
+            next_payment = None
+            if active and subscription and not subscription["cancel_at_period_end"]:
+                date = (subscription["trial_end"] if subscription["status"] == "trialing"
+                        else subscription["current_period_end"])
+                if date:
+                    next_payment = {"amount": subscription["amount"] or 0,
+                                    "currency": subscription["currency"], "date": date}
+            try:
+                invoices, error = billing.invoices(account), None
+            except BillingError:
+                invoices, error = [], BILLING_FAILED
+            self.send_json(200, {"plan": state["plan"] if active else None, "plans": billing.plans(),
+                                 "features": list(FEATURES), "invoices": invoices,
+                                 "configured": billing.configured, "server": billing.server, "error": error,
+                                 "next_payment": next_payment, "subscription": subscription,
+                                 "trial_eligible": state["trial_eligible"], "pending": state["pending_checkout"],
+                                 "provider_error": state["provider_error"] or error is not None})
 
         def get_invoice(self, order_id):
             who = self.identity()
@@ -282,7 +406,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             self.send_json(200, {"url": url})
 
         def post_checkout(self):
-            who = self.identity()
+            paid = payments_on(access.environ)
+            who = self.identity(require_session=paid)
             if who is None:
                 return
             data = self.read_json()
@@ -290,10 +415,49 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if not isinstance(plan, str):
                 return self.send_json(400, {"error": "Choose a plan"})
             return_url = f"http://127.0.0.1:{self.server.server_port}/billing?paid=1"
+            if paid:
+                if plan not in ("starter", "pro"):
+                    return self.send_json(400, {"error": "Choose a plan"})
+                return self.post_paid_checkout(who[0], who[1], plan, return_url)
             try:
                 url = billing.checkout(plan, who[0], who[1], return_url)
             except BillingError as e:
                 return self.send_json(502 if "provider" in str(e) else 400, {"error": str(e)})
+            self.send_json(200, {"url": url})
+
+        def post_paid_checkout(self, account, email, plan, return_url):
+            try:
+                decision = access.begin_checkout(account, plan, email=email, return_url=return_url)
+            except BillingError:
+                return self.send_json(502, {"error": BILLING_FAILED})
+            if isinstance(decision, Reuse):
+                return self.send_json(200, {"url": decision.url})
+            if isinstance(decision, Active):
+                return self.send_json(409, {"code": "active", "error": "Your subscription is already active."})
+            if not isinstance(decision, Pending):
+                try:
+                    outcome = billing.create_checkout(decision.body, decision.key)
+                except CheckoutDefinite:
+                    outcome = Definite()
+                except BillingError:
+                    outcome = Ambiguous()
+                if access.finish_checkout(account, decision.token, outcome):
+                    if isinstance(outcome, Created):
+                        return self.send_json(200, {"url": outcome.url})
+                    return self.send_json(502, {"error": BILLING_FAILED})
+            self.send_json(409, {"code": "pending", "error": CHECKOUT_PENDING})
+
+        def post_billing_action(self):
+            who = self.identity(require_session=True)
+            if who is None:
+                return
+            if self.path == "/api/billing/return":
+                access.mark_return(who[0])
+                return self.send_json(204)
+            try:
+                url = billing.portal_url(who[0])
+            except BillingError:
+                return self.send_json(502, {"error": "We couldn't open your subscription settings. Try again in a moment."})
             self.send_json(200, {"url": url})
 
         def do_GET(self):
@@ -317,6 +481,15 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(200, {"email": found[0], "verified": not verifier.pending(found[0])})
             if not self.path.startswith("/api/"):
                 return self.static(urlsplit(self.path).path)
+            if self.path in ("/api/access", "/api/free-check", "/api/free-check/drafts"):
+                scoped = self.account_store(require_session=True)
+                if scoped is None:
+                    return
+                if self.path == "/api/access":
+                    return self.get_access(scoped)
+                if self.path == "/api/free-check":
+                    return self.get_free_check(scoped)
+                return self.send_json(200, free_checks.drafts(scoped.account) if free_checks is not None else [])
             if self.path == "/api/billing":
                 return self.get_billing()
             if self.path.startswith("/api/billing/invoice?id="):
@@ -383,13 +556,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             self.send_json(200, {"competitors": names})
 
         def refresh_product(self, scoped, product, result):
-            if queue is not None:
+            if access.allows(scoped.account):
                 try:
-                    queue.enqueue(scoped.account, product)
+                    refresh_account(scoped, product, queue, options, background=True)
                 except QueueUnavailable:
                     return self.send_json(503, {"error": "Saved, but collection could not be queued. Try again."})
-            else:
-                Thread(target=copy_context().run, args=(scoped.refresh, product), kwargs=options, daemon=True).start()
             self.send_json(200, result)
 
         def put_profile(self, scoped):
@@ -398,7 +569,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(400, {"error": "Send a JSON object with the profile"})
             try:
                 saved = profile.ProfileStore(scoped.path, scoped.account).confirm(data)
-                scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]])
+                scoped.setup(saved["product"], [i["text"] for i in saved["phrases"]],
+                             reset=access.allows(scoped.account))
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             signals.Competitors(scoped.path, scoped.account).reset()
@@ -408,6 +580,11 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
         def do_PUT(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
                 return self.send_error(403)
+            if self.path == "/api/free-check/drafts":
+                scoped = self.account_store(require_session=True)
+                if scoped is not None:
+                    return self.put_free_check_draft(scoped)
+                return
             if self.path not in ("/api/discover/product", "/api/discover/profile", "/api/discover/competitors"):
                 return self.send_error(404)
             scoped = self.account_store()
@@ -421,7 +598,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if data is None:
                 return self.send_json(400, {"error": "Send a JSON object with product and phrases"})
             try:
-                name, terms = scoped.setup(data.get("product"), data.get("phrases"))
+                name, terms = scoped.setup(data.get("product"), data.get("phrases"), reset=access.allows(scoped.account))
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             self.refresh_product(scoped, name, {"product": name, "phrases": terms, "sources": list(source_names)})
@@ -436,10 +613,24 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 if not re.fullmatch("[0-9]{1,7}", length) or not 0 < int(length) <= 1_048_576:
                     return self.send_json(400)
                 raw = self.rfile.read(int(length))
-                status = billing.webhook(self.headers, raw) if len(raw) == int(length) else 400
+                if len(raw) != int(length):
+                    return self.send_json(400, {"accepted": False})
+                if payments_on(access.environ):
+                    status, account = billing.webhook(self.headers, raw, customer_reference=True)
+                    if status == 200 and account and ACCOUNT_RE.fullmatch(account):
+                        sync_access(account, force=True)
+                else:
+                    status = billing.webhook(self.headers, raw)
                 return self.send_json(status, {"accepted": status == 200})
             if self.path == "/api/billing/checkout":
                 return self.post_checkout()
+            if self.path in ("/api/billing/return", "/api/billing/portal"):
+                return self.post_billing_action()
+            if self.path == "/api/free-check":
+                scoped = self.account_store(require_session=True)
+                if scoped is not None:
+                    return self.start_free_check(scoped)
+                return
             if self.path not in ("/api/discover/decisions", "/api/discover/profile/draft", "/api/discover/reply/draft"):
                 return self.send_error(404)
             scoped = self.account_store()
@@ -449,6 +640,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.post_draft(scoped)
             if self.path == "/api/discover/reply/draft":
                 return self.post_reply(scoped)
+            if not access.allows(scoped.account):
+                return self.frozen()
             data = self.read_json()
             if data is None:
                 return self.send_error(400)
@@ -494,6 +687,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             item = data.get("item") if data is not None else None
             if not isinstance(item, str) or not item:
                 return self.send_json(400, {"error": "Send a JSON object with the feed item"})
+            if not access.allows(scoped.account):
+                return self.post_free_check_reply(scoped, item)
             if model is None:
                 return self.send_json(503, {"error": NO_MODEL})
             try:
@@ -513,6 +708,41 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             except ModelError:
                 return self.send_json(502, {"error": REPLY_FAILED})
             self.send_json(200, {"text": text})
+
+        def post_free_check_reply(self, scoped, item):
+            account = scoped.account
+            result = (free_checks.view(account) or {}).get("result")
+            if result is None or not any(post["id"] == item for post in result["items"]):
+                return self.frozen()
+            if model is None:
+                return self.send_json(503, {"error": NO_MODEL})
+            saved = profile.ProfileStore(scoped.path, account).get()
+            if saved is None:
+                return self.send_json(409, {"error": "Confirm your product profile first."})
+            try:
+                reservation = free_checks.reserve_draft(account, item)
+            except KeyError:
+                return self.frozen()
+            except FreeCheckRefused:
+                return self.send_json(403, {"code": "draft_limit", "error": "You've used your 3 free AI drafts."})
+
+            check_id = reservation.check_id
+            if result["check_id"] != check_id:
+                # The only successful rerun finished between reading and reserving.
+                result = free_checks.view(account)["result"]
+            found = next(post for post in result["items"] if post["id"] == item)
+            if not reply_limiter.take(account):
+                free_checks.release_draft(account, check_id)
+                return self.send_json(429, {"error": REPLY_LIMITED})
+            try:
+                text = reply.draft_reply(model, saved, found)
+            except ModelError:
+                free_checks.release_draft(account, check_id)
+                return self.send_json(502, {"error": REPLY_FAILED})
+            free_checks.save_draft(account, check_id, item, text, "ai")
+            drafts_used, is_current = free_checks.draft_count(account, check_id)
+            self.send_json(200, {"text": text, "check_id": check_id,
+                                 "drafts_used": drafts_used, "current": is_current})
 
         def auth_post(self):
             if self.path == "/api/auth/logout":
@@ -711,6 +941,8 @@ def main():
         store = Store(args.db, account=args.account)
     except ValueError as e:
         parser.error(str(e))
+    billing = Billing.from_env(os.environ)
+    access = Access(args.db, billing, os.environ)
     if names != ["hn"]:
         if args.once:
             options["sources"] = [tagged(social.source(n, args.db) if n in social.PLATFORMS else SOURCES[n], n)
@@ -720,9 +952,14 @@ def main():
             options["sources"] = collection_sources(names, args.db, os.environ, extra)
     if args.product is not None:
         if args.terms:
-            store.configure(args.product, args.terms)
+            if access.allows(store.account):
+                store.configure(args.product, args.terms)
+            else:
+                store.setup(args.product, args.terms, reset=False)
         try:
-            if queue is None:
+            if not access.allows(store.account):
+                store.feed(args.product)
+            elif queue is None:
                 store.refresh(args.product, **options)
             else:
                 store.feed(args.product)  # Verify the product is configured before enqueueing.
@@ -734,20 +971,33 @@ def main():
         return
     auth = Auth(args.db) if args.auth else None
     verifier = make_verifier(args.db, os.environ, parser.error) if args.verify_email else None
+    mailer = verifier.mailer if verifier is not None else None
+    if mailer is None and payments_on(os.environ):
+        key, sender = os.environ.get("RESEND_API_KEY"), os.environ.get("EB_MAIL_FROM")
+        if key and sender:
+            mailer = ResendMailer(key, sender)
+    free_checks = None
+    if payments_on(os.environ):
+        collectors = default_collectors(args.db, names, se_source=SOURCES["stackexchange"],
+                                        lemmy_source=SOURCES["lemmy"])
+        free_checks = FreeChecks(args.db, collectors, fit_check)
     stop = Event()
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
-                  billing=Billing.from_env(os.environ))
+                  billing=billing, access=access, free_checks=free_checks)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
-        collection = dict(options, queue=queue)
-        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=collection, daemon=True)
+        collection = dict(options, queue=queue, access=access)
+        success = urlsplit(billing.success_url or f"http://127.0.0.1:{server.server_port}")
+        app_url = f"{success.scheme}://{success.netloc}" if success.scheme and success.netloc else None
+        jobs = dict(collection, auth_path=auth.path if auth is not None else None, mailer=mailer, app_url=app_url)
+        worker = Thread(target=poll, args=(store, args.product, stop, 900), kwargs=jobs, daemon=True)
         worker.start()
         Thread(target=refresh_all, args=(store, None), kwargs=collection, daemon=True).start()
         if server_collects_reddit(names, queue):
             def refresh_one(account, product):
-                Thread(target=Store(args.db, account=account).refresh, args=(product,), kwargs=options,
-                       daemon=True).start()
+                if access.allows(account):
+                    refresh_account(Store(args.db, account=account), product, queue, options, background=True)
 
             Thread(target=reddit_collect.Scheduler(args.db, on_update=refresh_one).run, args=(stop,),
                    daemon=True).start()

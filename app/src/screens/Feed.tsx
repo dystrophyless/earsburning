@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppLink, Button, buttonClass, DEFAULT_MINIMUM, EmptyState, FeedPreferences, fitOf, Icon, matches, Notice,
-  readPreferences, relevance, Skeleton, Tabs, useFeedback, type Preferences,
+  readPreferences, relevance, Tabs, useFeedback, type Preferences,
 } from "@ds";
 import { ChoiceMenu } from "@ds/ui/ChoiceMenu";
 import { draftKey, emptyDraft } from "@ds/discover/composer";
 import { FeedPost, type CopyResult, type FeedPostHandle, type PostActions } from "@ds/discover/FeedPost";
 import { useDrafts } from "@ds/discover/store";
+import { platformName } from "@ds/discover/platforms";
+import { copyConfirmation } from "@ds/discover/post-mode";
 import type { Conversation, View } from "@ds/discover/fixtures";
-import { api, ApiError, type Decision, type Feed } from "../api";
+import { api, ApiError, type Access, type Decision, type Feed, type FreeCheckSummary } from "../api";
+import { feedView, links } from "../feed-access";
 import { DAY, toConversation } from "../feed-model";
+import { FROZEN, frozenCopy } from "../free-check-view";
 import { useProduct } from "../product";
+import { navigate, usePath, useSearch } from "../router";
+import { FeedLinks, FeedLoadError, FeedSkeleton, FreeCheck } from "./FreeCheck";
+import { SavedDrafts } from "./SavedDrafts";
 
 /** No posting connection exists, so drafts belong to the founder rather than to an account. */
 const AUTHOR = "you";
@@ -25,6 +32,65 @@ const PREFERENCES_NS = "app";
 
 export function FeedScreen() {
   const { product } = useProduct();
+  const path = usePath();
+  const search = useSearch();
+  const [access, setAccess] = useState<Access>();
+  const [error, setError] = useState(false);
+  const [showStart, setShowStart] = useState(false);
+
+  const refreshAccess = useCallback(async () => {
+    try {
+      const next = await api.access();
+      setAccess(next);
+      setError(false);
+      return next;
+    } catch {
+      setError(true);
+    }
+  }, []);
+  const updateSummary = useCallback((update: (summary: FreeCheckSummary) => FreeCheckSummary) => {
+    setAccess((current) => current && { ...current, free_check: update(current.free_check) });
+  }, []);
+  useEffect(() => { void refreshAccess(); }, [refreshAccess, path, search, product]);
+  useEffect(() => { setShowStart(false); }, [path, search]);
+  useEffect(() => {
+    if (path === "/feed/drafts" && access && access.mode !== "restricted") navigate("/feed", { replace: true });
+  }, [access, path]);
+
+  if (!access) return (
+    <div className="feed">
+      <header className="feed-head"><h1 className="t-h3">Feed</h1></header>
+      {error ? <FeedLoadError retry={() => void refreshAccess()} /> : <FeedSkeleton label="Loading the feed…" />}
+    </div>
+  );
+  const requestedView = new URLSearchParams(search).get("view");
+  const view = feedView(access, Boolean(product), requestedView);
+  if (path === "/feed/drafts" && access.mode === "restricted") return <SavedDrafts />;
+  if (view === "no-product") return <div className="feed"><NoProduct /></div>;
+  if (product && (view === "free-check-start" || view === "free-check-result" || (view === "feed-frozen" && showStart))) {
+    return <FreeCheck access={access} product={product}
+      items={showStart && view === "feed-frozen"
+        ? [{ href: "/feed?view=saved", label: "View saved posts" }, ...links(access, view)]
+        : links(access, view)}
+      updateSummary={updateSummary} refreshAccess={refreshAccess} />;
+  }
+  return <PostFeed frozen={view === "feed-frozen" ? access : undefined} runFreeCheck={() => setShowStart(true)}
+    refreshAccess={refreshAccess} />;
+}
+
+function NoProduct() {
+  return (
+    <EmptyState title="Tell us about your product before we look for posts." icon="settings"
+      actions={<AppLink className={buttonClass({ variant: "primary" })} href="/product">Set up your product</AppLink>}>
+      Add a name and the phrases buyers use when they ask for something like it.
+    </EmptyState>
+  );
+}
+
+function PostFeed({ frozen, runFreeCheck, refreshAccess }: {
+  frozen?: Access; runFreeCheck: () => void; refreshAccess: () => Promise<Access | undefined>;
+}) {
+  const { product } = useProduct();
   const { announce, toast } = useFeedback();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [view, setView] = useState<View>("new");
@@ -37,6 +103,7 @@ export function FeedScreen() {
   const { drafts, dispatch, get } = useDrafts("app");
   const posts = useRef<Record<string, FeedPostHandle | null>>({});
   const saveTimers = useRef<Record<string, number>>({});
+  const readonly = Boolean(frozen);
 
   const fetchFeed = useCallback(async () => {
     try {
@@ -52,10 +119,10 @@ export function FeedScreen() {
   useEffect(() => { void fetchFeed(); }, [fetchFeed, product?.product, product?.phrases.join("\n")]);
   const state = load.status === "ok" ? load.feed.state : undefined;
   useEffect(() => {
-    if (load.status !== "ok") return;
+    if (readonly || load.status !== "ok") return;
     const timer = window.setTimeout(() => void fetchFeed(), state === "pending" ? PENDING_POLL : READY_POLL);
     return () => window.clearTimeout(timer);
-  }, [load, state, fetchFeed]);
+  }, [load, state, fetchFeed, readonly]);
 
   const feed = load.status === "ok" ? load.feed : undefined;
   const items = useMemo(() => (feed ? feed.items.map((i) => toConversation(i, feed)) : []), [feed]);
@@ -81,8 +148,9 @@ export function FeedScreen() {
 
   /** Save a decision; the feed shows it at once and rolls back if the server refuses. */
   const decide = async (c: Conversation, decision: Decision) => {
-    if (!feed) return;
-    const before = feed;
+    if (!feed || readonly) return;
+    const before = feed.items.find((item) => item.id === c.id);
+    if (!before) return;
     const now = new Date().toISOString();
     setLoad({ status: "ok", feed: { ...feed, items: feed.items.map((i) => (i.id === c.id ? { ...i, decision, decided: now } : i)) } });
     try {
@@ -96,8 +164,14 @@ export function FeedScreen() {
       });
       return true;
     } catch (e) {
-      setLoad({ status: "ok", feed: before });
-      toast({ text: `Couldn't save that. ${e instanceof Error ? e.message : ""}`.trim() });
+      setLoad((l) => l.status === "ok" ? {
+        status: "ok", feed: { ...l.feed, items: l.feed.items.map((item) =>
+          item.id === c.id && item.decided === now && item.decision === decision ? before : item) },
+      } : l);
+      if (e instanceof ApiError && e.status === 403 && e.code !== "verify") {
+        toast({ text: FROZEN });
+        void refreshAccess();
+      } else toast({ text: `Couldn't save that. ${e instanceof Error ? e.message : ""}`.trim() });
       return false;
     }
   };
@@ -107,8 +181,8 @@ export function FeedScreen() {
     const previous = feed?.items.find((i) => i.id === c.id)?.decision ?? null;
     const move = async (decision: Decision, message: string) => {
       const next = visible[index + 1] ?? visible[index - 1];
-      if (open === c.id) setOpen(undefined);
       if (!(await decide(c, decision))) return;
+      if (open === c.id) setOpen(undefined);
       toast({ text: message, action: { label: "Undo", run: () => {
         void decide(c, previous ?? "watch").then((ok) => {
           if (!ok) return;
@@ -142,9 +216,14 @@ export function FeedScreen() {
               return;
             }
           } catch (e) {
+            if (e instanceof ApiError && e.status === 403 && e.code !== "verify") {
+              toast({ text: FROZEN });
+              void refreshAccess();
+              reason = FROZEN;
+            } else if (e instanceof ApiError && e.message && !e.message.startsWith("Request failed")) {
+              reason = e.message;
+            }
             if (!current()) return;
-            // A response without a server sentence (e.g. a proxy error page) keeps the fallback.
-            if (e instanceof ApiError && e.message && !e.message.startsWith("Request failed")) reason = e.message;
           }
           dispatch(key, { type: "generate-failed", requestId, reason });
           announce(`${reason} Your text is unchanged.`);
@@ -162,7 +241,8 @@ export function FeedScreen() {
         }
         window.open(c.url, "_blank", "noopener,noreferrer");
         setCopied({ id: c.id, result: "copied" });
-        announce(`Copied. Paste it in the thread on ${c.platform}, then mark the post as replied.`);
+        announce(readonly ? copyConfirmation("readonly", platformName(c.platform))
+          : `Copied. Paste it in the thread on ${c.platform}, then mark the post as replied.`);
       },
       dismissCopy: () => setCopied(undefined),
       markReplied: () => { setCopied(undefined); void move("replied", "Marked as replied. It's in Done."); },
@@ -171,20 +251,38 @@ export function FeedScreen() {
     };
   };
 
+  const banner = frozen && frozenCopy(frozen);
   return (
-    <div className="feed">
+    <div className={readonly ? "feed free-check" : "feed"}>
       <header className="feed-head">
-        <div className="feed-title">
+        <div className={readonly ? "free-check-heading" : "feed-title"}>
           <h1 className="t-h3">Feed</h1>
-          {feed && <ChoiceMenu label="Folder" value={view} onChange={(v) => { setOpen(undefined); setAge("all"); setView(v); }}
+          {frozen && <FeedLinks items={links(frozen, "feed-frozen")} />}
+          {!readonly && feed && <ChoiceMenu label="Folder" value={view} onChange={(v) => { setOpen(undefined); setAge("all"); setView(v); }}
             options={[{ id: "new", label: "Inbox" }, { id: "done", label: `Done (${done})` }]} />}
         </div>
-        {feed?.state === "stale" && (
+        {banner && (
+          <Notice heading="h2" tone="neutral" icon="clock" title={banner.title} actions={(
+            <>
+              {banner.run === "primary" && <Button variant="primary" onClick={runFreeCheck}>Run free check</Button>}
+              <AppLink className={buttonClass({ variant: banner.run === "primary" ? "ghost" : "primary" })}
+                href="/billing/plans">{banner.planAction}</AppLink>
+              {banner.run === "ghost" && <Button variant="ghost" onClick={runFreeCheck}>Run free check</Button>}
+            </>
+          )}>{banner.body}</Notice>
+        )}
+        {readonly && feed && items.length > 0 && (
+          <div className="feed-title">
+            <ChoiceMenu label="Folder" value={view} onChange={(v) => { setOpen(undefined); setAge("all"); setView(v); }}
+              options={[{ id: "new", label: "Inbox" }, { id: "done", label: `Done (${done})` }]} />
+          </div>
+        )}
+        {!readonly && feed?.state === "stale" && (
           <Notice tone="neutral" icon="alert" title="Some sources couldn't be checked.">
             These posts are from the last successful check. Check each thread before you reply.
           </Notice>
         )}
-        {feed && (feed.state === "ready" || feed.state === "stale") && (
+        {feed && (readonly ? items.length > 0 : feed.state === "ready" || feed.state === "stale") && (
           <div className="feed-controls">
             <Tabs idPrefix="feed" label="Post filters" value={age} onChange={(a) => { setOpen(undefined); setAge(a); }} items={[
               { id: "all", label: "All", count: inView.length },
@@ -217,27 +315,19 @@ export function FeedScreen() {
             )}
           </div>
         )}
+        {readonly && <p className="t-meta">Not checking for new posts.</p>}
       </header>
       <div id="feed-panel">
-        {load.status === "loading" || feed?.state === "pending" ? (
-          <div className="feed-loading">
-            <p className="t-meta" role="status">Checking your sources…</p>
-            {[0, 1, 2].map((i) => (
-              <div className="post post-skeleton" key={i} aria-hidden="true">
-                <Skeleton width="40%" /><Skeleton width="85%" height={18} /><Skeleton /><Skeleton width="70%" />
-              </div>
-            ))}
-          </div>
+        {load.status === "loading" || (!readonly && feed?.state === "pending") ? (
+          <FeedSkeleton label={readonly ? "Loading the feed…" : "Checking your sources…"} />
         ) : load.status === "no-product" ? (
-          <EmptyState title="Tell us about your product before we look for posts." icon="settings"
-            actions={<AppLink className={buttonClass({ variant: "primary" })} href="/product">Set up your product</AppLink>}>
-            Add a name and the phrases buyers use when they ask for something like it.
-          </EmptyState>
+          <NoProduct />
         ) : load.status === "error" ? (
-          <EmptyState title="Couldn't load the feed." icon="alert" actions={<Button onClick={() => void fetchFeed()}>Try again</Button>}>
-            {load.message}
-          </EmptyState>
-        ) : feed?.state === "unavailable" ? (
+          <FeedLoadError retry={() => void fetchFeed()}>{load.message}</FeedLoadError>
+        ) : readonly && !items.length ? (
+          <EmptyState title="You have no saved posts." icon="clock"
+            actions={<AppLink className={buttonClass({})} href="/feed">Back to feed</AppLink>} />
+        ) : !readonly && feed?.state === "unavailable" ? (
           <EmptyState title="Your sources couldn't be checked." icon="alert" actions={<Button onClick={() => void fetchFeed()}>Check again</Button>}>
             We'll try again in 15 minutes. Nothing was found yet for {product?.product ?? "your product"}.
           </EmptyState>
@@ -245,6 +335,7 @@ export function FeedScreen() {
           <div className="posts">
             {visible.map((c, i) => (
               <FeedPost key={c.id} ref={(h) => { posts.current[c.id] = h; }} c={c}
+                mode={readonly ? "readonly" : "full"} notice={readonly ? FROZEN : undefined}
                 draft={drafts[draftKey(c.productId, c.id, AUTHOR)] ?? emptyDraft(draftKey(c.productId, c.id, AUTHOR))}
                 editorOpen={open === c.id} copy={copied?.id === c.id ? copied.result : undefined}
                 onEditor={(on) => { setOpen(on ? c.id : undefined); if (!on) setCopied(undefined); }}
@@ -262,6 +353,8 @@ export function FeedScreen() {
           </EmptyState>
         ) : view === "done" ? (
           <EmptyState title="Nothing done yet." icon="clock">Posts you reply to or skip appear here.</EmptyState>
+        ) : readonly ? (
+          <EmptyState title="You're caught up." icon="feed">No new posts for {product?.product}.</EmptyState>
         ) : feed?.state === "empty" || !items.length ? (
           <EmptyState title="No matching posts in the sources checked." icon="search"
             actions={<AppLink className={buttonClass({})} href="/product">Edit search phrases</AppLink>}>
