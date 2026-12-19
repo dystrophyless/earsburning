@@ -156,6 +156,10 @@ def smoke(sha):
             if (response.url != HOST + path or response.status != 200
                     or response.headers.get("X-Preview-SHA") != sha):
                 raise RuntimeError("Wrong live revision")
+            if path == "/healthz" and (
+                    response.headers.get("Content-Type", "").partition(";")[0].strip().lower() != "text/plain"
+                    or response.read().decode("utf-8", "replace").strip() != "ok"):
+                raise RuntimeError("Wrong live revision")
 
 
 def status(dep, state, description):
