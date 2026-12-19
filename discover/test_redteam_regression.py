@@ -69,8 +69,16 @@ def parallel(jobs):
     return out
 
 
-def request(port, method, path, payload=None, headers=None, token=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
+class Server(ThreadingHTTPServer):
+    # socketserver's default backlog is 5: a burst of 30 simultaneous connects overflows it on
+    # Linux and the kernel resets the extra connections before the handler ever sees them.
+    request_queue_size = 128
+    daemon_threads = True
+
+
+def request(port, method, path, payload=None, headers=None, token=None, attempts=5):
+    """Return (status, body, set_cookie). Retries only a connection that failed before any response
+    byte arrived (a refused or reset connect). A request that never gets a response raises."""
     h = dict(headers or {})
     body = None
     if payload is not None:
@@ -78,14 +86,30 @@ def request(port, method, path, payload=None, headers=None, token=None):
         h["Content-Type"] = "application/json"
     if token:
         h["Cookie"] = "eb_session=" + token
-    try:
-        conn.request(method, path, body=body, headers=h)
-        res = conn.getresponse()
-        raw = res.read()
-        parsed = json.loads(raw) if raw and res.getheader("Content-Type") == "application/json" else None
-        return res.status, parsed, res.getheader("Set-Cookie")
-    finally:
-        conn.close()
+    for attempt in range(attempts):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=120)
+        try:
+            try:
+                conn.request(method, path, body=body, headers=h)
+                res = conn.getresponse()
+            except (ConnectionResetError, ConnectionRefusedError, BrokenPipeError) as exc:
+                if attempt == attempts - 1:
+                    raise AssertionError(f"{method} {path} got no response after {attempts} tries: {exc!r}") from exc
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            raw = res.read()
+            parsed = json.loads(raw) if raw and res.getheader("Content-Type") == "application/json" else None
+            return res.status, parsed, res.getheader("Set-Cookie")
+        finally:
+            conn.close()
+
+
+def statuses(out):
+    """Status codes of parallel() results; any exception becomes a clear failure instead of a TypeError."""
+    bad = [r for r in out if not isinstance(r, tuple)]
+    if bad:
+        raise AssertionError(f"{len(bad)} request(s) got no response: {bad[:3]!r}")
+    return sorted(r[0] for r in out)
 
 
 class Base:
@@ -101,7 +125,7 @@ class Base:
         self.owner = Store(self.path, account="owner")
 
     def serve(self, auth=None, **options):
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.owner, "p", auth=auth or self.auth, **options))
+        server = Server(("127.0.0.1", 0), handler(self.owner, "p", auth=auth or self.auth, **options))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -144,8 +168,8 @@ class RT1Cases(Base):
         counter = self.counted()
         body = {"email": "ann@example.com", "password": "wrong-pass"}
         out = parallel([lambda: request(port, "POST", "/api/auth/login", body)] * self.N)
-        statuses = sorted(r[0] for r in out)
-        self.assertEqual(statuses, [401] * 5 + [429] * (self.N - 5))
+        got = statuses(out)
+        self.assertEqual(got, [401] * 5 + [429] * (self.N - 5))
         self.assertEqual(counter.calls, 5)
 
     def test_correct_login_after_three_failures_resets_count(self):
@@ -252,7 +276,7 @@ class SignupTrustTests(Base, unittest.TestCase):
     def test_parallel_signups_from_one_client_create_five_accounts(self):
         port = self.trusted()
         out = parallel([lambda n=n: self.signup(port, n) for n in range(20)])
-        self.assertEqual(sorted(r[0] for r in out), [201] * 5 + [429] * 15, out)
+        self.assertEqual(statuses(out), [201] * 5 + [429] * 15, out)
         self.assertEqual(self.users(), 5)
 
     def test_other_client_unaffected_and_window_expires(self):
