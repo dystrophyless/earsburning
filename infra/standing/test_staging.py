@@ -142,3 +142,16 @@ class SmokeHealthz(unittest.TestCase):
 
     def test_plain_ok_passes(self):
         self.run_smoke("text/plain; charset=utf-8", b"ok\n")
+
+
+class MediaTypeExact(SmokeHealthz):
+    def test_text_plainjunk_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "Wrong live revision"):
+            self.run_smoke("text/plainjunk", b"ok")
+
+    def test_text_plain_with_charset_passes(self):
+        self.run_smoke("text/plain; charset=utf-8", b"ok")
+
+    def test_probe_compares_media_type_exactly(self):
+        self.assertNotIn("startswith", smoke.PROBE)
+        self.assertIn('!= "text/plain"', smoke.PROBE)

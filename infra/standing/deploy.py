@@ -157,7 +157,7 @@ def smoke(sha):
                     or response.headers.get("X-Preview-SHA") != sha):
                 raise RuntimeError("Wrong live revision")
             if path == "/healthz" and (
-                    not response.headers.get("Content-Type", "").startswith("text/plain")
+                    response.headers.get("Content-Type", "").partition(";")[0].strip().lower() != "text/plain"
                     or response.read().decode("utf-8", "replace").strip() != "ok"):
                 raise RuntimeError("Wrong live revision")
 
