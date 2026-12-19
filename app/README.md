@@ -83,3 +83,14 @@ code, product setup, the feed and its preferences. It copies a reply and opens t
 that Skip and Replied survive a reload, then switches the theme, changes the
 password, signs out, signs in with the new password and signs out again from
 the profile menu.
+
+## API types
+
+`docs/specs/openapi.yaml` is the source of truth for the API. After you change
+it, run `npm run gen:api` in `app/` and commit the result,
+`src/generated/openapi.ts`. Never edit `src/generated/` by hand.
+
+The generator is pinned in its own package, `tools/openapi-gen/`, because it
+needs TypeScript 5 and the app runs on TypeScript 7. CI runs
+`app/scripts/check-api-types.sh` as the "OpenAPI type drift" check. It
+regenerates the file and fails if the committed copy differs.
