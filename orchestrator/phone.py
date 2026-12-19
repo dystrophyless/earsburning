@@ -71,6 +71,11 @@ STOPPED = {"escalate": "needs human review", "clarify": "needs clarification",
            "rejected": "request declined", "budget_exhausted": "budget exhausted"}
 
 
+def _stop_lines(stage, target, code):
+    label = f"Stopped at {LABELS[stage]}" if stage in LABELS else "Stopped"
+    return [f"{label}: {STOPPED[target]}.", f"Reason: {code}"]
+
+
 class _Progress:
     """Best-effort, at-most-once owner notifications for one phone update."""
 
@@ -310,7 +315,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     summary = state["outputs"].get("intake", "")
     stage = state["stage"]
     split = summary.startswith("SPLIT ") and stage != "budget_exhausted"
-    summary = " ".join((summary.removeprefix("SPLIT ") if split else summary).split())
+    summary = " ".join(summary.split())
     catalog = project["catalog"]
     match = re.fullmatch(r"WORK (\d+)[.:]? (.+)", summary)
     reference = None
@@ -336,7 +341,24 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     reply = "Intake stopped. Inspect the private ledger before retrying."
     if stage == "budget_exhausted" or (stage in ("pm", "clarify") and (
             state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001)):
-        stage, reply = "budget_exhausted", "Intake exhausted the request budget. No Issue created."
+        stage = "budget_exhausted"
+        incomplete = " (incomplete)" if any(e.get("usage_unknown") for e in events) else ""
+        cost_label = "Budget estimate" if state.get("estimated") else "Cost"
+        reply = "\n".join([
+            *_stop_lines("intake", stage, reasons.reason_code("intake", stage, None)),
+            f"Total: {_token_count(state['tokens'])} tokens{incomplete}",
+            f"{cost_label}: ${state['cost_usd']:.2f}",
+        ])
+    elif split:
+        lines = _stop_lines("intake", stage, reasons.reason_code("intake", stage, event["reason"]))
+        if len(events) >= 3:
+            stage = "limit"
+            lines.append("Intake stopped after three rounds. Send a new request with more detail.")
+        else:
+            lines.append("Split this request into smaller changes or move it to the operator workflow.")
+        reply = "\n".join(lines)
+        if stage == "clarify":
+            messages.append({"intake": reply})
     elif not _public(summary):
         stage = "escalate"
     elif stage == "clarify":
@@ -509,8 +531,7 @@ def _final(number: int, result: dict, progress: _Progress | None, state_dir: Pat
             event = _last_event(state_dir, number) or {}
             stage = event.get("stage")
             code = reasons.reason_code(stage, target, event.get("reason"))
-        label = f"Stopped at {LABELS[stage]}" if stage in LABELS else "Stopped"
-        lines = [f"{label}: {STOPPED[target]}.", f"Reason: {code}", _issue_url(number)]
+        lines = [*_stop_lines(stage, target, code), _issue_url(number)]
     elif target == "await_dev":
         lines = [_report(number, result | {"dev_url": ""}),
                  "DEV deployment pending. Operator checklist step 7 in docs/agents/PHONE.md."]

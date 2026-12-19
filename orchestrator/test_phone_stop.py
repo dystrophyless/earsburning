@@ -17,6 +17,8 @@ PR_URL = f"{phone.WEB}/pull/287"
 DEV_URL = "https://dev.example.org"
 INTAKE = dict(verdict="pass", summary="Show QA totals.", tokens=10, cost_usd=0.01)
 PRIVATE_SUMMARY = "Unpublished findings include sk-exampleonly"
+SPLIT_STOP = ("Stopped at Intake: needs clarification.\nReason: request_too_large\n"
+              "Split this request into smaller changes or move it to the operator workflow.")
 
 
 def update(uid=1, text="Show QA totals"):
@@ -89,16 +91,15 @@ class PhoneStopTests(unittest.TestCase):
         return issue
 
     def test_split_for_large_and_infrastructure_requests(self):
-        for uid, (request, verdict, question) in enumerate([
-            ("Add billing, onboarding, search and a team dashboard", "pass",
-             "Which feature should be handled first?"),
-            ("Change the DNS and deployment workflow", "reject",
-             "Move this request to the operator workflow."),
+        for uid, (request, verdict) in enumerate([
+            ("Add billing, onboarding, search and a team dashboard", "pass"),
+            ("Change the DNS and deployment workflow", "reject"),
         ], 1):
-            self.agent.return_value.update(verdict=verdict, summary="SPLIT " + question)
+            self.agent.return_value.update(verdict=verdict, summary="SPLIT Private arbitrary prose")
             self.poll(update(uid, request))
-            self.assertEqual(self.sent()[-1], question)
+            self.assertEqual(self.sent()[-1], SPLIT_STOP)
         self.assert_intake_only(2)
+        self.assertNotIn("Private arbitrary prose", "\n".join(self.sent()))
         for status, raw in self.query("SELECT status,event FROM intake_spend ORDER BY id"):
             event = json.loads(raw)
             self.assertEqual((status, event["target"], event["reason"]),
@@ -114,19 +115,37 @@ class PhoneStopTests(unittest.TestCase):
         with patch.object(graph, "finish_node", side_effect=exhausted):
             self.poll(update())
         self.assert_intake_only(0)
-        self.assertEqual(self.sent()[-1], "Intake exhausted the request budget. No Issue created.")
+        self.assertEqual(self.sent()[-1], "Stopped at Intake: budget exhausted.\n"
+                                         "Reason: budget_exhausted\nTotal: 0 tokens\nCost: $0.00")
         [(status, raw)] = self.query("SELECT status,event FROM intake_spend")
         event = json.loads(raw)
         self.assertEqual((status, event["target"], event["reason"]),
                          ("budget_exhausted", "budget_exhausted", "Below the per-turn minimum"))
         self.assertEqual(self.query("SELECT * FROM conversation"), [])
 
+    def test_intake_overrun_reports_recorded_usage_without_issue(self):
+        self.agent.return_value.update(summary=PRIVATE_SUMMARY, tokens=2500, cost_usd=1.50)
+        self.budget = graph.Budget(3000, 1)
+        self.poll(update())
+        self.assert_intake_only(1)
+        self.assertEqual(self.sent(), [
+            "Request accepted.",
+            "Stopped at Intake: budget exhausted.\nReason: budget_exhausted\n"
+            "Total: 2 500 tokens\nCost: $1.50",
+        ])
+        [(status, raw)] = self.query("SELECT status,event FROM intake_spend")
+        event = json.loads(raw)
+        self.assertEqual((status, event["target"], event["tokens"], event["cost_usd"]),
+                         ("budget_exhausted", "budget_exhausted", 2500, 1.50))
+        self.assertEqual(self.query("SELECT issue FROM receipts"), [(None,)])
+
     def test_split_does_not_extend_three_round_limit(self):
         self.agent.return_value["summary"] = "SPLIT Which feature comes first?"
         self.poll(*(update(uid) for uid in range(1, 4)))
         self.assert_intake_only(3)
-        self.assertEqual(self.sent().count("Which feature comes first?"), 2)
-        self.assertEqual(self.sent()[-1], "Intake stopped after three rounds. Send a new request with more detail.")
+        self.assertEqual(self.sent().count(SPLIT_STOP), 2)
+        self.assertEqual(self.sent()[-1], "Stopped at Intake: needs clarification.\nReason: request_too_large\n"
+                                         "Intake stopped after three rounds. Send a new request with more detail.")
         self.assertEqual(self.query("SELECT status FROM receipts ORDER BY id"),
                          [("clarify",), ("clarify",), ("limit",)])
         self.assertEqual(self.query("SELECT * FROM conversation"), [])
@@ -151,8 +170,24 @@ class PhoneStopTests(unittest.TestCase):
         self.poll(update())
         self.assert_intake_only(1)
         self.assertEqual(self.sent(), [
+            "Request accepted.", SPLIT_STOP,
+        ])
+
+    def test_rejection_still_filters_private_text(self):
+        self.agent.return_value.update(verdict="reject", summary=PRIVATE_SUMMARY)
+        self.poll(update())
+        self.assert_intake_only(1)
+        self.assertEqual(self.sent(), [
             "Request accepted.", "Intake stopped. Inspect the private ledger before retrying.",
         ])
+
+    def test_plain_clarification_still_sends_the_filtered_question(self):
+        question = "Which totals should the report show?"
+        self.agent.return_value.update(verdict="clarify", summary=question)
+        self.poll(update())
+        self.assert_intake_only(1)
+        self.assertEqual(self.sent(), ["Request accepted.", question])
+        self.assertEqual(self.query("SELECT status FROM receipts"), [("clarify",)])
 
     def test_overrun_sends_one_stop_with_recorded_cost_and_is_not_replayed(self):
         self.agent.side_effect = [INTAKE, dict(verdict="pass", summary=PRIVATE_SUMMARY,

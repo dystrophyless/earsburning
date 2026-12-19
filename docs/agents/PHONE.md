@@ -44,8 +44,9 @@ Never include confidential details. Everything you send except `/budget` goes to
 
 ### What each reply means
 
-- **A question or a split request.** Intake needs more information, or the request is too large or changes infrastructure. Answer or send a smaller request. No Issue exists yet.
-- **A rejection.** The request was declined with a reason. No Issue exists.
+- **A question.** Intake needs more information. Answer it. No Issue exists yet.
+- **A split request.** The request is too large or changes infrastructure. The fixed stop message shows `Reason: request_too_large`. Send a smaller request. No Issue exists.
+- **A rejection.** Intake declined the request and the reply gives its reason in plain text. It has no reason code line. No Issue exists.
 - **Request accepted, Intake passed with the Issue link, planning, development and QA started.** Progress messages for the run.
 - **One final reply.** It contains the preview URL, the PR link, a fixed test verdict and the budget breakdown. It is sent only after the DEV deployment of the PR's current head is verified.
 - **“DEV deployment pending.”** QA passed but the deployment is not verified yet. See [DEV deployment pending](#dev-deployment-pending).
@@ -174,7 +175,7 @@ When a run stops, the owner gets one fixed message. It has these lines:
 3. The Issue link.
 4. The budget lines for that run, as in `/budget`.
 
-Stop messages and final replies come only from fixed templates with labels, numbers, validated URLs and codes. They never contain agent output, raw logs, transcripts, secrets or free text. The Intake clarify reply, including a split request, is different. It is agent-written text passed through the public filter. A restart or resume never sends a stop message or final reply a second time.
+Stop messages and final replies come only from fixed templates with labels, numbers, validated URLs and codes. They never contain agent output, raw logs, transcripts, secrets or free text. An Intake split request (`request_too_large`) uses the same fixed stop format with that code and never includes agent text. An Intake overrun before an Issue exists sends the fixed stop format with `Reason: budget_exhausted` and the real spend, without an Issue link. Only an Intake rejection and a plain clarification (`needs_clarification`) are different. Their reply is agent-written text passed through the public filter, and a rejection has no reason code line. A restart or resume never sends a stop message or final reply a second time.
 
 | Code | Meaning |
 | --- | --- |
