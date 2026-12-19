@@ -182,6 +182,9 @@
 /* Hide the duplicate profile header when the account identity is inside the menu. */
 .ui-pm--account .ui-pm__card > .ui-pm__user { display: none; }
 
+/* Keep account actions at the 44 px touch target on every screen. */
+.ui-pm--account .ui-pm__item { min-height: var(--target-min); }
+
 /* Use the normal row selection fill while a profile item is pressed. */
 .ui-pm__item:active { background: var(--selected-row); }
 

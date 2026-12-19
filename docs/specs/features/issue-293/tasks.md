@@ -28,7 +28,7 @@ The orchestrator approved one exception for `affect-import`: it lists more than 
   - `src/ui/affect/<item>.tsx`, upstream file names minus the style element and `css` constant;
   - `src/styles/affect-registry.css`;
   - `affect/registry.lock.json`, which follows the `Lock` and `LockItem` shapes in the plan with `style: "classic"`, `license: "MIT"` and an ISO retrieval date.
-  
+
   Write `affect/LICENSE-affectui.txt` with the MIT text and affectUI's copyright line, taken from affectUI's published license or site footer, plus the Hugeicons Free MIT notice for the inline glyphs. If affectUI publishes no copyright line, stop and report back. `otp-input` stays outside the pinned list. Screens: all ported screens (the source of their components).
 - Files: design-system/affect/registry.lock.json, design-system/affect/source/text-field.json, design-system/affect/source/text-area.json, design-system/affect/source/select.json, design-system/affect/source/segmented-control.json, design-system/affect/source/skeleton.json, design-system/affect/source/tooltip.json, design-system/affect/source/dropdown-menu.json, design-system/affect/source/profile-menu.json, design-system/affect/source/empty-state.json, design-system/affect/source/badge.json, design-system/src/ui/affect/text-field.tsx, design-system/src/ui/affect/text-area.tsx, design-system/src/ui/affect/select.tsx, design-system/src/ui/affect/segmented-control.tsx, design-system/src/ui/affect/skeleton.tsx, design-system/src/ui/affect/tooltip.tsx, design-system/src/ui/affect/dropdown-menu.tsx, design-system/src/ui/affect/profile-menu.tsx, design-system/src/ui/affect/empty-state.tsx, design-system/src/ui/affect/badge.tsx, design-system/src/styles/affect-registry.css, design-system/affect/LICENSE-affectui.txt, design-system/tests/affect-port.test.mjs (24 files; the exception that needs approval)
 - Depends: affect-tooling
@@ -54,7 +54,7 @@ The orchestrator approved one exception for `affect-import`: it lists more than 
     - **Motion.** The skeleton is static: the sweep is `none` on the element and its pseudo-elements. The badge live animation is `none`. The segmented indicator moves both edges with one transition. All animations and transitions are removed under reduced motion.
     - **Link items.** Style the portaled link items (`a.ui-dm__item`, `a.ui-pm__item`) like the registry buttons: no underline, same color, hover and highlight.
     - **Hand-built components.** Align Button (all variants and states: matte, no gradient, glow or pill), Chip, Notice, Feedback and Tray to Classic radius, edge, spacing, type and color tokens.
-    
+
     Confirm class and variable names from the ported files.
   - **Rule comments.** Every rule carries a reason comment.
   - **`affect/README.md`.** It holds:
@@ -93,7 +93,7 @@ The orchestrator approved one exception for `affect-import`: it lists more than 
     - `labelAction` stays in our label row;
     - `size="lg"` gives 44 px, and 44 px also applies on touch screens and at 680 px and narrower;
     - text is 16 px.
-    
+
     `PasswordField` keeps the Show/Hide text button with `aria-pressed` and the labels "Show password"/"Hide password".
   - **`TextAreaField`** becomes an adapter over `ui/affect/text-area` and calls `installFocusSource()`:
     - `context` stays above the field;

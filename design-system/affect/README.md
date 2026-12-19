@@ -84,6 +84,7 @@ Values below are applied in [affect-theme.css](../src/styles/affect-theme.css). 
 | `.ui-pm` | `--ui-pm-off: var(--subtle); --ui-pm-badge: var(--error); --ui-pm-badge-wash: var(--error-tint); --ui-pm-tray: var(--tray); font-size: var(--type-body-size); line-height: var(--type-body-line)` | Match the profile frame and optional setup colors to the application. |
 | `.ui-pm__card` | `box-shadow: var(--shadow-card)` | Match the shadow on the profile card to the other application cards. |
 | `.ui-pm--account .ui-pm__card > .ui-pm__user` | `display: none` | Hide the duplicate profile header when the account identity is inside the menu. |
+| `.ui-pm--account .ui-pm__item` | `min-height: var(--target-min)` | Keep account actions at the 44 px touch target on every screen. |
 | `.ui-pm__item:active` | `background: var(--selected-row)` | Use the normal row selection fill while a profile item is pressed. |
 | `.ui-pm__track` | `background: var(--border)` | Use the application edge token on the profile setup track. |
 | `.ui-est` | `--ui-est-tile-shadow: var(--shadow-card); --ui-est-frame: var(--subtle)` | Give the empty state a themed frame and a muted icon tile. |

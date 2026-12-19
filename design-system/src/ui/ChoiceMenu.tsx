@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { DropdownMenu } from "./affect/dropdown-menu";
@@ -31,9 +32,29 @@ export function ChoiceMenu<T extends string>({
       checked: option.id === value,
       onSelect: () => onChange(option.id),
     }))}
-    trigger={({ triggerProps }) => (
+    trigger={({ open, toggle, triggerProps }) => (
       <Button {...triggerProps} size="sm" block={bounded} className="choice-trigger"
         aria-label={text ? `${label}, ${text}` : label}
+        onKeyDown={event => {
+          const { key, currentTarget: trigger } = event;
+          if (open || (key !== "ArrowUp" && key !== "Home" && key !== "End")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (key === "ArrowUp") {
+            toggle();
+            return;
+          }
+
+          // Mount the menu before focusing an edge in place of the checked row.
+          flushSync(() => toggle());
+          const menuId = trigger.getAttribute("aria-controls");
+          if (!menuId) return;
+          const rows = document.getElementById(menuId)?.querySelectorAll<HTMLElement>('[role="menuitemradio"]');
+          if (!rows?.length) return;
+          const row = rows[key === "Home" ? 0 : rows.length - 1];
+          row.focus({ preventScroll: true });
+          row.scrollIntoView({ block: "nearest" });
+        }}
         style={bounded ? { minWidth: 0 } : undefined}>
         <span title={bounded ? text : undefined}
           style={bounded ? { overflow: "hidden", textOverflow: "ellipsis" } : undefined}>{text}</span>
