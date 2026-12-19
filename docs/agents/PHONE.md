@@ -2,6 +2,94 @@
 
 This is an opt-in adapter for [#37](https://github.com/dystrophyless/earsburning/issues/37). Offline fixtures exercise the interfaces. Live phone, deployment, production alert timing and model accuracy still require separate evidence.
 
+## Quick start
+
+### Prerequisites
+
+- Python 3.11 or newer and a clean checkout of the repository on the runner.
+- One dedicated Telegram bot with no other poller or webhook, and your private numeric Telegram ID.
+- A private, durable state directory outside Git.
+- An AI workflow GitHub account and a token scoped to this process.
+- A trusted HTTPS DEV preview origin. Its deployment is owned by the Platform, SRE & Load Lead.
+
+### Secrets and environment
+
+Inject these from a secret store. Never commit them.
+
+| Variable | Purpose |
+| --- | --- |
+| `EB_TELEGRAM_TOKEN` | Bot token. |
+| `EB_TELEGRAM_OWNER_ID` | Your positive Telegram ID. |
+| `EB_TELEGRAM_CHAT_ID` | The same positive ID as the owner. |
+| `EB_AGENT_LOGIN` | The authorized AI workflow account. |
+| `GH_TOKEN` | Token for that account, scoped to this process. |
+| `EB_DEV_URL` | Trusted HTTPS DEV preview origin. |
+| `OPENROUTER_API_KEY` | Optional. Needed only for voice requests. |
+| `EB_REPOSITORY` | Only on forks. [Sets the target repository](DELIVERY.md#choosing-the-repository). |
+
+### Start the listener
+
+```sh
+python -m orchestrator phone
+```
+
+With no options the run limits are 1,000,000 tokens and $5 per run. See [Phone run limits](#phone-run-limits) for the other defaults and the override options. Polling starts only when all settings are valid. Keep the terminal or service running while you use the bot.
+
+### Your first request
+
+- **Text:** send one plain-language message to the bot, at most 1,500 characters, for example “Покажи результаты QA в отчёте.” No command is needed.
+- **Voice:** record up to 5 MiB. This needs `OPENROUTER_API_KEY`. The listener transcribes the audio and treats the transcript like typed text.
+
+Never include confidential details. Everything you send except `/budget` goes to Intake, and an approved request becomes a public Issue.
+
+### What each reply means
+
+- **A question or a split request.** Intake needs more information, or the request is too large or changes infrastructure. Answer or send a smaller request. No Issue exists yet.
+- **A rejection.** The request was declined with a reason. No Issue exists.
+- **Request accepted, Intake passed with the Issue link, planning, development and QA started.** Progress messages for the run.
+- **One final reply.** It contains the preview URL, the PR link, a fixed test verdict and the budget breakdown. It is sent only after the DEV deployment of the PR's current head is verified.
+- **“DEV deployment pending.”** QA passed but the deployment is not verified yet. See [DEV deployment pending](#dev-deployment-pending).
+- **“Stopped at …” or “Stopped: …”.** The run ended. See [Stop messages and reason codes](#stop-messages-and-reason-codes).
+
+### `/budget`
+
+Send exactly `/budget` to see the tokens and dollars per stage for the latest phone-created Issue. See [Budget command](#budget-command).
+
+### Stop the listener
+
+Press Ctrl+C or stop the service. Stop it when the authorized experiment ends. A pending request resumes on the next start with the same bot, owner, repository, mode and limits. Never clear `receipts` to force a replay.
+
+## Phone run limits
+
+| Setting | Option | Default |
+| --- | --- | --- |
+| Tokens per run | `--tokens` | 1,000,000 |
+| Dollars per run | `--usd` | $5 |
+| Per-turn minimum tokens | `--turn-tokens` | 25,000 |
+| Per-turn minimum dollars | `--turn-usd` | $0.25 |
+| Uncapped turn maximum tokens | `--turn-max-tokens` | 250,000 |
+| Uncapped turn maximum dollars | `--turn-max-usd` | $1.00 |
+
+Each option overrides its default independently.
+
+- **Per-turn minimum.** Before each agent turn the graph refuses to start when the remaining allowance is below the minimum, in either tokens or dollars. The run ends `budget_exhausted` and the agent is not called.
+- **Spend cap.** If the provider supports a per-call spend cap, each call gets a cap no higher than the remaining allowance.
+- **Uncapped turn maximum.** If the provider has no per-call cap, a turn starts only when the remaining allowance covers the maximum for one full turn. Otherwise the run ends `budget_exhausted`.
+- **Valid values.** Turn values may not exceed the run limits. With the defaults, the smallest valid run limits are `--usd 1` and `--tokens 250000`, unless you lower the turn options too. Zero, negative, `nan`, `inf` and non-numeric values are also invalid. Startup rejects all of them with an error and polling never starts.
+- **Overruns.** A turn that reports more spend than the remaining allowance ends the run `budget_exhausted`. Its output is discarded and the stage is not retried. The trace and the Telegram stop message report the real tokens and dollars.
+
+All figures are planning estimates from the recorded rate.
+
+## Compact planning and request size
+
+Phone runs use a compact PM mode.
+
+- At most 3 task cards, each with a short goal. Every acceptance criterion stays verbatim.
+- One repair request for each malformed PM reply. A second malformed reply stops the run with `malformed_reply`.
+- At most 2 full PM passes. After the second failed pass the run stops with `retry_limit`.
+
+Intake asks the owner to split a request that needs more than about three task cards. It also asks the owner to split or move a request that changes infrastructure: cloud resources, DNS, deployment workflows or secrets. In both cases no Issue is created and the PM spends nothing. A short request within the rule passes Intake unchanged.
+
 ## Private Intake before Issue creation
 
 On a fork, [set the target repository](DELIVERY.md#choosing-the-repository) with `EB_REPOSITORY` before starting the listener. The adapter checks the fetch and push URLs of the runner's `origin` before polling and before each Issue creation. Use the fork's own bot and credentials. An unset target expects the original repository.
@@ -77,6 +165,73 @@ A trusted monitor should call `orchestrator.phone.alert(export_path, diagnose)` 
 
 Supported SLOs are `down`, `5xx` and `p95`. The component is one of `api`, `frontend`, `worker`, `db`, `ingress` or `infra`. Only the seven listed fields reach the optional classifier. Supply a trusted, time-bounded, read-only AI callable accepting that dict and returning one of `db`, `deploy`, `upstream` or `unknown`. Without a classifier, the signal drives a deterministic recommendation. Invalid classifier output or an exception produces an unknown cause. The alert includes the route, trace, changed component, compare link and recommended action. Confirm suspected causes against telemetry before acting.
 
+## Stop messages and reason codes
+
+When a run stops, the owner gets one fixed message. It has these lines:
+
+1. `Stopped at <stage>: <outcome>.` The stage is Intake, planning, plan review, development, QA or DEV deployment. The outcome is needs human review, needs clarification, request declined or budget exhausted. When the stage is unknown the line is `"Stopped: …"` with the same outcome.
+2. `Reason: <code>`
+3. The Issue link.
+4. The budget lines for that run, as in `/budget`.
+
+Stop messages and final replies come only from fixed templates with labels, numbers, validated URLs and codes. They never contain agent output, raw logs, transcripts, secrets or free text. The Intake clarify reply, including a split request, is different. It is agent-written text passed through the public filter. A restart or resume never sends a stop message or final reply a second time.
+
+| Code | Meaning |
+| --- | --- |
+| `budget_exhausted` | The allowance was below the per-turn minimum or an uncapped turn maximum, or a turn overran it. |
+| `retry_limit` | A retry limit was reached, including the second failed full PM pass or an invalid task plan. |
+| `malformed_reply` | A PM reply was malformed after its one repair, or the consistency review was invalid. |
+| `output_overflow` | PM output was too long. |
+| `review_blocked` | The consistency review found blockers that need human review. |
+| `qa_failed` | QA or CI failed. |
+| `deploy_pending` | QA passed and the DEV deployment is not yet verified. |
+| `request_too_large` | Intake asked the owner to split the request. |
+| `needs_clarification` | The run or Intake needs an answer from the owner. |
+| `declined` | Intake declined the request. |
+| `interrupted` | The run stopped without a specific code and needs operator review. |
+| unmapped | These stops all show as `interrupted` and need operator review: sensitive planner output, a read-only workspace change, a routing or metering change, a missing consistency review, no runnable task, an oversized task, a task changing files it does not own, and unexpected exceptions. |
+
+`Issue changed during review` shows as `needs_clarification`. When a new graph stop reason is added, add it to `reasons.py`, its tests and this table.
+
+## DEV deployment pending
+
+The owner gets the final reply with the preview URL only after the deployment of the PR's current head SHA is verified. The deployment must report success at the configured `EB_DEV_URL` origin. When QA passed but this is not yet true, the owner gets “DEV deployment pending”. It names step 7 of the [live acceptance checklist](#live-acceptance-checklist) and sends no preview URL. A deployment of an older SHA, a different origin or a failed status never produces a preview message.
+
+DEV deployment is an external dependency owned by the Platform, SRE & Load Lead. This adapter does not change workflows, infrastructure or cloud resources. The listener rechecks pending previews between Telegram polls and sends the one final reply when the deployment is verified.
+
+## Live acceptance checklist
+
+One live run is still needed. It needs the owner's real phone, a real DEV deployment and real provider spend. Offline fixtures do not replace it, and no results are claimed here.
+
+1. **AWS and DEV prerequisites.** The Platform, SRE & Load Lead confirms that the DEV environment and its deployment workflow work for pull requests. The deployment must report success for the PR head SHA, and `EB_DEV_URL` must be the matching trusted HTTPS origin.
+2. **Runner setup.** Use a clean checkout and a private state directory. Inject the secrets listed in the [Quick start](#secrets-and-environment). Confirm the budget the run may spend.
+3. **Start the listener.** Run `python -m orchestrator phone`, with limit options only if you need them.
+4. **Send the message.** Send exactly this text from your phone: `Покажи результаты QA в отчёте.`
+5. **Watch the progress replies.** Expect, in order:
+   - Request accepted.
+   - Intake passed, with the Issue link.
+   - Planning started.
+   - Development started.
+   - QA started.
+
+   A stop message instead means the run ended. Collect the artifacts below anyway.
+6. **Wait for the outcome.** On success the final reply holds the verified preview URL, the PR link, a fixed test verdict such as `QA PASS` and the budget breakdown.
+7. **DEV deployment pending.** If the reply is “DEV deployment pending”, no preview URL was sent. Ask the Platform, SRE & Load Lead to complete or fix the DEV deployment of the PR's current head SHA at the configured origin. The listener rechecks and sends the final reply once it is verified. Do not accept a preview URL sent any other way.
+8. **Send `/budget`.** Keep the reply.
+9. **Collect the artifacts:**
+   - A redacted phone screenshot of the conversation.
+   - The Issue.
+   - The graph trace.
+   - The PR.
+   - The verified DEV URL.
+   - The `/budget` reply.
+10. **Redact.** Remove tokens, keys, cookies, chat and owner IDs, phone numbers, account or contact details, raw transcripts and recordings, and anything not meant for a public Issue. Never commit raw logs or unsanitized screenshots.
+11. **Stop the listener** when the run ends.
+
 ## Verification
 
-`python -B -m unittest orchestrator.test_phone -v` uses local fixtures only. For live acceptance preserve a redacted phone screenshot, Issue, graph trace, PR, verified DEV URL and actual usage report. Measure alert time from the monitor trigger to phone receipt and check diagnostic accuracy against a controlled incident.
+`python -B -m unittest orchestrator.test_phone -v` uses local fixtures only.
+
+`python -B -m unittest orchestrator.test_phone_e2e -v` runs the offline end-to-end proof. A simulated text message, and a simulated voice message with a scripted transcript, pass through Intake, Issue creation, PM, consistency review, Dev, QA and verified DEV deployment. Each ends with one final reply. These are fixtures with zero real usage. They do not show live phone behavior, real deployment, real provider spend or model accuracy.
+
+For live acceptance follow the [checklist](#live-acceptance-checklist) and preserve a redacted phone screenshot, Issue, graph trace, PR, verified DEV URL and the `/budget` reply. Measure alert time from the monitor trigger to phone receipt and check diagnostic accuracy against a controlled incident.
