@@ -39,6 +39,14 @@
 .specimen-items { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-md); }
 .specimen-stack { display: grid; gap: var(--space-md); max-width: 620px; }
 .specimen-stack.narrow { max-width: 320px; }
+.skeleton-preview { width: min(100%, 320px); }
+.catalog-profile { width: min(100%, 240px); }
+.catalog-profile .profile-compact { display: none; }
+.invoice-status { width: 100%; }
+.hand-built-list { display: grid; gap: var(--space-md); max-width: 620px; }
+.hand-built-list > div { display: grid; gap: var(--space-2xs); }
+.hand-built-list dt { color: var(--ink); font-weight: 500; }
+.hand-built-list dd { margin: 0; color: var(--text); }
 .specimen-tray { max-width: 620px; }
 .specimen-rows { max-width: 380px; padding: 0; }
 .empty-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-md); }
@@ -77,6 +85,9 @@
   .catalog-main { padding: var(--space-xl) var(--space-lg) var(--space-3xl); }
   .specimen-row, .type-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
   .catalog-head .theme-toggle { margin-left: 0; }
+  .catalog-profile { display: flex; justify-content: flex-end; }
+  .catalog-profile .shell-profile { display: none; }
+  .catalog-profile .profile-compact { display: grid; }
 }
 
 /* A live AppShell inside the catalog: shown at desktop layout, clipped to a frame. */
