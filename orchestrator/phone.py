@@ -342,12 +342,9 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     if stage == "budget_exhausted" or (stage in ("pm", "clarify") and (
             state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001)):
         stage = "budget_exhausted"
-        incomplete = " (incomplete)" if any(e.get("usage_unknown") for e in events) else ""
-        cost_label = "Budget estimate" if state.get("estimated") else "Cost"
         reply = "\n".join([
             *_stop_lines("intake", stage, reasons.reason_code("intake", stage, None)),
-            f"Total: {_token_count(state['tokens'])} tokens{incomplete}",
-            f"{cost_label}: ${state['cost_usd']:.2f}",
+            *_intake_usage_lines(state, events),
         ])
     elif split:
         lines = _stop_lines("intake", stage, reasons.reason_code("intake", stage, event["reason"]))
@@ -356,6 +353,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
             lines.append("Intake stopped after three rounds. Send a new request with more detail.")
         else:
             lines.append("Split this request into smaller changes or move it to the operator workflow.")
+        lines.extend(_intake_usage_lines(state, events))
         reply = "\n".join(lines)
         if stage == "clarify":
             messages.append({"intake": reply})
@@ -402,6 +400,13 @@ def _ci_lines(checks):
 
 def _token_count(tokens):
     return f"{tokens:,}".replace(",", " ")
+
+
+def _intake_usage_lines(state, events):
+    incomplete = " (incomplete)" if any(event.get("usage_unknown") for event in events) else ""
+    cost_label = "Budget estimate" if state.get("estimated") else "Cost"
+    return [f"Total: {_token_count(state['tokens'])} tokens{incomplete}",
+            f"{cost_label}: ${state['cost_usd']:.2f}"]
 
 
 def _report(number, result):

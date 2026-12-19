@@ -97,7 +97,7 @@ class PhoneStopTests(unittest.TestCase):
         ], 1):
             self.agent.return_value.update(verdict=verdict, summary="SPLIT Private arbitrary prose")
             self.poll(update(uid, request))
-            self.assertEqual(self.sent()[-1], SPLIT_STOP)
+            self.assertEqual(self.sent()[-1], f"{SPLIT_STOP}\nTotal: {10 * uid} tokens\nCost: ${0.01 * uid:.2f}")
         self.assert_intake_only(2)
         self.assertNotIn("Private arbitrary prose", "\n".join(self.sent()))
         for status, raw in self.query("SELECT status,event FROM intake_spend ORDER BY id"):
@@ -143,9 +143,10 @@ class PhoneStopTests(unittest.TestCase):
         self.agent.return_value["summary"] = "SPLIT Which feature comes first?"
         self.poll(*(update(uid) for uid in range(1, 4)))
         self.assert_intake_only(3)
-        self.assertEqual(self.sent().count(SPLIT_STOP), 2)
+        self.assertEqual(sum(message.startswith(SPLIT_STOP) for message in self.sent()), 2)
         self.assertEqual(self.sent()[-1], "Stopped at Intake: needs clarification.\nReason: request_too_large\n"
-                                         "Intake stopped after three rounds. Send a new request with more detail.")
+                                         "Intake stopped after three rounds. Send a new request with more detail.\n"
+                                         "Total: 30 tokens\nCost: $0.03")
         self.assertEqual(self.query("SELECT status FROM receipts ORDER BY id"),
                          [("clarify",), ("clarify",), ("limit",)])
         self.assertEqual(self.query("SELECT * FROM conversation"), [])
@@ -169,9 +170,14 @@ class PhoneStopTests(unittest.TestCase):
         self.agent.return_value["summary"] = "SPLIT " + PRIVATE_SUMMARY
         self.poll(update())
         self.assert_intake_only(1)
-        self.assertEqual(self.sent(), [
-            "Request accepted.", SPLIT_STOP,
-        ])
+        self.assertEqual(self.sent(), ["Request accepted.", f"{SPLIT_STOP}\nTotal: 10 tokens\nCost: $0.01"])
+
+    def test_split_stop_reports_usage_without_agent_prose_or_issue(self):
+        self.agent.return_value.update(verdict="clarify", summary="SPLIT Private arbitrary prose")
+        self.poll(update())
+        self.assert_intake_only(1)
+        self.assertEqual(self.sent(), ["Request accepted.", f"{SPLIT_STOP}\nTotal: 10 tokens\nCost: $0.01"])
+        self.assertEqual(self.query("SELECT issue FROM receipts"), [(None,)])
 
     def test_rejection_still_filters_private_text(self):
         self.agent.return_value.update(verdict="reject", summary=PRIVATE_SUMMARY)
