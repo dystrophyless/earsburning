@@ -179,6 +179,9 @@
 /* Match the shadow on the profile card to the other application cards. */
 .ui-pm__card { box-shadow: var(--shadow-card); }
 
+/* Hide the duplicate profile header when the account identity is inside the menu. */
+.ui-pm--account .ui-pm__card > .ui-pm__user { display: none; }
+
 /* Use the normal row selection fill while a profile item is pressed. */
 .ui-pm__item:active { background: var(--selected-row); }
 

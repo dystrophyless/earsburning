@@ -79,7 +79,10 @@ export function MenuButton({ label, children, items, className = "", menuClassNa
     icon: item.icon && <Icon name={item.icon} />,
     checked: item.checked,
     divider: item.divider,
-    onSelect: item.onSelect,
+    onSelect: () => {
+      trigger.current?.focus({ preventScroll: true });
+      item.onSelect?.();
+    },
   }));
 
   useLayoutEffect(() => {
@@ -156,10 +159,10 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
     const menu = open ? root.current?.querySelector<HTMLElement>('.ui-pm__items[role="menu"]') ?? null : null;
     if (menu) {
       menu.id = id;
-      menu.setAttribute("aria-label", label);
+      menu.setAttribute("aria-label", "Account menu");
     }
     setList(menu);
-  }, [open, id, label]);
+  }, [open, id]);
 
   useLayoutEffect(() => {
     if (open && list) menuRows(list)[0]?.focus({ preventScroll: true });
@@ -200,30 +203,44 @@ export function ProfileMenuButton({ label, up = false, account, items, children,
         onClick={() => setOpen(!open)}>
         {children}
       </button>
-      {open && <ProfileMenu name={name} email={account.email} avatar={<span aria-hidden="true"><span className="profile-avatar">{initials}</span></span>} items={[]} />}
-      {open && list && createPortal(items.map((item) => {
-        const common = {
-          className: "ui-pm__item",
-          role: "menuitem",
-          tabIndex: -1,
-          "aria-label": item.text,
-        };
-        const body = (
-          <>
-            <span className="ui-pm__icon" aria-hidden="true">{item.icon && <Icon name={item.icon} />}</span>
-            <span className="ui-pm__label" dir="auto">{item.label}</span>
-          </>
-        );
-        return item.href ? (
-          <AppLink key={item.id} href={item.href} {...common} onClick={(event) => onLinkClick(event, close, item.onSelect)}>
-            {body}
-          </AppLink>
-        ) : (
-          <button key={item.id} type="button" {...common} onClick={() => { closeAndFocus(); item.onSelect?.(); }}>
-            {body}
-          </button>
-        );
-      }), list)}
+      {open && <ProfileMenu className="ui-pm--account" name={name} email={account.email} items={[]} />}
+      {open && list && createPortal(
+        <>
+          <div className="ui-pm__user" role="presentation">
+            <span className="ui-pm__avatar" aria-hidden="true">
+              <span><span className="profile-avatar">{initials}</span></span>
+            </span>
+            <span className="ui-pm__who">
+              <span className="ui-pm__name" dir="auto" title={name}>{name}</span>
+              <span className="ui-pm__email" dir="auto" title={account.email}>{account.email}</span>
+            </span>
+          </div>
+          {items.map((item) => {
+            const common = {
+              className: "ui-pm__item",
+              role: "menuitem",
+              tabIndex: -1,
+              "aria-label": item.text,
+            };
+            const body = (
+              <>
+                <span className="ui-pm__icon" aria-hidden="true">{item.icon && <Icon name={item.icon} />}</span>
+                <span className="ui-pm__label" dir="auto">{item.label}</span>
+              </>
+            );
+            return item.href ? (
+              <AppLink key={item.id} href={item.href} {...common} onClick={(event) => onLinkClick(event, close, item.onSelect)}>
+                {body}
+              </AppLink>
+            ) : (
+              <button key={item.id} type="button" {...common} onClick={() => { closeAndFocus(); item.onSelect?.(); }}>
+                {body}
+              </button>
+            );
+          })}
+        </>,
+        list,
+      )}
     </div>
   );
 }
