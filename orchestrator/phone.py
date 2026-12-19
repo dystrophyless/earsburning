@@ -14,8 +14,9 @@ import time
 import uuid
 
 
-from . import graph, project_map
+from . import diagnostics, graph, project_map, reasons
 from .delivery import CI_FAILED, CI_NAME, CI_OK, CI_STATUSES, REPO, check_origin, ci_outcome, command, repository, verify_product
+from .preflight import PreflightError
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = f"https://github.com/{REPO}"
@@ -25,10 +26,32 @@ PRIVATE = re.compile(
     r"gh[pousr]_|github_pat_|sk-[a-z0-9]{8}|AKIA|[a-z0-9_-]{28,}|@|://|"
     r"\d{6,}|(?:\d{1,3}\.){3}\d{1,3}"
 )
+PUBLIC_BLOCK = re.compile(
+    r"gh[pousr]_|github_pat_|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|"
+    r"\d{6,}:[\w-]{20,}|bearer\s+\S+|-----BEGIN|\b(?:api[ _-]?key|secret)\b|"
+    r"""(?:[\w.!#$%&'*+/=?^\x60{|}~-]+|"[^"\r\n]+")@[\w-]+(?:\.[\w-]+)+|"""
+    r"(?:\d{1,3}\.){3}\d{1,3}|"
+    r"(?-i:(?<![\w-])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(?![\w-]))",
+    re.IGNORECASE,
+)
+USERINFO = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.\-]*:)?//[^/\s?#]*@")
+RECEIPT_CODES = (
+    "invalid_update", "unsafe_text", "voice_failed", "intake_conflict", "intake_failed",
+    "preflight_failed", "github_failed", "issue_unverified", "dispatch_halted",
+)
+_FAILURE_CODES = {
+    "voice_failed", "intake_failed", "github_failed", "issue_unverified",
+    "preflight_failed", "dispatch_halted",
+}
+_TELEGRAM_FAILURE = "Telegram operation failed. Inspect bot connectivity privately."
 
 
 class PhoneError(RuntimeError):
     """Errors must exclude tokens, prompts and vendor responses."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code
 
 
 def _credentials():
@@ -43,18 +66,23 @@ def _credentials():
 
 def _telegram(token, method, *, wait=40, **payload):
     # Direct TLS. Do not follow redirects carrying bot credentials.
+    status = None
+    err = source = PhoneError(_TELEGRAM_FAILURE)
     try:
         with closing(http.client.HTTPSConnection("api.telegram.org", timeout=wait)) as conn:
             conn.request("POST", f"/bot{token}/{method}", json.dumps(payload),
                          {"Content-Type": "application/json"})
             response = conn.getresponse()
-            if response.status == 200:
+            status = response.status
+            if status == 200:
                 data = json.loads(response.read(2**20))
                 if isinstance(data, dict) and data.get("ok") is True and "result" in data:
                     return data["result"]
-    except (OSError, http.client.HTTPException, ValueError):
-        pass
-    raise PhoneError("Telegram operation failed. Inspect bot connectivity privately.")
+    except (OSError, http.client.HTTPException, ValueError, RecursionError) as exc:
+        source = exc
+    operation = method if method in ("getUpdates", "sendMessage", "getFile") else "other"
+    diagnostics.record_once(source, "telegram:" + operation, "failed", status=status)
+    raise diagnostics.carry(source, err) from None
 
 
 def _send(token, owner, message, wait=40):
@@ -71,12 +99,19 @@ STOPPED = {"escalate": "needs human review", "clarify": "needs clarification",
            "rejected": "request declined", "budget_exhausted": "budget exhausted"}
 
 
+def _stop_lines(stage, target, code):
+    label = f"Stopped at {LABELS[stage]}" if stage in LABELS else "Stopped"
+    return [f"{label}: {STOPPED[target]}.", f"Reason: {code}"]
+
+
 class _Progress:
     """Best-effort, at-most-once owner notifications for one phone update."""
 
-    def __init__(self, db, token, owner, uid):
+    def __init__(self, db, token, owner, uid, issue=None, state_dir=None):
         self.db, self.token, self.owner, self.uid = db, token, owner, uid
+        self.issue, self.state_dir = issue, state_dir
         self.stage = None
+        self.stopped = None
 
     def send(self, key, text):
         try:
@@ -89,6 +124,9 @@ class _Progress:
 
     def __call__(self, event):
         stage, target = event.get("stage"), event.get("target")
+        if self.issue is not None and self.state_dir is not None and target in STOPPED:
+            self.stopped = (stage, target, reasons.reason_code(stage, target, event.get("reason")))
+            return
         if stage not in LABELS:
             return
         key = f"{stage}:{event.get('attempt')}"
@@ -101,7 +139,11 @@ class _Progress:
 
     def interrupted(self):
         where = f" during {LABELS[self.stage]}" if self.stage in LABELS else ""
-        return f"Task interrupted{where}. Check the private receipt ledger before retrying."
+        text = f"Task interrupted{where}. Check the private receipt ledger before retrying."
+        if self.issue is None:
+            return text
+        return "\n".join([text, "Reason: interrupted", _issue_url(self.issue),
+                          *_budget_lines(self.state_dir, self.issue)])
 
 
 VOICE_LIMIT = 5 * 1024 * 1024
@@ -111,35 +153,44 @@ MODELS = ("fish-audio/transcribe-2-pro:free", "openai/whisper-large-v3-turbo")
 def _check_size(item):
     size = item.get("file_size")
     if size is not None and (type(size) is not int or not 0 < size <= VOICE_LIMIT):
-        raise PhoneError("Send a nonempty voice message up to 5 MiB.")
+        raise PhoneError("Send a nonempty voice message up to 5 MiB.", "voice_failed")
 
 
 def _download(token, voice):
     if not isinstance(voice, dict) or not isinstance(voice.get("file_id"), str):
-        raise PhoneError("Invalid Telegram voice message. Send a text /task.")
+        raise PhoneError("Invalid Telegram voice message. Send a text /task.", "voice_failed")
     _check_size(voice)
-    info = _telegram(token, "getFile", file_id=voice["file_id"])
+    try:
+        info = _telegram(token, "getFile", file_id=voice["file_id"])
+    except PhoneError as exc:
+        raise diagnostics.carry(exc, PhoneError(_TELEGRAM_FAILURE, "voice_failed")) from None
     path = info.get("file_path") if isinstance(info, dict) else None
     if not isinstance(path, str) or not re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.[\w-]+", path, re.ASCII):
-        raise PhoneError("Invalid Telegram voice file. Send a text /task.")
+        raise PhoneError("Invalid Telegram voice file. Send a text /task.", "voice_failed")
     _check_size(info)
+    status = None
+    err = source = PhoneError("Telegram voice download failed. Send a text /task.", "voice_failed")
     try:
         with closing(http.client.HTTPSConnection("api.telegram.org", timeout=30)) as conn:
             conn.request("GET", f"/file/bot{token}/{path}")
             response = conn.getresponse()
-            if response.status == 200:
+            status = response.status
+            if status == 200:
                 audio = response.read(VOICE_LIMIT + 1)
                 _check_size({"file_size": len(audio)})
                 return audio
-    except (OSError, http.client.HTTPException, ValueError):
-        pass
-    raise PhoneError("Telegram voice download failed. Send a text /task.")
+    except (OSError, http.client.HTTPException, ValueError, PhoneError) as exc:
+        source = exc
+        if isinstance(exc, PhoneError):
+            err = exc
+    diagnostics.record_once(source, "telegram:download", "failed", status=status)
+    raise diagnostics.carry(source, err) from None
 
 
 def _voice_task(token, voice):
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not key or not key.isascii() or not key.isprintable():
-        raise PhoneError("Voice transcription is not configured. Send a text /task.")
+        raise PhoneError("Voice transcription is not configured. Send a text /task.", "voice_failed")
     audio = {"data": base64.b64encode(_download(token, voice)).decode("ascii"), "format": "ogg"}
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
     rejected = False
@@ -148,14 +199,16 @@ def _voice_task(token, voice):
         for attempt in range(2):
             if attempt:
                 time.sleep(1)
+            status = source = None
             try:
                 with closing(http.client.HTTPSConnection("openrouter.ai", timeout=30)) as conn:
                     conn.request("POST", "/api/v1/audio/transcriptions", body, headers)
                     response = conn.getresponse()
-                    if response.status in (408, 429) or response.status >= 500:
+                    status = response.status
+                    if status in (408, 429) or status >= 500:
                         continue
                     raw = response.read(65537)
-                    if response.status == 200 and len(raw) <= 65536:
+                    if status == 200 and len(raw) <= 65536:
                         result = json.loads(raw)
                         text = result.get("text") if isinstance(result, dict) else None
                         if isinstance(text, str):
@@ -163,17 +216,22 @@ def _voice_task(token, voice):
                             text = " ".join(text.split())
                             if text:
                                 return text
-                    if response.status == 415 or (
-                            response.status in (400, 422) and b"ogg" in raw.lower()):
+                    if status == 415 or (status in (400, 422) and b"ogg" in raw.lower()):
                         rejected = True
                     break
-            except (OSError, http.client.HTTPException):
+            except (OSError, http.client.HTTPException) as exc:
+                source = exc
                 continue
-            except (ValueError, RecursionError):
+            except (ValueError, RecursionError) as exc:
+                source = exc
                 break
-    if rejected:
-        raise PhoneError("A transcription model rejected Telegram OGG/Opus. Send a text /task.")
-    raise PhoneError("Voice transcription failed. Send a text /task.")
+    err = PhoneError(
+        "A transcription model rejected Telegram OGG/Opus. Send a text /task." if rejected
+        else "Voice transcription failed. Send a text /task.", "voice_failed",
+    )
+    source = source if source is not None else err
+    diagnostics.record_once(source, "openrouter:transcribe", "voice_failed", status=status)
+    raise diagnostics.carry(source, err) from None
 
 
 def _gh(*args, data=None):
@@ -187,9 +245,13 @@ def _gh(*args, data=None):
             timeout=30, check=True,
         )
         return result.stdout.strip()
-    except (OSError, subprocess.SubprocessError, UnicodeError):
-        pass
-    raise PhoneError("GitHub command failed. Verify the Issue ledger before retrying.")
+    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+        stderr = (getattr(exc, "stderr", None) or "").splitlines()
+        status, detail = diagnostics.github_detail(stderr[0] if stderr else "")
+        diagnostics.record_once(exc, diagnostics.operation(("gh", "api", *args)), "failed",
+                                status=status, detail=detail)
+        err = PhoneError("GitHub command failed. Verify the Issue ledger before retrying.", "github_failed")
+        raise diagnostics.carry(exc, err) from None
 
 
 def _agent_login():
@@ -200,12 +262,16 @@ def _agent_login():
 
 
 def _create_issue(goal, summary, update_id):
-    login = _agent_login()
-    repo = repository()
-    check_origin(ROOT, repo)
-    verify_product(ROOT)
+    try:
+        login = _agent_login()
+        repo = repository()
+        check_origin(ROOT, repo)
+        verify_product(ROOT)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        err = PhoneError("Could not verify the workflow account and repository.", "issue_unverified")
+        raise diagnostics.carry(exc, err) from None
     if _gh("user", "--jq", ".login") != login:
-        raise PhoneError("Expected the AI workflow owner for this repository.")
+        raise PhoneError("Expected the AI workflow owner for this repository.", "issue_unverified")
     body = (
         f"## Description\n\n{goal}\n\n## Intake\n\n{summary}\n\n"
         "## Acceptance criteria\n\nPM defines the testable criteria in the specification.\n\n"
@@ -222,9 +288,10 @@ def _create_issue(goal, summary, update_id):
                 and issue["user"]["login"] == login
                 and set(payload["labels"]) <= {label["name"] for label in issue["labels"]}):
             return number, graph.fingerprint(dict(number=number, **payload))
-    except (ValueError, KeyError, TypeError):
-        pass
-    raise PhoneError("Could not verify the created Issue and labels.")
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        err = PhoneError("Could not verify the created Issue and labels.", "issue_unverified")
+        raise diagnostics.carry(exc, err) from None
+    raise PhoneError("Could not verify the created Issue and labels.", "issue_unverified")
 
 
 def _request(message, owner, token):
@@ -238,13 +305,13 @@ def _request(message, owner, token):
         return None
     text = " ".join(text.split())
     if not _public(text):
-        raise PhoneError("Send a short public request in plain text without private details.")
+        raise PhoneError("Send a short public request in plain text without private details.", "unsafe_text")
     return text
 
 
 def _public(text):
-    return (not PRIVATE.search(text) and not graph.SECRET.search(text)
-            and bool(re.fullmatch(r"[\w ,.!?()'«»’+:;—–/|%-]{1,1500}", text))
+    return (bool(re.fullmatch(r"""[\w ,.!?()'"«»’+:;—–/|%#\x60\[\]@=&*-]{1,1500}""", text))
+            and not PUBLIC_BLOCK.search(text) and not USERINFO.search(text) and not graph.SECRET.search(text)
             and bool(re.search(r"\w", text)))
 
 
@@ -259,16 +326,23 @@ class _Draft:
         return self.data
 
     def snapshot(self):
-        if command(ROOT, "git", "status", "--porcelain"):
-            raise PhoneError("Intake requires a clean checkout.")
-        return command(ROOT, "git", "rev-parse", "HEAD")
+        err = PhoneError("Intake requires a clean checkout.", "intake_failed")
+        try:
+            if not command(ROOT, "git", "status", "--porcelain"):
+                return command(ROOT, "git", "rev-parse", "HEAD")
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            diagnostics.record_once(exc, "dispatch", err.code)
+            raise diagnostics.carry(exc, err) from None
+        diagnostics.record_once(err, "dispatch", err.code)
+        raise err
 
 
 def _project():
     try:
         return project_map.collect(ROOT, repository(), _gh, _public)
-    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
-        raise PhoneError("Project lookup unavailable. No Issue created. Please try again later.") from None
+    except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError) as exc:
+        err = PhoneError("Project lookup unavailable. No Issue created. Please try again later.", "intake_failed")
+        raise diagnostics.carry(exc, err) from None
 
 
 def _reference(item):
@@ -283,7 +357,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
         state, events, messages = saved["state"], saved["events"], saved["messages"]
         if (saved["scope"] != scope or state["mode"] != mode or state["pending"]
                 or graph.Budget(**state["limits"]) != budget):
-            raise PhoneError("Inspect the pending private Intake before continuing.")
+            raise PhoneError("Inspect the pending private Intake before continuing.", "intake_conflict")
     else:
         state, events, messages = graph.initial_state(budget, mode), [], []
     messages.append({"owner": text})
@@ -298,12 +372,17 @@ def _intake(db, uid, scope, text, agent, budget, mode):
                    (json.dumps(dict(scope=scope, state=state, events=events, messages=messages)),))
     graph.finish_node(state, draft, agent, None, budget)
     events.append(event)
-    summary = " ".join(state["outputs"].get("intake", "").split())
+    summary = state["outputs"].get("intake", "")
     stage = state["stage"]
+    split = summary.startswith("SPLIT ") and stage != "budget_exhausted"
+    summary = " ".join(summary.split())
     catalog = project["catalog"]
     match = re.fullmatch(r"WORK (\d+)[.:]? (.+)", summary)
     reference = None
-    if match and match[1] in catalog:
+    if split:
+        stage = state["stage"] = event["target"] = "clarify"
+        event["reason"] = "Request too large"
+    elif match and match[1] in catalog:
         reference = dict(catalog[match[1]], number=int(match[1]))
         summary = match[2]
     elif re.match(r"WORK\b", summary):
@@ -322,8 +401,23 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     reply = "Intake stopped. Inspect the private ledger before retrying."
     if stage == "budget_exhausted" or (stage in ("pm", "clarify") and (
             state["tokens"] >= budget.tokens or budget.usd - state["cost_usd"] < 0.0001)):
-        stage, reply = "budget_exhausted", "Intake exhausted the request budget. No Issue created."
-    elif not _public(summary):
+        stage = "budget_exhausted"
+        reply = "\n".join([
+            *_stop_lines("intake", stage, reasons.reason_code("intake", stage, None)),
+            *_intake_usage_lines(state, events),
+        ])
+    elif split:
+        lines = _stop_lines("intake", stage, reasons.reason_code("intake", stage, event["reason"]))
+        if len(events) >= 3:
+            stage = "limit"
+            lines.append("Intake stopped after three rounds. Send a new request with more detail.")
+        else:
+            lines.append("Split this request into smaller changes or move it to the operator workflow.")
+        lines.extend(_intake_usage_lines(state, events))
+        reply = "\n".join(lines)
+        if stage == "clarify":
+            messages.append({"intake": reply})
+    elif "[redacted]" in summary or not _public(summary):
         stage = "escalate"
     elif stage == "clarify":
         if len(events) >= 3:
@@ -334,6 +428,7 @@ def _intake(db, uid, scope, text, agent, budget, mode):
     elif stage == "rejected":
         reply = summary
     elif stage == "pm":
+        state["compact"] = True
         state["outputs"]["intake"] = summary
         state["project_evidence"] = project
         state["project_evidence"]["prior_matches"] = [e["reference"] for e in events if "reference" in e]
@@ -367,6 +462,13 @@ def _token_count(tokens):
     return f"{tokens:,}".replace(",", " ")
 
 
+def _intake_usage_lines(state, events):
+    incomplete = " (incomplete)" if any(event.get("usage_unknown") for event in events) else ""
+    cost_label = "Budget estimate" if state.get("estimated") else "Cost"
+    return [f"Total: {_token_count(state['tokens'])} tokens{incomplete}",
+            f"{cost_label}: ${state['cost_usd']:.2f}"]
+
+
 def _report(number, result):
     web = f"https://github.com/{repository()}"
     lines = [f"{web}/issues/{number}"]
@@ -381,6 +483,8 @@ def _report(number, result):
     dev = os.environ.get("EB_DEV_URL", "")
     if re.fullmatch(r"https://[a-zA-Z0-9.-]+/?", dev) and result.get("dev_url") == dev:
         lines.append(dev)
+        if result.get("dev_superseded") is True:
+            lines.append("DEV may now serve a newer revision.")
     lines.extend(_ci_lines(result.get("ci")))
     tokens, cost = result.get("tokens"), result.get("cost_usd")
     if type(tokens) is int and tokens >= 0:
@@ -398,6 +502,7 @@ def _report(number, result):
 
 _BUDGET_STAGES = (("intake", "Intake"), ("pm", "PM"), ("consistency_review", "Review"),
                   ("dev", "Dev"), ("qa", "QA"), ("deploy_dev", "Deploy"))
+_BUDGET_UNAVAILABLE = "Budget data unavailable."
 
 
 def _known(tokens, cost):
@@ -405,20 +510,21 @@ def _known(tokens, cost):
             and type(cost) in (int, float) and math.isfinite(cost) and cost >= 0)
 
 
-def budget_report(db, state_dir):
-    """Read-only per-stage usage of the latest phone-created Issue. Fixed text only."""
-    row = db.execute("SELECT issue FROM receipts WHERE issue IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
-    if row is None or state_dir is None:
-        return "No task budget recorded yet."
-    unavailable = "Budget data unavailable."
+def _issue_url(number):
+    return f"https://github.com/{repository()}/issues/{number}"
+
+
+def _journal_uri(state_dir: Path | None, number: int) -> str:
+    if state_dir is None or type(number) is not int or number < 1:
+        raise ValueError("Invalid journal reference")
+    file = Path(state_dir) / f"issue-{number}.sqlite3"
+    return f"{file.resolve().as_uri()}?mode=ro"
+
+
+def _budget_lines(state_dir: Path | None, number: int) -> list[str]:
+    unavailable = [_BUDGET_UNAVAILABLE]
     try:
-        number = row[0]
-        if type(number) is not int or number < 1:
-            return unavailable
-        file = Path(state_dir) / f"issue-{number}.sqlite3"
-        if not file.is_file():
-            return unavailable
-        with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True)) as journal:
+        with closing(sqlite3.connect(_journal_uri(state_dir, number), uri=True)) as journal:
             run = journal.execute("SELECT data FROM run WHERE id=1").fetchone()
             rows = journal.execute("SELECT data FROM trace ORDER BY rowid").fetchall()
         state = json.loads(run[0])
@@ -443,7 +549,7 @@ def budget_report(db, state_dir):
                     entry[1] += cost
     except (sqlite3.Error, ValueError, KeyError, TypeError, OSError, AttributeError, IndexError):
         return unavailable
-    lines = [f"https://github.com/{repository()}/issues/{number}"]
+    lines = []
     for stage, label in _BUDGET_STAGES:
         if stage in sums:
             tokens, cost, partial = sums[stage]
@@ -452,13 +558,75 @@ def budget_report(db, state_dir):
     incomplete = any(entry[2] for entry in sums.values())
     lines.append(f"Total: {_token_count(total)} tokens" + (" (incomplete)" if incomplete else ""))
     lines.append(f"{'Budget estimate' if estimated else 'Cost'}: ${spent:.2f}")
-    return "\n".join(lines)
+    return lines
 
 
-def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_dir=None):
-    uid = update["update_id"]
-    if type(uid) is not int or uid < 0:
-        raise PhoneError("Invalid update ID.")
+def budget_report(db, state_dir):
+    """Read-only per-stage usage of the latest phone-created Issue. Fixed text only."""
+    row = db.execute("SELECT issue FROM receipts WHERE issue IS NOT NULL ORDER BY id DESC LIMIT 1").fetchone()
+    if row is None or state_dir is None:
+        return "No task budget recorded yet."
+    number = row[0]
+    lines = _budget_lines(state_dir, number)
+    if lines == [_BUDGET_UNAVAILABLE]:
+        return _BUDGET_UNAVAILABLE
+    return "\n".join([_issue_url(number), *lines])
+
+
+def _last_event(state_dir: Path | None, number: int) -> dict | None:
+    try:
+        with closing(sqlite3.connect(_journal_uri(state_dir, number), uri=True)) as journal:
+            row = journal.execute("SELECT data FROM trace ORDER BY rowid DESC LIMIT 1").fetchone()
+        if row is None:
+            return None
+        event = json.loads(row[0])
+        if isinstance(event, dict):
+            fields = {key: event.get(key) for key in ("stage", "target", "reason")}
+            if all(value is None or isinstance(value, str) for value in fields.values()):
+                return fields
+    except (sqlite3.Error, ValueError, TypeError, OSError, RuntimeError):
+        pass
+    return None
+
+
+def _final(number: int, result: dict, progress: _Progress | None, state_dir: Path | None) -> str:
+    target = result.get("stage")
+    if isinstance(target, str) and target in STOPPED:
+        if progress is not None and progress.stopped is not None:
+            stage, target, code = progress.stopped
+        else:
+            event = _last_event(state_dir, number) or {}
+            stage = event.get("stage")
+            code = reasons.reason_code(stage, target, event.get("reason"))
+        lines = [*_stop_lines(stage, target, code), _issue_url(number)]
+    elif target == "await_dev":
+        lines = [_report(number, result | {"dev_url": ""}),
+                 "DEV deployment pending. Operator checklist step 7 in docs/agents/PHONE.md."]
+    else:
+        lines = [_report(number, result)]
+    return "\n".join([*lines, *_budget_lines(state_dir, number)])
+
+
+def _fail(db, uid, code):
+    with db:
+        db.execute("INSERT OR REPLACE INTO receipt_reasons VALUES (?, ?)", (uid, code))
+        db.execute("UPDATE receipts SET status='error' WHERE id=? AND status='received'", (uid,))
+
+
+def _record_failure(db, uid, exc):
+    code = exc.code if exc.code in RECEIPT_CODES else "dispatch_halted"
+    _fail(db, uid, code)
+    diagnostics.record_once(exc, "dispatch", exc.code if exc.code in _FAILURE_CODES else "exception")
+
+
+def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_dir=None, preflight=None):
+    uid = update.get("update_id") if isinstance(update, dict) else None
+    if type(uid) is not int or not 0 <= uid < 2**63:
+        err = PhoneError("Invalid update ID.", "invalid_update")
+        if type(uid) is int and -2**63 <= uid < 0:
+            _fail(db, uid, err.code)
+        diagnostics.record_once(err, "dispatch", "exception")
+        raise err
     # Commit before any external side effect. Reconcile uncertain writes manually.
     with db:
         claim = db.execute("INSERT OR IGNORE INTO receipts VALUES (?, NULL, 'received')", (uid,))
@@ -468,6 +636,8 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_d
     try:
         text = _request(update.get("message", {}), owner, token)
         if text is None:
+            with db:
+                db.execute("UPDATE receipts SET status='ignored' WHERE id=?", (uid,))
             return
         if text == "/budget" and "voice" not in update["message"]:
             reply = budget_report(db, state_dir)
@@ -479,24 +649,47 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_d
         scope = [owner, token.split(":")[0], repository()]
         request = _intake(db, uid, scope, text, agent, budget, mode)
     except PhoneError as exc:
+        _record_failure(db, uid, exc)
         _send(token, owner, str(exc))
         return
     if isinstance(request, str):
+        status, = db.execute("SELECT status FROM receipts WHERE id=?", (uid,)).fetchone()
+        if status in ("escalate", "limit", "budget_exhausted"):
+            _fail(db, uid, "intake_failed")
         _send(token, owner, request)
         return
     goal, state, events = request
-    with db:
-        db.execute("UPDATE receipts SET status='creating' WHERE id=?", (uid,))
+    if preflight is not None:
+        try:
+            preflight()
+        except PreflightError as exc:
+            err = diagnostics.carry(exc, PhoneError(
+                f"Preflight failed: {exc.check}. No Issue was created. Fix the runner and send the request again.",
+                "preflight_failed",
+            ))
+            _record_failure(db, uid, err)
+            _send(token, owner, str(err))
+            return
     try:
+        with db:
+            db.execute("UPDATE receipts SET status='creating' WHERE id=?", (uid,))
         number, state["issue_hash"] = _create_issue(goal, state["outputs"]["intake"], uid)
+        progress.issue, progress.state_dir = number, state_dir
         with db:
             db.execute("UPDATE receipts SET issue=?, status='running' WHERE id=?", (number, uid))
         progress.send("intake", f"Intake passed. https://github.com/{repository()}/issues/{number}")
         result = run_issue(number, (state, events), progress)
-        report = _report(number, result)
-    except Exception:
+        report = _final(number, result, progress, state_dir)
+    except Exception as exc:
+        if isinstance(exc, PhoneError):
+            _record_failure(db, uid, exc)
+        else:
+            _fail(db, uid, "dispatch_halted")
+            diagnostics.record_once(exc, "dispatch", "exception")
+        code = exc.code if isinstance(exc, PhoneError) else None
+        err = PhoneError("Phone dispatch halted for reconciliation.", code or "dispatch_halted")
         _send(token, owner, progress.interrupted())
-        raise PhoneError("Phone dispatch halted for reconciliation.") from None
+        raise diagnostics.carry(exc, err) from None
     with db:
         db.execute("UPDATE receipts SET status='report_pending' WHERE id=?", (uid,))
     _send(token, owner, report)
@@ -505,7 +698,7 @@ def _handle(db, token, owner, update, run_issue, agent, budget, mode, *, state_d
         db.execute("UPDATE receipts SET status=? WHERE id=?", (status, uid))
 
 
-def _previews(db, token, owner, recheck):
+def _previews(db, token, owner, recheck, state_dir=None):
     rows = db.execute("SELECT id,issue FROM receipts WHERE status='await_dev' ORDER BY id").fetchall()
     for uid, number in rows:
         result = recheck(number)
@@ -515,13 +708,14 @@ def _previews(db, token, owner, recheck):
             claim = db.execute("UPDATE receipts SET status='report_pending' "
                                "WHERE id=? AND status='await_dev'", (uid,))
         if claim.rowcount:
-            _send(token, owner, _report(number, result))
+            _send(token, owner, _final(number, result, None, state_dir))
             with db:
                 db.execute("UPDATE receipts SET status='reported' WHERE id=?", (uid,))
 
 
-def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
+def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None, preflight=None):
     """Long-poll a dedicated bot. run_issue(number, intake, progress) returns a report dict."""
+    diagnostics.configure(state_dir)
     _agent_login()
     token, owner = _credentials()
     check_origin(ROOT, repository())
@@ -530,19 +724,21 @@ def poll(run_issue, state_dir: Path, *, agent, budget, mode, recheck=None):
     with closing(sqlite3.connect(state_dir / "phone.sqlite3")) as db:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("CREATE TABLE IF NOT EXISTS receipts (id INTEGER PRIMARY KEY, issue INTEGER, status TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS receipt_reasons (id INTEGER PRIMARY KEY, code TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS conversation (id INTEGER PRIMARY KEY, data TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS intake_spend (id INTEGER PRIMARY KEY, status TEXT, event TEXT)")
         db.execute("CREATE TABLE IF NOT EXISTS progress (id INTEGER, key TEXT, PRIMARY KEY (id, key))")
         offset = 0
         while True:
             if recheck and os.environ.get("EB_DEV_URL"):
-                _previews(db, token, owner, recheck)
+                _previews(db, token, owner, recheck, state_dir)
             updates = _telegram(token, "getUpdates", allowed_updates=["message"],
                                 timeout=25, limit=10, offset=offset)
             if not isinstance(updates, list):
                 raise PhoneError("Invalid Telegram batch.")
             for update in updates:
-                _handle(db, token, owner, update, run_issue, agent, budget, mode, state_dir=state_dir)
+                _handle(db, token, owner, update, run_issue, agent, budget, mode,
+                        state_dir=state_dir, preflight=preflight)
                 offset = update["update_id"] + 1
 
 
