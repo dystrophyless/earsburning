@@ -44,7 +44,8 @@ Orchestrator decision on 20 December 2026: the approved draft put every choice m
 Registry item: `segmented-control`.
 
 - Tabs use its tab mode: a tab list that switches panels, with the selected tab marked. The highlight moves to the chosen tab without a stretch or drag effect.
-- The theme switch uses its choice mode with the current Light, Dark and System options. Icons appear where they appear today.
+- The theme switch uses registry item `toggle-group` in single mode with the current Light, Dark and System options. It keeps today's `group` of toggle buttons with `aria-pressed`. Choosing the pressed option again leaves it on. Icons appear where they appear today.
+- Orchestrator decision on 20 December 2026: the approved draft put the theme switch on `segmented-control`, whose choice mode exposes radios. That breaks the `button` role that screen readers and existing tests rely on (criteria 21 and 27), so the theme switch moves to `toggle-group`.
 - Arrow keys move between options, and keyboard focus shows the ring from the shared rules.
 
 ## Screen `menu-button`: menus and the product switcher
