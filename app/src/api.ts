@@ -240,10 +240,11 @@ export interface FreeCheckView {
 export interface SavedDraft {
   check_id: number;
   item: string;
-  post: Pick<FeedItem, "title" | "url" | "platform" | "posted" | "match">;
+  post: Pick<FeedItem, "title" | "url" | "platform" | "posted" | "match"> & { author?: string };
   text: string;
   kind: "ai" | "own";
   updated: string;
+  check_finished: string;
 }
 
 export interface Subscription {

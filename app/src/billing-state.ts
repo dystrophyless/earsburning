@@ -13,6 +13,10 @@ export function billingDate(iso: string) {
   return Number.isNaN(stamp) ? "" : new Date(stamp).toLocaleDateString("en", { dateStyle: "medium" });
 }
 
+export const TRIAL_ELIGIBLE_NOTE = "Both plans start with a 7-day free trial. A card is required, and we'll email you 2 days before the first charge.";
+
+export const eligibilityNote = (eligible: boolean) => (eligible ? TRIAL_ELIGIBLE_NOTE : TRIAL_USED_NOTE);
+
 export function trialNote(eligible: boolean, now = new Date()) {
   if (!eligible) return TRIAL_USED_NOTE;
   const charge = new Date(now);

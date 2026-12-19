@@ -61,3 +61,9 @@ test("a known plan survives a Polar error", () => {
   assert.equal(state.currentPlan, "pro");
   assert.equal(state.providerError, true);
 });
+
+test("billing card eligibility note matches the ui-spec", async () => {
+  const { eligibilityNote } = await import("../src/billing-state.ts");
+  assert.match(eligibilityNote(true), /^Both plans start with a 7-day free trial\. A card is required, and we'll email you 2 days before the first charge\.$/);
+  assert.equal(eligibilityNote(false), TRIAL_USED_NOTE);
+});

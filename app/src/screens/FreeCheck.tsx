@@ -244,7 +244,7 @@ function RerunControl({ rerun, starting, open, setOpen, start }: {
       {available ? <p>1 free check left.</p> : (
         <p id={reason}>{RERUN_REQUIRED} <AppLink href="/product">Edit product</AppLink></p>
       )}
-      <dialog ref={dialog} className="free-check-dialog free-check-flow" aria-labelledby={title} aria-describedby={body}
+      {available && <dialog ref={dialog} className="free-check-dialog" aria-labelledby={title} aria-describedby={body}
         onClose={() => { setOpen(false); trigger.current?.focus(); }}>
         <h2 className="t-h3" id={title}>Run your last free check?</h2>
         <p id={body}>We'll search the last 30 days again with your current phrases. This replaces your results and gives you 3 new AI drafts. Your previous drafts will still be available in Saved drafts.</p>
@@ -252,7 +252,7 @@ function RerunControl({ rerun, starting, open, setOpen, start }: {
           <Button autoFocus variant="primary" onClick={() => { dialog.current?.close(); start(); }}>Run check</Button>
           <Button onClick={() => dialog.current?.close()}>Cancel</Button>
         </div>
-      </dialog>
+      </dialog>}
     </div>
   );
 }

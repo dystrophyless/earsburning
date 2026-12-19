@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Badge, Button, EmptyState, Notice, PageHeader, Skeleton } from "@ds";
 import { api, ApiError, type Access, type Billing, type Invoice, type Plan } from "../api";
 import {
-  billingDate as date, billingState, confirmationState, planAvailability, planLabel, trialNote,
+  billingDate as date, billingState, confirmationState, eligibilityNote, planAvailability, planLabel, trialNote,
   CONFIRMATION_WINDOW, PENDING_NOTICE, POLL_INTERVAL, PORTAL_NOTICE, PROVIDER_NOTICE, STILL_CONFIRMING,
   type BillingState,
 } from "../billing-state";
@@ -238,7 +238,7 @@ function BillingContent({ billing, state, access, onInvoice, onPortal, openingPo
                 <p className="t-body">{noPlanUnused
                   ? "You don't have a plan yet. Run a free check to see what earsburning finds."
                   : "You don't have a plan yet. Starter is $19 / month, Pro is $39 / month."}</p>
-                {card === "no-plan-used" && !hideCheckout && <p className="t-meta billing-trial-note">{trialNote(state.trialEligible)}</p>}
+                {card === "no-plan-used" && !hideCheckout && <p className="t-meta billing-trial-note">{eligibilityNote(state.trialEligible)}</p>}
               </div>
               <div className="billing-actions">
                 {noPlanUnused && <Button variant="primary" onClick={() => navigate("/feed")}>Run free check</Button>}
