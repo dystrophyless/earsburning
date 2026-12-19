@@ -29,8 +29,8 @@ Criteria from the approved specification:
 - [ ] The text field, password field, multi-line text field, choice menu (select), tabs, theme switch, loading skeleton, tooltip and hint, menu button and empty state each use their affectUI Classic registry counterpart, and the app no longer uses the hand-built version of any of them.
 - [ ] The sidebar and top-bar account menu uses the registry profile menu and still offers Settings and Sign out.
 - [ ] The product switcher still lists every product with a check on the current one, plus Add product and Product settings.
-- [ ] The badge is replaced only if the registry badge covers every current badge use (match, Still active, Recent post, Popular). Otherwise it stays hand-built and is aligned visually, and the decision is recorded.
-- [ ] Components with no exact registry pair (Chip, Notice, Feedback, Tray, and the badge if it is not replaced) stay hand-built and match affectUI Classic in radius, edge, spacing, type and color tokens.
+- [ ] Every status label (Still active, Going quiet, Closed, invoice status, Posted, Posting failed, Planned, New, Changed since you last looked) uses the registry badge without the pulsing live dot. The match percentage, Recent post and Popular post details stay hand-built and are aligned visually.
+- [ ] Components with no exact registry pair (Chip, Notice, Feedback and Tray) stay hand-built and match affectUI Classic in radius, edge, spacing, type and color tokens.
 - [ ] The button stays the team's own matte button and is aligned visually with affectUI Classic. It has no gloss, gradient, glow or pill shape in any state or theme.
 - [ ] Every ported component records its registry item name, style (Classic), source URL, a version or content fingerprint, the retrieval date and the MIT license notice.
 - [ ] Each ported component differs from its recorded registry source only by moving its injected styles into bundled CSS and the import changes this requires. All DESIGN.md adjustments live in the project's own stylesheet.
