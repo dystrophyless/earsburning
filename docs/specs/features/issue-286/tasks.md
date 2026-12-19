@@ -1,0 +1,430 @@
+### graph-guards
+- **Goal:** Add per-turn spend guards, compact PM mode and malformed-reply repair to the graph. Runs that are not compact, and old ledgers, must behave exactly as before.
+- **`graph.Budget`** gains `turn_tokens: int = 0`, `turn_usd: float = 0.0`, `turn_max_tokens: int = 0` and `turn_max_usd: float = 0.0`. `__post_init__` rejects, with `ValueError("Invalid run limits")`:
+  - values that are negative, non-finite or of the wrong type;
+  - `turn_tokens > tokens`, `turn_usd > usd`, `turn_max_tokens > tokens` and `turn_max_usd > usd`.
+- **New `turn_refused(budget, agent, tokens, usd) -> str | None`:**
+  - Returns `"Below the per-turn minimum"` when `tokens < max(1, budget.turn_tokens)` or `usd < max(0.0001, budget.turn_usd)`.
+  - Returns `"Below one uncapped turn"` when `getattr(agent, "caps_spend", True)` is false and `tokens < budget.turn_max_tokens` or `usd < budget.turn_max_usd`.
+- **Where it runs:** before every agent call.
+  - In `step`, replace the bare allowance check and return `("budget_exhausted", reason)`.
+  - In `pm_turns`, before each step and before each repair.
+  - In `wave`, the minimum applies to each task's share. For an uncapped agent, cut the batch to the first `n >= 1` ready tasks that the remaining allowance covers at one `turn_max` each. If none is covered, return `budget_exhausted`.
+- **Overruns:** keep the existing terminal `"Provider exceeded allowance, output discarded"` path.
+- **Compact mode** applies when `state.get("compact") is True`:
+  - `state["pm_passes"]` counts `pm_turns` calls that start with no `pm_accepted`. Before a third full pass, return `("escalate", "PM retry limit reached")`.
+  - After `tasks.parse`, more than 3 tasks or any goal over 1,000 characters raises `ValueError` inside the existing `try`, so it reuses the task-repair path.
+  - Pass `compact=True` in the PM context.
+- **Malformed replies.** In compact mode `pm_turns` treats these as malformed:
+  - the agent raises `json.JSONDecodeError`;
+  - the agent raises `RuntimeError` with a message in (`Invalid role verdict`, `Invalid summary`, `Missing bb verdict`);
+  - the result summary is in `backend.MALFORMED`;
+  - `accept_spec` or `accept_plan` raises `ValueError`.
+- **On a malformed reply:**
+  - Charge the known usage from `bb.failed_usage(exc)` (priced with `bb.price` and `state["rate"]` in bb mode) to the state and the step record, with `usage_unknown`.
+  - The first malformed reply sets `record["repair"] = True` and reruns the same step once with `repair=True` in the context.
+  - A second one returns `("escalate", "Malformed PM reply")`.
+  - In non-compact mode the code path is unchanged.
+- **`backend.py`:**
+  - `ClaudeCli.caps_spend = True`.
+  - `MALFORMED`: a frozenset of the fixed `_parse` summaries for a missing or invalid structured verdict or an empty summary.
+  - `build_prompt` adds an Intake rule: a request needing more than about 3 task cards, or changing cloud resources, DNS, deployment workflows or secrets, returns clarify with a summary starting `SPLIT ` that asks the owner to split or move it.
+  - Compact text when `context["compact"]`: at most 3 task cards, goals under 1,000 characters, criteria verbatim.
+  - A fixed repair instruction when `context["repair"]`.
+- **`bb.py`:** only `BbAgent.caps_spend = False`.
+- **Files:** `orchestrator/graph.py`, `orchestrator/backend.py`, `orchestrator/bb.py`, `orchestrator/test_turn_budget.py`, `orchestrator/test_pm_compact.py`
+- **Depends:** none
+- **Criteria:** 4, 5, 6, 7, 8, 10, 12, 14, 15, 16, 17, 18, 26
+- **Tests:**
+  - Below the minimum on tokens, then on dollars: `budget_exhausted` with zero agent calls.
+  - The `ClaudeCli.build_argv` `--max-budget-usd` value is at most the remaining allowance.
+  - An uncapped agent below `turn_max` is never called, and the wave batch is cut.
+  - An overrun turn ends `budget_exhausted`, its output is not stored, and the trace holds the real amounts.
+  - A #88 replay (PM spends past the limit) makes one PM call, then stops.
+  - `Budget` rejects turn values above the run limits.
+  - Compact mode rejects 4 cards or a long goal, and accepts 3. Non-compact still accepts 4.
+  - One `JSONDecodeError` then a valid reply continues, with 2 calls.
+  - Two malformed replies give `"Malformed PM reply"` with no third call, and `known_tokens` is charged.
+  - Two failed full passes give `"PM retry limit reached"` with no third pass.
+  - A #68 replay where review returns `OK` reaches `dev`.
+  - The Intake prompt contains the `SPLIT` size and infrastructure rule.
+
+### reasons
+- **Goal:** Create `orchestrator/reasons.py`, a pure module with no I/O.
+- **`CODES`** is the tuple `budget_exhausted`, `retry_limit`, `malformed_reply`, `output_overflow`, `review_blocked`, `qa_failed`, `deploy_pending`, `request_too_large`, `needs_clarification`, `declined`, `interrupted`.
+- **`reason_code(stage, target, reason) -> str`** accepts `stage` and `reason` as `None` and always returns a member of `CODES`. The first match wins, in this order:
+  - target `budget_exhausted` → `budget_exhausted`
+  - target `rejected` → `declined`
+  - target `clarify` → `request_too_large` if the reason is `"Request too large"`, otherwise `needs_clarification`. This includes `"Issue changed during review"`, `"PM omitted an original criterion"` and `"Possible duplicate"`.
+  - target `await_dev` → `deploy_pending`
+  - target `escalate`, depending on the reason:
+    - starts with `"PM output too long"` → `output_overflow`
+    - contains `"Malformed"`, equals `"Invalid consistency review"` or ends with `"stopped: JSONDecodeError"` → `malformed_reply`
+    - equals `"Consistency blockers need human review"` → `review_blocked`
+    - at stage `qa`, or starts with `"CI failed"` → `qa_failed`
+    - contains `"retry limit"` (case-insensitive) or equals `"Invalid task plan"` → `retry_limit`
+    - anything else → `interrupted`
+- **Explicit `interrupted` list** to pin in the tests: `"Sensitive planner output"`, `"Read-only role changed the workspace"`, `"Routing or metering changed"`, `"Missing consistency review"`, `"No runnable task"`, `"A task outgrew one context window"`, `"Task x changed files it does not own"`, `"dev stopped: TypeError"` and `None`.
+- **Files:** `orchestrator/reasons.py`, `orchestrator/test_reasons.py`
+- **Depends:** none
+- **Criteria:** 16, 17, 22, 26
+- **Tests:**
+  - Each mapped graph reason gives its code.
+  - The explicit unmapped list gives `interrupted`.
+  - `Issue changed during review` gives `needs_clarification`.
+  - Every output is in `CODES`.
+
+### phone-stop
+- **Goal:** Phone-side handling of split requests, the compact handoff, a single fixed stop or final message, and the DEV-pending message. Only fixed labels, numbers, validated URLs and codes may be sent, never agent text.
+- **`_intake`:**
+  - A summary starting `SPLIT ` forces `stage = "clarify"` whatever the verdict was, the same way duplicate detection does. Set `event["reason"] = "Request too large"`, strip the prefix for the owner reply and never create an Issue. The 3-round limit still applies.
+  - On approval (`stage == "pm"`), set `state["compact"] = True`.
+- **Journal helpers:**
+  - Refactor `budget_report` into `_budget_lines(state_dir, number) -> list[str]` plus the existing wrapper. `/budget` output must stay byte-identical.
+  - Add `_last_event(state_dir, number) -> dict | None`, which reads the journal read-only (same URI mode as `budget_report`) and returns the last trace event's `stage`, `target` and `reason`. It returns `None` when the journal is missing or unreadable.
+- **`_Progress`** gains `issue=None` and `state_dir=None`.
+  - Without them, behavior is unchanged.
+  - With them, a stop event sends nothing and claims nothing in `progress`. It records `self.stopped = (stage, target, reasons.reason_code(stage, target, event.get("reason")))` in memory.
+- **New `_final(number, result, progress, state_dir) -> str`:**
+  - **Stop stage** (`result["stage"]` in `STOPPED`):
+    - Use `progress.stopped`.
+    - If it is missing, use `target = result["stage"]`, and take `stage` and `reason` from `_last_event`, with the code from `reason_code`.
+    - If the journal is also unreadable, use no stage and `reason_code(None, target, None)`.
+    - Text: `"Stopped at {LABELS[stage]}: {STOPPED[target]}."`, or `"Stopped: {STOPPED[target]}."` when the stage is unknown. Then `"Reason: {code}"`, the Issue URL, then the budget lines.
+  - **`await_dev`:** `_report(...)`, then `"DEV deployment pending. Operator checklist step 7 in docs/agents/PHONE.md."`, then the budget lines.
+  - **`await_human`:** `_report(...)`, then the budget lines.
+  - `_report` itself is unchanged.
+- **Sending.** Do not add `progress` keys or tables.
+  - `_handle` sets `progress.issue` and `progress.state_dir` after creating the Issue. It keeps its receipt sequence `report_pending` → `_send(token, owner, text)` (default wait 40) → `reported` or `await_dev`. Only the text becomes `_final(...)`.
+  - `_previews(db, token, owner, recheck, state_dir=None)` keeps its conditional `UPDATE ... WHERE status='await_dev'` claim, sends `_final(number, result, None, state_dir)`, then sets `reported`. `poll` passes `state_dir`.
+  - When the Issue is known, `interrupted()` keeps its text and adds `"Reason: interrupted"`, the Issue URL and the budget lines.
+- **Do not change** `Delivery._preview`. Cover it with tests that stub `_api`.
+- **Files:** `orchestrator/phone.py`, `orchestrator/test_phone_stop.py`, `orchestrator/test_dev_preview.py`
+- **Depends:** reasons, graph-guards
+- **Criteria:** 7, 11, 12, 13, 19, 20, 21, 22, 23, 24, 26
+- **Tests:**
+  - A `SPLIT` reply for a large request and for an infrastructure request creates no Issue and makes no PM call.
+  - A short request creates an Issue.
+  - The stop message has the stage, outcome, code, Issue URL and real budget lines from a temporary journal.
+  - With no `progress.stopped`, the message uses the last journal event. With an unreadable journal, it sends `"Stopped: …"` with a code.
+  - `await_dev` gives the pending message naming step 7 with no preview.
+  - A secret-like or free-text summary never appears in any message.
+  - Redelivering the same update, or running a fresh `poll` on the same database, sends nothing more.
+  - A second `_previews` pass sends nothing.
+  - The `progress` table gets no `final` or `preview` key.
+  - `_preview` returns the URL only for a matching SHA, `success` and the configured origin. An older SHA, another origin or `failure` gives `""`, and `_previews` sends nothing.
+
+### phone-docs
+- **Goal:** Update `docs/agents/PHONE.md`, using role names only.
+- **Quick start** section, in this order: prerequisites; required secrets and environment (`EB_TELEGRAM_TOKEN`, `EB_TELEGRAM_OWNER_ID`, `EB_TELEGRAM_CHAT_ID`, `EB_AGENT_LOGIN`, `GH_TOKEN`, `EB_DEV_URL`, optional `OPENROUTER_API_KEY`, `EB_REPOSITORY` on forks); the start command `python -m orchestrator phone` with its defaults; the first text and voice request; what each reply means; `/budget`; how to stop.
+- **Default limits:**
+  - 1,000,000 tokens and $5 per run.
+  - Per-turn minimum: 25,000 tokens and $0.25.
+  - Uncapped turn maximum: 250,000 tokens and $1.00.
+  - Override options: `--tokens`, `--usd`, `--turn-tokens`, `--turn-usd`, `--turn-max-tokens`, `--turn-max-usd`.
+  - Turn values may not exceed the run limits. With the defaults the smallest valid run limits are `--usd 1` and `--tokens 250000`, unless the turn options are lowered too. Startup rejects anything else.
+- **Other new sections:**
+  - **Phone run limits:** overruns end the run with no retry and report the real amount.
+  - **Compact planning and request size:** at most 3 task cards, one repair per malformed PM reply, at most 2 full PM passes; Intake asks the owner to split large or infrastructure requests.
+  - **Stop messages and reason codes:**
+    - The message format: stage, outcome, `Reason:` code, Issue link, budget lines. The fallback is `"Stopped: …"` when the stage is unknown.
+    - A table of the 11 codes from `reasons.CODES`.
+    - An "unmapped" row stating that sensitive planner output, read-only workspace changes, routing or metering changes, a missing consistency review, no runnable task, an oversized task, a task changing files it does not own and unexpected exceptions all show as `interrupted` and need operator review.
+    - A note that `Issue changed during review` shows as `needs_clarification`.
+  - **DEV deployment pending.**
+  - **Live acceptance checklist:** numbered steps covering AWS and DEV prerequisites owned by the Platform, SRE & Load Lead; the exact short message to send; the expected Telegram replies per stage; the artifacts to collect (redacted phone screenshot, Issue, graph trace, PR, verified DEV URL, `/budget` reply); redaction rules. Step 7 must be the DEV-pending step.
+- **Verification section:** name the offline end-to-end tests (`python -B -m unittest orchestrator.test_phone_e2e -v`). State that offline fixtures have zero real usage.
+- **Files:** `docs/agents/PHONE.md`
+- **Depends:** none
+- **Criteria:** 1, 25, 26
+- **Tests:** none new. `test_phone_limits` checks the documented command and defaults.
+
+### cli-limits
+- **Goal:** In `orchestrator/__main__.py`:
+  - **`phone`:** `--tokens` defaults to 1,000,000 and `--usd` to 5.0, no longer required, each overridable on its own. Add `--turn-tokens` (25000), `--turn-usd` (0.25), `--turn-max-tokens` (250000) and `--turn-max-usd` (1.0).
+  - **`start`:** add the same four options with default 0.
+  - **`alert`:** no new options. Build the shared `Budget` as `Budget(args.tokens, args.usd, args.retries, args.seconds, getattr(args, "turn_tokens", 0), getattr(args, "turn_usd", 0.0), getattr(args, "turn_max_tokens", 0), getattr(args, "turn_max_usd", 0.0))`, so `alert` never raises `AttributeError`.
+  - Validate the `Budget` before `phone.poll`. Invalid values give the existing `SystemExit`, and polling never starts. Invalid means zero, negative, `nan`, `inf`, non-numeric, or a turn value above the run limit, such as `--usd 0.5` with the default `--turn-max-usd 1.0`.
+- **Files:** `orchestrator/__main__.py`, `orchestrator/test_phone_limits.py`
+- **Depends:** graph-guards, phone-docs
+- **Criteria:** 1, 9, 10, 26
+- **Tests:**
+  - With `phone.poll` patched, `main()` uses 1,000,000 tokens and $5 by default.
+  - `--tokens` and `--usd` each override independently.
+  - Zero, negative, `nan`, non-numeric values, `--usd 0.5` and `--tokens 200000` with the default turn values never call `poll`.
+  - `alert` builds its `Budget` without an `AttributeError`.
+  - The defaults and command shown in `docs/agents/PHONE.md` match the parser.
+
+### phone-e2e
+- **Goal:** Add an offline end-to-end proof in a new test file. Use no network; label it a fixture with zero real usage.
+- **Setup:**
+  - Drive `phone._handle` with a temporary state directory, so the real `_request`, `_intake` and `_create_issue` run.
+  - Set `EB_AGENT_LOGIN` and `EB_DEV_URL=https://dev.example.org`.
+  - Patch the Telegram transport (record sent texts), `repository`, `check_origin`, `verify_product`, `_project` and `_gh`.
+  - The `_gh` stub returns the login for `user`. For the Issue POST it records the payload and returns an open Issue 90 with the matching `html_url`, `user.login` and labels from the payload.
+- **Text path:**
+  - A scripted agent answers each stage: Intake pass; a compact PM spec, plan and ≤3 task cards with criteria verbatim; review `OK`; a Dev change; QA PASS JSON.
+  - `run_issue` runs the real `Journal.start(issue, budget, mode, intake=intake)` and `graph.run(..., progress=progress)` against a fixture delivery and `issue-90.sqlite3` in the state directory. The fixture's `read_issue` returns `number=90` plus the recorded payload's title, body and labels. Its `publish` returns a repository PR URL, the DEV URL and the SHA with `ci=[]`.
+  - Assert the posted payload's labels are `{"ai-agent","phone-triggered"}`, the stage order intake → pm → consistency_review → dev → qa → deploy_dev → await_human, and exactly one final message containing the preview URL, the PR URL, `QA PASS` and the per-stage budget lines.
+- **Voice path:** the same flow with the Telegram file download and the transcription HTTP call patched to return a scripted transcript.
+- **Also cover:**
+  - A secret-like (`sk-…`) and free-text agent summary never appears in any sent message.
+  - A `SPLIT` Intake reply ends with no Issue POST.
+- **Files:** `orchestrator/test_phone_e2e.py`
+- **Depends:** graph-guards, phone-stop
+- **Criteria:** 2, 3, 11, 13, 23, 26
+- **Tests:**
+  - Text request reaches a verified preview reply with the real Issue payload labels.
+  - Voice request reaches the same reply.
+  - No agent text leaks into any message.
+  - A large request ends at Intake with no Issue.
+
+## Revision tasks for criteria 27–43
+
+### fix-cli-verdict-and-attest-routing
+- **Goal:**
+  - **`ClaudeCli._parse` in `orchestrator/backend.py`.** Right after reading `verdict`, compute `valid = isinstance(verdict, str) and verdict in ALLOWED_VERDICTS[stage]`, with the `isinstance` test first. If it is not valid, return `_result("fail", "Agent returned an invalid verdict.", tokens, cost)`. Remove the old `Invalid verdict {verdict!r}` branch. Add the new summary to `MALFORMED`.
+  - **`deploy_dev` in `orchestrator/graph.py`.** Keep `delivery.publish(proof, digest)` unchanged. Then:
+    - If `state.get("compact")` is true, `callable(getattr(delivery, "attest", None))`, and the result has `pr_url` and `sha`, set `status = delivery.attest(pr_url, sha)`. Otherwise `status = "skipped"`.
+    - Store `status` in `state["qa_status"]` and `state["pending"]["qa_status"]`.
+    - `"refused"` returns `("escalate", "Independent QA status refused")`.
+    - `"failed"` sets `dev_url=""` and returns `("await_dev", "Independent QA status not posted")`.
+    - Otherwise, if `dev_url` is empty, `status` is `"posted"` or `"exists"`, and `callable(getattr(delivery, "preview_for", None))`, set `dev_url = delivery.preview_for(sha)`.
+    - If `dev_url` is set and `callable(getattr(delivery, "superseded", None))`, store `state["dev_superseded"] = bool(delivery.superseded(sha))`.
+    - Routing is otherwise unchanged.
+  - **`orchestrator/reasons.py`.** Map `"Independent QA status refused"` → `deploy_pending`.
+- **Files:** `orchestrator/backend.py`, `orchestrator/graph.py`, `orchestrator/reasons.py`, `orchestrator/test_cli_verdicts.py`, `orchestrator/test_graph_attest.py`
+- **Depends:** none
+- **Criteria:** 27, 37, 38, 39, 40, 43
+- **Tests:**
+  - The real `_parse` gives the fixed result for a missing verdict, `null`, a 200-character string, a list, a dict, `123` and an unknown string, and keeps tokens and cost.
+  - A compact PM fed those results repairs once and continues on a valid reply. Twice gives `Malformed PM reply` (`malformed_reply`) and no new full pass.
+  - `attest` is called once for compact runs. It is never called for non-compact runs or two-argument `publish` fixtures.
+  - `refused` gives an escalate stop with code `deploy_pending`, and `failed` gives `await_dev` with no `dev_url`.
+  - `preview_for` is called only when `publish` returned no `dev_url`.
+  - `proof()` is unchanged.
+
+### add-diagnostics
+- **Goal:** Create `orchestrator/diagnostics.py`. Records hold only allowlisted vocabulary.
+- **`OPERATIONS`** is a frozenset literal:
+  - `telegram:getUpdates`, `telegram:sendMessage`, `telegram:getFile`, `telegram:download`, `telegram:other`;
+  - `openrouter:transcribe`;
+  - `github:user`, `github:issues`, `github:issue`, `github:pulls`, `github:pull`, `github:statuses`, `github:deployments`, `github:deployment_statuses`, `github:check_runs`, `github:git_ref`, `github:repo`, `github:attest`, `github:other`;
+  - `git:fetch`, `git:push`, `git:ls-remote`, `git:rev-parse`, `git:worktree`, `git:status`, `git:commit`, `git:other`;
+  - `ssh:auth`, `docker:inspect`, `docker:run`, `gitleaks:scan`, `command:other`;
+  - `preflight:` plus each of `check_image`, `tools`, `roles`, `agent_identity`, `github_account`, `ssh_account`, `clean_checkout`, `baseline`;
+  - `dispatch`;
+  - `cli:` plus each of `phone`, `start`, `resume`, `trace`, `retire`, `recover`, `alert`, `proof`, `roles`, `bb-check`, `other`.
+- **`CODES`** is a frozenset literal:
+  - `failed`, `exception`, `unauthorized`;
+  - the 8 preflight checks;
+  - `invalid_update`, `unsafe_text`, `voice_failed`, `intake_conflict`, `intake_failed`, `preflight_failed`, `github_failed`, `issue_unverified`, `dispatch_halted`;
+  - `pr_url`, `state`, `draft`, `base`, `head_repo`, `head_ref`, `head_sha`, `branch_ref`.
+- **`ERROR_TYPES`** is a frozenset literal: `RuntimeError`, `ValueError`, `KeyError`, `TypeError`, `IndexError`, `AttributeError`, `OSError`, `PermissionError`, `FileNotFoundError`, `TimeoutError`, `ConnectionError`, `UnicodeError`, `JSONDecodeError`, `CalledProcessError`, `TimeoutExpired`, `SubprocessError`, `HTTPException`, `Error`, `IntegrityError`, `OperationalError`, `PhoneError`, `PreflightError`, `Unauthorized`, `ProviderLimit`.
+- **`GITHUB_LABELS`** is `("Not Found", "Bad credentials", "Requires authentication", "Resource not accessible by integration", "Must have push access", "Validation Failed", "API rate limit exceeded", "Server Error", "other")`.
+- **`github_detail(stderr: bytes) -> (int | None, str)`** returns the first `HTTP (\d{3})` match and the first label found as a substring, otherwise `"other"`.
+- **`operation(args) -> str`** always returns a member of `OPERATIONS`.
+  - For `gh api`, strip the `repos/<repo>/` prefix and the query, then match:
+    - `^user$` → `github:user`
+    - `^issues$` → `github:issues`
+    - `^issues/\d+$` → `github:issue`
+    - `^pulls$` → `github:pulls`
+    - `^pulls/\d+$` → `github:pull`
+    - `^statuses/[0-9a-f]{40}$` and `^commits/[0-9a-f]{40}/statuses$` → `github:statuses`
+    - `^deployments$` → `github:deployments`
+    - `^deployments/\d+/statuses$` → `github:deployment_statuses`
+    - `^commits/[0-9a-f]{40}/check-runs$` → `github:check_runs`
+    - `^git/ref/heads/.+$` → `github:git_ref`
+    - empty → `github:repo`
+    - anything else → `github:other`
+  - For `git`, map the subcommand when it is in `fetch`, `push`, `ls-remote`, `rev-parse`, `worktree`, `status` or `commit`, otherwise `git:other`.
+  - `ssh` → `ssh:auth`. `docker image inspect` → `docker:inspect`. `docker run` → `docker:run`. `gitleaks` → `gitleaks:scan`. Anything else → `command:other`.
+- **`configure(state_dir)`** sets the default directory.
+- **`record(where, code, *, error_type=None, status=None, detail=None, state_dir=None) -> Path | None`:**
+  - A `where` not in `OPERATIONS` and a `code` not in `CODES` become `"invalid"`.
+  - An `error_type` that is set but not in `ERROR_TYPES` becomes `"other"`.
+  - `status` must be an int from 100 to 599.
+  - `detail` must be in `GITHUB_LABELS`.
+  - Anything else is dropped. Add a UTC ISO `time`.
+  - Write the JSON line to stderr once.
+  - Append it to `(state_dir or configured)/diagnostics.log` only if `_private` is true. If the file would exceed 1 MiB, drop the oldest lines and rewrite through a private temporary file with `os.replace`.
+  - Swallow internal errors.
+- **`_private(path) -> bool`:**
+  - **POSIX:** `os.open(..., 0o600)` and verify `st_mode & 0o077 == 0`.
+  - **Windows:** on creation, run `icacls <path> /inheritance:r /grant:r <USERDOMAIN>\<USERNAME>:(F)` as a list of arguments. Verify that `icacls <path>` lists only that principal.
+  - On failure, delete the file and return `False`.
+- **Marks:** `mark(error)`, `marked(error)`, `carry(source, target)` (copies the mark and returns `target`), and `record_once(error, where, code, **kw)`. `record_once` defaults `error_type` to `type(error).__name__` and records and marks unless the error is already marked.
+- **`default_dir()`** returns the repository `.runs`.
+- **Files:** `orchestrator/diagnostics.py`, `orchestrator/test_diagnostics.py`
+- **Depends:** none
+- **Criteria:** 28, 29, 43
+- **Tests:**
+  - Exactly one stderr line and one log line in the configured directory, with only the allowed fields.
+  - `where` and `code` values `sk-abcdefgh`, `ghp_abcdefghij`, `hello`, `password123` and a lowercase owner word become `invalid`.
+  - Exceptions of dynamically created classes named `ghp_abcdefghij`, `hello` and an owner word are recorded with `error_type: "other"` in both stderr and the log.
+  - A non-label `detail` is dropped.
+  - `operation` maps the table rows and sends unknown paths and subcommands to `other`.
+  - `record_once` does not record twice, and `carry` keeps the mark.
+  - The 1 MiB cap drops the oldest lines.
+  - POSIX mode is `0600`. On Windows a stubbed `icacls` shows the expected grant and verify, and a failed verify leaves no file and writes stderr only.
+
+### deliver-attest-and-preview
+- **Goal:** In `orchestrator/delivery.py`. Keep `_preview`, `recheck` and `publish` byte-for-byte in behavior and signature.
+- **`command`:** on a non-accepted return code, build the existing `RuntimeError(f"{args[0]} failed during delivery")` and call `diagnostics.record_once(err, diagnostics.operation(args), "failed", status=..., detail=...)`, with status and detail from `github_detail(process.stderr)` for `gh`. Then raise it. Output is never echoed.
+- **`class Unauthorized(RuntimeError)`** has a `check` attribute: `gate_login`, `transport`, `agent_login`, `api_login`, `ssh_login`, `commit_identity` or `origin`.
+- **`gate_login(root)`:** exactly one `status["creator"]["login"] != "<login>"` match in `infra/standing/deploy.py`, where the login matches `[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?`. Otherwise `None`.
+- **`verify_identity(cwd, repo)`:** move the body of `Delivery._identity` here unchanged. `_identity` calls it.
+- **`verify_authorized(root)`:**
+  - Raises `Unauthorized(check)` on any mismatch:
+    - `product_transport()` is true;
+    - `gate_login` is `None`;
+    - `trusted_identity()[0]` differs from the gate login;
+    - the `gh api user` login differs from it;
+    - the SSH greeting is for another login;
+    - the commit identity differs;
+    - the origin differs.
+  - A `require` mismatch inside the extracted checks becomes `Unauthorized` through `diagnostics.carry`.
+  - A `command` exit failure propagates as the marked operational `RuntimeError`.
+- **`Delivery.attest(pr_url, sha) -> str`:**
+  - An invalid `pr_url` or `sha` records `github:attest` / `pr_url` and returns `"refused"`.
+  - `verify_authorized(self.root)`: `Unauthorized` gives `record_once(e, "github:attest", "unauthorized")` and returns `"refused"`.
+  - Re-read `pulls/{n}` and `git/ref/heads/{branch}`. A miss on `state`, `draft`, `base`, `head_repo`, `head_ref`, `head_sha` or `branch_ref` records that code and returns `"refused"`.
+  - Read all pages of `commits/{sha}/statuses?per_page=100` with `--paginate --slurp`, flattened. A `success` with context `earsburning/independent-qa` created by the gate login gives `"exists"`.
+  - Otherwise POST `statuses/{sha}` with exactly `{"state": "success", "context": "earsburning/independent-qa", "description": "Graph QA passed on this exact commit"}` and return `"posted"`.
+  - Any other `RuntimeError`, `ValueError` or `KeyError` gives `record_once(e, "github:attest", "failed")` and returns `"failed"`.
+  - No POST on refused or failed paths. Never raise.
+- **`Delivery.preview_for(sha) -> str` (new):**
+  - Return `""` unless `EB_DEV_URL` matches `https://dev\.[a-z0-9.-]+/?`.
+  - Query `deployments?environment=dev&sha={sha}&per_page=10` and take the highest-id row with a matching `sha` and environment `dev`.
+  - Read `deployments/{id}/statuses?per_page=1`. Return the URL only for `success` with `environment_url == EB_DEV_URL`, otherwise `""`.
+- **`Delivery.superseded(sha) -> bool` (new):** true when `deployments?environment=dev&per_page=1` returns a row with a different SHA and a higher id than the row `preview_for` found for `sha`. A failed read returns `False`.
+- **Files:** `orchestrator/delivery.py`, `orchestrator/test_attest.py`, `orchestrator/test_preview_for.py`
+- **Depends:** add-diagnostics
+- **Criteria:** 33, 37, 38, 39, 40, 41, 43
+- **Tests:**
+  - Using the real `verify_authorized` with stubbed command outputs and gate file, an authorized run POSTs once with the fixed body.
+  - Each of these gives `refused`, no POST and one `unauthorized` record: a wrong API login, a wrong SSH login, `product-https`, an agent login that differs from the gate login, and a missing or ambiguous gate login.
+  - A `gh api user` exit failure gives `failed`, not `refused`.
+  - Closed, draft, non-`main` base, foreign repository, another branch, a different head SHA and a stale ref each give `refused` with their code.
+  - An authorized success on page 2 of the statuses gives `exists` with no POST.
+  - A POST error gives `failed`, with exactly one stderr line and one log line.
+  - A failing `gh` inside `command` gives exactly one record with the mapped operation, status and label.
+  - `preview_for` finds our SHA behind a later deployment of another SHA, and only with `success` at the configured origin. `superseded` is true or false as expected.
+  - Calling `_preview` still makes exactly the two original calls.
+
+### add-preflight
+- **Goal:** Create `orchestrator/preflight.py`.
+- **`CHECKS`** is `("check_image", "tools", "roles", "agent_identity", "github_account", "ssh_account", "clean_checkout", "baseline")`.
+- **`PreflightError(RuntimeError)`** has a `check` attribute, and its message is `"Preflight failed: <check>"`.
+- **`run(root, mode, *, baseline, seconds, call=delivery.command, which=shutil.which)`:** each check runs in a `try`. On failure: `err = diagnostics.carry(inner, PreflightError(name))`, then `diagnostics.record_once(err, f"preflight:{name}", name)`, then raise.
+  - `check_image`: `EB_CHECK_IMAGE` is set and `docker image inspect` succeeds. Never pull.
+  - `tools`: `which("docker")` and `which("gitleaks")`.
+  - `roles`: in bb mode, `bb.check_catalog(bb.routes())`. Otherwise `which("claude")` when `bb.live_routes()` is set.
+  - `agent_identity`: `delivery.trusted_identity()`, plus `delivery.gate_login(root)` is not `None` and equals `EB_AGENT_LOGIN`.
+  - `github_account`: the `gh api user` login equals the gate login.
+  - `ssh_account`: `delivery.product_transport()` is false, and `delivery.verify_identity(root, delivery.repository())` passes.
+  - `clean_checkout`: `git status --porcelain` is empty.
+  - `baseline`, only with `baseline=True`: fetch `main`, require `HEAD == refs/remotes/origin/main`, then `checks.verify(root, image, seconds)` with every exit code 0.
+- No agent call and no GitHub write.
+- **Files:** `orchestrator/preflight.py`, `orchestrator/test_preflight.py`
+- **Depends:** deliver-attest-and-preview, add-diagnostics
+- **Criteria:** 31, 33, 43
+- **Tests:**
+  - Each check fails in turn and is named.
+  - A `docker image inspect` exit failure gives exactly one stderr line and one log line. A missing tool also gives exactly one of each.
+  - All checks passing returns normally. `baseline=False` never calls `checks.verify`.
+  - A missing `EB_CHECK_IMAGE`, an SSH greeting for another login, `product-https`, an agent login that differs from the gate login, and a missing or ambiguous gate login each fail the matching check.
+  - `set(CHECKS) <= diagnostics.CODES`.
+
+### harden-phone-intake
+- **Goal:** In `orchestrator/phone.py`:
+- **Public-text check.**
+  - Keep `PRIVATE` byte-identical, so the SLO alert route guard is unchanged.
+  - Add `PUBLIC_BLOCK` (compiled, case-insensitive where safe) with `gh[pousr]_`, `github_pat_`, `sk-[A-Za-z0-9_-]{8,}`, `AKIA[0-9A-Z]{16}`, `\d{6,}:[\w-]{20,}`, `bearer\s+\S+`, `-----BEGIN`, email addresses, IPv4 addresses, and `(?<![\w-])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(?![\w-])`.
+  - Add `USERINFO = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.\-]*:)?//[^/\s?#]*@")`.
+  - `_public` uses `PUBLIC_BLOCK`, `USERINFO` and `graph.SECRET` instead of `PRIVATE`. It keeps the `\w` requirement and the 1,500-character limit. Its whitelist adds `# " \` [ ] @ = & *`.
+- **Receipt codes.**
+  - `PhoneError(message, code=None)`.
+  - `RECEIPT_CODES = ("invalid_update", "unsafe_text", "voice_failed", "intake_conflict", "intake_failed", "preflight_failed", "github_failed", "issue_unverified", "dispatch_halted")`.
+  - Codes at the raise sites:
+    - invalid update ID → `invalid_update`
+    - unsafe text → `unsafe_text`
+    - voice errors → `voice_failed`
+    - pending-Intake mismatch → `intake_conflict`
+    - clean checkout and project lookup errors → `intake_failed`
+    - `_gh` failure → `github_failed`
+    - `_create_issue` verification failure → `issue_unverified`
+    - dispatch halt → `dispatch_halted`
+  - A missing code falls back to `dispatch_halted`.
+  - `poll` creates `receipt_reasons (id INTEGER PRIMARY KEY, code TEXT)`.
+  - `_fail(db, uid, code)` does `INSERT OR REPLACE` and `UPDATE receipts SET status='error' WHERE id=? AND status='received'`. `_handle` calls it before every `PhoneError` reply, and with `intake_failed` for the Intake "stopped" and "limit" replies.
+- **Diagnostics.**
+  - `poll` calls `diagnostics.configure(state_dir)`.
+  - `_telegram` calls `record_once(err, "telegram:" + (method if method in ("getUpdates", "sendMessage", "getFile") else "other"), "failed", status=<read status>)`. The file download uses `telegram:download`.
+  - `_gh` calls `record_once(err, diagnostics.operation(("gh", "api", *args)), "failed", status, detail)` from `github_detail(stderr)`.
+  - Voice transcription calls `record_once(err, "openrouter:transcribe", "voice_failed", status=…)`.
+  - Every conversion to `PhoneError` uses `carry`.
+  - `_handle` calls `record_once(exc, "dispatch", code)` for a `PhoneError` with a failure code (`voice_failed`, `intake_failed`, `github_failed`, `issue_unverified`, `preflight_failed`, `dispatch_halted`), and code `"exception"` otherwise.
+  - Never pass exception text, bodies, owner text or transcripts.
+- **Preflight.** `poll(..., preflight=None)` and `_handle(..., preflight=None)`: when it is set, call it immediately before `_create_issue`. On `PreflightError` as `e`, send `f"Preflight failed: {e.check}. No Issue was created. Fix the runner and send the request again."`, call `_fail(..., "preflight_failed")` and make no Issue call.
+- **Superseded preview.** `_final` adds `"DEV may now serve a newer revision."` after the preview line when `result.get("dev_superseded") is True`.
+- **Files:** `orchestrator/phone.py`, `orchestrator/test_public_text.py`, `orchestrator/test_receipt_codes.py`, `orchestrator/test_phone_diagnostics.py`
+- **Depends:** add-diagnostics, add-preflight
+- **Criteria:** 28, 29, 32, 33, 34, 35, 36, 41, 43
+- **Tests:**
+  - These pass: `#266`, quotes, backticks, `[ ]`, `https://example.org/a`, `@reviewer`, a 30-character identifier, `1234567`, "token" in prose and `[sound effect]`.
+  - Through `_handle`, each secret pattern and each of `https://credential@example.com/path`, `https://a:b@example.com`, `https://user%40x@example.com/p`, `HTTPS://A:B@X.ORG` and `//tok@example.com/x` is rejected with the fixed reply and no Issue POST.
+  - `PRIVATE` still matches SLO routes containing a 28-character identifier, `@` or `://`, and `phone.packet` still rejects them.
+  - Each error path records its code. No receipt stays at `received`, and a `running` receipt is kept.
+  - A failing preflight stub (the `check_image` and `ssh_account` cases) sends the fixed reply, makes no Issue POST and records `preflight_failed`.
+  - Complete paths each give exactly one stderr line and one log line: a Telegram 502, a `gh` `HTTP 404 Not Found` during Issue creation that is caught again at dispatch, and a voice HTTP failure.
+  - A failure carrying a token, owner text, a transcript and a body leaves none of them in either destination.
+  - The superseded line appears only when `dev_superseded` is true.
+  - `set(RECEIPT_CODES) <= diagnostics.CODES`.
+
+### wire-cli-preflight-diagnostics
+- **Goal:** In `orchestrator/__main__.py`:
+- **`main()`:** call `diagnostics.configure(RUNS)` first.
+- **`phone`:** after building the `Budget`, call `preflight.run(ROOT, bb.mode(), baseline=True, seconds=budget.seconds)`. On `PreflightError` as `e`, raise `SystemExit(f"Preflight failed: {e.check}. Private diagnostic in .runs/diagnostics.log.")` before `phone.poll`. Pass `preflight=lambda: preflight.run(ROOT, bb.mode(), baseline=False, seconds=budget.seconds)` to `phone.poll`.
+- **`live()`:** at `await_dev` and on a preview recheck, keep the existing `delivery.recheck(pr_url, sha)` call. If it returns `""` and `delivery.preview_for` exists, use `url = delivery.preview_for(sha)`. When a URL is found, set `state["dev_superseded"] = delivery.superseded(sha)`. Never call `attest`. Add `qa_status` and `dev_superseded` to the `report()` keys.
+- **Error exit:** call `diagnostics.record_once(error, "cli:" + (name if name in ("phone", "start", "resume", "trace", "retire", "recover", "alert", "proof", "roles", "bb-check") else "other"), "exception")`, where `name` is `sys.argv[1]` or `""`. Then exit with `"Stopped ({type}). Check prerequisites and private trace. Private diagnostic in .runs/diagnostics.log."`. Keep the existing pass-through messages. Never print raw exception text.
+- **Files:** `orchestrator/__main__.py`, `orchestrator/test_cli_diagnostics.py`
+- **Depends:** add-preflight, add-diagnostics, harden-phone-intake, deliver-attest-and-preview
+- **Criteria:** 30, 31, 33, 39, 40, 41, 43
+- **Tests:**
+  - A subprocess run with a forced error prints the fixed message naming `.runs/diagnostics.log`, with no raw text on stdout and exactly one record in each destination.
+  - A preflight `command` failure through `main` gives exactly one record in each destination.
+  - A stubbed failing preflight makes `phone` exit before `poll`. On success `poll` receives a `preflight` callable.
+  - A `live()` resume at `await_dev` never calls `attest`. It calls `preview_for` only when `recheck` returns `""`, and reports `dev_superseded`.
+
+### document-phone-operations
+- **Goal:** Update `docs/agents/PHONE.md`, using role names only and no account names or absolute paths.
+- **Quick start:**
+  - the preflight list, run at startup and before each Issue;
+  - both the GitHub API account and the SSH transport must be the authorized AI workflow account (the one the standing DEV gate accepts);
+  - the product HTTPS transport is not supported for phone runs;
+  - a dirty runner checkout stops Intake in bb mode;
+  - private diagnostics: stderr plus `.runs/diagnostics.log`, fixed vocabulary only, owner-only, stderr only when owner-only access cannot be ensured;
+  - use short commit SHAs.
+- **Public-text section:** what passes and what blocks, including URLs with credentials. State that the SLO alert route guard is stricter and unchanged.
+- **Receipt reason codes table:** the nine codes.
+- **Independent QA status section:**
+  - phone runs only;
+  - authorized SSH identity;
+  - exact head, non-draft PR, `main` base, same branch;
+  - all status pages checked, posted at most once;
+  - refused gives a `deploy_pending` stop; a failed post waits for DEV;
+  - the operator action;
+  - the graph never changes draft state.
+- **Stop code table:** add `Independent QA status refused` → `deploy_pending`.
+- **Live checklist:**
+  - a preflight step;
+  - a step 7 note on a refused or failed status;
+  - resuming a stuck receipt after the environment is fixed: inspect the receipt and the `phone-update-<id>` marker, then `python -m orchestrator resume ISSUE`;
+  - the "DEV may now serve a newer revision" line.
+- **Files:** `docs/agents/PHONE.md`, `orchestrator/test_phone_doc.py`
+- **Depends:** none
+- **Criteria:** 42, 43
+- **Tests:**
+  - `PHONE.md` contains the account, transport, clean-checkout and stuck-receipt notes in the Quick start and checklist, and all nine receipt codes.
+  - It contains no login from the delivery constants or the gate file, and no drive-letter or home-directory absolute paths.

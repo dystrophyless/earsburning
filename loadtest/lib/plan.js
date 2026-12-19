@@ -21,13 +21,36 @@ export function targetOrigin(raw = 'http://127.0.0.1:8767') {
   return raw.replace(/\/$/, '');
 }
 
+export function tlsInsecureAllowed(origin) {
+  return /^https:\/\/(?:[a-z0-9-]+\.)+elb\.amazonaws\.com(?::[0-9]{1,5})?\/?$/i.test(origin);
+}
+
 export function plan(config, env) {
+  const shardSpec = env.SHARD ?? '1/1';
+  const shardMatch = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSpec);
+  const shard = Number(shardMatch?.[1]);
+  const shards = Number(shardMatch?.[2]);
+  if (!Number.isSafeInteger(shard) || !Number.isSafeInteger(shards) || shard > shards) {
+    throw new Error('SHARD must be i/n with 1 ≤ i ≤ n');
+  }
+  const role = env.ROLE ?? 'hybrid';
+  if (!['protocol', 'browser', 'hybrid'].includes(role)) {
+    throw new Error('ROLE must be protocol, browser or hybrid');
+  }
+  const earlyAbort = env.EARLY_ABORT ?? '1';
+  if (earlyAbort !== '0' && earlyAbort !== '1') throw new Error('EARLY_ABORT must be 0 or 1');
+  const tlsInsecure = env.TLS_INSECURE === '1';
+  if (tlsInsecure && !tlsInsecureAllowed(env.BASE_URL)) {
+    throw new Error('TLS_INSECURE requires an https *.elb.amazonaws.com origin');
+  }
+
   const tierName = (env.TIER || '1K').toUpperCase();
   if (!Object.hasOwn(config.tiers, tierName)) throw new Error(`Unknown tier ${tierName}`);
   const tier = config.tiers[tierName];
   const { concurrency, session_seconds: sessionSeconds } = config.assumptions;
   const concurrent = tier.users * concurrency;
-  const ratePerMinute = Math.round(60 * number(env, 'ARRIVAL_RATE', concurrent / sessionSeconds, 1 / 60, 1000));
+  const totalRate = Math.round(60 * number(env, 'ARRIVAL_RATE', concurrent / sessionSeconds, 1 / 60, 1000));
+  const ratePerMinute = Math.floor(totalRate / shards) + (shard <= totalRate % shards ? 1 : 0);
   const arrival = ratePerMinute / 60;
   const names = Object.keys(config.personas);
   const parts = env.PERSONA
@@ -50,8 +73,10 @@ export function plan(config, env) {
   const rampDown = seconds(d.ramp_down);
   return {
     tierName, users: tier.users, concurrent, arrival, ratePerMinute,
-    protocolVus: Math.ceil(ratePerMinute * sessionSeconds * 1.25 / 60), browserVus: tier.browser_vus,
+    protocolVus: role === 'browser' ? 0 : Math.ceil(ratePerMinute * sessionSeconds * 1.25 / 60),
+    browserVus: role === 'protocol' ? 0 : tier.browser_vus,
     ramp, hold, rampDown, duration: ramp + hold + rampDown, gracefulStop: 100,
     sessionSeconds, weights, maxRequests, targetRps: arrival * requestsPerSession,
+    shard, shards, role, abortOnFail: earlyAbort === '1', tlsInsecure,
   };
 }

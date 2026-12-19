@@ -2,37 +2,20 @@ import { check, sleep } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { Rate } from 'k6/metrics';
-import { load, origin, preflight, summaryTrendStats, tiers, tokens } from './lib/runtime.js';
+import { entryOptions } from './lib/options.js';
+import { plan } from './lib/plan.js';
+import { origin, preflight, summaryTrendStats, tiers, tokens } from './lib/runtime.js';
 
 const errors = new Rate('session_errors');
 const feed = '/api/discover';
 const profile = '/api/discover/profile';
 const product = '/api/discover/product';
 
-export const options = {
-  summaryTrendStats,
-  scenarios: {
-    protocol: {
-      exec: 'protocol', executor: 'ramping-arrival-rate', startRate: 0, timeUnit: '1m',
-      preAllocatedVUs: load.protocolVus, maxVUs: load.protocolVus,
-      stages: [
-        { target: load.ratePerMinute, duration: `${load.ramp}s` },
-        { target: load.ratePerMinute, duration: `${load.hold}s` },
-        { target: 0, duration: `${load.rampDown}s` },
-      ],
-      gracefulStop: `${load.gracefulStop}s`,
-    },
-  },
-  thresholds: {
-    'http_req_failed{scenario:protocol}': [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '15s' }],
-    'http_req_duration{scenario:protocol}': ['p(95)<2000'],
-    dropped_iterations: ['count==0'],
-    session_errors: ['rate<0.05'],
-  },
-};
+const load = plan(tiers, { ...__ENV, ROLE: 'protocol' });
+export const options = entryOptions(load, origin, summaryTrendStats);
 
 export function setup() {
-  preflight(true, false);
+  preflight(true, false, load);
 }
 
 function choosePersona() {

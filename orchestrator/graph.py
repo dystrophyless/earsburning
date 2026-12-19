@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from . import bb, sdd, tasks
+from .backend import MALFORMED
 from .delivery import Delivery, ci_outcome
 
 
@@ -23,6 +24,10 @@ class Budget:
     usd: float
     retries: int = 2
     seconds: int = 300
+    turn_tokens: int = 0
+    turn_usd: float = 0.0
+    turn_max_tokens: int = 0
+    turn_max_usd: float = 0.0
 
     def __post_init__(self):
         if (type(self.tokens) is not int or self.tokens < 1
@@ -31,6 +36,26 @@ class Budget:
                 or not 0 <= self.retries <= 10 or type(self.seconds) is not int
                 or not 1 <= self.seconds <= 3600):
             raise ValueError("Invalid run limits")
+        whole = (self.turn_tokens, self.turn_max_tokens)
+        money = (self.turn_usd, self.turn_max_usd)
+        if (any(type(v) is not int or v < 0 for v in whole)
+                or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in money)
+                or any(v > self.tokens for v in whole) or any(v > self.usd for v in money)):
+            raise ValueError("Invalid run limits")
+
+
+def turn_refused(budget, agent, tokens, usd):
+    """Why the next agent turn must not start, or None. Never calls the agent."""
+    if tokens < max(1, budget.turn_tokens) or usd < max(0.0001, budget.turn_usd):
+        return "Below the per-turn minimum"
+    if (not getattr(agent, "caps_spend", True)
+            and (tokens < budget.turn_max_tokens or usd < budget.turn_max_usd)):
+        return "Below one uncapped turn"
+    return None
+
+
+# Fixed shape errors of bb replies. Anything else keeps propagating.
+BB_MALFORMED = ("Invalid role verdict", "Invalid summary", "Missing bb verdict")
 
 
 NEXT = {"intake": "pm", "pm": "consistency_review",
@@ -254,6 +279,42 @@ def accept_tasks(text):
     return "\n".join("```json tasks\n" + found + "\n```" for found in tasks.BLOCK.findall(text))
 
 
+def complete_card(card):
+    """True when every required task field is present with real content. Limits are checked later."""
+    def words(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    def listed(value, item):
+        return isinstance(value, list) and bool(value) and all(map(item, value))
+
+    return (isinstance(card, dict) and set(card) == tasks.KEYS and words(card["id"])
+            and words(card["goal"]) and listed(card["files"], words) and listed(card["tests"], words)
+            and listed(card["criteria"], lambda c: type(c) is int)
+            and isinstance(card["depends"], list) and all(words(d) for d in card["depends"]))
+
+
+def malformed_error(exc):
+    return isinstance(exc, json.JSONDecodeError) or (
+        type(exc) is RuntimeError and str(exc) in BB_MALFORMED)
+
+
+def charge_failed(state, record, exc):
+    """Charge the usage a malformed reply carried. Its exact total may still be unknown."""
+    record["usage_unknown"] = True
+    state["pending"]["usage_unknown"] = True
+    usage = bb.failed_usage(exc)
+    tokens = cost = 0
+    if state["mode"] == "bb" and usage:
+        tokens = sum(turn["tokens"] for turn in usage)
+        cost = round(sum(bb.price(t["tokens"], t["token_classes"], state["rate"]) for t in usage), 10)
+        record.update(failed_usage=usage, estimated=True, rate=state["rate"])
+        state["pending"].update(estimated=True, rate=state["rate"])
+        state["tokens"] += tokens
+        state["cost_usd"] = round(state["cost_usd"] + cost, 10)
+    record.update(ended=time.time(), verdict="fail", tokens=tokens, cost_usd=cost)
+    return tokens, cost
+
+
 def pm_turns(state, agent, context, issue, budget):
     """Write the specification, plan and task cards in three separate turns.
 
@@ -261,40 +322,86 @@ def pm_turns(state, agent, context, issue, budget):
     the next one starts. A task repair keeps the accepted specification and plan.
     Returns (stop, result, accepted): a graph decision, or the result for the common PM handling.
     """
+    compact = state.get("compact") is True
     accepted = dict(state.pop("pm_accepted", None) or {})
+    if compact:
+        context = dict(context, compact=True)
+        if not accepted:
+            if state.get("pm_passes", 0) >= 2:
+                return ("escalate", "PM retry limit reached"), None, None
+            state["pm_passes"] = state.get("pm_passes", 0) + 1
     records = state["pending"].setdefault("pm_steps", [])
     total = dict(tokens=0, cost_usd=0)
     for name in PM_STEPS:
         if name in accepted:
             continue
-        tokens, usd = budget.tokens - state["tokens"], budget.usd - state["cost_usd"]
-        if tokens <= 0 or usd < 0.0001:
-            return ("budget_exhausted", "No remaining allowance"), None, None
-        record = dict(step=name, started=time.time())
-        records.append(record)
-        result = agent("pm", dict(context, pm_step=name, accepted=dict(accepted)), usd, tokens, budget.seconds)
-        charge(state, "pm", result, record)
-        record.update(ended=time.time(), verdict=result["verdict"], tokens=result["tokens"],
-                      cost_usd=result["cost_usd"])
-        total["tokens"] += result["tokens"]
-        total["cost_usd"] = round(total["cost_usd"] + result["cost_usd"], 10)
-        if state["mode"] == "bb":
-            state["pending"].update(estimated=True, rate=state["rate"],
-                                    execution=[r["execution"] for r in records if "execution" in r])
-        if (result["verdict"] != "pass" or result.get("fatal") or state["tokens"] > budget.tokens
-                or state["cost_usd"] > budget.usd):
-            return None, result, None
-        text = result["summary"]
-        if SECRET.sub("[redacted]", text) != text:
-            return ("escalate", "Sensitive planner output"), None, None
-        try:
-            accepted[name] = (accept_spec(text, issue) if name == "specification" else
-                              accept_plan(text) if name == "plan" else accept_tasks(text))
-        except LookupError:
-            return ("clarify", "PM omitted an original criterion"), None, None
-        except ValueError:
-            return ("escalate", f"Malformed PM {name}"), None, None
-        record["accepted"] = True
+        repaired = False
+        while True:
+            tokens, usd = budget.tokens - state["tokens"], budget.usd - state["cost_usd"]
+            why = turn_refused(budget, agent, tokens, usd)
+            if why:
+                return ("budget_exhausted", why), None, None
+            record = dict(step=name, started=time.time())
+            records.append(record)
+            ask = dict(context, pm_step=name, accepted=dict(accepted))
+            if repaired:
+                ask["repair"] = True
+            bad = None
+            try:
+                result = agent("pm", ask, usd, tokens, budget.seconds)
+            except Exception as exc:
+                if not (compact and malformed_error(exc)):
+                    raise
+                bad = exc
+                spent = charge_failed(state, record, exc)
+                if state["tokens"] > budget.tokens or state["cost_usd"] > budget.usd:
+                    return ("budget_exhausted", "Provider exceeded allowance, output discarded"), None, None
+            if bad is None:
+                charge(state, "pm", result, record)
+                spent = (result["tokens"], result["cost_usd"])
+                record.update(ended=time.time(), verdict=result["verdict"], tokens=result["tokens"],
+                              cost_usd=result["cost_usd"])
+            total["tokens"] += spent[0]
+            total["cost_usd"] = round(total["cost_usd"] + spent[1], 10)
+            if state["mode"] == "bb":
+                state["pending"].update(estimated=True, rate=state["rate"],
+                                        execution=[r["execution"] for r in records if "execution" in r])
+            if bad is None:
+                if (result["verdict"] != "pass" or result.get("fatal") or state["tokens"] > budget.tokens
+                        or state["cost_usd"] > budget.usd):
+                    if not (compact and result["verdict"] != "pass" and not result.get("fatal")
+                            and result["summary"] in MALFORMED
+                            and state["tokens"] <= budget.tokens and state["cost_usd"] <= budget.usd):
+                        return None, result, None
+                    bad = True
+                else:
+                    text = result["summary"]
+                    if SECRET.sub("[redacted]", text) != text:
+                        return ("escalate", "Sensitive planner output"), None, None
+                    try:
+                        accepted[name] = (accept_spec(text, issue) if name == "specification" else
+                                          accept_plan(text) if name == "plan" else accept_tasks(text))
+                        if compact and name == "tasks":
+                            # A missing or unparseable task block is a malformed reply, not a task rule error.
+                            found = tasks.BLOCK.findall(text)
+                            if len(found) != 1:
+                                raise ValueError("Expected exactly one task block")
+                            cards = json.loads(found[0])
+                            if not isinstance(cards, list) or not all(map(complete_card, cards)) or not cards:
+                                raise ValueError("Task cards lack the required fields")
+                    except LookupError:
+                        return ("clarify", "PM omitted an original criterion"), None, None
+                    except ValueError:
+                        if not compact:
+                            return ("escalate", f"Malformed PM {name}"), None, None
+                        bad = True
+            if bad is None:
+                record["accepted"] = True
+                break
+            if repaired:
+                return ("escalate", "Malformed PM reply"), None, None
+            record["repair"] = True
+            repaired = True
     summary = accepted["specification"] + PM_PLAN + accepted["plan"] + "\n" + accepted["tasks"]
     return None, dict(total, verdict="pass", summary=summary), accepted
 
@@ -314,9 +421,19 @@ def wave(state, delivery, agent, issue, budget, tokens, usd):
     fixed = spec_chars(state, issue)
     if any(tasks.size(task, delivery.tree_path(), fixed) > tasks.CONTEXT_TOKENS for task in batch):
         return "escalate", "A task outgrew one context window"
+    if not getattr(agent, "caps_spend", True):
+        # No per-call cap: run only as many tasks as the allowance covers at one full turn each.
+        fits = len(batch)
+        if budget.turn_max_tokens:
+            fits = min(fits, tokens // budget.turn_max_tokens)
+        if budget.turn_max_usd:
+            fits = min(fits, int(usd // budget.turn_max_usd))
+        if fits < 1:
+            return "budget_exhausted", "Below one uncapped turn"
+        batch = batch[:fits]
     share_tokens, share_usd = tokens // len(batch), usd / len(batch)
-    if share_tokens <= 0 or share_usd < 0.0001:
-        return "budget_exhausted", "No remaining allowance for the next wave"
+    if turn_refused(budget, object(), share_tokens, share_usd):
+        return "budget_exhausted", "Below the per-turn minimum"
     pm = state["outputs"]["pm"]
     shared = tasks.shared_sections(pm)
     criteria = state["plan"]["criteria"]
@@ -414,19 +531,33 @@ def step(state, delivery, agent, checks, issue, budget):
                  f"Reviewed changes SHA-256: {state['digest']}"]
         proof.extend(f"- {c['command']} (exit {c['exit_code']})" for c in state["checks"])
         result = delivery.publish("\n".join(proof), state["digest"])
-        state.update(pr_url=result["pr_url"], dev_url=result["dev_url"], sha=result["sha"],
-                     ci=result.get("ci", []))
+        pr_url, sha = result.get("pr_url", ""), result.get("sha", "")
+        state.update(pr_url=pr_url, dev_url=result.get("dev_url", ""), sha=sha, ci=result.get("ci", []))
         state["pending"]["ci"] = state["ci"]
+        status = "skipped"
+        if state.get("compact") and callable(getattr(delivery, "attest", None)) and pr_url and sha:
+            status = delivery.attest(pr_url, sha)
+        state["qa_status"] = state["pending"]["qa_status"] = status
+        if status == "refused":
+            return "escalate", "Independent QA status refused"
+        if status == "failed":
+            state["dev_url"] = ""
+            return "await_dev", "Independent QA status not posted"
+        if (not state["dev_url"] and status in ("posted", "exists")
+                and callable(getattr(delivery, "preview_for", None))):
+            state["dev_url"] = delivery.preview_for(sha)
+        if state["dev_url"] and callable(getattr(delivery, "superseded", None)):
+            state["dev_superseded"] = bool(delivery.superseded(sha))
         failed = ci_outcome(state["ci"])[1]
         if failed:
             return "escalate", "CI failed: " + ", ".join(failed)
         pending = "ci" in result and ci_outcome(state["ci"])[0] == "pending"
-        return ("await_human" if result["dev_url"] and not pending else "await_dev"), "QA PASS"
+        return ("await_human" if state["dev_url"] and not pending else "await_dev"), "QA PASS"
 
     tokens = budget.tokens - state["tokens"]
     usd = budget.usd - state["cost_usd"]
-    if tokens <= 0 or usd < 0.0001:
-        return "budget_exhausted", "No remaining allowance"
+    if why := turn_refused(budget, agent, tokens, usd):
+        return "budget_exhausted", why
 
     if stage == "dev":
         if not state.get("consistency_passed"):
@@ -502,8 +633,12 @@ def step(state, delivery, agent, checks, issue, budget):
         state["outputs"]["pm"] = summary
         state["consistency_passed"] = False
         try:
-            state["tasks"] = tasks.parse(implementation, state["plan"]["criteria"], delivery.tree_path(),
-                                         spec_chars(state, issue))
+            cards = tasks.parse(implementation, state["plan"]["criteria"], delivery.tree_path(),
+                                spec_chars(state, issue))
+            if state.get("compact") is True and (
+                    len(cards) > 3 or any(len(card["goal"]) > 1000 for card in cards)):
+                raise ValueError("Compact plans allow three task cards with goals under 1000 characters")
+            state["tasks"] = cards
         except ValueError as exc:
             # The first rejection is a format repair that keeps the PM retry budget.
             if state.get("plan_repaired"):
