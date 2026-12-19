@@ -177,6 +177,30 @@ class RepairTests(Base):
         self.assertEqual(state["stage"], "consistency_review")
         self.assertEqual(self.steps(repaired), ["specification", "plan", "tasks", "tasks"])
 
+    def test_empty_card_values_are_malformed(self):
+        bad = {"null goal": dict(CARD, goal=None), "blank goal": dict(CARD, goal="   "),
+               "empty tests": dict(CARD, tests=[]), "blank test": dict(CARD, tests=[" "]),
+               "empty files": dict(CARD, files=[]), "empty criteria": dict(CARD, criteria=[]),
+               "null id": dict(CARD, id=None)}
+        for label, card in bad.items():
+            with self.subTest(label):
+                twice = Scripted(self.dir, tasks=[task_block([card]), task_block([card]), task_block([CARD])])
+                _, state = self.go(twice)
+                self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
+                self.assertEqual(self.steps(twice), ["specification", "plan", "tasks", "tasks"])
+                once = Scripted(self.dir, tasks=[task_block([card]), task_block([CARD])])
+                _, state = self.go(once, max_steps=2)
+                self.assertEqual(state["stage"], "consistency_review")
+                self.assertEqual(self.steps(once), ["specification", "plan", "tasks", "tasks"])
+
+    def test_missing_then_null_goal_stops_after_one_repair(self):
+        missing = {k: v for k, v in CARD.items() if k != "goal"}
+        agent = Scripted(self.dir, tasks=[task_block([missing]), task_block([dict(CARD, goal=None)]),
+                                          task_block([CARD])])
+        _, state = self.go(agent)
+        self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
+        self.assertEqual(self.steps(agent), ["specification", "plan", "tasks", "tasks"])
+
     def test_well_formed_cards_over_the_limit_keep_the_task_repair_path(self):
         cards = [dict(CARD, id=f"t{n}", files=[f"f{n}.py"]) for n in range(4)]
         agent = Scripted(self.dir, tasks=[task_block(cards)])
