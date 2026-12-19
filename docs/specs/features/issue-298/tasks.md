@@ -208,7 +208,7 @@ Criteria are the 1-based checkboxes in `spec.md`. Screen IDs come from the appro
     - `Pending` and `Active` return 409.
   - The webhook syncs.
 - **Other:** `/feed/drafts` goes in `ROUTES`. If the fit check is off, the free check returns 503.
-- **Files:** `discover/__main__.py`, `discover/test_paid_access_http.py`, `discover/test_free_check_http.py`, `discover/test_billing_gate_http.py`
+- **Files:** `discover/__main__.py`, `discover/test_paid_access_http.py`, `discover/test_free_check_http.py`, `discover/test_billing_gate_http.py`, `discover/test_web.py` (only add `/feed/drafts` to the expected `ROUTES` set, as #238 did for the billing routes)
 - **Depends:** access-core, free-check-engine, polling-gate, trial-reminder
 - **Criteria:** 1, 2, 5, 6, 13, 16, 19, 20, 21, 24, 25, 26, 27, 28
 - **Tests:**
