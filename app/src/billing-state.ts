@@ -51,8 +51,8 @@ export function billingState(billing: Billing, access: Access) {
   return {
     payments, card, subscription, currentPlan,
     trialEligible: payments && access.trial_eligible,
-    pending: payments && (access.pending_checkout || billing.pending),
-    providerError: payments && (access.provider_error || billing.provider_error),
+    pending: payments && (access.pending_checkout || !!billing.pending),
+    providerError: payments && (access.provider_error || !!billing.provider_error),
   };
 }
 

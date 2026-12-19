@@ -1,0 +1,92 @@
+### gen-toolchain
+- **Goal:** Add a pinned, isolated OpenAPI type generator, the committed generated file and the drift-check script.
+  - Create `app/tools/openapi-gen/` as a private package:
+    - Pin exact versions of `openapi-typescript` 7.13.0 and the latest TypeScript 5.x. No caret.
+    - Commit its `package-lock.json`, created by `npm install` in that directory.
+    - Add `app/tools/openapi-gen/.gitignore` containing `node_modules/` so the generator install is never committed.
+  - Why a separate package: openapi-typescript declares a `typescript ^5.x` peer and needs TypeScript 5's JS compiler API. The app runs on TypeScript 7.1.2, which has neither. So do not add the generator, or TypeScript 5, to `app/package.json` dependencies, and leave `app/package-lock.json` unchanged.
+  - Add the script `"gen:api": "npm ci --prefix tools/openapi-gen --no-audit --no-fund && node tools/openapi-gen/node_modules/openapi-typescript/bin/cli.js ../docs/specs/openapi.yaml -o src/generated/openapi.ts"` to `app/package.json`. Confirm the CLI path inside the pinned package and adjust only the path if it differs.
+  - Run it and commit `app/src/generated/openapi.ts` unedited. It keeps openapi-typescript's own "auto-generated, do not make direct changes" header.
+  - Create `app/scripts/check-api-types.sh` (POSIX `sh`, `set -eu`):
+    - `cd` to `app/` relative to the script's own location, so it works from any directory.
+    - Run `npm run gen:api`, then `git status --porcelain -- src/generated`.
+    - If the output is non-empty, print `git diff -- src/generated` and the line `::error::Generated API types differ from docs/specs/openapi.yaml. Run 'npm run gen:api' in app/ and commit src/generated/openapi.ts.`, then exit 1.
+    - Otherwise print `Generated API types match docs/specs/openapi.yaml` and exit 0.
+  - Add an "API types" section to `app/README.md` that covers:
+    - `docs/specs/openapi.yaml` is the source of truth;
+    - run `npm run gen:api` after changing it and commit the result;
+    - never edit `src/generated/`;
+    - CI runs `app/scripts/check-api-types.sh` as the "OpenAPI type drift" check.
+  - Do not touch `docs/specs/openapi.yaml` or `docs/specs/check_openapi.py`.
+- **Files:**
+  - `app/tools/openapi-gen/package.json`
+  - `app/tools/openapi-gen/package-lock.json`
+  - `app/tools/openapi-gen/.gitignore`
+  - `app/package.json`
+  - `app/src/generated/openapi.ts`
+  - `app/scripts/check-api-types.sh`
+  - `app/README.md`
+- **Depends:** none
+- **Criteria:** 1, 2, 11, 12, 19
+- **Tests:** No new test file. Report the real output of each command:
+  - Run `npm run gen:api` twice. The SHA-256 of `src/generated/openapi.ts` is the same both times.
+  - `sh app/scripts/check-api-types.sh` exits 0 on the clean tree.
+  - In a scratch copy, add a property to one schema in `openapi.yaml` without regenerating. The script exits 1 and prints the `::error::` line. Revert.
+  - Hand-edit one line of the generated file: exit 1. Delete the generated file: exit 1. Revert both.
+
+### api-types
+- **Goal:** Make `app/src/api.ts` take its types from `app/src/generated/openapi.ts` without changing any exported name or runtime behavior.
+  - Add `import type { components, paths } from "./generated/openapi"`, with `type S = components["schemas"]`.
+  - Add a type-only helper for documented JSON responses, `JsonOf<P, M, Status>` (simplify it if indexing directly is clearer). It must contain no runtime code.
+  - Alias to generated types:
+    - `Me` → `S["Identity"]`; `Product`; `Feed` / `FeedState`; `FeedItem` / `Decision`
+    - `ProfileItem` / `ProfileSource`; `ProfileSaved` → `S["ProfileState"]`
+    - `Signals`, `SignalCount`, `SignalPost`, `Tone`; `Billing`, `Plan`, `Invoice`
+    - `ReplyDraft`; `DraftStatus` / `CompetitorSearch*` / `ProfileDraftResult` from `S["ProfileDraft"]`
+    - the return types of `referral`, `checkout` (`S["RedirectURL"]`) and `saveCompetitors` (`S["Competitors"]`)
+  - For `FeedItem`: if the spec's `Match` is not assignable to `MatchSummary` from `@ds/discover/fit`, override only `match`.
+  - For `ProfileDraftResult`: if `draft` no longer indexes by `ProfileList`, override only `draft`.
+  - Keep these hand-written, each with a comment in the form `// OpenAPI mismatch: <schema or path>: <difference>.`:
+    - `ProfileSave`: the spec's `plans` require `ProfilePlan.price`, but the app sends `ProfileItem[]`. The app also requires `url` and `description`, which the spec makes optional.
+    - `ProfileDraftRequest`: the spec's `anyOf` requires `url` or `description`, but the app uses an all-optional object.
+    - Any other alias that fails `tsc` at a current call site.
+  - Keep the `invoice` return type `{ url?: string; error?: string }`, commented as a wrapper merge of the 200 `RedirectURL` and 202 `Error` answers, not a spec mismatch.
+  - `ProfileList` and `ProfileDetails` stay app-local.
+  - Do not edit screens, `feed-model.ts`, `session.tsx` or `product.tsx`. When a generated type is narrower than a write site, keep a hand-written override instead.
+  - Leave `call`, `ApiError`, `onSessionLost`, `OWN_401` and every path, method and body in the `api` object unchanged apart from type annotations.
+  - The Dev report ends with one "Remaining OpenAPI mismatches" list that matches the code comments one for one, as follow-up work for a separate Issue.
+- **Files:** `app/src/api.ts`
+- **Depends:** gen-toolchain
+- **Criteria:** 3, 4, 5, 6, 7, 8, 9, 19
+- **Tests:** No new test file. Report the real output of each command:
+  - `npx tsc --noEmit` and `npm run build` in `app/` (with `design-system` installed).
+  - `git diff main` limited to the runtime part of `api.ts` (`call` through the end of the `api` object) shows only type changes.
+  - `app/tests/` is absent, so no node app tests exist. Record that, and confirm no test file is in the diff.
+  - Run `python -B e2e.py` locally against the new build, with every existing step present, and give the real pass/fail output.
+
+### ci-jobs
+- **Goal:** Add two new jobs to `.github/workflows/agent-checks.yml`. Leave the `verify` and `contract` jobs and the workflow-level `permissions: contents: read` exactly as they are.
+  - Reuse the pinned SHAs already in the file: checkout v7.0.1 with `persist-credentials: false`, and setup-node v6.4.0 with `node-version: '22'` and `package-manager-cache: false`.
+  - **Job `api-types`:**
+    - name `OpenAPI type drift`, `runs-on: ubuntu-24.04`, `timeout-minutes: 10`;
+    - steps: checkout, setup-node, `sh app/scripts/check-api-types.sh`.
+  - **Job `e2e`:**
+    - name `Browser journey (E2E)`, `ubuntu-24.04`, `timeout-minutes: 20`, no `continue-on-error`.
+    - Build: `(cd design-system && npm ci) && (cd app && npm ci && npm run build)`.
+    - Install: `python3.12 -m venv "$RUNNER_TEMP/e2e"`, then `"$RUNNER_TEMP/e2e/bin/pip" install playwright==1.58.0` (use the nearest exact version if that one is unavailable, and say so), then `"$RUNNER_TEMP/e2e/bin/python" -m playwright install --with-deps chromium`.
+    - Run: set the env `EB_SHOTS: ${{ runner.temp }}/e2e-shots` and `TMPDIR: ${{ runner.temp }}/e2e-tmp`, then `mkdir -p "$EB_SHOTS" "$TMPDIR"` and `cd app && "$RUNNER_TEMP/e2e/bin/python" -B e2e.py`. `e2e.py` writes `earsburning-e2e-failure.png` to `tempfile.gettempdir()`, which is why `TMPDIR` is set.
+    - Upload, with `if: failure()`: `actions/upload-artifact` pinned to a full commit SHA taken from its official release tag, with a `# v<exact>` comment. Artifact name `e2e-screenshots`. Paths `${{ runner.temp }}/e2e-shots/` and `${{ runner.temp }}/e2e-tmp/earsburning-e2e-failure.png`. Set `if-no-files-found: ignore` and `retention-days: 7`.
+  - Note in the report that the runner's preinstalled Google Chrome will be picked first by `e2e.py`'s `channel="chrome"`, with Chromium as the fallback. This is a known, accepted risk.
+  - In the report, write the exact owner checklist for the PR body:
+    - add "OpenAPI type drift" and "Browser journey (E2E)" as required status checks on `main` via Settings → Branches (or Rules → Rulesets) → `main` → Require status checks to pass;
+    - state that the setting is not applied yet.
+- **Files:** `.github/workflows/agent-checks.yml`
+- **Depends:** gen-toolchain
+- **Criteria:** 10, 13, 14, 15, 16, 17, 18, 19
+- **Tests:** No new test file. Report the real results:
+  - The workflow file parses as YAML.
+  - `git diff main -- .github/workflows/agent-checks.yml` shows only added lines.
+  - Every `uses:` is pinned to a 40-character SHA with a version comment.
+  - There is no `continue-on-error`.
+  - Run the `e2e` steps' commands locally where possible.
+  - Cite the PR's first real CI run for both jobs, and for the existing `contract` job, including the `check_openapi.py` step. If no CI run exists yet, say that.
