@@ -6,6 +6,8 @@
 
 The longer-term strategy retains Pro at $39, Business at $79, Agency from $149 and optional paid expansions. Each needs the purchase trigger described below. Keep one permissioned card included when available and evaluate a separate $12 monthly Social Proof offer for teams with their own customer evidence. Attribution remains optional and off by default. They do not authorize publication of prices, experiments, implementation or a five-tier launch.
 
+The [acquisition model comparison](monetization-model.md) (19 December 2026) recommends paid-only access with one free 30-day check instead of a permanent free plan.
+
 The critical purchase is a chance to help a customer while a reply can still change the outcome. The renewal question is whether it happens often enough. A team with no recurring need should see that in its diagnostic before subscribing. The [HN-only test](hn/README.md) failed for all 30 products under its predeclared recurrence criterion. It cannot settle demand on other sources.
 
 ## Independent recommendations
