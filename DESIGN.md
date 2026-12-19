@@ -470,4 +470,4 @@ Don't:
 | 2026-12-18 | Rejected OTP codes shake and clear automatically (D2) | Exception to "never clear what the user typed": a wrong 6-digit code is never edited in place; clearing lets the user retype immediately |
 | 2026-12-18 | Added `h1` type role: 1.75rem / 1.21 / -0.025em, weight 500 (D3) | Fits onboarding and signed-out headings without wrapping into three lines or dropping to `h3` |
 | 2026-12-18 | OTP box rings use `field-border` rather than affectUI's lighter `#e4e4e7`/`#cfcfd4` (D4) | Preserves DS2 non-text 3:1 AA contrast in both light and dark themes |
-| 2026-12-20 | Adopt ten affectUI Classic registry components with a token patch layer and adapters (#293) | Keep the approved focus, contrast and motion rules, native link behavior and accessible roles. Keep matte buttons and the email-code shimmer exception. |
+| 2026-12-20 | Adopt eleven affectUI Classic registry components with a token patch layer and adapters (#293) | Keep the approved focus, contrast and motion rules, native link behavior and accessible roles. Use a single-selection toggle group for Light, Dark and System. Keep matte buttons and the email-code shimmer exception. |

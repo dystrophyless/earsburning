@@ -17,6 +17,7 @@ The hash is the SHA-256 of the registry item's upstream file content. The commit
 | `dropdown-menu` | Classic | [Registry item](https://www.affectui.com/r/dropdown-menu.json) | `4dd402c22bff7ba4cb40958278f53dc78832f842c33b409b31ae1f1d87d7508d` | 2026-12-20 |
 | `profile-menu` | Classic | [Registry item](https://www.affectui.com/r/profile-menu.json) | `608da39abcdc3cc651fe12298f763db0b05ef6e94de00a19714b53e509946b5b` | 2026-12-20 |
 | `empty-state` | Classic | [Registry item](https://www.affectui.com/r/empty-state.json) | `425c9c03937cbb1d289cc1632958f4b94e018bcdb9de2c980b60968ff929793f` | 2026-12-20 |
+| `toggle-group` | Classic | [Registry item](https://www.affectui.com/r/toggle-group.json) | `1ddf35a0ed451bfcf2c53715d0dcb90ac15321f32db8d3b369534743c3e045d1` | 2026-12-20 |
 | `badge` | Classic | [Registry item](https://www.affectui.com/r/badge.json) | `d08ed5ce421b57d2aeee7c7863d6d10f5b65defc0f91b0297fc2ccd21d2b7244` | 2026-12-20 |
 
 The [legacy OTP input](../src/ui/OtpInput.tsx) is the earlier Classic port of [otp-input](https://www.affectui.com/r/otp-input.json). It is first visible in the worktree history on 18 December 2026. That port did not record an upstream hash or retrieval date. Its stylesheet retains the approved email-code shimmer.
@@ -32,7 +33,8 @@ Run from `design-system/`.
 
 ## Adapter composition
 
-- The tabs and theme switch stop pointer-down, move, up and cancel in capture on `.seg-host`. The captured events would otherwise drive the registry's drag selection on `.ui-seg__track`. The `.ui-seg__opt` click handlers and keyboard paths still select.
+- Tabs stop pointer-down, move, up and cancel in capture on `.seg-host`. The captured events would otherwise drive the registry's drag selection on `.ui-seg__track`. The `.ui-seg__opt` click handlers and keyboard paths still select.
+- The theme switch uses `toggle-group` in single mode. Pressing the current option emits `null`, which the adapter ignores to keep a theme selected. Arrow keys move focus and Space or Enter applies the theme.
 - The product menu portals real links into `.ui-dm__list[role="menu"]` with `.ui-dm__item` and `.ui-dm__sep`. This preserves ordinary, modified and middle clicks and lets the registry's row query include the links alongside its buttons.
 - The account menu portals real links and the Sign out button into `.ui-pm__items[role="menu"]` using `.ui-pm__item`. Its adapter moves focus across links and buttons because the registry's keyboard handler only queries buttons. The card is anchored from `.shell-profile` or `.profile-compact`.
 
@@ -64,11 +66,18 @@ Values below are applied in [affect-theme.css](../src/styles/affect-theme.css). 
 | `.ui-tf[data-size="lg"], .ui-sel[data-size="lg"]` | `--h: var(--control-lg)` | Keep large fields at the application control height. |
 | `@media (max-width: 680px), (pointer: coarse)` | `See scoped rules below` | Give fields full-size targets on phones and touch screens. |
 | `.ui-tf[data-size], .ui-sel[data-size]` | `--h: var(--target-min)` | Apply the minimum target across all field and select sizes. |
-| `.ui-seg__opt` | `min-height: var(--target-min)` | Keep tabs and theme options at the 44 px target on every screen. |
+| `.ui-seg__opt` | `min-height: var(--target-min)` | Keep tabs at the 44 px target on every screen. |
 | `.ui-tf__box:has(.input-leading)` | `position: relative` | Keep the leading icon inside the input geometry used by the onboarding forms. |
 | `.ui-tf__affix[data-side="start"]:has(> .input-leading)` | `position: absolute; inset-inline-start: var(--px); margin: 0` | Overlay the leading icon while leaving the registry affix in its own slot. |
 | `.ui-tf__box:has(.input-leading) .ui-tf__input` | `padding-inline-start: calc(var(--space-lg) + var(--space-sm))` | Reserve the leading icon's space inside the native input. |
 | `.ui-seg` | `--ui-seg-count: var(--selected-row); --ui-seg-accent-soft: var(--info-tint); --ui-seg-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border)` | Use the application tray and selection colors for segmented controls. |
+| `.ui-tgl` | `--ui-tgl-tray: var(--tray); --ui-tgl-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border); --ui-tgl-line-strong: var(--field-border); --ui-tgl-fill: var(--selected-row); --ui-tgl-wash: var(--ghost-hover)` | Use themed selection colors, edges and shadows for both toggle group variants. |
+| `.ui-tgl[data-size]` | `--ui-tgl-h: var(--target-min)` | Keep every toggle button at least 44 px tall and wide at every input size. |
+| `.ui-tgl[data-variant="tray"]` | `padding: max(var(--ui-tgl-pad), var(--space-xs)); scroll-padding-inline: var(--space-xs)` | Reserve room for the keyboard ring inside the scrolling toggle tray. |
+| `.ui-tgl[data-variant] .ui-tgl__item:focus-visible` | `outline: 2px solid var(--focus); outline-offset: 2px; z-index: 2` | Draw the full keyboard ring above adjacent buttons, including in the tray. |
+| `.ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"])` | `box-shadow: inset 0 0 0 1px var(--ui-tgl-line), var(--shadow-card)` | Use the themed edge and shadow on unpressed buttons. |
+| `@media (hover: hover)` | `See scoped rules below` | Use the themed shadow and stronger edge on hover. |
+| `.ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"]):not(:disabled):hover` | `box-shadow: inset 0 0 0 1px var(--ui-tgl-line-strong), var(--shadow-card)` | Keep the stronger hover edge on available, unpressed buttons. |
 | `.ui-skl` | `--ui-skl-fill: var(--tray); --ui-skl-sheen: transparent` | Use the application tray as the static loading fill. |
 | `.ui-tip` | `--ui-tip-bg: var(--primary); --ui-tip-ink: var(--on-primary); --ui-tip-muted: var(--on-primary); --ui-tip-key: color-mix(in srgb, var(--on-primary) 12%, var(--primary)); --ui-tip-shadow: var(--aui-shadow-popover)` | Keep the tooltip and its keyboard hint legible in both themes. |
 | `.ui-dm` | `--ui-dm-glow: var(--subtle); --ui-dm-danger-glow: var(--error-tint)` | Use the same row highlight and danger wash throughout the menu. |

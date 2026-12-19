@@ -111,6 +111,18 @@
       "license": "MIT"
     },
     {
+      "name": "toggle-group",
+      "style": "classic",
+      "url": "https://www.affectui.com/r/toggle-group.json",
+      "upstreamPath": "registry/toggle-group/toggle-group.tsx",
+      "upstreamSha256": "1ddf35a0ed451bfcf2c53715d0dcb90ac15321f32db8d3b369534743c3e045d1",
+      "componentPath": "src/ui/affect/toggle-group.tsx",
+      "componentSha256": "8902a6174ff2ad15c287c3220b85454a06b2133d0b0029706e2219c40956813c",
+      "cssSha256": "3034236fffb9707d47f388f7ce33d5eaafbee8eb80b9a82a8cd108b60ea4c96a",
+      "retrieved": "2026-12-20",
+      "license": "MIT"
+    },
+    {
       "name": "badge",
       "style": "classic",
       "url": "https://www.affectui.com/r/badge.json",
