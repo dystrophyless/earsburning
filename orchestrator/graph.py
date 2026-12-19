@@ -365,6 +365,12 @@ def pm_turns(state, agent, context, issue, budget):
                     try:
                         accepted[name] = (accept_spec(text, issue) if name == "specification" else
                                           accept_plan(text) if name == "plan" else accept_tasks(text))
+                        if compact and name == "tasks":
+                            # A missing or unparseable task block is a malformed reply, not a task rule error.
+                            found = tasks.BLOCK.findall(text)
+                            if len(found) != 1:
+                                raise ValueError("Expected exactly one task block")
+                            json.loads(found[0])
                     except LookupError:
                         return ("clarify", "PM omitted an original criterion"), None, None
                     except ValueError:

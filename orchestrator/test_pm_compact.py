@@ -143,6 +143,34 @@ class RepairTests(Base):
         self.assertEqual(state["stage"], "consistency_review")
         self.assertEqual(self.steps(agent), ["specification", "plan", "plan", "tasks"])
 
+    def test_missing_task_block_is_malformed_and_repaired_once(self):
+        agent = Scripted(self.dir, tasks=["No block here", task_block([CARD])])
+        _, state = self.go(agent, max_steps=2)
+        self.assertEqual(state["stage"], "consistency_review")
+        self.assertEqual(self.steps(agent), ["specification", "plan", "tasks", "tasks"])
+
+    def test_repeated_missing_task_block_stops_as_malformed(self):
+        agent = Scripted(self.dir, tasks=["No block here"])
+        _, state = self.go(agent, max_steps=2)
+        self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
+        self.assertEqual(self.steps(agent), ["specification", "plan", "tasks", "tasks"])
+
+    def test_invalid_json_in_task_fence_is_malformed(self):
+        bad = "```json tasks\n[{not json\n```"
+        once = Scripted(self.dir, tasks=[bad, task_block([CARD])])
+        _, state = self.go(once, max_steps=2)
+        self.assertEqual(state["stage"], "consistency_review")
+        self.assertEqual(self.steps(once), ["specification", "plan", "tasks", "tasks"])
+        twice = Scripted(self.dir, tasks=[bad])
+        _, state = self.go(twice, max_steps=2)
+        self.assertEqual((state["stage"], state["summary"]), ("escalate", "Malformed PM reply"))
+        self.assertEqual(self.steps(twice), ["specification", "plan", "tasks", "tasks"])
+
+    def test_non_compact_missing_task_block_keeps_old_path(self):
+        agent = Scripted(self.dir, tasks=["No block here"])
+        _, state = self.go(agent, compact=False, budget=Budget(1000, 5, retries=0))
+        self.assertEqual(state["summary"], "Invalid task plan")
+
     def test_two_malformed_replies_escalate_without_a_third_call(self):
         agent = Broken(self.dir, "specification", [decode_error(), decode_error(), decode_error()])
         _, state = self.go(agent, max_steps=2)
