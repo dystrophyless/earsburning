@@ -1,4 +1,5 @@
 mock_provider "aws" {}
+mock_provider "aws" { alias = "us_east_1" }
 
 mock_provider "archive" {}
 
