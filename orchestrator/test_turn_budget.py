@@ -127,7 +127,7 @@ class UncappedTests(Base):
         agent.dev = []
         _, state = self.go(agent, Budget(1000, 5, turn_max_tokens=400), max_steps=4)
         self.assertEqual(state["stage"], "dev")
-        self.assertEqual(agent.dev, ["a", "b"])
+        self.assertCountEqual(agent.dev, ["a", "b"])  # a wave runs its tasks in parallel threads
         self.assertEqual(state["task_status"], {"a": "done", "b": "done", "c": "pending"})
 
     def test_wave_with_no_covered_task_stops(self):
