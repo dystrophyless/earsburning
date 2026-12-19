@@ -116,6 +116,16 @@ class Auth:
         token = client is not None and self.signup_limiter.reserve(client)
         if client is not None and not token:
             raise SignupLimited(client)
+        if client is None:
+            return self._create_user(email, password, attribution)
+        try:
+            return self._create_user(email, password, attribution)
+        except BaseException:
+            # Any failure after reserving (taken email, bad attribution, database error) frees this slot.
+            self.signup_limiter.release(client, token)
+            raise
+
+    def _create_user(self, email, password, attribution):
         salt = secrets.token_bytes(16)
         digest = _hash(password, salt)
         with closing(connect(self.path)) as db, db:
@@ -124,8 +134,6 @@ class Auth:
                 db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
                            (email, account, salt, digest, self.clock()))
             except database.IntegrityError:
-                if client is not None:
-                    self.signup_limiter.release(client, token)
                 raise KeyError("Email taken") from None
             if attribution:
                 ref = attribution.get("ref")
