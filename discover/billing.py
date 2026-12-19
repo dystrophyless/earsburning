@@ -36,8 +36,12 @@ PLANS = (
                   "Email, Telegram, Slack, Discord, webhooks"]},
 )
 ORDER_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
-# Polar documents 24-hour checkout sessions. No sandbox replay window has
-# been established, so ambiguous creates cannot be retried automatically.
+# Measured on the Polar sandbox on 20 December 2026: a checkout session
+# lives exactly 24 hours (expires_at - created_at). Polar does not honor
+# Idempotency-Key on checkout creation (the same key created a second,
+# different session), so the replay window is 0 and an ambiguous create
+# cannot be retried automatically; the account stays pending until the
+# session lifetime passes.
 CHECKOUT_MAX_LIFETIME = 24 * 60 * 60
 POLAR_IDEMPOTENCY_WINDOW = 0
 
