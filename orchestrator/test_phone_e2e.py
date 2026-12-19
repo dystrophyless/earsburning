@@ -226,14 +226,17 @@ class PhoneEndToEndTests(unittest.TestCase):
         self.gh.assert_not_called()
         self.assertEqual(self.posted, [])
         self.assertFalse((self.state_dir / "issue-90.sqlite3").exists())
+        status, recorded = self.db.execute("SELECT status, event FROM intake_spend").fetchone()
+        event = json.loads(recorded)
         self.assertEqual(self.sent, [
             "Request accepted.",
             "Stopped at Intake: needs clarification.\n"
             "Reason: request_too_large\n"
-            "Split this request into smaller changes or move it to the operator workflow.",
+            "Split this request into smaller changes or move it to the operator workflow.\n"
+            f"Total: {event['tokens']} tokens\n"
+            f"Cost: ${event['cost_usd']:.2f}",
         ])
         for message in self.sent:
             self.assertNotIn(SPLIT, message)
-        status, event = self.db.execute("SELECT status, event FROM intake_spend").fetchone()
         self.assertEqual(status, "clarify")
-        self.assertEqual(json.loads(event)["reason"], "Request too large")
+        self.assertEqual(event["reason"], "Request too large")
