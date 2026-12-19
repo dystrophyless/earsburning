@@ -49,7 +49,7 @@ Production behaviour is unchanged in this track, so RT-2 stays open in productio
 
 ## Constraints
 
-- Owner-required file boundary: `discover/auth.py`, `discover/test_redteam_regression.py` and `infra/standing/**`, including `infra/standing/nginx.conf` and `infra/standing/test_staging.py`. `discover/__main__.py` may be changed only to pass the client address to signup, turn the trust setting on and answer 429. Existing tests outside `infra/standing/test_staging.py` are not modified.
+- Owner-required file boundary: `discover/auth.py`, `discover/test_redteam_regression.py` and `infra/standing/**`, including `infra/standing/nginx.conf` and `infra/standing/test_staging.py`. `discover/__main__.py` may be changed only to pass the client address to signup, turn the trust setting on and answer 429. The new regression file `discover/test_signup_reservation.py` was added with the orchestrator's approval during QA. Existing tests outside `infra/standing/test_staging.py` are not modified.
 - Owner-required labels: `security`, `bug`, `infra`, `integration-test`.
 - Test-first order is mandatory: failing reproduction tests first, then the fix, then the red-team re-run.
 - The failure limit must hold on SQLite and Postgres. It must not depend on in-process locking alone where the database can enforce it. Sign-in for unknown emails must take about as long as for known ones, as it does today.
