@@ -1,6 +1,6 @@
 # ADR 0005. Bind production deploy inputs to a reviewed digest and suppress web drafts without revoking the grant
 
-Status: Proposed. Issue #281.
+Status: Accepted. Issue #281.
 
 ## Context
 
