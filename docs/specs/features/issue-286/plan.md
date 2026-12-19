@@ -194,3 +194,295 @@ The DEV deployment stays an external dependency. The existing head-SHA verificat
     - The `progress` table gets no `final` or `preview` keys.
 25. Doc review of the checklist contents.
 26. Run the full commands from `AGENTS.md`: the ruff check, unittest discovery (including the unchanged `test_phone` key-set and wait assertions), `python -B -m orchestrator proof` and the node test.
+
+## Revision for criteria 27–43
+
+UI: none
+
+### Approach
+
+1. **Malformed verdict (27).** `ClaudeCli._parse` checks the verdict by structure. Any missing, null, non-string, unhashable, overlong or unknown verdict returns the fixed `"Agent returned an invalid verdict."`, which is added to `MALFORMED`. The existing compact repair path handles it.
+2. **Private diagnostics (28–30).** The new `orchestrator/diagnostics.py` writes records made only of allowlisted values:
+   - `where` from `OPERATIONS`;
+   - `code` from `CODES`;
+   - `error_type` from `ERROR_TYPES`, otherwise `"other"`;
+   - a numeric `status`;
+   - `detail` from `GITHUB_LABELS`.
+
+   The private directory is set once with `configure`. Each failure is recorded exactly once, where it happens, through `record_once`, and wrappers keep the mark with `carry`. The log is owner-only on POSIX and on Windows; if that cannot be guaranteed, records go to stderr only.
+3. **Preflight and authorization (31–33).** The new `orchestrator/preflight.py` runs the fixed list. The authorized account is `delivery.gate_login(root)`, read at runtime from the standing gate file; a missing or ambiguous value fails closed. Identity mismatches raise `delivery.Unauthorized`. The product HTTPS transport is rejected.
+4. **Receipt codes (34).** `PhoneError` carries a fixed code. The new `receipt_reasons` table records it, and a `received` receipt moves to `error`.
+5. **Public text (35–36).** A new `PUBLIC_BLOCK` pattern and a `USERINFO` pattern apply only to `_public` (Intake text), with a wider whitelist. `PRIVATE` and the SLO alert route guard are unchanged.
+6. **Independent QA status (37–39).** The new optional `Delivery.attest(pr_url, sha)`:
+   - `Unauthorized` or a PR or head mismatch gives `refused`;
+   - it reads every page of existing statuses and posts at most once;
+   - an operational error gives `failed`.
+
+   The graph calls it after `publish` only for compact runs, and only when the delivery object has it. `publish` is unchanged.
+7. **Preview lookup (40–41).** The existing `_preview` and `recheck` are unchanged. The new optional `Delivery.preview_for(sha)` finds the deployment for that exact SHA, and the new `Delivery.superseded(sha)` reports a later deployment of another SHA. The revised paths use them only when `recheck` returns no preview.
+8. **Docs (42).**
+
+### Files and why
+
+**`orchestrator/backend.py`**
+- In `_parse`, right after reading `verdict`, compute `valid = isinstance(verdict, str) and verdict in ALLOWED_VERDICTS[stage]`, with the `isinstance` test first so an unhashable value never reaches the set.
+- If it is not valid, return `_result("fail", "Agent returned an invalid verdict.", tokens, cost)`.
+- Remove the old `Invalid verdict {verdict!r}` branch.
+- Add the new summary to `MALFORMED`.
+
+**`orchestrator/graph.py`**
+- In `deploy_dev`, keep `delivery.publish(proof, digest)` unchanged. Then:
+  - If `state.get("compact")` is true, `callable(getattr(delivery, "attest", None))`, and the result has `pr_url` and `sha`, set `status = delivery.attest(pr_url, sha)`. Otherwise `status = "skipped"`.
+  - Store `status` in `state["qa_status"]` and `state["pending"]["qa_status"]`.
+  - `"refused"` returns `("escalate", "Independent QA status refused")`.
+  - `"failed"` sets `dev_url=""` and returns `("await_dev", "Independent QA status not posted")`.
+  - Otherwise, if `dev_url` is empty, `status` is `"posted"` or `"exists"`, and `callable(getattr(delivery, "preview_for", None))`, set `dev_url = delivery.preview_for(sha)`.
+  - If `dev_url` is set and `callable(getattr(delivery, "superseded", None))`, store `state["dev_superseded"] = bool(delivery.superseded(sha))`.
+  - Routing is otherwise unchanged.
+
+**`orchestrator/reasons.py`**
+- Add the escalate reason `"Independent QA status refused"` → `deploy_pending`.
+
+**`orchestrator/diagnostics.py` (new)**
+- **`OPERATIONS`** (frozenset):
+  - `telegram:getUpdates`, `telegram:sendMessage`, `telegram:getFile`, `telegram:download`, `telegram:other`;
+  - `openrouter:transcribe`;
+  - `github:user`, `github:issues`, `github:issue`, `github:pulls`, `github:pull`, `github:statuses`, `github:deployments`, `github:deployment_statuses`, `github:check_runs`, `github:git_ref`, `github:repo`, `github:attest`, `github:other`;
+  - `git:fetch`, `git:push`, `git:ls-remote`, `git:rev-parse`, `git:worktree`, `git:status`, `git:commit`, `git:other`;
+  - `ssh:auth`, `docker:inspect`, `docker:run`, `gitleaks:scan`, `command:other`;
+  - `preflight:<check>` for the 8 checks;
+  - `dispatch`;
+  - `cli:phone`, `cli:start`, `cli:resume`, `cli:trace`, `cli:retire`, `cli:recover`, `cli:alert`, `cli:proof`, `cli:roles`, `cli:bb-check`, `cli:other`.
+- **`CODES`** (frozenset):
+  - `failed`, `exception`, `unauthorized`;
+  - the 8 preflight checks;
+  - the 9 receipt codes;
+  - the attest checks `pr_url`, `state`, `draft`, `base`, `head_repo`, `head_ref`, `head_sha`, `branch_ref`.
+- **`ERROR_TYPES`** (frozenset):
+  - built-in and standard-library types: `RuntimeError`, `ValueError`, `KeyError`, `TypeError`, `IndexError`, `AttributeError`, `OSError`, `PermissionError`, `FileNotFoundError`, `TimeoutError`, `ConnectionError`, `UnicodeError`, `JSONDecodeError`, `CalledProcessError`, `TimeoutExpired`, `SubprocessError`, `HTTPException`, `Error`, `IntegrityError`, `OperationalError`;
+  - project types: `PhoneError`, `PreflightError`, `Unauthorized`, `ProviderLimit`.
+  - Any other class name is recorded as `"other"`.
+- **`GITHUB_LABELS`** is `("Not Found", "Bad credentials", "Requires authentication", "Resource not accessible by integration", "Must have push access", "Validation Failed", "API rate limit exceeded", "Server Error", "other")`.
+- **`github_detail(stderr: bytes) -> (int | None, str)`** returns the first `HTTP (\d{3})` match and the first label found as a substring, otherwise `"other"`.
+- **`operation(args) -> str`** always returns a member of `OPERATIONS`.
+  - For `gh api`, strip the `repos/<repo>/` prefix and the query, then match:
+    - `^user$` → `github:user`
+    - `^issues$` → `github:issues`
+    - `^issues/\d+$` → `github:issue`
+    - `^pulls$` → `github:pulls`
+    - `^pulls/\d+$` → `github:pull`
+    - `^statuses/[0-9a-f]{40}$` and `^commits/[0-9a-f]{40}/statuses$` → `github:statuses`
+    - `^deployments$` → `github:deployments`
+    - `^deployments/\d+/statuses$` → `github:deployment_statuses`
+    - `^commits/[0-9a-f]{40}/check-runs$` → `github:check_runs`
+    - `^git/ref/heads/.+$` → `github:git_ref`
+    - empty → `github:repo`
+    - anything else → `github:other`
+  - For `git`, map the allowlisted subcommand, otherwise `git:other`.
+  - `ssh` → `ssh:auth`. `docker image inspect` → `docker:inspect`. `docker run` → `docker:run`. `gitleaks` → `gitleaks:scan`. Anything else → `command:other`.
+- **`configure(state_dir)`** sets the default directory.
+- **`record(where, code, *, error_type=None, status=None, detail=None, state_dir=None) -> Path | None`:**
+  - `where` not in `OPERATIONS` and `code` not in `CODES` become `"invalid"`.
+  - An `error_type` not in `ERROR_TYPES` becomes `"other"`.
+  - `status` must be an int from 100 to 599.
+  - `detail` must be in `GITHUB_LABELS`.
+  - Anything else is dropped. Add a UTC ISO `time`.
+  - Write the JSON line to stderr once.
+  - Append it to `(state_dir or configured)/diagnostics.log` only if `_private` is true. If the file would exceed 1 MiB, drop the oldest lines and rewrite through a private temporary file with `os.replace`.
+  - Swallow internal errors.
+- **`_private(path) -> bool`:**
+  - **POSIX:** `os.open(..., 0o600)` and verify `st_mode & 0o077 == 0`.
+  - **Windows:** on creation, run `icacls <path> /inheritance:r /grant:r <USERDOMAIN>\<USERNAME>:(F)` as a list of arguments. Verify that `icacls <path>` lists only that principal.
+  - On failure, delete the file and return `False`.
+- **Marks:** `mark`, `marked`, `carry(source, target)`, and `record_once(error, where, code, **kw)`. `record_once` takes `error_type` from `type(error).__name__` unless one is given, and records and marks unless the error is already marked.
+- **`default_dir()`** returns the repository `.runs`.
+
+**`orchestrator/delivery.py`**
+- **`command`:** on a non-accepted return code, build the existing `RuntimeError` and call `record_once(err, operation(args), "failed", status, detail)`. For `gh`, status and detail come from `github_detail(stderr)`. Then raise it. Output is never echoed.
+- **`class Unauthorized(RuntimeError)`** has a `check` attribute: `gate_login`, `transport`, `agent_login`, `api_login`, `ssh_login`, `commit_identity` or `origin`.
+- **`gate_login(root) -> str | None`:** exactly one `status["creator"]["login"] != "<login>"` match in `infra/standing/deploy.py`, where the login matches `[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?`. Otherwise `None`.
+- **`verify_identity(cwd, repo)`:** the unchanged body of `Delivery._identity`, which now calls it.
+- **`verify_authorized(root)`:**
+  - Raises `Unauthorized(check)` on any mismatch: product transport, a missing gate login, an `EB_AGENT_LOGIN` that differs from the gate login, a `gh api user` login that differs, an SSH greeting for another login, a different commit identity, or a different origin.
+  - A `require` mismatch inside the extracted checks becomes `Unauthorized` through `carry`.
+  - A `command` exit failure propagates as the marked operational `RuntimeError`.
+- **`Delivery.attest(pr_url, sha) -> str`:**
+  - An invalid `pr_url` or `sha` records `github:attest` / `pr_url` and returns `"refused"`.
+  - `verify_authorized`: `Unauthorized` gives `record_once(e, "github:attest", "unauthorized")` and returns `"refused"`.
+  - Re-read `pulls/{n}` and `git/ref/heads/{branch}`. A miss on `state`, `draft`, `base`, `head_repo`, `head_ref`, `head_sha` or `branch_ref` records that code and returns `"refused"`.
+  - Read all pages of `commits/{sha}/statuses?per_page=100` with `--paginate --slurp`, flattened. A `success` with context `earsburning/independent-qa` created by the gate login gives `"exists"`.
+  - Otherwise POST `statuses/{sha}` with exactly `{"state": "success", "context": "earsburning/independent-qa", "description": "Graph QA passed on this exact commit"}` and return `"posted"`.
+  - Any other `RuntimeError`, `ValueError` or `KeyError` gives `record_once(e, "github:attest", "failed")` and returns `"failed"`.
+  - No POST on refused or failed paths. Never raise.
+- **`Delivery.preview_for(sha) -> str` (new; `_preview` is unchanged):**
+  - Return `""` unless `EB_DEV_URL` matches the same rule `_preview` uses.
+  - Query `deployments?environment=dev&sha={sha}&per_page=10` and take the highest-id row with a matching `sha` and environment `dev`.
+  - Read `deployments/{id}/statuses?per_page=1`. Return the URL only for `success` with `environment_url == EB_DEV_URL`, otherwise `""`.
+- **`Delivery.superseded(sha) -> bool`:** true when `deployments?environment=dev&per_page=1` returns a row with a different SHA and a higher id than the row `preview_for` found for `sha`. A failed read returns `False`.
+- `_preview`, `recheck` and `publish` keep their exact behavior and signatures and never post a status.
+
+**`orchestrator/preflight.py` (new)**
+- **`CHECKS`** is `("check_image", "tools", "roles", "agent_identity", "github_account", "ssh_account", "clean_checkout", "baseline")`.
+- **`PreflightError(check)`.**
+- **`run(root, mode, *, baseline, seconds, call=delivery.command, which=shutil.which)`:** each check runs in a `try`. On failure: `err = carry(inner, PreflightError(name))`, then `record_once(err, f"preflight:{name}", name)`, then raise.
+  - `check_image`: `EB_CHECK_IMAGE` is set and `docker image inspect` succeeds. Never pull.
+  - `tools`: docker and gitleaks are on PATH.
+  - `roles`: the bb catalog, or `claude` on PATH when `bb.live_routes()` is set.
+  - `agent_identity`: `trusted_identity()`, plus `gate_login(root)` equals `EB_AGENT_LOGIN`.
+  - `github_account`: the `gh api user` login equals the gate login.
+  - `ssh_account`: not the product transport, and `verify_identity` passes.
+  - `clean_checkout`: `git status --porcelain` is empty.
+  - `baseline`, only with `baseline=True`: fetch `main`, require `HEAD == origin/main`, then `checks.verify` with every exit code 0.
+- No agent call and no GitHub write.
+
+**`orchestrator/phone.py`**
+- **Public-text check.**
+  - `PRIVATE` stays byte-identical, so the SLO alert route guard (`if PRIVATE.search(event["route"])`) is unchanged.
+  - New `PUBLIC_BLOCK` holds: `gh[pousr]_`, `github_pat_`, `sk-[A-Za-z0-9_-]{8,}`, `AKIA[0-9A-Z]{16}`, `\d{6,}:[\w-]{20,}`, `bearer\s+\S+`, `-----BEGIN`, email addresses, IPv4 addresses, and `(?<![\w-])(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{32,}(?![\w-])`.
+  - New `USERINFO = (?i)(?:\b[a-z][a-z0-9+.\-]*:)?//[^/\s?#]*@`.
+  - `_public` uses `PUBLIC_BLOCK`, `USERINFO` and `graph.SECRET` instead of `PRIVATE`. It keeps the `\w` requirement and the 1,500-character limit. Its whitelist adds `# " \` [ ] @ = & *`.
+  - `_public` is used only for Intake request text and the Intake summary.
+- **Receipt codes.**
+  - `PhoneError(message, code=None)`.
+  - `RECEIPT_CODES` holds the nine codes, set at the raise sites:
+    - invalid update ID → `invalid_update`
+    - unsafe text → `unsafe_text`
+    - voice errors → `voice_failed`
+    - pending-Intake mismatch → `intake_conflict`
+    - clean checkout and project lookup errors → `intake_failed`
+    - `_gh` failure → `github_failed`
+    - `_create_issue` verification failure → `issue_unverified`
+    - dispatch halt → `dispatch_halted`
+  - A missing code falls back to `dispatch_halted`.
+  - `receipt_reasons (id INTEGER PRIMARY KEY, code TEXT)`.
+  - `_fail(db, uid, code)` records the code and moves a `received` receipt to `error`. `_handle` calls it before each `PhoneError` reply, and with `intake_failed` for the Intake "stopped" and "limit" replies.
+- **Diagnostics.**
+  - `poll` calls `diagnostics.configure(state_dir)`.
+  - `_telegram` calls `record_once(err, "telegram:<known method or other>", "failed", status=…)`. The file download uses `telegram:download`.
+  - `_gh` calls `record_once(err, operation(("gh", "api", *args)), "failed", status, detail)`.
+  - Voice transcription calls `record_once(err, "openrouter:transcribe", "voice_failed", status=…)`.
+  - Conversions to `PhoneError` use `carry`.
+  - `_handle` calls `record_once(exc, "dispatch", code)` for a `PhoneError` with a failure code (`voice_failed`, `intake_failed`, `github_failed`, `issue_unverified`, `preflight_failed`, `dispatch_halted`), and code `exception` otherwise.
+  - Never pass exception text, bodies, owner text or transcripts.
+- **Preflight.** `poll(..., preflight=None)` and `_handle(..., preflight=None)`: call it immediately before `_create_issue`. On `PreflightError` as `e`, send `f"Preflight failed: {e.check}. No Issue was created. Fix the runner and send the request again."`, call `_fail(..., "preflight_failed")` and make no Issue call.
+- **Superseded preview.** `_final` adds `"DEV may now serve a newer revision."` after the preview line when `result.get("dev_superseded") is True`.
+
+**`orchestrator/__main__.py`**
+- **`main()`:** call `diagnostics.configure(RUNS)` first.
+- **`phone`:** call `preflight.run(..., baseline=True)` before `phone.poll`. On `PreflightError`, exit with `SystemExit(f"Preflight failed: {e.check}. Private diagnostic in .runs/diagnostics.log.")`. Pass `preflight=lambda: preflight.run(..., baseline=False)` to `poll`.
+- **`live()`:** at `await_dev` and on a preview recheck, keep calling `delivery.recheck(pr_url, sha)` as now. If it returns `""`, use `url = delivery.preview_for(sha)`. When a URL is found, set `state["dev_superseded"] = delivery.superseded(sha)`. Never call `attest`. `report()` adds `qa_status` and `dev_superseded`.
+- **Error exit:** call `record_once(error, "cli:<known command or other>", "exception")`, then print `"Stopped ({type}). Check prerequisites and private trace. Private diagnostic in .runs/diagnostics.log."`. The existing pass-through messages stay, and raw text never reaches stdout.
+
+**`docs/agents/PHONE.md`**
+- **Quick start:**
+  - the preflight list and when it runs;
+  - the GitHub API account and the SSH transport must both be the authorized AI workflow account (the one the standing DEV gate accepts);
+  - the product HTTPS transport is not supported for phone runs;
+  - a dirty runner checkout stops Intake in bb mode;
+  - private diagnostics (fixed vocabulary, owner-only, stderr fallback);
+  - use short commit SHAs.
+- **Public-text section:** URLs with credentials are rejected.
+- **Receipt reason codes table.**
+- **Independent QA status section.**
+- **Stop code table:** add `Independent QA status refused` → `deploy_pending`.
+- **Live checklist:**
+  - a preflight step;
+  - a step 7 note on a refused or failed QA status;
+  - resuming a stuck receipt after the environment is fixed: inspect the receipt and the `phone-update-<id>` marker, then `python -m orchestrator resume ISSUE`;
+  - the superseded line.
+- No account names or absolute paths.
+
+**Test files.** Every existing test is preserved and no test file that exists on this branch is changed. That includes tests on `main` and tests added earlier on this branch, such as `test_dev_preview.py`, `test_pm_compact.py`, `test_reasons.py` and `test_phone_e2e.py`. New assertions go only in new modules:
+- `test_cli_verdicts.py`
+- `test_graph_attest.py`
+- `test_diagnostics.py`
+- `test_attest.py`
+- `test_preview_for.py`
+- `test_preflight.py`
+- `test_public_text.py`
+- `test_receipt_codes.py`
+- `test_phone_diagnostics.py`
+- `test_cli_diagnostics.py`
+- `test_phone_doc.py`
+
+### Shared interfaces
+
+- `backend.MALFORMED` now also contains `"Agent returned an invalid verdict."`.
+- `diagnostics`:
+  - `OPERATIONS`, `CODES`, `ERROR_TYPES` and `GITHUB_LABELS`
+  - `operation(args) -> str`
+  - `github_detail(stderr) -> (int | None, str)`
+  - `configure(state_dir)`
+  - `record(where, code, *, error_type=None, status=None, detail=None, state_dir=None)`
+  - `record_once(error, where, code, **kw)`
+  - `mark`, `marked`, `carry`
+  - `default_dir()`
+- `delivery`:
+  - `Unauthorized(check)`
+  - `gate_login(root)`
+  - `verify_identity(cwd, repo)`
+  - `verify_authorized(root)`
+- `Delivery`:
+  - `attest(pr_url, sha) -> "posted" | "exists" | "refused" | "failed"`
+  - `preview_for(sha) -> str`
+  - `superseded(sha) -> bool`
+  - `_preview`, `recheck` and `publish` are unchanged.
+- The graph and `live()` detect `attest`, `preview_for` and `superseded` with `callable(getattr(delivery, name, None))`.
+- `preflight`: `CHECKS`, `PreflightError(check)`, `run(...)`.
+- `phone`:
+  - `PhoneError(message, code=None)`, `RECEIPT_CODES`, `_fail`
+  - `poll(..., preflight=None)` and `_handle(..., preflight=None)`
+  - `PUBLIC_BLOCK` and `USERINFO`
+  - `PRIVATE` is unchanged.
+- State keys `qa_status` and `dev_superseded` are optional.
+- **Invariants checked by tests:**
+  - `set(preflight.CHECKS) <= diagnostics.CODES`
+  - `set(phone.RECEIPT_CODES) <= diagnostics.CODES`
+  - every `preflight:<check>` operation is in `OPERATIONS`
+
+### Risks and edge cases
+
+- **Trust boundary.** Automated attestation is limited to phone runs, the gate-accepted SSH account and the exact reviewed head SHA. Production stays human-gated. See ADR 0011.
+- **Gate-file coupling.** If the gate file changes its comparison format, `gate_login` returns `None`, and preflight and `attest` fail closed with `refused`.
+- **Draft PRs.** The graph never changes a PR's draft state. A draft PR gives `refused` and a `deploy_pending` stop.
+- **Status before CI.** If the status is posted before CI finishes, the gate fails at that moment. It also runs on `workflow_run` completion and finds the status then.
+- **Two preview lookups.** The old `_preview` (latest deployment only) and `preview_for` (by SHA) coexist. The revised paths use `preview_for` only when `recheck` returns nothing, so the old contract and its tests still hold.
+- **Diagnostics lose detail by design.** Unknown endpoints and exception types show as `other`.
+- **Windows `icacls`** depends on `USERDOMAIN` and `USERNAME`. A failure falls back to stderr only.
+- **Full commit SHAs** (40 hex characters) are still rejected as random strings in Intake text. The SLO route guard keeps its stricter `PRIVATE` pattern.
+- **Pagination cost.** A long status history costs several API pages per `attest`. This happens once per phone run.
+
+### Verification per criterion
+
+Criterion numbers count the spec's acceptance bullets from the top. 27–42 are the revision bullets, and 43 is the drafted bullet above.
+
+- **27** "In compact mode, a Claude CLI PM reply whose structured verdict is missing, null or not allowed…" — `test_cli_verdicts.py`:
+  - The real `_parse` returns the fixed result for a missing verdict, `null`, a 200-character string, a list, a dict, `123` and an unknown string. Tokens and cost are kept.
+  - A compact graph run fed those results repairs once and continues on a valid reply. Twice gives `Malformed PM reply` (`malformed_reply`) and no new full pass.
+- **28** "Any failure that stops the listener, a run dispatch, a Telegram call or a GitHub call writes one private diagnostic record…" — `test_diagnostics.py` and `test_phone_diagnostics.py`. Each complete path gives exactly one stderr line and one log line: a Telegram 502, a `gh` `HTTP 404 Not Found` during Issue creation that is caught again at dispatch, and a voice HTTP failure.
+- **29** "Diagnostic records never contain the bot token, GitHub or provider credentials, secret-like strings…" — `test_diagnostics.py`:
+  - `where` and `code` values such as `sk-abcdefgh`, `ghp_abcdefghij`, `hello` and `password123` become `invalid`.
+  - An exception class dynamically named `ghp_abcdefghij`, `hello` or an owner word is recorded as `error_type: "other"` in both stderr and the log.
+  - A non-label `detail` is dropped.
+  - `test_phone_diagnostics.py`: a failure carrying a token, owner text, a transcript and a body leaves none of them in either destination.
+  - Owner-only access is checked on POSIX through the mode and on Windows through a stubbed `icacls`. A failed verify gives stderr only and no file.
+- **30** "When a command exits on an error, it still prints a fixed message, and that message names where the private diagnostic was written…" — `test_cli_diagnostics.py`: a subprocess run with a forced error prints the fixed message naming `.runs/diagnostics.log`, with no raw text on stdout and exactly one record in each destination.
+- **31** "Before Telegram polling starts, the phone listener checks every prerequisite a run needs…" — `test_preflight.py`: each check fails in turn and is named, and both command and non-command failures give exactly one record in each destination. `test_cli_diagnostics.py`: `phone` exits before `poll`.
+- **32** "Before each Issue creation, the listener repeats every preflight check except the baseline verification…" — `test_receipt_codes.py`: a failing preflight stub in `_handle` sends the fixed reply, makes no Issue POST and records `preflight_failed`.
+- **33** "A negative case reproduces #266: with the check image setting missing, or with the SSH transport account different…" — `test_preflight.py` covers a missing `EB_CHECK_IMAGE`, an SSH greeting for another login, `product-https`, an agent login that differs from the gate login, and a missing or ambiguous gate login. `test_receipt_codes.py` runs the first two through `_handle` and confirms that no Issue is created.
+- **34** "Every Telegram update that ends in an error reply records a reason code from the fixed receipt list…" — `test_receipt_codes.py`: each error path records its code. No receipt stays at `received`, and a `running` receipt is kept.
+- **35** "Ordinary technical requests pass the public-text check…" — `test_public_text.py`: `#266`, quotes, backticks, `[ ]`, `https://example.org/a`, `@reviewer`, a 30-character identifier, `1234567`, "token" in prose and `[sound effect]` all pass.
+- **36** "Secret patterns still fail the public-text check: GitHub tokens, `sk-` API keys…" — `test_public_text.py`:
+  - Through `_handle`, each secret pattern and each of `https://credential@example.com/path`, `https://a:b@example.com`, `https://user%40x@example.com/p`, `HTTPS://A:B@X.ORG` and `//tok@example.com/x` is rejected with no Issue POST.
+  - `PRIVATE` is unchanged and still rejects SLO routes with long identifiers, `@` or `://`.
+- **37** "After the graph's own QA passes and the PR is published, the graph posts one success commit status…" — `test_attest.py`: through the real `verify_authorized`, one POST with the fixed body. `test_graph_attest.py`: compact runs call `attest` once. Non-compact runs and two-argument `publish` fixtures never call it, and `proof()` is unchanged.
+- **38** "The status is never posted in these cases: the PR is closed or a draft…" — `test_attest.py`:
+  - Through the real `verify_authorized`, these give `refused`, no POST and one `unauthorized` record: a wrong API login, a wrong SSH login, `product-https`, an agent login that differs from the gate login, and a missing gate login.
+  - PR mismatches give `refused` with their code.
+  - A `gh api user` exit failure gives `failed`.
+  - `test_graph_attest.py`: `refused` gives `escalate` with code `deploy_pending`.
+- **39** "The status is posted at most once per head SHA…" — `test_attest.py`: an authorized success on page 2 of the statuses gives `exists` with no POST, and a POST error gives `failed` with one record in each destination. `test_graph_attest.py`: `failed` gives `await_dev`. `test_cli_diagnostics.py`: a `live()` resume never calls `attest`.
+- **40** "The preview check finds the DEV deployment for the PR head SHA even when a later deployment of another SHA is the latest one…" — `test_preview_for.py`: `preview_for` finds our SHA behind a later deployment of another SHA, and counts only with `success` at the configured origin. `test_graph_attest.py` and `test_cli_diagnostics.py`: the revised paths call `preview_for` only when `recheck` returns `""`. The existing `test_dev_preview.py` call sequence still passes unchanged.
+- **41** "When a later deployment of a different SHA exists, the preview reply adds a fixed line…" — `test_preview_for.py`: `superseded` is true or false as expected. `test_receipt_codes.py`: `_final` adds the line only when `dev_superseded` is true.
+- **42** "The Quick start and the live-run checklist state three things without naming personal accounts or local paths…" — `test_phone_doc.py`.
+- **43** (the drafted bullet) "The revision changes no existing test file…" — the `AGENTS.md` commands pass, and the branch diff shows changes only to non-test files and to the new test modules listed above.
