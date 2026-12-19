@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr
 from io import StringIO
+import json
 from pathlib import Path
 import struct
 import subprocess
@@ -102,3 +103,33 @@ class SnapshotTests(TestCase):
         self.assertIn("S1 / loading / desktop", errors.getvalue())
         self.assertIn("Timeout", errors.getvalue())
         self.assert_previous_output()
+
+    def test_snapshot_blocks_http_and_websocket_requests_to_another_origin(self):
+        with TemporaryDirectory() as bundle, snap.serve(Path(bundle)) as other_origin:
+            dist = Path(bundle)
+            (dist / "prototype.html").write_text(
+                '<script>window.__EB_PROTOTYPES__ = {"example": {"S1": ["default"]}};</script>'
+                '<script type="module">'
+                f'const other = {json.dumps(other_origin)};'
+                'await Promise.all(['
+                '  fetch(`${other}/unexpected-http`, {mode: "no-cors"}).catch(() => {}),'
+                '  new Promise(resolve => {'
+                '    const socket = new WebSocket(`${other.replace("http:", "ws:")}/unexpected-ws`);'
+                '    socket.addEventListener("close", resolve);'
+                '  }),'
+                ']);'
+                'document.body.setAttribute("data-prototype-ready", "");'
+                '</script>',
+                encoding="utf-8",
+            )
+            with (
+                patch.object(snap, "DIST", dist),
+                patch.object(snap.StaticBundle, "do_GET", autospec=True, side_effect=snap.StaticBundle.do_GET) as get,
+            ):
+                code = snap.main(["example", "--out", str(self.output)])
+            paths = {call.args[0].path for call in get.call_args_list}
+
+        self.assertEqual(code, 0)
+        self.assertTrue(any(path.startswith("/prototype.html?feature=example") for path in paths))
+        self.assertNotIn("/unexpected-http", paths)
+        self.assertNotIn("/unexpected-ws", paths)

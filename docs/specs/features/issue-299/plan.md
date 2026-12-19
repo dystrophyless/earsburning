@@ -144,4 +144,3 @@ python -B -m unittest test_snap test_prototype_build
 ```
 
 Playwright for Python with Chromium or Chrome is required, as for `e2e.py`.
-

@@ -44,23 +44,19 @@ def serve(bundle: Path):
             worker.join()
 
 
-def launch(chromium: BrowserType, origin: str) -> Browser:
-    # Direct loads use loopback. Other browser traffic hits the static server,
-    # which never forwards requests.
-    options = {
-        "proxy": {"server": origin, "bypass": "127.0.0.1"},
-        "args": [
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-        ],
-    }
+def launch(chromium: BrowserType) -> Browser:
+    args = [
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    ]
     for channel in ("chrome", "msedge"):
         try:
-            return chromium.launch(channel=channel, **options)
+            return chromium.launch(channel=channel, args=args)
         except Error:
             pass
     try:
-        return chromium.launch(**options)
+        return chromium.launch(args=args)
     except Error as exc:
         raise SnapshotError(f"Could not launch Chrome, Edge or Playwright Chromium: {exc}") from exc
 
@@ -158,13 +154,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with serve(DIST) as origin, sync_playwright() as playwright:
-            browser = launch(playwright.chromium, origin)
+            browser = launch(playwright.chromium)
             try:
                 context = browser.new_context(service_workers="block", device_scale_factor=1)
                 context.route(
                     "**/*",
                     lambda route: route.continue_() if route.request.url.startswith(f"{origin}/") else route.abort(),
                 )
+                context.route_web_socket("**/*", lambda socket: socket.close())
                 page = context.new_page()
                 page.set_default_timeout(TIMEOUT_MS)
                 screens = read_screens(page, origin, args.feature)
