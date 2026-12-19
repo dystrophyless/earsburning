@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from http.client import HTTPException
 from http.cookies import CookieError, SimpleCookie
 from urllib import error, parse, request
@@ -9,7 +10,11 @@ from urllib import error, parse, request
 DEFAULT_BASE_URL = "https://app.earsburning.app"
 LOGIN_PATH = "/api/auth/login"
 SESSION_COOKIE = "eb_session"
-LOG_FIELDS = ("eb_event", "source", "reason", "at")
+LOG_SOURCES = ("hn", "stackexchange", "lemmy", "reddit", "x", "threads", "linkedin", "g2")
+LOG_REASONS = (
+    "HTTPError", "URLError", "TimeoutError", "ConnectionError", "OSError",
+    "SourceFailure", "Unavailable", "JSONDecodeError", "budget_event_unavailable",
+)
 
 
 class AppCheckError(Exception):
@@ -132,6 +137,7 @@ def _json(raw):
 
 
 def source_failed_events(aws, start_ms: int, end_ms: int) -> list[dict]:
+    # AWS CLI pagination collects all pages. The drill limits only its stored excerpt.
     data = aws([
         "logs", "filter-log-events", "--log-group-name", "/earsburning/app",
         "--start-time", str(start_ms), "--end-time", str(end_ms),
@@ -140,8 +146,18 @@ def source_failed_events(aws, start_ms: int, end_ms: int) -> list[dict]:
     events = []
     for entry in (data or {}).get("events", []):
         message = _json(entry.get("message"))
-        if isinstance(message, dict):
-            events.append({field: message[field] for field in LOG_FIELDS if field in message})
-            if len(events) == 20:
-                break
+        if not isinstance(message, dict) or message.get("eb_event") != "source_failed":
+            continue
+        source = message.get("source")
+        if source not in LOG_SOURCES:
+            continue
+        try:
+            at = datetime.fromisoformat(message.get("at"))
+        except (TypeError, ValueError):
+            continue
+        if at.tzinfo is None:
+            continue
+        reason = message.get("reason")
+        events.append(dict(eb_event="source_failed", source=source,
+                           reason=reason if reason in LOG_REASONS else "redacted", at=at.isoformat()))
     return events

@@ -18,7 +18,7 @@ EXECUTE = ["upstream-503", "--execute", "--confirm", "earsburning-prod", "--hold
 
 
 class FakeUpstreamAws(FakeAws):
-    def __init__(self, clock, containers=None, reports=None, log_events=None):
+    def __init__(self, clock, containers=None, reports=None, log_events=None, log_reasons=None):
         super().__init__()
         self.initial_time = clock()
         self.revision = ORIGINAL
@@ -28,6 +28,7 @@ class FakeUpstreamAws(FakeAws):
         ]}] if containers is None else containers)
         self.reports = reports or {}
         self.log_events = ([("stackexchange", 2), ("lemmy", 3)] if log_events is None else log_events)
+        self.log_reasons = log_reasons or {}
 
     def __call__(self, args):
         key = tuple(args[:2])
@@ -48,7 +49,7 @@ class FakeUpstreamAws(FakeAws):
             self.calls.append(args)
             self.last_log_start_ms = int(args[args.index("--start-time") + 1])
             return {"events": [{"message": json.dumps({
-                "eb_event": "source_failed", "source": source, "reason": "HTTPError",
+                "eb_event": "source_failed", "source": source, "reason": self.log_reasons.get(source, "HTTPError"),
                 "at": (self.initial_time + timedelta(seconds=offset)).isoformat(), "ignored": "discard me",
             })} for source, offset in self.log_events]}
         return super().__call__(args)
@@ -99,6 +100,13 @@ class UpstreamTests(unittest.TestCase):
         self.assertTrue(result["reverted"])
         self.assertEqual([args[-1] for args in self.aws.calls if args[:2] == ["ecs", "update-service"]],
                          [TEMP, ORIGINAL])
+
+    def assert_manual_revert_after_rollback(self, stderr, result, checks):
+        self.assertIsNone(result["recovered"])
+        self.assertTrue(checks["original_revision_restored"]["passed"])
+        self.assertNotIn("ecs deregister-task-definition", self.aws.names())
+        self.assertIn("run manually: aws ecs update-service --cluster earsburning-pilot "
+                      f"--service earsburning-app --task-definition {ORIGINAL}", stderr)
 
     def test_happy_path(self):
         code, stdout, _, result, checks = self.execute()
@@ -178,17 +186,19 @@ class UpstreamTests(unittest.TestCase):
         self.assertEqual(self.app.calls, [])
         self.assertIsNone(result["hold_end"])
         self.assert_reverted(result)
+        self.assert_manual_revert_after_rollback(stderr, result, checks)
 
     def test_rollback_during_hold_still_records_log_check(self):
         def revision():
             return TEMP if self.clock() < self.initial_time + timedelta(seconds=20) else ORIGINAL
 
-        code, _, _, result, checks = self.execute(reports={"fault": revision})
+        code, _, stderr, result, checks = self.execute(reports={"fault": revision})
         self.assertEqual(code, 1)
         self.assertEqual(checks["fault_revision_serving"]["detail"], f"after hold: running {ORIGINAL} (rolled back)")
         self.assertTrue(checks["log_source_failed"]["passed"])
         self.assertFalse(result["passed"])
         self.assert_reverted(result)
+        self.assert_manual_revert_after_rollback(stderr, result, checks)
 
     def test_unconfirmed_restore_retains_temporary_revision(self):
         code, _, stderr, result, checks = self.execute(reports={"revert": TEMP})
@@ -237,6 +247,16 @@ class UpstreamTests(unittest.TestCase):
         start_ms = int(self.initial_time.timestamp() * 1000)
         self.assertEqual([call.args for call in logs.call_args_list],
                          [(self.aws, start_ms, start_ms + 30000), (self.aws, start_ms, start_ms + 40000)])
+
+    def test_log_coverage_includes_events_beyond_the_excerpt_limit(self):
+        log_events = [("stackexchange", offset) for offset in range(20)] + [("lemmy", 21)]
+        code, _, _, result, checks = self.execute(log_events=log_events)
+        self.assertEqual(code, 0)
+        self.assertTrue(checks["log_source_failed"]["passed"])
+        self.assertEqual(len(result["source_failed_events"]), 20)
+        self.assertEqual({event["source"] for event in result["source_failed_events"]},
+                         {"stackexchange", "lemmy"})
+        self.assertEqual(self.aws.names().count("logs filter-log-events"), 1)
 
     def test_feed_pending_or_http_error(self):
         for response, expected_calls in (((200, {"state": "pending"}), 4), ((500, None), 1)):
@@ -300,11 +320,15 @@ class UpstreamTests(unittest.TestCase):
             return Response(json.dumps(bodies[len(calls) - 1]).encode())
 
         self.app = drill.app_check.AppClient("https://example.invalid", email, password, opener)
-        code, stdout, stderr, result, checks = self.execute()
+        code, stdout, stderr, result, checks = self.execute(log_reasons={
+            "stackexchange": f"failed for {email}",
+            "lemmy": f"eb_session={cookie}",
+        })
         self.assertEqual(code, 1)
         self.assertEqual(len(calls), 3)
         self.assertEqual(calls[1].get_header("Cookie"), f"eb_session={cookie}")
         self.assertEqual(checks["feed_state_valid"]["detail"], "200 invalid")
+        self.assertEqual([event["reason"] for event in result["source_failed_events"]], ["redacted", "redacted"])
         result_file = next(self.folder.glob("*.json")).read_text(encoding="utf-8")
         for value in (email, password, cookie):
             for output in (stdout, stderr, result_file):

@@ -2,6 +2,7 @@ import io
 import json
 import traceback
 import unittest
+from datetime import datetime, timedelta, timezone
 from email.message import Message
 from http.client import BadStatusLine
 from unittest.mock import Mock, patch
@@ -141,17 +142,40 @@ class AppCheckTests(unittest.TestCase):
                 self.assertEqual(client.feed(), (200, None))
                 opener.assert_called_once()
 
-    def test_log_reader_filters_fields_and_caps_valid_events(self):
+    def test_log_reader_filters_fields_without_truncating_coverage(self):
         messages = ["not json", "[]", "null"]
+        start = datetime(2026, 12, 18, tzinfo=timezone.utc)
         expected = [
-            {"eb_event": "source_failed", "source": "lemmy", "reason": "HTTPError", "at": i}
-            for i in range(25)
+            {"eb_event": "source_failed", "source": source, "reason": "HTTPError",
+             "at": (start + timedelta(seconds=i)).isoformat()}
+            for i, source in enumerate(["stackexchange"] * 20 + ["lemmy"])
         ]
         messages.extend(json.dumps(dict(item, email=EMAIL, account="example")) for item in expected)
         aws = Mock(return_value={"events": [{"message": msg} for msg in messages]})
-        self.assertEqual(source_failed_events(aws, 100, 200), expected[:20])
+        self.assertEqual(source_failed_events(aws, 100, 200), expected)
         aws.assert_called_once_with([
             "logs", "filter-log-events", "--log-group-name", "/earsburning/app",
             "--start-time", "100", "--end-time", "200",
             "--filter-pattern", '{ $.eb_event = "source_failed" }',
         ])
+
+    def test_log_reader_validates_values_and_redacts_unknown_reasons(self):
+        valid = {"eb_event": "source_failed", "source": "lemmy", "reason": "HTTPError",
+                 "at": "2026-12-18T12:00:00+00:00"}
+        payloads = [
+            valid,
+            dict(valid, reason=f"failed for {EMAIL}"),
+            dict(valid, reason=SESSION),
+            dict(valid, reason={"session": SESSION}),
+            dict(valid, source=EMAIL),
+            dict(valid, at=SESSION),
+            dict(valid, at=123),
+            dict(valid, at="2026-12-18T12:00:00"),
+            dict(valid, eb_event=SESSION),
+        ]
+        aws = Mock(return_value={"events": [{"message": json.dumps(item)} for item in payloads]})
+        events = source_failed_events(aws, 100, 200)
+        self.assertEqual(events, [valid, *[dict(valid, reason="redacted")] * 3])
+        serialized = json.dumps(events)
+        self.assertNotIn(EMAIL, serialized)
+        self.assertNotIn(SESSION, serialized)

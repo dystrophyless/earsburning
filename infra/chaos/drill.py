@@ -38,6 +38,7 @@ GUARDED_SOURCES = ("stackexchange", "lemmy")
 UNGUARDED_SOURCES = ("hn",)
 VALID_STATES = ("ready", "empty", "stale", "unavailable")
 LOG_DELAY = 120
+LOG_EXCERPT_LIMIT = 20
 SCOPE_NOTE = "Hacker News does not honour EB_FAULT_UPSTREAM; this run proves partial-upstream degradation only."
 APP_CHECKS = ("login", "refresh_200", "feed_state_valid", "log_source_failed")
 RESULTS = Path(__file__).resolve().parent / "results"
@@ -271,7 +272,10 @@ class Drill:
             injected = stamp(self.clock())
             self.aws(["ecs", "update-service", "--cluster", CLUSTER, "--service", SERVICE,
                       "--task-definition", temp])
-            self.wait(self.is_healthy, "fault revision to become healthy")
+            try:
+                self.wait(self.is_healthy, "fault revision to become healthy")
+            except WaitTimeout:
+                pass  # The revision check records the actual ARN and health.
             ok, actual = self.wait_serving(temp, "fault revision serving")
             name = "fault_revision_serving"
             checks[name] = check_result(name, ok, f"before checks: running {actual}")
@@ -293,15 +297,17 @@ class Drill:
         restored, actual = self.wait_serving(original, "original revision serving")
         name = "original_revision_restored"
         checks[name] = check_result(name, restored, f"running {actual}")
-        recovered = None
-        if restored:
-            recovered = stamp(self.clock())
+        fault_verified = checks["fault_revision_serving"]["passed"]
+        recovered = stamp(self.clock()) if restored and fault_verified else None
+        # Keep cleanup for legacy app-less callers once the original revision is confirmed.
+        if restored and (fault_verified or self.app is None):
             try:
                 self.aws(["ecs", "deregister-task-definition", "--task-definition", temp])
             except DrillError:
                 pass
-        else:
-            print(f"RESTORE NOT CONFIRMED, run manually: aws ecs update-service --cluster {CLUSTER} "
+        if recovered is None:
+            reason = "FAULT REVISION NOT CONFIRMED" if restored else "RESTORE NOT CONFIRMED"
+            print(f"{reason}, run manually: aws ecs update-service --cluster {CLUSTER} "
                   f"--service {SERVICE} --task-definition {original}", file=sys.stderr)
         alarm_at, ok_at, ref = self.wait_alarm_ok("earsburning-prod-5xx", started, False)
         return dict(drill="upstream-503", start=started, injected=injected, alert_alarm=alarm_at,
@@ -332,8 +338,10 @@ class Drill:
                 missing = self.wait_source_failed(
                     datetime.fromisoformat(evidence["refresh_at"]), hold_end, evidence["source_failed_events"]
                 )
-            except (app_check.AppCheckError, DrillError) as error:
+            except app_check.AppCheckError as error:
                 checks[name] = check_result(name, detail=str(error))
+            except DrillError:
+                checks[name] = check_result(name, detail="CloudWatch log query failed")
             else:
                 detail = f"missing: {', '.join(missing)}" if missing else "all guarded sources logged"
                 checks[name] = check_result(name, not missing, detail)
@@ -383,11 +391,14 @@ class Drill:
                     continue
                 if at.tzinfo is None or not refresh_at <= at <= deadline:
                     continue
-                if event not in events:
-                    events.append(event)
                 source = event.get("source")
-                if source in GUARDED_SOURCES:
+                if source in GUARDED_SOURCES and source not in seen:
+                    # Reserve one excerpt entry per guarded source even when it arrives late.
+                    events.insert(len(seen), event)
                     seen.add(source)
+                    del events[LOG_EXCERPT_LIMIT:]
+                elif len(events) < LOG_EXCERPT_LIMIT and event not in events:
+                    events.append(event)
             missing = [source for source in GUARDED_SOURCES if source not in seen]
             remaining = (deadline - self.clock()).total_seconds()
             if not missing or remaining <= 0:
