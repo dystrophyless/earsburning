@@ -191,15 +191,16 @@ if __name__ == "__main__":
         if name not in ("phone", "start", "resume", "trace", "retire", "recover", "alert", "proof", "roles", "bb-check"):
             name = "other"
         diagnostics.record_once(error, "cli:" + name, "exception")
+        where = " Private diagnostic in .runs/diagnostics.log."
         if isinstance(error, sqlite3.IntegrityError):
-            raise SystemExit("Run already exists. Inspect with trace before using resume.") from None
+            raise SystemExit("Run already exists. Inspect with trace before using resume." + where) from None
         if isinstance(error, RuntimeError):
             for message in (
                 "Incomplete bb context", "Run in a bb project thread", "Set a positive bb planning rate",
                 *(f"Unavailable model or reasoning for {role}" for role in bb.ROLE_PROMPTS),
             ):
                 if error.args == (message,):
-                    raise SystemExit(message) from None
+                    raise SystemExit(message + where) from None
         error_type = type(error).__name__
         if error_type not in diagnostics.ERROR_TYPES:
             error_type = "other"
