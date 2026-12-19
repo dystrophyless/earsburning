@@ -15,18 +15,23 @@ Use `--skip-codex` to leave `.codex/config.toml` untouched. Everything installs
 into ignored directories inside the checkout. See [MCP](MCP.md) and
 [local skills](LOCAL_SKILLS.md).
 
+In [the Markdown process](PROCESS.md), only Dev and the Designer edit files as
+child roles. Dev is limited to its task card. The Designer works in the Issue
+worktree and is limited to the design files in its [role](team/designer.md).
+
 ## Role policy
 
 [.bb/roles.json](../../.bb/roles.json) gives every role a primary model and a
 fallback model from the other provider. A SHA-256 pin in
 [orchestrator/bb.py](../../orchestrator/bb.py) protects the file, so any edit
-needs a reviewed change to both files. Dev and QA never share a model, whether
-each runs on its primary or its fallback.
+needs a reviewed change to both files.
 
 | Role | Primary | Fallback | Reasoning |
 | --- | --- | --- | --- |
 | Intake | Claude Sonnet 5.5 | GPT-6.2 Sol | medium |
 | Feature Planner (`pm`) | Claude Opus 5.5 | GPT-6.2 Astra | medium |
+| Designer (`designer`) | Claude Opus 5.5 | GPT-6.2 Astra | medium |
+| Design Critic (`design_critic`) | GPT-6.3 Astra | Claude Sonnet 5.5 | high |
 | Consistency Reviewer | GPT-6.3 Astra | Claude Sonnet 5.5 | medium (fallback: high) |
 | Dev | GPT-6.2 Sol | Claude Sonnet 5.5 | high (fallback: medium) |
 | QA | GPT-6.3 Astra | Claude Opus 5.5 | medium |
@@ -34,18 +39,26 @@ each runs on its primary or its fallback.
 
 Intake judges whether a request is worth building, so it uses a mid-tier
 model. On the primary route, a provider other than the PM's reviews the plan.
-One planner thread writes the specification, plan and tasks in separate steps. A fresh session checks engineering feasibility and consistency. A different model reviews the Dev implementation. The policy check
-keeps the planner and the reviewer, and Dev and QA, on different models on every
-route, including fallbacks and runs outside bb.
+One planner thread writes the specification, plan and tasks in separate steps.
+A fresh session checks engineering feasibility and consistency. A different
+model reviews the Dev implementation. The policy check keeps the planner and
+reviewer, Designer and Design Critic, and Dev and QA on different models
+across every primary and fallback route.
 
-QA does not run the tests. The runner runs the tests, Ruff and the secret scan
+For `UI: required`, the [design step](PROCESS.md#design-step) starts after
+specification approval and Issue worktree creation. The Designer works there
+and a fresh read-only Design Critic reviews the result. The orchestrator
+commits the design after explicit owner approval and sends the Issue worktree
+paths in every plan, tasks and revise message.
+
+In the legacy Python graph, the runner runs the tests, Ruff and the secret scan
 with no model involved, and a failed command fails the candidate whatever the
 QA role says. The QA model reviews the diff against every acceptance criterion
 and checks security.
 
 ```sh
-python -m orchestrator roles     # validate the policy offline
-python -m orchestrator bb-check  # confirm every model and level in this bb environment
+python -B -m orchestrator roles     # validate the policy offline before starting roles
+python -B -m orchestrator bb-check  # confirm every model and level in this bb environment
 ```
 
 ## Enforcement

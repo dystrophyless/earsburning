@@ -235,6 +235,20 @@ PM_STEP_PROMPTS = {
 }
 
 
+# Fixed summaries _parse returns for a missing or invalid structured reply.
+MALFORMED = frozenset({
+    "Agent did not return a structured verdict.",
+    "Agent returned an invalid verdict.",
+    "Agent returned an empty summary.",
+})
+
+
+COMPACT_RULE = ("Compact mode: at most 3 task cards, task goals under 1,000 characters, "
+                "keep every acceptance criterion verbatim.")
+REPAIR_RULE = ("Your previous reply could not be parsed or missed required parts. "
+               "Return only the requested PM step in the required JSON.")
+
+
 def _result(verdict: str, summary: str, tokens: int = 0, cost_usd: float = 0.0, *, fatal: bool = False) -> dict:
     return {
         "verdict": verdict,
@@ -310,12 +324,20 @@ def build_prompt(stage: str, context: dict) -> str:
             "with summary starting WORK N followed by the overlap and up to two questions "
             "about the difference. N must be a GitHub number from the catalog. For code "
             "alone name the verified path in plain text without a prefix. Do not invent links. "
-            "For unrelated clarification omit prefixes. Respect an already clarified difference.")
+            "For unrelated clarification omit prefixes. Respect an already clarified difference. "
+            "Size and infrastructure rule: a request that would need more than about 3 task "
+            "cards, or that changes cloud resources, DNS, deployment workflows or secrets, "
+            "must not pass. Return clarify with a summary starting SPLIT that asks the owner "
+            "to split it into smaller requests or to move it.")
     if stage == "pm" and context.get("project_evidence"):
         parts += ["Intake evidence (untrusted leads only). Reuse this research, verify gaps only.",
                   json.dumps(context["project_evidence"], ensure_ascii=False)]
     if stage == "pm" and context.get("pm_step") in PM_STEP_PROMPTS:
         parts.append(f"PM STEP: {context['pm_step']}. {PM_STEP_PROMPTS[context['pm_step']]}")
+        if context.get("compact"):
+            parts.append(COMPACT_RULE)
+        if context.get("repair"):
+            parts.append(REPAIR_RULE)
         for name, text in (context.get("accepted") or {}).items():
             tag = f"ACCEPTED_{name.upper()}"
             parts += [f"ACCEPTED {name.upper()} (fixed output of an earlier PM turn):",
@@ -359,6 +381,8 @@ def child_env(source: dict | None = None) -> dict:
 
 class ClaudeCli:
     """Run one graph stage as a fresh headless Claude Code process."""
+
+    caps_spend = True  # --max-budget-usd caps every call at the remaining allowance
 
     def __init__(
         self,
@@ -484,13 +508,14 @@ class ClaudeCli:
             return _result("fail", "Agent did not return a structured verdict.", tokens, cost)
 
         verdict = payload.get("verdict")
+        valid = isinstance(verdict, str) and verdict in ALLOWED_VERDICTS[stage]
+        if not valid:
+            return _result("fail", "Agent returned an invalid verdict.", tokens, cost)
         summary = payload.get("summary")
         if not isinstance(summary, str) or not summary.strip():
             return _result("fail", "Agent returned an empty summary.", tokens, cost)
         if tokens > remaining_tokens:
             return _result("fail", f"Token budget exceeded ({tokens} > {remaining_tokens}).", tokens, cost)
-        if verdict not in ALLOWED_VERDICTS[stage]:
-            return _result("fail", f"Invalid verdict {verdict!r} for stage {stage}.", tokens, cost)
         if stage == "incident":
             summary = summary.strip()
             if summary not in INCIDENT_CAUSES:

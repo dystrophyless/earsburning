@@ -1,4 +1,4 @@
-# ADR 0012. Vendor affectUI Classic components through a pinned import script and override them only in our stylesheet and adapters
+# ADR 0014. Vendor affectUI Classic components through a pinned import script and override them only in our stylesheet and adapters
 
 Status: Proposed. Issue #293.
 

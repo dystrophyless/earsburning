@@ -1,11 +1,12 @@
 import { Sparkles } from "lucide-react";
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Button, buttonClass, IconButton, Notice, TextAreaField } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
 import { Match, PostMetrics } from "./PostMetrics";
 import { platformName } from "./platforms";
 import { PostReading } from "./PostCard";
+import { actionsFor, copyConfirmation, type PostMode } from "./post-mode";
 
 export interface PostActions {
   edit: (text: string) => void;
@@ -35,10 +36,15 @@ interface Props {
   copy: CopyResult;
   onEditor: (open: boolean) => void;
   actions: PostActions;
+  mode?: PostMode;
+  aiBlocked?: boolean;
+  notice?: ReactNode;
 }
 
 const PHONE = "(max-width: 599.98px)";
-export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c, draft, editorOpen, copy, onEditor, actions }, ref) {
+export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({
+  c, draft, editorOpen, copy, onEditor, actions, mode = "full", aiBlocked = false, notice,
+}, ref) {
   const uid = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -66,6 +72,13 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
   const hasDraft = draft.text.trim().length > 0;
   const closed = c.replies.kind === "closed";
   const done = c.view === "done";
+  const allowed = actionsFor(mode);
+  const awaitingConsent = allowed.draft && draft.status === "consent";
+  const draftLimitReached = allowed.draft && aiBlocked;
+  const platform = platformName(c.platform);
+  const confirmation = copyConfirmation(mode, platform);
+  const noticeId = notice ? `${uid}-actions-note` : undefined;
+  const draftLimitId = `${uid}-draft-limit`;
   useImperativeHandle(ref, () => ({
     focusTitle: (reveal = false) => {
       titleRef.current?.focus({ preventScroll: true });
@@ -176,12 +189,12 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
           ) : null}
         </div>
         <span className="post-actions">
-          {done ? (
+          {done && allowed.restore ? (
             <Button variant="ghost" size="sm" onClick={actions.restore}>Move to Inbox</Button>
           ) : (
             <>
-              <Button variant="ghost" size="sm" onClick={actions.skip}>Skip</Button>
-              {closed ? (
+              {!done && allowed.skip && <Button variant="ghost" size="sm" onClick={actions.skip}>Skip</Button>}
+              {closed && allowed.edit ? (
                 <Button variant="primary" size="sm" disabled>Replies closed</Button>
               ) : !editorOpen && (
                 <Button ref={replyRef} variant="primary" size="sm" aria-expanded={false} aria-controls={`${uid}-editor`} onClick={() => onEditor(true)}>
@@ -203,8 +216,8 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
             <p className="sheet-title">{c.title}</p>
             <Match c={c} />
           </div>
-          {c.replies.kind === "unknown" && <Notice tone="neutral" icon="alert">{c.replies.reason} Check the thread before you reply.</Notice>}
-          {draft.status === "consent" && draft.pending !== undefined && (
+          {allowed.edit && c.replies.kind === "unknown" && <Notice tone="neutral" icon="alert">{c.replies.reason} Check the thread before you reply.</Notice>}
+          {awaitingConsent && draft.pending !== undefined && (
             <Notice tone="info" title="A draft is ready. Replace your text with it?" actions={
               <>
                 <Button size="sm" variant="primary" onClick={actions.accept}>Replace my text</Button>
@@ -214,20 +227,20 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
               <blockquote className="pending-draft" tabIndex={0} aria-label="Suggested draft">{draft.pending}</blockquote>
             </Notice>
           )}
-          {draft.message && draft.status !== "consent" && (
+          {allowed.draft && draft.message && !awaitingConsent && (
             <Notice tone={draft.message.tone} role={draft.message.tone === "error" ? "alert" : undefined}>{draft.message.text}</Notice>
           )}
           <div className="reply-field">
             <TextAreaField
               ref={textRef}
               id={`${uid}-text`}
-              label={<>{c.author ? "Reply to " : "Reply on "}<span className="reply-author">{c.author || c.community}</span></>}
+              label={!allowed.edit ? "Your reply (read only)" : <>{c.author ? "Reply to " : "Reply on "}<span className="reply-author">{c.author || c.community}</span></>}
               rows={2}
-              placeholder="Write a reply"
+              placeholder={allowed.edit ? "Write a reply" : undefined}
               value={draft.text}
-              readOnly={draft.status === "consent"}
+              readOnly={!allowed.edit || awaitingConsent}
               aria-describedby={`${uid}-note`}
-              onChange={(e) => actions.edit(e.target.value)}
+              onChange={allowed.edit ? (e) => actions.edit(e.target.value) : undefined}
             />
           </div>
           {copy === "failed" && (
@@ -235,7 +248,7 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
               <>
                 <Button size="sm" onClick={() => { textRef.current?.focus(); textRef.current?.select(); }}>Select the text</Button>
                 <a className={buttonClass({ size: "sm" })} href={c.url} target="_blank" rel="noreferrer">Open the thread (new tab)</a>
-                <Button size="sm" variant="ghost" onClick={actions.markReplied}>Replied</Button>
+                {allowed.markReplied && <Button size="sm" variant="ghost" onClick={actions.markReplied}>Replied</Button>}
               </>
             }>
               Your browser blocked copying. Select the text, copy it yourself and paste it in the thread on {c.platform}. Your text is unchanged.
@@ -243,38 +256,51 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({ c,
           )}
           <div className="reply-bar">
             <p className="reply-note t-meta" id={`${uid}-note`}>
-              {hasDraft ? (draft.savedAt ? `Saved ${draft.savedAt} · ` : "Saving… · ") : ""}You post it yourself on {platformName(c.platform)}
+              {hasDraft && draft.savedAt && `Saved ${draft.savedAt} · `}
+              {hasDraft && !draft.savedAt && allowed.edit && "Saving… · "}
+              You post it yourself on {platform}
             </p>
-            {draft.status !== "consent" && <span className="reply-actions">
+            {!awaitingConsent && <span className="reply-actions" role={noticeId ? "group" : undefined}
+              aria-label={noticeId ? "Reply actions" : undefined} aria-describedby={noticeId}>
               <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
-              {draft.status === "generating" ? (
+              {allowed.draft && (draft.status === "generating" ? (
                 <>
                   <Button size="sm" loading>Drafting…</Button>
                   <Button size="sm" variant="ghost" onClick={actions.stop}>Stop</Button>
                 </>
               ) : (
-                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} unavailable={!gen.ok} onClick={actions.suggest}>
+                <Button size="sm" variant={hasDraft ? "ghost" : "primary"} unavailable={draftLimitReached || !gen.ok}
+                  aria-describedby={draftLimitReached ? draftLimitId : undefined} onClick={actions.suggest}>
                   <Sparkles size={16} aria-hidden="true" />{hasDraft ? "Redraft with AI" : "Draft with AI"}
                 </Button>
-              )}
+              ))}
               {hasDraft && (
                 <Button size="sm" variant="primary" ref={copyButton} icon="external" onClick={actions.copyAndOpen}>
                   Copy &amp; open post
                 </Button>
               )}
             </span>}
+            {(notice || draftLimitReached) && <div style={{ flexBasis: "100%" }}>
+              {notice && <p className="t-meta" id={noticeId}>{notice}</p>}
+              {draftLimitReached && <p className="t-meta" id={draftLimitId}>
+                You've used your 3 free AI drafts. <a className="link" href="/billing/plans">See plans</a>
+              </p>}
+            </div>}
           </div>
         </section>
       )}
       {editorOpen && copy === "copied" && (
         <div className="toast-region copy-popup" role="region" aria-label="Reply copied" ref={popup} onKeyDown={trapTab}>
           <div className="toast">
-            <p><strong>Copied.</strong> Paste it in the post on {platformName(c.platform)}, then press Replied.</p>
-            <Button size="sm" variant="primary" onClick={actions.markReplied}>Replied</Button>
+            <p><strong>Copied.</strong>{confirmation.slice("Copied.".length)}</p>
+            {allowed.markReplied && <Button size="sm" variant="primary" onClick={actions.markReplied}>Replied</Button>}
             <IconButton icon="close" label="Dismiss copy confirmation" tooltipPlacement="bottom" onClick={dismissCopy} />
           </div>
         </div>
       )}
+      {mode !== "full" && <p className="visually-hidden" role="status">
+        {editorOpen && copy === "copied" ? confirmation : ""}
+      </p>}
     </article>
   );
 });

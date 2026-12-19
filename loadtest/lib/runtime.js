@@ -9,8 +9,9 @@ const manifest = () => __ENV.TOKENS_FILE ? JSON.parse(open(__ENV.TOKENS_FILE)) :
 export const tokens = new SharedArray('protocol sessions', () => manifest().sessions || []);
 export const browserUsers = new SharedArray('browser users', () => manifest().browser || []);
 
-export function preflight(protocol, browser) {
-  const required = load.protocolVus + (browser ? load.browserVus : 0);
+export function preflight(protocol, browser, entryLoad = load) {
+  // The VU ID is test-wide, so hybrid runs reserve token slots for browser VUs too.
+  const required = entryLoad.protocolVus + (browser ? entryLoad.browserVus : 0);
   if (protocol && tokens.length < required) {
     throw new Error(`TOKENS_FILE must contain at least ${required} distinct eb_session values`);
   }
