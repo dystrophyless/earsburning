@@ -88,7 +88,8 @@ Registry item: `empty-state`.
 Registry item: `badge`.
 
 - The status label uses the registry badge: Still active, Going quiet, Closed, invoice status, Posted, Posting failed, Planned, New and Changed since you last looked.
-- Its tones map by meaning: active to success with a still dot, quiet to warning, closed to neutral, error to danger and planned to purple. The pulsing live dot is never used.
+- Its tones map by meaning: quiet to warning, closed to neutral, error to danger and planned to purple. The pulsing live dot is never used.
+- Still active keeps the DESIGN.md Warm look: `brand-tint` background, `brand-text` label and a static dot in the brand red. The owner confirmed this on 20 December 2026. It is one override in the project stylesheet.
 - The match percentage, Recent post and Popular are post details, not status labels. They stay hand-built and are aligned visually.
 
 ## Screen `kept-components`: components that stay hand-built
