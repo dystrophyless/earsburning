@@ -238,6 +238,7 @@ PM_STEP_PROMPTS = {
 # Fixed summaries _parse returns for a missing or invalid structured reply.
 MALFORMED = frozenset({
     "Agent did not return a structured verdict.",
+    "Agent returned an invalid verdict.",
     "Agent returned an empty summary.",
 })
 
@@ -507,13 +508,14 @@ class ClaudeCli:
             return _result("fail", "Agent did not return a structured verdict.", tokens, cost)
 
         verdict = payload.get("verdict")
+        valid = isinstance(verdict, str) and verdict in ALLOWED_VERDICTS[stage]
+        if not valid:
+            return _result("fail", "Agent returned an invalid verdict.", tokens, cost)
         summary = payload.get("summary")
         if not isinstance(summary, str) or not summary.strip():
             return _result("fail", "Agent returned an empty summary.", tokens, cost)
         if tokens > remaining_tokens:
             return _result("fail", f"Token budget exceeded ({tokens} > {remaining_tokens}).", tokens, cost)
-        if verdict not in ALLOWED_VERDICTS[stage]:
-            return _result("fail", f"Invalid verdict {verdict!r} for stage {stage}.", tokens, cost)
         if stage == "incident":
             summary = summary.strip()
             if summary not in INCIDENT_CAUSES:

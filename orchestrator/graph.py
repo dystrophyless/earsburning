@@ -531,14 +531,28 @@ def step(state, delivery, agent, checks, issue, budget):
                  f"Reviewed changes SHA-256: {state['digest']}"]
         proof.extend(f"- {c['command']} (exit {c['exit_code']})" for c in state["checks"])
         result = delivery.publish("\n".join(proof), state["digest"])
-        state.update(pr_url=result["pr_url"], dev_url=result["dev_url"], sha=result["sha"],
-                     ci=result.get("ci", []))
+        pr_url, sha = result.get("pr_url", ""), result.get("sha", "")
+        state.update(pr_url=pr_url, dev_url=result.get("dev_url", ""), sha=sha, ci=result.get("ci", []))
         state["pending"]["ci"] = state["ci"]
+        status = "skipped"
+        if state.get("compact") and callable(getattr(delivery, "attest", None)) and pr_url and sha:
+            status = delivery.attest(pr_url, sha)
+        state["qa_status"] = state["pending"]["qa_status"] = status
+        if status == "refused":
+            return "escalate", "Independent QA status refused"
+        if status == "failed":
+            state["dev_url"] = ""
+            return "await_dev", "Independent QA status not posted"
+        if (not state["dev_url"] and status in ("posted", "exists")
+                and callable(getattr(delivery, "preview_for", None))):
+            state["dev_url"] = delivery.preview_for(sha)
+        if state["dev_url"] and callable(getattr(delivery, "superseded", None)):
+            state["dev_superseded"] = bool(delivery.superseded(sha))
         failed = ci_outcome(state["ci"])[1]
         if failed:
             return "escalate", "CI failed: " + ", ".join(failed)
         pending = "ci" in result and ci_outcome(state["ci"])[0] == "pending"
-        return ("await_human" if result["dev_url"] and not pending else "await_dev"), "QA PASS"
+        return ("await_human" if state["dev_url"] and not pending else "await_dev"), "QA PASS"
 
     tokens = budget.tokens - state["tokens"]
     usd = budget.usd - state["cost_usd"]
