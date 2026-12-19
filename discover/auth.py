@@ -30,26 +30,30 @@ class SignupLimiter:
 
     def __init__(self, limit=5, window=3600, clock=time.monotonic):
         self.limit, self.window, self.clock = limit, window, clock
-        self._slots, self._lock = {}, threading.Lock()
+        self._slots, self._lock, self._next = {}, threading.Lock(), 0
 
     def reserve(self, key):
-        """Take a slot for key and return True, or return False when the window is full."""
+        """Take a slot for key and return its token (truthy), or None when the window is full."""
         with self._lock:
             now = self.clock()
             slots = self._slots.setdefault(key, deque())
-            while slots and slots[0] <= now - self.window:
+            while slots and slots[0][1] <= now - self.window:
                 slots.popleft()
             if len(slots) >= self.limit:
-                return False
-            slots.append(now)
-            return True
+                return None
+            self._next += 1
+            slots.append((self._next, now))
+            return self._next
 
-    def release(self, key):
-        """Give back the most recent slot of key."""
+    def release(self, key, token):
+        """Give back the slot that reserve returned token for; a no-op once it expired."""
         with self._lock:
             slots = self._slots.get(key)
             if slots:
-                slots.pop()
+                for slot in slots:
+                    if slot[0] == token:
+                        slots.remove(slot)
+                        break
                 if not slots:
                     del self._slots[key]
 
@@ -109,7 +113,8 @@ class Auth:
         email = email.strip().lower()
         if len(email) > 254 or not EMAIL_RE.fullmatch(email) or len(password) < 8 or len(password) > 1024:
             raise ValueError("Invalid email or password")
-        if client is not None and not self.signup_limiter.reserve(client):
+        token = client is not None and self.signup_limiter.reserve(client)
+        if client is not None and not token:
             raise SignupLimited(client)
         salt = secrets.token_bytes(16)
         digest = _hash(password, salt)
@@ -120,7 +125,7 @@ class Auth:
                            (email, account, salt, digest, self.clock()))
             except database.IntegrityError:
                 if client is not None:
-                    self.signup_limiter.release(client)
+                    self.signup_limiter.release(client, token)
                 raise KeyError("Email taken") from None
             if attribution:
                 ref = attribution.get("ref")
