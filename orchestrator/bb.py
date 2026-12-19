@@ -18,7 +18,9 @@ from .backend import (ALLOWED_VERDICTS, INCIDENT_CAUSES, ROLE_PROMPTS, _COMMON_R
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "19b5a7f190de34f94f1e0d6eee0664bb781f3dbcbaee215b1825f6a4d97683d2"
+POLICY_SHA256 = "cc42c437479841a1dd2cf217471be37f98197f3b48e61ca395237e309dc9e83f"
+# Roles run by the managed process in docs/agents/PROCESS.md, not by the legacy graph.
+MANAGED_ONLY = frozenset({"designer", "design_critic"})
 
 
 def require(condition, message):
@@ -101,8 +103,9 @@ POOL = {"claude-code": "claude", "codex": "codex"}
 
 
 def _valid(spec):
-    return (isinstance(spec, dict) and set(spec) == KEYS and spec["provider"] in POOL
-            and bool(re.fullmatch(r"[a-z0-9][a-z0-9.-]+", spec["model"]))
+    return (isinstance(spec, dict) and set(spec) == KEYS
+            and isinstance(spec["provider"], str) and spec["provider"] in POOL
+            and isinstance(spec["model"], str) and bool(re.fullmatch(r"[a-z0-9][a-z0-9.-]+", spec["model"]))
             and spec["reasoning"] in ("low", "medium", "high"))
 
 
@@ -111,19 +114,26 @@ def candidates(entry):
     return [{key: entry[key] for key in KEYS}, entry["fallback"]]
 
 
-def routes():
-    policy = json.loads(POLICY.read_text(encoding="utf8"))
-    digest = hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()
-    require(set(policy) == set(ROLE_PROMPTS) and digest == POLICY_SHA256, "Unreviewed role policy")
-    for entry in policy.values():
+def policy():
+    """The whole reviewed role file, including roles the legacy graph does not run."""
+    roles = json.loads(POLICY.read_text(encoding="utf8"))
+    digest = hashlib.sha256(json.dumps(roles, sort_keys=True).encode()).hexdigest()
+    require(isinstance(roles, dict) and set(roles) == set(ROLE_PROMPTS) | MANAGED_ONLY and digest == POLICY_SHA256,
+            "Unreviewed role policy")
+    for entry in roles.values():
         require(isinstance(entry, dict) and set(entry) == KEYS | {"fallback"}
                 and all(map(_valid, candidates(entry)))
                 and entry["fallback"]["provider"] != entry["provider"], "Invalid role settings")
     # An author and its reviewer never share a model, on any route.
-    for author, reviewer in (("dev", "qa"), ("pm", "consistency_review")):
-        first, second = ({spec["model"] for spec in candidates(policy[role])} for role in (author, reviewer))
+    for author, reviewer in (("dev", "qa"), ("pm", "consistency_review"), ("designer", "design_critic")):
+        first, second = ({spec["model"] for spec in candidates(roles[role])} for role in (author, reviewer))
         require(not first & second, f"{author} and {reviewer} share a model")
-    return policy
+    return roles
+
+
+def routes():
+    """Only the roles the legacy graph dispatches."""
+    return {role: entry for role, entry in policy().items() if role in ROLE_PROMPTS}
 
 
 def available(provider, call=None, now=None):
