@@ -330,7 +330,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **affectUI Classic controls** use the [official registry](https://www.affectui.com/) with source, retrieval dates and license recorded in the [registry lock](design-system/affect/registry.lock.json). The port moves injected styles into bundled CSS. The [patch layer](design-system/src/styles/affect-theme.css) applies earsburning tokens and design rules. Adapters keep click and keyboard selection while blocking segment dragging, render menu destinations as real anchors, and preserve radio menu roles for toolbar choices and the combobox role for the fact kind.
 
-**Badges:** Status labels use the Classic badge with its live marker disabled. Still active keeps the Warm treatment with a `brand-tint` background, `brand-text` label and static red `brand` dot. Going quiet, Closed, Posting failed and Planned use warning, neutral, danger and purple tones. Match, Recent post and Popular keep their hand-built post details.
+**Badges:** Status labels use the Classic badge with its live marker disabled. Still active keeps the Warm treatment with a `brand-tint` background, `brand-text` label and static red `brand` dot. Going quiet uses warning colors, Posting failed uses danger colors, and Closed and Planned use the neutral closed colors. Match, Recent post and Popular keep their hand-built post details.
 
 **Button:** The hand-built matte button uses Classic radius, edge, spacing, type and color tokens. Its fills stay flat and its shape stays the same across states.
 

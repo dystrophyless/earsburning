@@ -92,6 +92,7 @@ Values below are applied in [affect-theme.css](../src/styles/affect-theme.css). 
 | `html:not([data-focus-source="pointer"]) :is(.ui-tf__box, .ui-ta__box):has(:focus-visible)` | `outline: 2px solid var(--focus); outline-offset: 2px` | Show keyboard focus on the field box while keeping mouse-focused text entry ring-free. |
 | `html :is(.ui-sel__field, .ui-seg__opt, .ui-dm__item, .ui-pm__item, .menu-trigger, .hint):focus-visible` | `outline: 2px solid var(--focus); outline-offset: 2px` | Keep the keyboard ring visible on controls and programmatically focused menu items. |
 | `html :is(.ui-sel__trigger, .ui-tf__action, .ui-ta__expand):focus-visible` | `outline: 2px solid var(--focus); outline-offset: 2px` | Give upstream Select triggers and optional field actions the keyboard ring too. |
+| `html[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigger):focus-visible` | `outline: none` | Gate the select ring on keyboard input even when the browser retains focus-visible after a click. |
 | `.ui-seg[data-variant="underline"] .ui-seg__opt:focus-visible` | `outline-offset: 2px` | Override Classic's inset ring on underlined options. |
 | `.ui-seg .ui-seg__scroller, .ui-seg[data-variant="underline"] .ui-seg__scroller` | `padding: max(var(--ui-seg-pad), var(--space-xs))` | Reserve room for the segment focus ring inside the scrolling container. |
 | `.ui-dm__list` | `padding: var(--space-xs)` | Reserve room for the focus ring inside the scrolling menu list. |
