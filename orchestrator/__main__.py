@@ -131,9 +131,11 @@ def main():
             cmd.add_argument("--turn-max-usd", type=float, default=1.0 if is_phone else 0.0)
     args = parser.parse_args()
     if args.command == "roles":
-        return bb.routes()
+        bb.routes()
+        return bb.policy()
     if args.command == "bb-check":
-        return bb.check_catalog(bb.routes())
+        bb.routes()
+        return bb.check_catalog(bb.policy())
     if args.command == "proof":
         return proof()
     if args.command in ("trace", "retire", "recover"):

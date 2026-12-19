@@ -63,7 +63,10 @@ yourself. Answer questions, status checks and research directly. If a
 message from the orchestrator says you are a role, read that role file
 and do only that role.
 
-Dev edits only its task's files in the Issue worktree. QA checks every
+Only Dev and the Designer edit files as child roles in the Issue worktree.
+Dev edits only its task card's files. The Designer edits only the design files
+listed in its [role](docs/agents/team/designer.md) during the
+[design step](docs/agents/PROCESS.md#design-step). QA checks every
 criterion and returns failures to Dev. Never bypass a failed check, retry
 uncertain remote writes, merge without the owner or promote to production.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
