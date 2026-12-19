@@ -1,6 +1,6 @@
 # ADR 0008. Detect production outages with an external Route 53 probe alarmed in us-east-1
 
-Status: Proposed. Issue #285.
+Status: Superseded by 0014. Issue #285.
 
 ## Context
 Stopping the only production app task in the 18 December 2026 drill (#207) produced no page. `earsburning-prod-down` evaluates the ALB `HealthyHostCount` metric, which is published only at one-minute resolution. An isolated missing sample did not change the alarm state. The owner set a goal of a Telegram ALARM within two minutes of a task stop, measured by a real drill, with added monitoring under about $3 a month. The production stack runs in eu-central-1, and the Telegram relay is a Lambda there. The required check runs `terraform test` with mocked providers and no AWS credentials.
