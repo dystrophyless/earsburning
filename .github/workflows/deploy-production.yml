@@ -10,6 +10,10 @@ on:
         description: Full 40-character SHA of a commit on main.
         required: true
         type: string
+      tf_vars_sha256:
+        description: SHA-256 of the canonical production Terraform inputs.
+        required: false
+        type: string
 
 permissions: {}
 
@@ -119,6 +123,7 @@ jobs:
       - name: Prepare credentials and Terraform
         env:
           TF_VARS: ${{ secrets.PROD_TF_VARS }}
+          TF_VARS_SHA256: ${{ inputs.tf_vars_sha256 }}
         run: |
           if [[ -z "$AWS_ROLE_ARN" || -z "$STATE_BUCKET" ]]; then
             echo "::error::Set PROD_DEPLOY_ROLE_ARN and PROD_STATE_BUCKET in the production environment."
@@ -193,7 +198,20 @@ jobs:
           TF_VARS=${TF_VARS:-'{}'}
           printf '%s\n' "$TF_VARS" > "$RUNNER_TEMP/prod.tfvars.json"
           unset TF_VARS
-          if ! jq -e 'type == "object" and (has("db_password") or has("app_release") | not)' "$RUNNER_TEMP/prod.tfvars.json" >/dev/null; then
+          tf_vars_object_ok=true
+          jq -e 'type == "object" and (has("db_password") or has("app_release") | not)' "$RUNNER_TEMP/prod.tfvars.json" >/dev/null 2>&1 || tf_vars_object_ok=false
+          # BEGIN tf-vars-digest
+          if [[ -n "$TF_VARS_SHA256" ]]; then
+            if [[ "$tf_vars_object_ok" != true || ! "$TF_VARS_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+              ! jq -es 'length == 1 and (.[0] | type == "object")' "$RUNNER_TEMP/prod.tfvars.json" >/dev/null 2>&1 ||
+              ! tf_vars_digest=$(jq -bcS . "$RUNNER_TEMP/prod.tfvars.json" 2>/dev/null | sha256sum 2>/dev/null) ||
+              [[ "${tf_vars_digest%% *}" != "$TF_VARS_SHA256" ]]; then
+              echo "::error::PROD_TF_VARS digest check failed"
+              exit 1
+            fi
+          fi
+          # END tf-vars-digest
+          if [[ "$tf_vars_object_ok" != true ]]; then
             echo "::error::PROD_TF_VARS must be a JSON object without db_password or app_release."
             exit 1
           fi
