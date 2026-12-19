@@ -224,6 +224,9 @@ html :is(.ui-sel__trigger, .ui-tf__action, .ui-ta__expand):focus-visible {
   outline-offset: 2px;
 }
 
+/* Gate the select ring on keyboard input even when the browser retains focus-visible after a click. */
+html[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigger):focus-visible { outline: none; }
+
 /* Override Classic's inset ring on underlined options. */
 .ui-seg[data-variant="underline"] .ui-seg__opt:focus-visible { outline-offset: 2px; }
 

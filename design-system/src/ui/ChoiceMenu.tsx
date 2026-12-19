@@ -4,6 +4,9 @@ import { Icon } from "./Icon";
 import { DropdownMenu } from "./affect/dropdown-menu";
 import { Select } from "./affect/select";
 import { Tooltip } from "./affect/tooltip";
+import { installFocusSource } from "./focus-source";
+
+installFocusSource();
 
 interface ChoiceProps<T extends string> {
   label: string;
