@@ -93,4 +93,5 @@ it, run `npm run gen:api` in `app/` and commit the result,
 The generator is pinned in its own package, `tools/openapi-gen/`, because it
 needs TypeScript 5 and the app runs on TypeScript 7. CI runs
 `app/scripts/check-api-types.sh` as the "OpenAPI type drift" check. It
-regenerates the file and fails if the committed copy differs.
+fails if `src/generated/` has uncommitted changes, then regenerates the file
+and fails if the committed copy differs.
