@@ -26,14 +26,18 @@ Registry items: `text-field` and `text-area`.
 - The multi-line field grows with the text. The character count shows only where the app has a limit today. No send shortcut is added.
 - No clear, copy, prefix or suffix buttons are added unless the current field has one.
 
-## Screen `select`: choice menu
+## Screen `select`: choice menus and the form select
 
-Registry item: `select`.
+Toolbar choice menus (Folder, Sort posts, Filter by competitor, Sort mentions) use registry item `dropdown-menu` with radio items. They keep today's button trigger with the current value, and the `button` and `menuitemradio` roles that screen readers and existing tests rely on.
 
-- Closed: the field look from `fields`, with the selected value and a chevron.
-- Open: a list under the field. The highlight follows the pointer and the arrow keys, and the selected option has a check.
-- Typing jumps to an option. Escape closes the list and returns focus to the field.
+The form select that is a native `<select>` today (the fact kind in the product form) uses registry item `select`, which keeps its `combobox` role.
+
+- Closed: the trigger shows the selected value and a chevron. The form select uses the field look from `fields`.
+- Open: a list under the trigger. The highlight follows the pointer and the arrow keys, and the selected option has a check.
+- Typing jumps to an option where the registry item supports it. Escape closes the list and returns focus to the trigger.
 - Options keep their current labels and order. No icons or second lines are added.
+
+Orchestrator decision on 20 December 2026: the approved draft put every choice menu on `select`. That would change the toolbar menus' roles from `button` and `menuitemradio` to `combobox` and `option`, which breaks criteria 21 and 27. The split above keeps each control's current role.
 
 ## Screen `tabs-theme`: tabs and theme switch
 

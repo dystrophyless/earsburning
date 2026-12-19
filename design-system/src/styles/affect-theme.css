@@ -1,0 +1,517 @@
+/* Project adjustments over affectUI Classic. See affect/README.md for the patch table. */
+
+/* Use application tokens for Classic surfaces and ensure placeholder and count text stay legible. */
+:root {
+  --aui-blue: var(--info);
+  --aui-border: var(--border);
+  --aui-border-strong: var(--field-border);
+  --aui-danger: var(--error);
+  --aui-danger-soft: var(--error-tint);
+  --aui-ease: var(--ease-out);
+  --aui-focus: var(--focus);
+  --aui-font: var(--font);
+  --aui-info: var(--info);
+  --aui-info-soft: var(--info-tint);
+  --aui-ink: var(--ink);
+  --aui-muted: var(--text-muted);
+  --aui-overlay: var(--surface);
+  --aui-placeholder: var(--text-muted);
+  --aui-radius: var(--radius-md);
+  --aui-radius-lg: var(--radius-lg);
+  --aui-radius-sm: var(--radius-sm);
+  --aui-red: var(--error);
+  --aui-shadow-popover: var(--shadow-pop), 0 0 0 1px var(--border);
+  --aui-subtle: var(--subtle);
+  --aui-success: var(--success);
+  --aui-success-soft: var(--success-tint);
+  --aui-surface: var(--surface);
+  --aui-warning: var(--cooling);
+  --aui-warning-soft: var(--cooling-tint);
+}
+
+/* Keep text-field edges and messages legible in both themes. */
+.ui-tf {
+  --ui-tf-line: var(--field-border);
+  --ui-tf-text: var(--text);
+  --ui-tf-wash: var(--subtle);
+  --ui-tf-readonly: var(--subtle);
+  --ui-tf-danger-edge: var(--error);
+  --ui-tf-danger-edge-focus: var(--error);
+  --ui-tf-danger-wash: var(--error-tint);
+}
+
+/* Give text areas the same edge and message contrast as text fields. */
+.ui-ta {
+  --ui-ta-line: var(--field-border);
+  --ui-ta-text: var(--text);
+  --ui-ta-wash: var(--subtle);
+  --ui-ta-readonly: var(--subtle);
+  --ui-ta-danger-edge: var(--error);
+  --ui-ta-danger-edge-focus: var(--error);
+  --ui-ta-danger-wash: var(--error-tint);
+}
+
+/* Match the select edge, option highlight and error colors to the fields. */
+.ui-sel {
+  --ui-sel-line: var(--field-border);
+  --ui-sel-glow: var(--subtle);
+  --ui-sel-readonly: var(--subtle);
+  --ui-sel-shadow-menu: var(--aui-shadow-popover);
+  --ui-sel-danger-edge: var(--error);
+  --ui-sel-danger-wash: var(--error-tint);
+}
+
+/* Use the reading type size for text users enter. */
+.ui-tf .ui-tf__input,
+.ui-ta .ui-ta__input {
+  font-size: var(--type-reading-size);
+  line-height: var(--type-reading-line);
+}
+
+/* Keep large fields at the application control height. */
+.ui-tf[data-size="lg"],
+.ui-sel[data-size="lg"] { --h: var(--control-lg); }
+
+/* Give fields full-size targets on phones and touch screens. */
+@media (max-width: 680px), (pointer: coarse) {
+  /* Apply the minimum target across all field and select sizes. */
+  .ui-tf[data-size],
+  .ui-sel[data-size] { --h: var(--target-min); }
+}
+
+/* Keep tabs and theme options at the 44 px target on every screen. */
+.ui-seg__opt { min-height: var(--target-min); }
+
+/* Keep the leading icon inside the input geometry used by the onboarding forms. */
+.ui-tf__box:has(.input-leading) { position: relative; }
+
+/* Overlay the leading icon while leaving the registry affix in its own slot. */
+.ui-tf__affix[data-side="start"]:has(> .input-leading) {
+  position: absolute;
+  inset-inline-start: var(--px);
+  margin: 0;
+}
+
+/* Reserve the leading icon's space inside the native input. */
+.ui-tf__box:has(.input-leading) .ui-tf__input {
+  padding-inline-start: calc(var(--space-lg) + var(--space-sm));
+}
+
+/* Use the application tray and selection colors for segmented controls. */
+.ui-seg {
+  --ui-seg-count: var(--selected-row);
+  --ui-seg-accent-soft: var(--info-tint);
+  --ui-seg-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border);
+}
+
+/* Use the application tray as the static loading fill. */
+.ui-skl {
+  --ui-skl-fill: var(--tray);
+  --ui-skl-sheen: transparent;
+}
+
+/* Keep the tooltip and its keyboard hint legible in both themes. */
+.ui-tip {
+  --ui-tip-bg: var(--primary);
+  --ui-tip-ink: var(--on-primary);
+  --ui-tip-muted: var(--on-primary);
+  --ui-tip-key: color-mix(in srgb, var(--on-primary) 12%, var(--primary));
+  --ui-tip-shadow: var(--aui-shadow-popover);
+}
+
+/* Use the same row highlight and danger wash throughout the menu. */
+.ui-dm {
+  --ui-dm-glow: var(--subtle);
+  --ui-dm-danger-glow: var(--error-tint);
+}
+
+/* Match the profile frame and optional setup colors to the application. */
+.ui-pm {
+  --ui-pm-off: var(--subtle);
+  --ui-pm-badge: var(--error);
+  --ui-pm-badge-wash: var(--error-tint);
+  --ui-pm-tray: var(--tray);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+/* Match the shadow on the profile card to the other application cards. */
+.ui-pm__card { box-shadow: var(--shadow-card); }
+
+/* Use the normal row selection fill while a profile item is pressed. */
+.ui-pm__item:active { background: var(--selected-row); }
+
+/* Use the application edge token on the profile setup track. */
+.ui-pm__track { background: var(--border); }
+
+/* Give the empty state a themed frame and a muted icon tile. */
+.ui-est {
+  --ui-est-tile-shadow: var(--shadow-card);
+  --ui-est-frame: var(--subtle);
+}
+
+/* Use closed colors for neutral and planned statuses in both themes. */
+.ui-bdg {
+  --ui-bdg-neutral-bg: var(--closed-tint);
+  --ui-bdg-neutral-fg: var(--closed);
+  --ui-bdg-neutral-dot: var(--closed);
+  --ui-bdg-purple-bg: var(--closed-tint);
+  --ui-bdg-purple-fg: var(--closed);
+}
+
+/* DESIGN.md Warm look: burn red means still warm (owner, 20 December 2026). */
+.ui-bdg.badge-active { --bg: var(--brand-tint); --fg: var(--brand-text); --dot: var(--brand); }
+
+/* Show keyboard focus on the field box while keeping mouse-focused text entry ring-free. */
+html:not([data-focus-source="pointer"]) :is(.ui-tf__box, .ui-ta__box):has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Keep the keyboard ring visible on controls and programmatically focused menu items. */
+html :is(.ui-sel__field, .ui-seg__opt, .ui-dm__item, .ui-pm__item, .menu-trigger, .hint):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Give upstream Select triggers and optional field actions the keyboard ring too. */
+html :is(.ui-sel__trigger, .ui-tf__action, .ui-ta__expand):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Override Classic's inset ring on underlined options. */
+.ui-seg[data-variant="underline"] .ui-seg__opt:focus-visible { outline-offset: 2px; }
+
+/* Reserve room for the segment focus ring inside the scrolling container. */
+.ui-seg .ui-seg__scroller,
+.ui-seg[data-variant="underline"] .ui-seg__scroller {
+  padding: max(var(--ui-seg-pad), var(--space-xs));
+}
+
+/* Reserve room for the focus ring inside the scrolling menu list. */
+.ui-dm__list { padding: var(--space-xs); }
+
+/* Keep the full keyboard ring inside the profile menu scroll area. */
+.ui-pm__items {
+  padding: var(--space-xs);
+  scroll-padding: var(--space-xs);
+}
+
+/* Keep the moving menu highlight aligned with the padded list rows. */
+.ui-dm__glow { inset-inline: var(--space-xs); }
+
+/* Keep loading placeholders and their sheen layers still. */
+.ui-skl, .ui-skl::before, .ui-skl::after, .ui-skl-loading { animation: none; }
+
+/* Suppress the live halo even if a caller enables the registry's live prop. */
+.ui-bdg__dot[data-live]::after { animation: none; content: none; }
+
+/* Move both edges of the segmented indicator together in either direction. */
+.ui-seg__pill,
+.ui-seg__pill[data-dir] {
+  transition: left var(--dur-control) var(--ease-out), right var(--dur-control) var(--ease-out);
+}
+
+/* Portaled links share the registry item layout without link underlines. */
+a.ui-dm__item, a.ui-pm__item { text-decoration: none; }
+
+/* Highlight a portaled dropdown link where the button highlight would appear. */
+a.ui-dm__item:hover,
+a.ui-dm__item:focus-visible {
+  background: var(--ui-dm-glow);
+  color: var(--ui-dm-ink);
+}
+
+/* Anchor the sidebar profile card above its trigger. */
+.shell-profile .ui-pm {
+  position: absolute;
+  z-index: 20;
+  inset: auto 0 calc(100% + var(--space-xs));
+  width: 100%;
+}
+
+/* Anchor the compact profile card below its trigger and inside the viewport. */
+.profile-compact .ui-pm {
+  position: absolute;
+  z-index: 20;
+  inset: calc(100% + var(--space-xs)) 0 auto auto;
+  width: min(240px, calc(100vw - 2 * var(--space-lg)));
+}
+
+/* Respect reduced motion on ported controls and their pseudo-elements. */
+@media (prefers-reduced-motion: reduce) {
+  /* Disable registry transitions and animations for each affected subtree. */
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg),
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg) *,
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg)::before,
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg)::after,
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg) *::before,
+  :is(.ui-tf, .ui-ta, .ui-sel, .ui-seg, .ui-skl, .ui-skl-loading, .ui-tip, .ui-dm, .ui-pm, .ui-est, .ui-bdg) *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* Keep the base button matte with a Classic control edge and type size. */
+.button {
+  --h: var(--control-md);
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--space-sm);
+  min-height: var(--h);
+  padding: 0 var(--space-lg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  font-size: var(--type-body-size);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color var(--dur-press) var(--ease-out), transform var(--dur-press) var(--ease-out);
+}
+
+/* Keep button icons from shrinking next to a long label. */
+.button svg { flex: none; }
+
+/* Give enabled buttons a short press response. */
+.button:active:not(:disabled, [aria-disabled="true"]) { transform: translateY(1px); }
+
+/* Show unavailable buttons with reduced emphasis. */
+.button:disabled, .button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+
+/* Keep a loading button readable while its action is pending. */
+.button.is-loading { cursor: progress; opacity: 1; }
+
+/* Use the solid primary treatment and a flat edge. */
+.button-primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+
+/* Use the primary hover color only when the action is available. */
+.button-primary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+/* Draw the secondary edge with a border. */
+.button-secondary { background: var(--secondary); color: var(--on-secondary); border-color: var(--secondary-border); }
+
+/* Use the secondary hover color only when the action is available. */
+.button-secondary:hover:not(:disabled, [aria-disabled="true"]) { background: var(--secondary-hover); }
+
+/* Keep the ghost button transparent at rest. */
+.button-ghost { background: transparent; color: var(--ink); }
+
+/* Give enabled ghost buttons the application hover wash. */
+.button-ghost:hover:not(:disabled, [aria-disabled="true"]) { background: var(--ghost-hover); }
+
+/* Use the destructive text and wash tokens for danger actions. */
+.button-danger { background: var(--error-tint); color: var(--error); }
+
+/* Show a matte hover state on available danger actions. */
+.button-danger:hover:not(:disabled, [aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--error) 8%, var(--error-tint));
+}
+
+/* Keep the smallest button on the compact type and spacing scale. */
+.button-xs { --h: var(--control-xs); padding: 0 var(--space-sm); border-radius: var(--radius-sm); font-size: var(--type-meta-size); }
+
+/* Keep small buttons on the Classic field radius. */
+.button-sm { --h: var(--control-sm); padding: 0 var(--space-md); border-radius: var(--radius-md); }
+
+/* Give large buttons the full target height and room for their label. */
+.button-lg { --h: var(--control-lg); padding: 0 var(--space-xl); }
+
+/* Allow block buttons to fill their column. */
+.button-block { width: 100%; }
+
+/* Keep icon-only buttons square. */
+.icon-button { --h: var(--control-md); width: var(--h); padding: 0; }
+
+/* Keep the small icon-only button square at its own size. */
+.icon-button.button-sm { width: var(--control-sm); }
+
+/* Keep chips on the Classic field radius, body type and compact control height. */
+.chip, .chip-suggest {
+  display: inline-flex; align-items: center; gap: var(--space-xs);
+  min-height: var(--control-sm);
+  border-radius: var(--radius-md);
+  font-size: var(--type-body-size); line-height: var(--type-body-line);
+  color: var(--ink);
+}
+
+/* Distinguish suggestions with a dashed field edge. */
+.chip-suggest {
+  padding: 0 var(--space-md) 0 var(--space-sm);
+  border: 1px dashed var(--field-border);
+  background: var(--surface);
+  transition: background-color var(--dur-control) var(--ease-out), border-color var(--dur-control) var(--ease-out);
+}
+
+/* Make a suggested chip look actionable on hover. */
+.chip-suggest:hover { border-style: solid; background: var(--secondary-hover); }
+
+/* Show the keyboard ring on suggestions. */
+.chip-suggest:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Give a selected chip a matte neutral fill and a quiet edge. */
+.chip {
+  padding: 0 var(--space-xs) 0 var(--space-md);
+  background: var(--closed-tint);
+  border: 1px solid var(--border);
+}
+
+/* Keep linked chip text the same color as the chip label. */
+.chip-link { color: inherit; text-decoration: none; }
+
+/* Reveal the link underline on hover. */
+.chip-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Show the keyboard ring on linked chips. */
+.chip-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-xs); }
+
+/* Keep the chip removal control compact with a square hit area. */
+.chip-remove {
+  display: inline-grid; place-items: center;
+  width: calc(var(--control-sm) - var(--space-sm));
+  aspect-ratio: 1;
+  padding: 0; border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-muted);
+  transition: background-color var(--dur-press) var(--ease-out), color var(--dur-press) var(--ease-out);
+}
+
+/* Show a hover wash on the chip removal control. */
+.chip-remove:hover { background: var(--ghost-hover); color: var(--ink); }
+
+/* Show the keyboard ring on the chip removal control. */
+.chip-remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Give notices a Classic radius, quiet edge and compact type and spacing. */
+.notice {
+  display: flex; gap: var(--space-sm); align-items: flex-start;
+  padding: var(--space-md) var(--space-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--closed-tint); color: var(--ink);
+  font-size: var(--type-body-size); line-height: var(--type-body-line);
+  min-width: 0;
+}
+
+/* Keep notice icons aligned at the start of the text. */
+.notice > svg { flex: none; margin-top: 2px; }
+
+/* Keep notice copy and actions together across narrow widths. */
+.notice-body { display: grid; gap: var(--space-xs); min-width: 0; flex: 1; }
+
+/* Use the label weight for the notice title. */
+.notice-title { font-weight: 500; }
+
+/* Allow notice actions to wrap with enough spacing. */
+.notice-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-top: var(--space-xs); }
+
+/* Use the informational wash for informational notices. */
+.notice-info { background: var(--info-tint); }
+
+/* Use the informational color on the informational notice icon. */
+.notice-info > svg { color: var(--info); }
+
+/* Use the success wash for successful outcomes. */
+.notice-success { background: var(--success-tint); }
+
+/* Use the success color on the success notice icon. */
+.notice-success > svg { color: var(--success); }
+
+/* Use the error wash for errors. */
+.notice-error { background: var(--error-tint); }
+
+/* Use the error color on the notice icon. */
+.notice-error > svg { color: var(--error); }
+
+/* Position feedback over the page with room on narrow screens. */
+.toast-region {
+  position: fixed; z-index: 50;
+  left: 50%; bottom: var(--space-xl);
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 2 * var(--space-lg)));
+  pointer-events: none;
+}
+
+/* Give feedback Classic spacing, radius, popover edge and readable colors. */
+.toast {
+  pointer-events: auto;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-md);
+  padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-lg);
+  border-radius: var(--radius-lg);
+  background: var(--primary); color: var(--on-primary);
+  box-shadow: var(--shadow-pop), 0 0 0 1px var(--pop-ring);
+  animation: toast-in var(--dur-dialog) var(--ease-out);
+}
+
+/* Keep the button focus ring legible against feedback. */
+.toast .button { --focus: var(--on-primary); }
+
+/* Keep ghost actions legible against feedback in either theme. */
+.toast .button-ghost {
+  color: var(--on-primary);
+  --ghost-hover: color-mix(in srgb, var(--on-primary) 14%, var(--primary));
+}
+
+/* Identify text actions in the feedback without underlining icon buttons. */
+.toast .button-ghost:not(.icon-button) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Use the inverse solid treatment for feedback actions. */
+.toast .button-primary {
+  background: var(--on-primary); color: var(--primary); border-color: transparent;
+  --primary-hover: color-mix(in srgb, var(--on-primary) 86%, var(--primary));
+}
+
+/* Animate feedback once when it arrives. */
+@keyframes toast-in {
+  /* Bring new feedback into view with a short rise. */
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+/* Use the application tray radius, matte fill and spacing around cards. */
+.tray {
+  background: var(--tray);
+  border-radius: var(--radius-tray);
+  padding: var(--space-xs);
+}
+
+/* Align tray actions to the Classic spacing scale. */
+.tray-head, .tray-foot {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-lg);
+}
+
+/* Keep the tray header compact. */
+.tray-head { padding-top: var(--space-sm); }
+
+/* Keep tray footer actions at opposite ends when space permits. */
+.tray-foot { justify-content: space-between; }
+
+/* Keep the tooltip trigger inline and identifiable as help. */
+.hint { display: inline-flex; align-items: center; cursor: help; }
+
+/* Preserve the inline Match explanation and its themed popover layout. */
+.hint.match [role="tooltip"] {
+  position: fixed; z-index: 80; width: max-content; max-width: min(240px, 90vw);
+  padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm);
+  color: var(--on-primary); background: var(--primary); box-shadow: var(--shadow-pop);
+  font-size: var(--type-meta-size); line-height: var(--type-meta-line); font-weight: 400; white-space: normal;
+}
+
+/* Anchor the Match hit area without changing its layout. */
+.hint.match { position: relative; }
+
+/* Keep the compact Match badge easy to reach on a touch screen. */
+@media (pointer: coarse), (max-width: 680px) {
+  /* Enlarge the Match trigger without shifting the post details. */
+  .hint.match::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: var(--target-min);
+    transform: translateY(-50%);
+  }
+}

@@ -1,42 +1,42 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, type PointerEvent } from "react";
+import { SegmentedControl } from "./affect/segmented-control";
 
 export interface TabItem<T extends string> { id: T; label: string; count?: number }
+
+const stopPointer = (event: PointerEvent<HTMLDivElement>) => event.stopPropagation();
 
 /**
  * Tabs with optional counts. Arrow keys move between tabs (WAI-ARIA tabs
  * pattern with automatic activation); the panel is labelled by the tab.
  */
 export function Tabs<T extends string>({ items, value, onChange, label, idPrefix }: { items: TabItem<T>[]; value: T; onChange: (id: T) => void; label: string; idPrefix: string }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onKey = (e: KeyboardEvent, index: number) => {
-    const delta = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (index + delta + items.length) % items.length;
-    if (delta || e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      onChange(items[to].id);
-      refs.current[to]?.focus();
-    }
-  };
+  const host = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    // The registry accepts panel IDs only. Assign button IDs for the panel's aria-labelledby.
+    const ids = [...new Set(items.map(({ id }) => id))];
+    host.current?.querySelectorAll<HTMLButtonElement>('[role="tablist"] > [role="tab"]').forEach((tab, index) => {
+      tab.id = `${idPrefix}-tab-${ids[index]}`;
+    });
+  }, [idPrefix, items]);
+
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
-      {items.map((item, i) => (
-        <button
-          key={item.id}
-          ref={(el) => { refs.current[i] = el; }}
-          type="button"
-          role="tab"
-          id={`${idPrefix}-tab-${item.id}`}
-          aria-controls={`${idPrefix}-panel`}
-          aria-selected={item.id === value}
-          tabIndex={item.id === value ? 0 : -1}
-          className="tab hit"
-          onClick={() => onChange(item.id)}
-          onKeyDown={(e) => onKey(e, i)}
-        >
-          <span>{item.label}</span>
-          {item.count !== undefined && <span className="tab-count">{item.count}</span>}
-        </button>
-      ))}
+    <div
+      ref={host}
+      className="seg-host"
+      onPointerDownCapture={stopPointer}
+      onPointerMoveCapture={stopPointer}
+      onPointerUpCapture={stopPointer}
+      onPointerCancelCapture={stopPointer}
+    >
+      <SegmentedControl
+        kind="tabs"
+        variant="underline"
+        aria-label={label}
+        options={items.map(({ id, label, count }) => ({ value: id, label, count, controls: `${idPrefix}-panel` }))}
+        value={value}
+        onChange={onChange}
+      />
     </div>
   );
 }
