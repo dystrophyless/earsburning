@@ -7,8 +7,8 @@ const LONG =
 
 function Page({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main style={{ padding: "var(--space-6, 24px)", maxWidth: 720, margin: "0 auto" }}>
-      <h1>{title}</h1>
+    <main className="page page-narrow">
+      <h1 className="page-title">{title}</h1>
       {children}
     </main>
   );

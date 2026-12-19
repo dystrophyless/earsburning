@@ -47,7 +47,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
 
 function Index() {
   return (
-    <main data-prototype-ready style={{ padding: 24 }}>
+    <main data-prototype-ready className="page">
       <h1>Prototypes</h1>
       {Object.keys(features).length === 0 && <p>No prototype modules found.</p>}
       {Object.entries(features).map(([f, screens]) => (
@@ -79,12 +79,12 @@ function View() {
   const feature = q.get("feature");
   const screen = q.get("screen");
   if (!screen) return <Index />;
-  const mod = feature ? features[feature] : undefined;
+  const mod = feature !== null && Object.hasOwn(features, feature) ? features[feature] : undefined;
   if (!mod) return <Failure message={`Unknown feature: ${feature ?? "(none)"}`} />;
-  const def = mod[screen];
+  const def = Object.hasOwn(mod, screen) ? mod[screen] : undefined;
   if (!def) return <Failure message={`Unknown screen: ${screen}`} />;
   const state = q.get("state") ?? Object.keys(def.states)[0];
-  const render = def.states[state];
+  const render = Object.hasOwn(def.states, state) ? def.states[state] : undefined;
   if (!render) return <Failure message={`Unknown state: ${state}`} />;
   return (
     <Boundary>

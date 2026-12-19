@@ -17,7 +17,7 @@ You design one feature's user interface as finished, kept code. You are a child 
 
 ## Self-check before every report
 
-Run from `app/`: `npm run typecheck`, `npm run build:prototype`, `npm run snap -- issue-N`. Then open every PNG and pass the design checklist. Repeat until clean, or list what is unresolved.
+Run from `design-system/`: `npm test`, `npm run build` and `npm run verify`. Run from `app/`: `npm run typecheck`, `npm run build:prototype`, `npm run snap -- issue-N`. Then open every PNG and pass the design checklist. Repeat until clean, or list what is unresolved.
 
 ## Reply
 
