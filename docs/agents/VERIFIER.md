@@ -43,16 +43,14 @@ Docker socket outside the checkout and container.
 
 ## Verified directories
 
-The suite in [checks.py](../../orchestrator/checks.py) runs Ruff over the
-orchestrator, the two skill script directories, `discover/` and `landing/`.
-It runs the orchestrator and `discover/` unit tests plus
-`landing.test_server` (the landing Python server). CI runs the same checks on
-every pull request, and `orchestrator.test_checks` proves that a failing
-`discover/` test fails the suite inside the image (set `EB_CHECK_IMAGE` to run it).
+The suite in [checks.py](../../orchestrator/checks.py) runs Ruff over
+`orchestrator/`, `discover/` and `landing/`.
+It runs the `orchestrator/` and `discover/` unit tests,
+`landing.test_server` (the landing Python server) and the Issue workflow
+policy tests. CI runs the same checks on every pull request, and
+`orchestrator.test_checks` proves that a failing `discover/` test fails the
+suite inside the image (set `EB_CHECK_IMAGE` to run it).
 
 Not verified: the TypeScript landing frontend, `pilot/` (needs extra packages)
 and browser end-to-end tests. Adding a product directory to the suite is a
-reviewed change to `checks.py`; a managed candidate cannot edit that file.
-
-A managed product Issue needs the `ai-agent` label (or `skills`) because the
-runner only accepts those, plus its type label such as `feature` or `bug`.
+reviewed change to `checks.py`.
