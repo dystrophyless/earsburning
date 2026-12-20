@@ -1,20 +1,22 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
+import { EmptyState as AffectEmptyState } from "./affect/empty-state";
+import { Skeleton as AffectSkeleton } from "./affect/skeleton";
 
-/** Skeleton line. The sheen stops under reduced motion; the status text stays. */
-export const Skeleton = ({ width = "100%", height = 12 }: { width?: string; height?: number }) => (
-  <span className="skeleton" style={{ width, height }} aria-hidden="true" />
+/** Static skeleton line. */
+export const Skeleton = ({ width, height }: { width?: string; height?: number }) => (
+  <AffectSkeleton className="skeleton" width={width} height={height} />
 );
 
-/** Empty or blocked state: a muted line icon, a heading, a sentence and actions. No illustration. */
+/** Empty or blocked state with an icon, a heading, a description and actions. */
 export function EmptyState({ title, children, actions, icon = "search", headingLevel = 2 }: { title: string; children?: ReactNode; actions?: ReactNode; icon?: IconName; headingLevel?: 2 | 3 }) {
-  const H = `h${headingLevel}` as "h2" | "h3";
+  // The registry wraps the title in a paragraph, which accepts an inline heading role.
   return (
-    <div className="empty">
-      <span className="empty-icon"><Icon name={icon} size={24} /></span>
-      <H className="t-h3">{title}</H>
-      {children && <div className="t-body">{children}</div>}
-      {actions && <div className="notice-actions">{actions}</div>}
-    </div>
+    <AffectEmptyState
+      title={<span role="heading" aria-level={headingLevel}>{title}</span>}
+      text={children}
+      action={actions}
+      icon={<Icon name={icon} size={24} />}
+    />
   );
 }

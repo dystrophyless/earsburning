@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Icon, type IconName } from "../ui";
 import { AppLink } from "./link";
-import { MenuButton, type MenuItem } from "./Menu";
+import { MenuButton, ProfileMenuButton, type MenuItem } from "./Menu";
 import { useLandmarks } from "./scope";
 
 export type AppSection = "feed" | "signals" | "product" | "billing" | "settings";
@@ -129,9 +129,9 @@ export function AppShell({ current, account, products, productId, onProductChang
         </AppLink>
         {switcher(true)}
         {account && (
-          <MenuButton label={`Account: ${display}`} className="profile-compact" items={profileItems} header={<ProfileHeader account={account} />}>
+          <ProfileMenuButton label={`Account: ${display}`} account={account} items={profileItems}>
             <span className="profile-avatar" aria-hidden="true">{initial(display)}</span>
-          </MenuButton>
+          </ProfileMenuButton>
         )}
       </Header>
       <aside className="shell-side">
@@ -141,27 +141,18 @@ export function AppShell({ current, account, products, productId, onProductChang
         {switcher(false)}
         <Nav className="shell-nav-wrap" aria-label={landmarks ? "Main" : undefined}>{links("side")}</Nav>
         {account && (
-          <MenuButton label="Account menu" nameFromContent className="shell-profile" items={profileItems} up header={<ProfileHeader account={account} />}>
+          <ProfileMenuButton label="Account menu" nameFromContent account={account} items={profileItems} up>
             <span className="profile-avatar" aria-hidden="true">{initial(display)}</span>
             <span className="profile-text">
               <span className="profile-name">{display}<span className="visually-hidden">, account menu</span></span>
               <span className="profile-meta t-meta">{account.plan ?? (account.name ? account.email : "")}</span>
             </span>
-          </MenuButton>
+          </ProfileMenuButton>
         )}
       </aside>
       <Main className="shell-main" id={mainId} tabIndex={-1}>{children}</Main>
       <Nav className="shell-bottom" aria-label={landmarks ? "Main" : undefined}>{links("bottom")}</Nav>
     </div>
-  );
-}
-
-function ProfileHeader({ account }: { account: ShellAccount }) {
-  return (
-    <span className="menu-header-text">
-      <span className="t-meta">Signed in as</span>
-      <span className="profile-email">{account.email}</span>
-    </span>
   );
 }
 

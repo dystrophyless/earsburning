@@ -1,4 +1,5 @@
 import { ArrowUp, Gauge, MessageCircle } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Icon } from "../ui/Icon";
 import { Hint } from "../ui/ChoiceMenu";
 import type { Conversation } from "./fixtures";
@@ -15,12 +16,35 @@ export function ageLabel(minutes: number) {
 
 export { matchBand } from "./fit";
 
+function MatchHint({ text, children, className }: { text: string; children: ReactNode; className: string }) {
+  const id = useId();
+  const [point, setPoint] = useState<{left: number; top: number; transform: string}>();
+  const show = (node: HTMLElement) => {
+    const r = node.getBoundingClientRect();
+    setPoint({ left: Math.max(128, Math.min(innerWidth - 128, r.left + r.width / 2)), top: r.top > 152 ? r.top - 8 : r.bottom + 8, transform: r.top > 152 ? 'translate(-50%, -100%)' : 'translateX(-50%)' });
+  };
+  useEffect(() => {
+    if (!point) return;
+    const hide = () => setPoint(undefined);
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("keydown", escape);
+    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("keydown", escape); };
+  }, [point]);
+  return <span className={"hint " + className} tabIndex={0} aria-describedby={id}
+    onMouseEnter={e => show(e.currentTarget)} onFocus={e => show(e.currentTarget)}
+    onMouseLeave={() => setPoint(undefined)} onBlur={() => setPoint(undefined)}>
+    {children}
+    <span id={id} hidden={!point} role="tooltip" style={point}>{text}</span>
+  </span>;
+}
+
 export function Match({ c }: { c: Pick<Conversation, "match" | "requirements" | "illustrative"> }) {
   const match = fitOf(c);
   const hint = fitHint(match) + (c.illustrative ? " Illustrative example." : "");
-  return <Hint className={`metric match match-${match.band ?? "unchecked"}`} text={hint}>
+  return <MatchHint className={`metric match match-${match.band ?? "unchecked"}`} text={hint}>
     <Gauge size={16} strokeWidth={1.75} aria-hidden="true" />{matchLabel(match)}
-  </Hint>;
+  </MatchHint>;
 }
 
 export function PostMetrics({ c }: { c: Pick<Conversation, "metrics" | "platform" | "illustrative"> }) {

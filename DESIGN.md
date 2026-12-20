@@ -328,9 +328,13 @@ Icon-only buttons are square and carry a tooltip.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
-**Badges:** 22 px high, 8 px radius, 12.5 px/500 text. They can carry a 6 px dot; the Warm dot is static. Visitors see the plain labels Still active, Going quiet and Closed; Warm, Cooling and Closed are token names only.
+**affectUI Classic controls** use the [official registry](https://www.affectui.com/) with source, retrieval dates and license recorded in the [registry lock](design-system/affect/registry.lock.json). The port moves injected styles into bundled CSS. The [patch layer](design-system/src/styles/affect-theme.css) applies earsburning tokens and design rules. Adapters keep click and keyboard selection while blocking segment dragging, render menu destinations as real anchors, and preserve radio menu roles for toolbar choices and the combobox role for the fact kind.
 
-**Fields:** 36 px high (44 px on touch screens and at 680 px and narrower) with a 1 px `field-border`, `reading` 16/24 text so phones do not zoom, and a label that is always visible. A hint sits under the label (or below the input when `hintBelow` is set, replaced by any error); an error shows a rose ring and the message with an alert icon below, both linked with `aria-describedby`. Password fields have a Show/Hide text toggle. The email code uses affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`), with `field-border` rings (preserving DS2 non-text AA contrast), gliding focus, shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed"), and a fold into a Verified state on success.
+**Badges:** Status labels use the Classic badge with its live marker disabled. Still active keeps the Warm treatment with a `brand-tint` background, `brand-text` label and static red `brand` dot. Going quiet uses warning colors, Posting failed uses danger colors, and Closed and Planned use the neutral closed colors. Match, Recent post and Popular keep their hand-built post details.
+
+**Button:** The hand-built matte button uses Classic radius, edge, spacing, type and color tokens. Its fills stay flat and its shape stays the same across states.
+
+**Fields:** 36 px high (44 px on touch screens and at 680 px and narrower) with a 1 px `field-border`, `reading` 16/24 text so phones do not zoom, and a label that is always visible. The hint sits below the input. An error replaces the hint with a message and alert icon and gives the field a rose ring. The field links to the visible hint or error with `aria-describedby`. Password fields have a Show/Hide text toggle. The email code uses affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`), with `field-border` rings (preserving DS2 non-text AA contrast), gliding focus, shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed"), and a fold into a Verified state on success.
 
 **Forms:** checks run on submit and move focus to the first field with an error; a server failure appears above the form as a rose alert and keeps everything typed. The submit button shows progress in place ("Signing in…", "Saving…"). Settings and product sections are trays with a heading and description on the tray and the controls in a white card; Product keeps a sticky Save bar with "Unsaved changes" or "Saved 10:42".
 
@@ -347,7 +351,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **Required states for every list or card:**
 - empty;
-- loading (skeleton with a sheen);
+- loading (static skeleton);
 - consent before a draft replaces text;
 - a failure that keeps the user's text and says so;
 - a read-only variant when the thread no longer accepts replies.
@@ -466,3 +470,4 @@ Don't:
 | 2026-12-18 | Rejected OTP codes shake and clear automatically (D2) | Exception to "never clear what the user typed": a wrong 6-digit code is never edited in place; clearing lets the user retype immediately |
 | 2026-12-18 | Added `h1` type role: 1.75rem / 1.21 / -0.025em, weight 500 (D3) | Fits onboarding and signed-out headings without wrapping into three lines or dropping to `h3` |
 | 2026-12-18 | OTP box rings use `field-border` rather than affectUI's lighter `#e4e4e7`/`#cfcfd4` (D4) | Preserves DS2 non-text 3:1 AA contrast in both light and dark themes |
+| 2026-12-20 | Adopt eleven affectUI Classic registry components with a token patch layer and adapters (#293) | Keep the approved focus, contrast and motion rules, native link behavior and accessible roles. Use a single-selection toggle group for Light, Dark and System. Keep matte buttons and the email-code shimmer exception. |

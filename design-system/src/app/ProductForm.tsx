@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Icon, IconButton, Notice, TextField, useFeedback } from "../ui";
+import { SelectField } from "../ui/ChoiceMenu";
 import type { FormFailure } from "./Auth";
 import { FormError, toFailure } from "./form";
 import {
@@ -213,15 +214,9 @@ export function ProductForm({ initial = blank, onSave, onDirtyChange, maxPhrases
                   <li key={f.id} className="fact-row">
                     <fieldset className="fact-fields">
                       <legend className="visually-hidden">Fact {n + 1}</legend>
-                      <div className="field fact-kind">
-                        <label className="field-label" htmlFor={`${uid}-${f.id}-kind`}>Kind</label>
-                        <span className="select-wrap">
-                          <select id={`${uid}-${f.id}-kind`} className="select" data-key={`fact-${f.id}-kind`} value={f.kind}
-                            onChange={(e) => setFact(f.id, { kind: e.target.value as FactKind })}>
-                            {factKinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                          </select>
-                          <Icon name="chevronDown" />
-                        </span>
+                      <div className="fact-kind">
+                        <SelectField label="Kind" data-key={`fact-${f.id}-kind`} value={f.kind}
+                          options={factKinds} onChange={kind => setFact(f.id, { kind })} />
                       </div>
                       <TextField className="fact-text" label="Fact" data-key={`fact-${f.id}-text`} autoComplete="off"
                         hint={factKinds.find((k) => k.id === f.kind)?.hint}

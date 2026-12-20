@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Badge as AffectBadge, type BadgeTone as AffectBadgeTone } from "./affect/badge";
 
 /** Token names stay internal; visitors read the labels (DESIGN.md, UX8). */
 export type Activity = "active" | "quiet" | "closed";
@@ -11,12 +12,23 @@ export const activityLabel: Record<Activity, string> = {
 
 export type BadgeTone = Activity | "info" | "success" | "error" | "planned" | "neutral";
 
+const badgeTones: Record<BadgeTone, AffectBadgeTone> = {
+  active: "success",
+  quiet: "warning",
+  closed: "neutral",
+  error: "danger",
+  planned: "purple",
+  info: "info",
+  success: "success",
+  neutral: "neutral",
+};
+
 export function Badge({ tone, dot, children }: { tone: BadgeTone; dot?: boolean; children: ReactNode }) {
+  const active = tone === "active";
   return (
-    <span className={`badge badge-${tone}`}>
-      {dot && <span className="badge-dot" aria-hidden="true" />}
+    <AffectBadge tone={badgeTones[tone]} dot={active || dot} className={active ? "badge-active" : undefined}>
       {children}
-    </span>
+    </AffectBadge>
   );
 }
 
@@ -24,9 +36,7 @@ export function Badge({ tone, dot, children }: { tone: BadgeTone; dot?: boolean;
 export function ActivityBadge({ activity, fact }: { activity: Activity; fact?: string }) {
   return (
     <span className="activity">
-      <Badge tone={activity} dot={activity === "active"}>
-        {activityLabel[activity]}
-      </Badge>
+      <Badge tone={activity}>{activityLabel[activity]}</Badge>
       {fact && <span className="t-meta">{fact}</span>}
     </span>
   );
