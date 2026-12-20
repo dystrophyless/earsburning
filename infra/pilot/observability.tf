@@ -123,8 +123,9 @@ resource "aws_cloudwatch_dashboard" "prod" {
         ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.pilot.name, "ServiceName", local.app_name, { stat = "Maximum", label = "Memory maximum" }]
       ]
       } }] : [], local.app_on ? [{ type = "metric", x = 12, y = 21, width = 12, height = 6, properties = {
-      title   = "External probe (Route 53, us-east-1)", region = "us-east-1", stat = "Minimum", period = 60, view = "timeSeries"
-      metrics = [["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.app[0].id]]
+      title   = local.probe_stage ? "External probe (Route 53, us-east-1)" : "External probe (Lambda, us-east-1)"
+      region  = "us-east-1", stat = "Minimum", period = 60, view = "timeSeries"
+      metrics = local.probe_stage ? [["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.app[0].id]] : [[local.probe_namespace, local.probe_metric_name, "Host", local.hosts.app]]
   } }] : []) })
 }
 
@@ -282,7 +283,7 @@ output "alerts_secret" { value = aws_secretsmanager_secret.alerts.arn }
 
 # External outage probe. Route 53 publishes health-check metrics in us-east-1.
 resource "aws_route53_health_check" "app" {
-  count             = local.alarm_count
+  count             = var.outage_probe_stage == "retire" ? 0 : local.alarm_count
   type              = "HTTPS"
   fqdn              = local.hosts.app
   port              = 443
@@ -323,14 +324,14 @@ resource "aws_cloudwatch_metric_alarm" "unreachable" {
   provider            = aws.us_east_1
   count               = local.alarm_count
   alarm_name          = "earsburning-prod-unreachable"
-  alarm_description   = "External Route 53 probe of https://app.earsburning.app/healthz failed 3 times at 10 s intervals. Runbook: Production SLOs and alerts."
-  namespace           = "AWS/Route53"
-  metric_name         = "HealthCheckStatus"
-  dimensions          = { HealthCheckId = aws_route53_health_check.app[0].id }
-  statistic           = "Minimum"
-  period              = 60
-  evaluation_periods  = 1
-  datapoints_to_alarm = 1
+  alarm_description   = local.probe_stage ? "External Route 53 probe of https://app.earsburning.app/healthz failed 3 times at 10 s intervals. Runbook: Production SLOs and alerts." : local.probe_description
+  namespace           = local.probe_stage ? "AWS/Route53" : local.probe_namespace
+  metric_name         = local.probe_stage ? "HealthCheckStatus" : local.probe_metric_name
+  dimensions          = local.probe_stage ? { HealthCheckId = aws_route53_health_check.app[0].id } : { Host = local.hosts.app }
+  statistic           = local.probe_stage ? "Minimum" : "Maximum"
+  period              = local.probe_stage ? 60 : 10
+  evaluation_periods  = local.probe_stage ? 1 : 3
+  datapoints_to_alarm = local.probe_stage ? 1 : 3
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
@@ -338,7 +339,7 @@ resource "aws_cloudwatch_metric_alarm" "unreachable" {
   ok_actions          = [aws_sns_topic.alerts_us_east_1[0].arn]
   tags                = local.obs_tags
 
-  depends_on = [aws_sns_topic_subscription.alerts_us_east_1]
+  depends_on = [aws_sns_topic_subscription.alerts_us_east_1, aws_cloudwatch_event_target.app_probe, aws_lambda_permission.app_probe]
 }
 
 output "unreachable_alarm" {
