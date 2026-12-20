@@ -1,4 +1,4 @@
-# ADR 0014. Detect app outages with a 10-second Lambda probe instead of a Route 53 health check
+# ADR 0019. Detect app outages with a 10-second Lambda probe instead of a Route 53 health check
 
 Status: Proposed. Issue #310. Supersedes the detection part of ADR 0008.
 

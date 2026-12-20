@@ -155,4 +155,4 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
 - Files: docs/infra/chaos-drills.md, docs/infra/RUNBOOKS.md, docs/infra/finops.md, docs/HANDOFF.md
 - Depends: none
 - Criteria: 3, 4, 17, 18
-- Tests: No code tests. The review checks that every number and name matches plan.md and ADR 0014.
+- Tests: No code tests. The review checks that every number and name matches plan.md and ADR 0019.
