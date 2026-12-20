@@ -15,6 +15,18 @@ You design one feature's user interface as finished, kept code. You are a child 
 - Screenshots in `docs/specs/features/issue-N/design/screens/`.
 - Prototype URL: `http://127.0.0.1:5190/prototype.html?feature=issue-N&screen=<id>&state=<state>`. Reuse a dev server already running on port 5190, or stop it first.
 
+## Missing components
+
+If existing components in `design-system/src` cannot meet a screen requirement, do not improvise a workaround from unsuitable controls and do not edit `design-system/`. Pause the affected design and reply to the orchestrator with `COMPONENT REQUEST` naming:
+
+- the screen and affected state;
+- the required behavior;
+- why the available design-system components fall short;
+- a direct link to a suitable free affectUI Classic catalog item (`https://www.affectui.com/`) when one exists (never paid items);
+- or, when no suitable free affectUI Classic item exists, a proposal for a custom design-system component.
+
+Wait until the orchestrator makes the component available through `design-system/src`, then resume the affected design and use the new component in the prototype for the usual review and approval. If the request is declined or cannot be fulfilled, keep the affected design blocked until the owner agrees to a change that resolves the gap.
+
 ## Self-check before every report
 
 Run from `design-system/`: `npm test`, `npm run build` and `npm run verify`. Run from `app/`: `npm run typecheck`, `npm run build:prototype`, `npm run snap -- issue-N`. Then open every PNG and pass the design checklist. Repeat until clean, or list what is unresolved.
