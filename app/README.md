@@ -69,6 +69,32 @@ e2e.py             browser check against the real server
 Components and styles come from `../design-system/src` through the `@ds`
 alias. Build new parts in the design system, not here.
 
+## Prototypes
+
+Designers build screens as presentational views and list every screen and state
+in `src/prototypes/issue-N.tsx` (the type is in `src/prototypes/types.ts`;
+`example.tsx` is a working fixture). The prototype entry is development only:
+`npm run build` never includes it.
+
+```text
+http://127.0.0.1:5190/prototype.html?feature=issue-N&screen=<id>&state=<state>
+```
+
+Without `screen` the page lists every feature, screen and state as links. An
+unknown feature, screen or state, or a render that throws, shows a message
+marked `data-prototype-error`.
+
+```sh
+npm run build:prototype              # static bundle in dist-prototype/
+npm run snap -- issue-N              # PNG for every screen x state at 1440 and 390
+python snap.py example --out DIR     # the fixture needs --out
+```
+
+`snap` writes `<screen>--<state>--<desktop|mobile>.png` into
+`docs/specs/features/issue-N/design/screens/` and replaces that folder only when
+every capture succeeds. It exits 2 for a missing bundle or unknown feature and 1
+for any render error. It needs Playwright for Python and reaches only 127.0.0.1.
+
 ## Checks
 
 ```sh
