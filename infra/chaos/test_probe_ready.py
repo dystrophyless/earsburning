@@ -138,8 +138,7 @@ class ProbeReadyTests(unittest.TestCase):
         self.assertLessEqual(earliest, actual)
         self.assertLessEqual(actual, datetime.now(timezone.utc))
 
-    def test_recent_configurations_cannot_use_earlier_ok_history(self):
-        self.aws.history = [{"HistoryData": json.dumps({"newState": {"stateValue": "OK"}})}]
+    def test_recent_configurations_fail_with_otherwise_healthy_evidence(self):
         for stage, age in (("retire", 5), ("switch", 20)):
             with self.subTest(stage=stage):
                 self.aws.alarm["AlarmConfigurationUpdatedTimestamp"] = (
@@ -247,12 +246,38 @@ class ProbeReadyTests(unittest.TestCase):
         self.aws.history = [{"HistoryData": json.dumps({"newState": {"stateValue": "ALARM"}})}]
         code, checks, _ = self.run_gate()
         self.assertEqual(code, 1)
-        self.assertEqual(checks["alarm_state_and_history"]["reasons"], ["alarm_in_history"])
+        self.assertEqual(checks["alarm_state_and_history"]["reasons"], ["alarm_state_changed_in_window"])
         self.aws.alarm["StateValue"] = "INSUFFICIENT_DATA"
         self.aws.history.clear()
         code, checks, _ = self.run_gate()
         self.assertEqual(code, 1)
         self.assertEqual(checks["alarm_state_and_history"]["reasons"], ["alarm_not_ok"])
+
+    def test_both_stages_reject_any_state_update_in_the_window(self):
+        for stage, minutes in (("switch", 60), ("retire", 30)):
+            timestamp = CHECKED_AT - timedelta(minutes=minutes) + timedelta(seconds=15)
+            for old_state, new_state in (
+                ("ALARM", "OK"),
+                ("INSUFFICIENT_DATA", "OK"),
+                ("OK", "ALARM"),
+            ):
+                with self.subTest(stage=stage, old_state=old_state, new_state=new_state):
+                    self.aws.history = [{
+                        "HistoryItemType": "StateUpdate",
+                        "Timestamp": timestamp.isoformat(),
+                        "HistoryData": json.dumps({
+                            "oldState": {"stateValue": old_state},
+                            "newState": {"stateValue": new_state},
+                        }),
+                    }]
+                    code, checks, _ = self.run_gate(stage)
+                    self.assertEqual(code, 1)
+                    history = checks["alarm_state_and_history"]
+                    self.assertTrue(history["current_state_ok"])
+                    self.assertEqual(history["alarm_history_count"], 1)
+                    self.assertEqual(history["reasons"], ["alarm_state_changed_in_window"])
+                    for name in ("alarm_configuration", "metric_coverage", "probe_health", "relay_hook"):
+                        self.assertTrue(checks[name]["passed"])
 
     def test_set_hook_and_environment_read_errors_fail_without_printing_values(self):
         self.aws.hook_url = "https://private.example/redacted-path"

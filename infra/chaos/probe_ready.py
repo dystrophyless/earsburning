@@ -100,17 +100,14 @@ def alarm_state(aws, alarm_name, alarm, since, checked_at):
         "--alarm-name", alarm_name, "--history-item-type", "StateUpdate",
         "--start-date", since.isoformat(), "--end-date", checked_at.isoformat(),
     ])
-    alarm_events = sum(
-        json.loads(item["HistoryData"])["newState"]["stateValue"] == "ALARM"
-        for item in history["AlarmHistoryItems"]
-    )
+    state_updates = len(history["AlarmHistoryItems"])
     is_ok = alarm["StateValue"] == "OK"
     reasons = []
     if not is_ok:
         reasons.append("alarm_not_ok")
-    if alarm_events:
-        reasons.append("alarm_in_history")
-    return reasons, {"current_state_ok": is_ok, "alarm_history_count": alarm_events}
+    if state_updates:
+        reasons.append("alarm_state_changed_in_window")
+    return reasons, {"current_state_ok": is_ok, "alarm_history_count": state_updates}
 
 
 def metric_stats(aws, namespace, metric, dimension, period, start, end, *statistics):
