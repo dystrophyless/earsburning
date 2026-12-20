@@ -12,7 +12,7 @@ The Feature Planner works in separate steps, one per orchestrator message: clari
 - `UI: minor` covers small edits to existing components with no layout change, such as copy, labels or icon swaps. It skips design review and requires QA screenshots of the affected screens.
 - `UI: required` includes new screens, states, components or layout changes. The Designer uses the [UI spec template](ui-spec-template.md) for `docs/specs/features/issue-N/ui-spec.md` and saves rendered screenshots in `docs/specs/features/issue-N/design/screens/`. After explicit owner approval, the orchestrator records `Status: Approved` and fills in the approval block. The orchestrator commits the approved design to the Issue branch before asking for the plan.
 
-The [Markdown lifecycle](../agents/PROCESS.md#design-step) defines the design step. The [legacy Python graph](../agents/GRAPH.md) accepts only `UI: none` and `UI: required`.
+The [Markdown lifecycle](../agents/PROCESS.md#design-step) defines the design step.
 
 ## Example
 
@@ -42,8 +42,6 @@ No ADR needed: the change stays inside the existing drafts module.
 - Criteria: 1, 2
 - Tests: Save a valid draft, then reject an invalid edit without advancing its revision
 ````
-
-Folders for earlier Issues may hold `tasks.json` from the [Python graph](../agents/GRAPH.md). That format still applies to runs on that graph.
 
 ## Delivery
 

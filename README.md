@@ -26,7 +26,7 @@
 
 earsburning helps founders find public discussions where people are already asking for a product like theirs. **Discover** brings those requests into an account-scoped feed with a checked fit per post. Founders review the source and decide whether and how to answer. earsburning never posts for them.
 
-The repository holds the product (Python server and React app), its AWS infrastructure as Terraform, and a spec-driven, multi-agent engineering process that turns Telegram messages into reviewed pull requests.
+The repository holds the product (Python server and React app), its AWS infrastructure as Terraform, and a spec-driven, multi-agent engineering process in bb.
 
 ## Live Environments
 
@@ -82,17 +82,18 @@ Locally the same server uses SQLite and refreshes feeds without SQS.
 
 <a id="ai-native-pipeline"></a>
 
-Feature requests flow through role agents with a fresh session per role. Only Dev edits files. A human merges and releases. See the [engineering process](docs/agents/PROCESS.md), the [legacy Python graph](docs/agents/GRAPH.md) that still serves the Telegram path, and [ADR 0001](docs/adr/0001-managed-graph.md) and [ADR 0002](docs/adr/0002-markdown-orchestrator.md).
+Feature requests flow through role agents in bb with a fresh session per role. Only Dev and the Designer edit files. A human merges and releases. See the [engineering process](docs/agents/PROCESS.md), the [historical note](docs/agents/HISTORY.md), and [ADR 0002](docs/adr/0002-markdown-orchestrator.md) and [ADR 0015](docs/adr/0015-remove-deterministic-graph.md).
 
 ```mermaid
 flowchart LR
-    TG["Telegram text or voice"] --> IN["Phone Intake<br/>clarify or reject"]
-    IN -->|"labeled Issue"| PM["PM: spec, plan, task cards"]
-    PM --> RV["Consistency review"]
-    RV --> DEV["Dev in isolated worktrees<br/>up to 3 parallel tasks"]
+    CHAT["Owner intent in bb chat"] --> PM["Feature Planner<br/>questions, spec, plan, tasks"]
+    PM -->|"UI: required"| DS["Designer + blind Design Critic"]
+    DS --> RV["Consistency review"]
+    PM -->|"UI: none / minor"| RV
+    RV --> DEV["Dev in Issue worktree<br/>up to 3 parallel tasks"]
     DEV --> QA["QA + security review<br/>criterion by criterion"]
     QA -->|fail| DEV
-    QA -->|pass| PR["Scan and open one PR"]
+    QA -->|pass| PR["Open one PR"]
     PR --> CI["Project policy, Agent checks, Security"]
     CI --> DV["Standing DEV"]
     DV --> HG{"Human gate"}
@@ -119,8 +120,8 @@ Each row links a file, workflow, Issue or PR that exists in `main`. **Pending** 
 | --- | --- | --- | --- |
 | 2.1 | Issue-driven workflow | [issue.yml](.github/workflows/issue.yml), [CONTRIBUTING.md](CONTRIBUTING.md), [#1](https://github.com/dystrophyless/earsburning/issues/1) | The required check reads the branch, PR body, Issue and every commit |
 | 2.2 | Spec-driven planning | [Planning contract](docs/specs/README.md), [ADRs](docs/adr/README.md), [#57](https://github.com/dystrophyless/earsburning/issues/57) | Specification, plan and task cards precede Dev |
-| 2.3 | Multi-agent orchestration | [Process](docs/agents/PROCESS.md), [role files](docs/agents/team), [GRAPH.md](docs/agents/GRAPH.md), [#166](https://github.com/dystrophyless/earsburning/issues/166) | Role threads per task; legacy graph keeps an offline proof (`python -B -m orchestrator proof`) |
-| 2.4 | Phone-to-DEV delivery | [PHONE.md](docs/agents/PHONE.md), [#51](https://github.com/dystrophyless/earsburning/issues/51), [#68](https://github.com/dystrophyless/earsburning/issues/68), [#88](https://github.com/dystrophyless/earsburning/issues/88) | Three phone requests merged. [#266](https://github.com/dystrophyless/earsburning/issues/266) was sent from the phone and reached Intake. Chat-process hook-up [#182](https://github.com/dystrophyless/earsburning/issues/182) is open |
+| 2.3 | Multi-agent orchestration | [Process](docs/agents/PROCESS.md), [role files](docs/agents/team), [ADR 0015](docs/adr/0015-remove-deterministic-graph.md), [#166](https://github.com/dystrophyless/earsburning/issues/166), [#309](https://github.com/dystrophyless/earsburning/issues/309) | Chat orchestrator with Markdown role threads in bb; role policy checked by `python -B -m orchestrator roles` |
+| 2.4 | Phone-to-DEV delivery | [PHONE.md](docs/agents/PHONE.md), [HISTORY.md](docs/agents/HISTORY.md), [#317](https://github.com/dystrophyless/earsburning/issues/317) | Rebuilding on bb in #317 (not yet available); earlier Telegram runs (#51, #68, #88, #266) are preserved in Git history |
 | 2.5 | Quality and security gates | [agent-checks.yml](.github/workflows/agent-checks.yml), [security.yml](.github/workflows/security.yml), [red-team report](docs/agents/redteam-report.md), [#197](https://github.com/dystrophyless/earsburning/issues/197), [#248](https://github.com/dystrophyless/earsburning/issues/248) | Ruff, unit tests, Trivy, Gitleaks, Semgrep and Terraform validate run on PRs |
 | 2.6 | Load tests across seven tiers | [loadtest/](loadtest/README.md), [report](docs/load-testing/REPORT.md), [#198](https://github.com/dystrophyless/earsburning/issues/198) | Local SQLite fixture: 1K completed, 5K aborted. AWS tiers: Pending |
 | 2.7 | Application and API contract | [ARCHITECTURE.md](docs/specs/ARCHITECTURE.md), [openapi.yaml](docs/specs/openapi.yaml), [check_openapi.py](docs/specs/check_openapi.py), [#96](https://github.com/dystrophyless/earsburning/issues/96) | OpenAPI 3.1 baseline with a route parity check |
@@ -175,7 +176,7 @@ Details, method and the operator runbook: [report](docs/load-testing/REPORT.md),
 | [landing/](landing/README.md), [pilot/](pilot) | Landing page and pricing pilot |
 | [infra/](infra) | Terraform roots (`bootstrap`, `cicd`, `pilot`, `standing`), nginx and PgBouncer images, chaos drill |
 | [loadtest/](loadtest/README.md) | k6 protocol, browser and hybrid load suite |
-| [orchestrator/](docs/agents/GRAPH.md) | Legacy Python graph runner and Telegram adapter |
+| [orchestrator/](docs/agents/BB.md) | Standalone role-policy CLI (`roles`, `bb-check`), CI sandbox verifier and private diagnostics |
 | [docs/](docs/PROJECT.md) | [Specs](docs/specs), [product research](docs/product), [infrastructure](docs/infra), [agent process](docs/agents), [ADRs](docs/adr) |
 | [presentation/](presentation) | Final presentation and evidence summaries |
 | [.github/workflows/](.github/workflows) | CI, security, DEV and production deploy |
@@ -197,7 +198,7 @@ Run the checks:
 ```sh
 python -B -m unittest discover -s discover -p "test_*.py"
 python -B -m unittest discover -s orchestrator -t .
-python -B -m orchestrator proof
+python -B -m orchestrator roles
 python -B -m discover.fit_eval
 ruff check --isolated orchestrator discover docs/specs/check_openapi.py
 node --test .github/scripts/issue-workflow.test.mjs
