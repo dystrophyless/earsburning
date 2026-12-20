@@ -85,7 +85,7 @@ def _write(path, *, lock=True):
 
 
 def _after_verify():
-    """Test hook between password verification and the session transaction."""
+    """Test hook between password verification and the final write transaction."""
 
 
 def _hash(password, salt):
@@ -247,18 +247,25 @@ class Auth:
             raise ValueError("Invalid input")
         if len(new) < 8 or len(new) > 1024:
             raise ValueError("Invalid password")
-        email = found[0]
+        email, account = found
         self._reserve_failure(email)
         with closing(connect(self.path)) as db:
-            salt, digest = db.execute("SELECT salt, hash FROM users WHERE email=?", (email,)).fetchone()
-        if not hmac.compare_digest(_hash(current, bytes(salt)), bytes(digest)):
+            row = db.execute("SELECT salt, hash FROM users WHERE email=? AND account=?",
+                             (email, account)).fetchone()
+        if row is None or not hmac.compare_digest(_hash(current, bytes(row[0])), bytes(row[1])):
             return False
+        _after_verify()
         salt = secrets.token_bytes(16)
         new_digest = _hash(new, salt)
-        with _write(self.path) as db:
-            db.execute("UPDATE users SET salt=?, hash=? WHERE email=?", (salt, new_digest, email))
-            db.execute("DELETE FROM login_failures WHERE email=?", (email,))
-            db.execute("DELETE FROM sessions WHERE email=? AND token<>?", (email, _token_hash(token)))
+        try:
+            with _write(self.path) as db:
+                if hold_email(db, email) != account:
+                    return False
+                db.execute("UPDATE users SET salt=?, hash=? WHERE account=?", (salt, new_digest, account))
+                db.execute("DELETE FROM login_failures WHERE email=?", (email,))
+                db.execute("DELETE FROM sessions WHERE email=? AND token<>?", (email, _token_hash(token)))
+        except AccountGone:
+            return False
         return True
 
     def lookup(self, token):

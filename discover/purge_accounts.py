@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import time
+from hashlib import sha256
 
 from . import db as database
 from .account_guard import (
@@ -30,7 +31,8 @@ def _arguments(argv):
     parser.add_argument("--since", required=True, type=float, metavar="EPOCH", help="run start in Unix seconds")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--precheck", action="store_true", help="require all six run addresses to be unused")
-    mode.add_argument("--email", action="extend", nargs="+", help="addresses from successful signup responses")
+    mode.add_argument("--email", action="extend", nargs="+", metavar="EMAIL=PROOF",
+                      help="address and signup session proof for each HTTP 201 response")
     parser.add_argument("--apply", action="store_true", help="delete eligible accounts after checking the whole batch")
     args = parser.parse_args(argv)
     now = time.time()
@@ -44,10 +46,16 @@ def _arguments(argv):
     allowed = [f"rt2-{args.run}-{index}@{domain}" for index in range(1, 7)]
     if any(len(email) > 254 or not EMAIL_RE.fullmatch(email) for email in allowed):
         parser.error("")
-    emails = allowed if args.precheck else [email.lower() for email in args.email]
-    if len(set(emails)) != len(emails) or any(email not in allowed for email in emails):
+    proofs = dict.fromkeys(allowed) if args.precheck else {}
+    for entry in args.email or ():
+        email, _, proof = entry.partition("=")
+        email = email.lower()
+        if email not in allowed or email in proofs or not re.fullmatch(r"[0-9a-f]{64}", proof):
+            parser.error("")
+        proofs[email] = proof
+    if not args.precheck and len(set(proofs.values())) != len(proofs):
         parser.error("")
-    return args, emails
+    return args, proofs
 
 
 def _users(db, emails):
@@ -63,6 +71,15 @@ def _lock_users(db, users):
     db.execute(
         f"SELECT account FROM users WHERE account IN ({placeholders}) ORDER BY account FOR UPDATE", accounts,
     ).fetchall()
+
+
+def _check_signup_proof(db, email, proof):
+    # The signup session commits with the user. Purge removes every session at the
+    # email with that user, so a replacement never inherits the original proof.
+    sessions = db.execute("SELECT token FROM sessions WHERE email=?", (email,)).fetchall()
+    if not any(sha256(f"earsburning-signup-cleanup:{token_hash}".encode()).hexdigest() == proof
+               for token_hash, in sessions):
+        raise Refused("A listed account has no matching signup session.")
 
 
 def _check_user(db, account, created, since):
@@ -101,12 +118,13 @@ def _delete(db, users):
     db.executemany("DELETE FROM users WHERE account=?", [(account,) for _, account, _ in users])
 
 
-def _purge(path, emails, since, *, precheck, apply):
+def _purge(path, proofs, since, *, precheck, apply):
     with _write(path) as db:
         if not has_users(db) or missing_tables(db):
             raise Refused("The database is missing required account tables.")
         if unclassified_tables(db):
             raise Refused("The database contains unclassified tables.")
+        emails = tuple(proofs)
         users = _users(db, emails)
         if precheck:
             if users:
@@ -118,8 +136,9 @@ def _purge(path, emails, since, *, precheck, apply):
             _lock_users(db, users)
             if _users(db, emails) != users:
                 raise Refused("A listed account changed while locking the batch.")
-        for _, account, created in users:
+        for email, account, created in users:
             _check_user(db, account, created, since)
+            _check_signup_proof(db, email, proofs[email])
         counts = _auth_rows(db, users, "SELECT COUNT(*)")
         counts["users"] = len(users)
         if apply:
@@ -128,13 +147,13 @@ def _purge(path, emails, since, *, precheck, apply):
 
 
 def main(argv=None):
-    args, emails = _arguments(argv)
+    args, proofs = _arguments(argv)
     path = os.environ.get("EB_DATABASE_URL")
     if not path or database.is_postgres(path) and database.psycopg is None:
         print("Cleanup requires EB_DATABASE_URL and a working database driver.", file=sys.stderr)
         return 2
     try:
-        counts = _purge(path, emails, args.since, precheck=args.precheck, apply=args.apply)
+        counts = _purge(path, proofs, args.since, precheck=args.precheck, apply=args.apply)
     except Refused as exc:
         print(f"Cleanup refused. {exc}", file=sys.stderr)
         return 3

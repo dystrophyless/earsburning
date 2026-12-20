@@ -165,6 +165,11 @@ class SQLiteSignupTests(SignupChecks, unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.path = str(Path(directory) / "signup.sqlite")
 
+    def test_migration_discovery_keeps_checkout_and_signup_versions_distinct(self):
+        steps = {version: file.name for version, file in migrate.migrations()}
+        self.assertEqual(steps[7], "0007_checkout_lost_at.sql")
+        self.assertEqual(steps[8], "0008_signup_slots.sql")
+
     def test_store_adds_slot_storage_to_an_existing_database(self):
         auth = Auth(self.path)
         email, token = auth.signup("existing@example.test", PASSWORD)
@@ -182,13 +187,15 @@ class PostgresSignupTests(SignupChecks, unittest.TestCase):
     def setUp(self):
         self.path = postgres_path(self)
 
-    def test_migration_0007_applies_after_0006(self):
+    def test_migration_0008_applies_after_0007_checkout_lost_at(self):
         steps = migrate.migrations()
-        with patch.object(migrate, "migrations", return_value=[step for step in steps if step[0] <= 6]):
+        with patch.object(migrate, "migrations", return_value=[step for step in steps if step[0] <= 7]):
             migrate.run(self.path)
-        self.assertEqual(self.rows("SELECT MAX(version) FROM discover_schema_migrations"), [(6,)])
+        self.assertEqual(self.rows("SELECT MAX(version) FROM discover_schema_migrations"), [(7,)])
+        self.assertEqual(self.rows("SELECT checkout_lost_at FROM billing_access"), [])
         self.assertEqual(self.rows("SELECT to_regclass('signup_slots')"), [(None,)])
         migrate.run(self.path)
+        self.assertIn((8,), self.rows("SELECT version FROM discover_schema_migrations"))
         with patch.dict(os.environ, {"EB_MANAGED_SCHEMA": "1"}):
             migrate.require_current(self.path)
             Auth(self.path).signup("migrated@example.test", PASSWORD, client=CLIENT)
