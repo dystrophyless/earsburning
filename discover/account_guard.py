@@ -4,7 +4,7 @@ import re
 USER_ACCOUNT = re.compile(r"^u[0-9a-f]{16}$")
 
 AUTH_BY_EMAIL = ("sessions", "email_codes", "login_failures")
-AUTH_BY_ACCOUNT = ("referral_codes", "signup_attribution")
+AUTH_BY_ACCOUNT = ("referral_codes", "signup_attribution", "signup_sessions")
 DATA_BY_ACCOUNT = (
     "feeds", "setups", "decisions", "profiles", "post_scores", "fit_matches",
     "brand_competitors", "collected_posts", "collected_channels", "collected_status",

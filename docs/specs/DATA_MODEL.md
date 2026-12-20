@@ -25,6 +25,7 @@ This describes the managed PostgreSQL schema in [discover/migrations](../../disc
 | 0006 | `trial_reminders` | Primary key `(subscription_id, trial_end)`. Account, state, attempts, first attempt, lease, send time, Resend email ID, `key_suffix` and error. |
 | 0007 | `billing_access` | Adds the nullable `checkout_lost_at`, the end of the last ambiguous checkout create attempt. PostgreSQL uses migration 0007; SQLite adds the column at start-up. |
 | 0008 | `signup_slots` | Serial `id` primary key and index on `(client, at)`. One slot per counted client key for a successful signup. The client key is an IPv4 address, an IPv6 `/64` prefix or the shared `unknown` key. Admission prunes slots outside the rolling hour. |
+| 0008 | `signup_sessions` | `token_hash` primary key (the `sessions.token` of a signup session), `account` and `created`. Written in the signup transaction. Kept apart from `sessions` so the previous release's three-value session insert still works after a rollback. Cleanup accepts only proofs for sessions listed here. |
 | Migration runner | `discover_schema_migrations` | Version primary key. Tracks successfully applied numbered migrations. |
 
 Account scope is enforced in the application. These migrations declare primary keys, uniqueness and enum checks. Their account and email relationships are logical and have no foreign key or row-level security clauses. Shared source scheduling and budgets use platform or source keys. Structured values such as cached items and match summaries are serialized into text columns.

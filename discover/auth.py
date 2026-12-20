@@ -112,11 +112,10 @@ class Auth:
             email TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE,
             salt BLOB NOT NULL, hash BLOB NOT NULL, created REAL NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS sessions (
-            token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL, signup_account TEXT)""")
-        if getattr(db, "dialect", "sqlite") == "postgres":
-            db.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS signup_account TEXT")
-        elif not any(row[1] == "signup_account" for row in db.execute("PRAGMA table_info(sessions)")):
-            db.execute("ALTER TABLE sessions ADD COLUMN signup_account TEXT")
+            token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL)""")
+        # Kept apart from sessions so the previous release's three-value session insert still works.
+        db.execute("""CREATE TABLE IF NOT EXISTS signup_sessions (
+            token_hash TEXT PRIMARY KEY, account TEXT NOT NULL, created REAL NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS signup_slots (
             id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, at REAL NOT NULL)""")
@@ -137,8 +136,10 @@ class Auth:
 
     def _session(self, db, email, *, signup_account=None):
         token = secrets.token_urlsafe(32)
-        db.execute("INSERT INTO sessions (token, email, expires, signup_account) VALUES (?, ?, ?, ?)",
-                   (_token_hash(token), email, self.clock() + SESSION_SECONDS, signup_account))
+        token_hash = _token_hash(token)
+        db.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token_hash, email, self.clock() + SESSION_SECONDS))
+        if signup_account is not None:
+            db.execute("INSERT INTO signup_sessions VALUES (?, ?, ?)", (token_hash, signup_account, self.clock()))
         return token
 
     def signup(self, email, password, attribution=None, client=None):
