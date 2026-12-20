@@ -185,6 +185,12 @@
 /* Keep account actions at the 44 px touch target on every screen. */
 .ui-pm--account .ui-pm__item { min-height: var(--target-min); }
 
+/* Give each dropdown row a 44 px clickable area on every screen. */
+.ui-dm__item { min-height: var(--target-min); }
+
+/* Allow for Chromium snapping hit tests at fractional select popup edges. */
+.ui-sel__option { min-height: calc(var(--target-min) + 1px); }
+
 /* Use the normal row selection fill while a profile item is pressed. */
 .ui-pm__item:active { background: var(--selected-row); }
 
