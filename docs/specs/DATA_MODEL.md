@@ -24,9 +24,12 @@ This describes the managed PostgreSQL schema in [discover/migrations](../../disc
 | 0006 | `free_check_drafts` | Primary key `(account, check_id, item)`. Snapshot of the post, draft text, kind (`ai` or `own`) and update time. |
 | 0006 | `trial_reminders` | Primary key `(subscription_id, trial_end)`. Account, state, attempts, first attempt, lease, send time, Resend email ID, `key_suffix` and error. |
 | 0007 | `billing_access` | Adds the nullable `checkout_lost_at`, the end of the last ambiguous checkout create attempt. PostgreSQL uses migration 0007; SQLite adds the column at start-up. |
+| 0008 | `signup_slots` | Serial `id` primary key and index on `(client, at)`. One slot per counted client key for a successful signup. The client key is an IPv4 address, an IPv6 `/64` prefix or the shared `unknown` key. Admission prunes slots outside the rolling hour. |
 | Migration runner | `discover_schema_migrations` | Version primary key. Tracks successfully applied numbered migrations. |
 
 Account scope is enforced in the application. These migrations declare primary keys, uniqueness and enum checks. Their account and email relationships are logical and have no foreign key or row-level security clauses. Shared source scheduling and budgets use platform or source keys. Structured values such as cached items and match summaries are serialized into text columns.
+
+Transactions that create account-owned rows hold the user row before writing, immediately after any database write lock they take. The hold applies in the database that contains `users`. Deployments serving users must keep users and their data in one database. Classify each new account-owned table in [discover/account_guard.py](../../discover/account_guard.py). The live-check cleanup tool refuses split layouts and databases with unclassified tables. Login-throttling rows are exempt from the account hold because they can be written for any email address.
 
 The decision write checks that the item belongs to the current account/product feed. It appends a row when the decision or reason changes. An identical retry returns the existing timestamp. The feed reads the row with the greatest sequence for each item. The decision values are `pass`, `watch`, `ready` and `replied`. Only `pass` accepts a reason.
 
