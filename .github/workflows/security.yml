@@ -30,6 +30,9 @@ jobs:
           - image: pgbouncer
             file: infra/app/Pgbouncerfile
             context: infra/app
+          - image: proxy
+            file: infra/app/Proxyfile
+            context: infra/app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +48,19 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08 \
             image --input /image.tar --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+      - name: Test the production proxy image
+        if: matrix.image == 'proxy'
+        env:
+          EB_PROXY_IMAGE: eb-proxy:ci
+          EB_REQUIRE_INTEGRATION: '1'
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          python3.12 -B -m unittest -v infra/app/test_proxy_client_ip.py 2>&1 | tee "$log"
+          if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then
+            echo "::error::The proxy image test was skipped."
+            exit 1
+          fi
 
   gitleaks:
     name: Gitleaks
