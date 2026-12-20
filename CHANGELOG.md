@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dat
 
 ## [Unreleased]
 
+### Changed
+- Removed the deterministic Python graph runner, its Telegram phone runner, its offline proof and the graph-only QA skills, leaving standalone `roles`/`bb-check` tools and the CI verifier in `orchestrator/` while the phone path is rebuilt on bb in #317 ([#309](https://github.com/dystrophyless/earsburning/issues/309), [ADR 0015](docs/adr/0015-remove-deterministic-graph.md)).
+
 ### Added
 - Unit economics model at 1K, 10K and 100K active users (`docs/product/unit-economics.md`) and public `CHANGELOG.md` ([#41](https://github.com/dystrophyless/earsburning/issues/41)).
 

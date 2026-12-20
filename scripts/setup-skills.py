@@ -26,12 +26,11 @@ def local(path):
 
 
 def check_bundle():
-    for name in ("eb-groom-issue", "eb-qa-evidence"):
-        for path in ("SKILL.md", "scripts/check.py"):
-            if not local(SKILLS / name / path).is_file():
-                raise ValueError(f"Missing {name}/{path}")
+    for path in ("SKILL.md", "scripts/check.py"):
+        if not local(SKILLS / "eb-redteam-qa" / path).is_file():
+            raise ValueError(f"Missing eb-redteam-qa/{path}")
     check_claude()
-    print("Offline bundle verified: both project checks and Claude Code entries.")
+    print("Offline bundle verified: project skill and Claude Code entries.")
 
 
 def claude_entry(name):

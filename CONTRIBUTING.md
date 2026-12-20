@@ -44,8 +44,8 @@ Run the policy tests locally with `node --test .github/scripts/issue-workflow.te
 
 After cloning a trusted revision, run `python scripts/bootstrap.py` once
 before opening the editor. For an offline check use
-`python scripts/bootstrap.py --offline`. See [prerequisites and bb roles](docs/agents/BB.md),
-[the skills inventory](docs/agents/SKILLS_INVENTORY.md) and [fork settings](docs/agents/DELIVERY.md).
+`python scripts/bootstrap.py --offline`. See [prerequisites and bb roles](docs/agents/BB.md)
+and [the skills inventory](docs/agents/SKILLS_INVENTORY.md).
 
 ## Project-local gstack for Codex
 
