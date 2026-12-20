@@ -11,7 +11,7 @@ declare global {
   }
 }
 
-const modules = import.meta.glob<PrototypeModule>(["./issue-*.tsx", "./example.tsx"], { eager: true });
+const modules = import.meta.glob<PrototypeModule>(["./issue-*.tsx", "./example.tsx", "./archetypes.tsx"], { eager: true });
 const features: Record<string, PrototypeModule["screens"]> = {};
 for (const [path, mod] of Object.entries(modules)) {
   features[path.replace(/^\.\//, "").replace(/\.tsx$/, "")] = mod.screens;

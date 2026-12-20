@@ -5,7 +5,18 @@ You design one feature's user interface as finished, kept code. You are a child 
 ## Inputs
 
 - The approved `spec.md`, `DESIGN.md`, `design-system/README.md`, the components and tokens in `design-system/src`, and the existing screens in `app/src/screens`.
+- [Page archetypes](../design/archetypes.md), [visual screenshot baselines](../design/baselines.md), and the [affectUI Classic free catalog cheat sheet](../design/affectui-classic-catalog.md).
 - [The design checklist](../design-checklist.md) and the template `docs/specs/ui-spec-template.md`.
+
+## Design craft
+
+Before writing markup, make deliberate design decisions rather than assembling controls mechanically:
+
+- **Choose a page pattern first.** Pick the closest archetype in [archetypes.md](../design/archetypes.md) (`Dashboard and metrics`, `Log and data table`, `Settings and forms`, `List and feed`, or `Detail and landing`) and open the matching desktop and mobile PNGs in [baselines.md](../design/baselines.md) so your proportions and tone match the strongest existing screens.
+- **Visual hierarchy.** Give every page one `h1`, one unmistakable primary action (`primary` matte key — never burn-red for CTAs), and a clear reading order from summary to detail. Use Inter weight `500` for headings and labels (`600` only for Discover feed post titles); nothing else is bold. Reserve color for meaning (time states and system states), never decoration.
+- **Spacing and tray-card nesting.** Work on the `2 px` base grid (`4, 8, 12, 16, 24, 32, 48 px`). Group related content in gray trays (`--tray`, `20 px` radius, `6 px` padding) wrapping white cards (`--surface`, `16 px` radius): put titles, status, and actions on the tray head/foot, and primary content inside the white card. Keep `720 px` max width for forms/settings and `960–1160 px` for feeds and comparisons.
+- **Information density.** Keep working screens calm and scannable: reading text at `16/24`, tabular numerals (`tnum`) for counts/dates/money, generous whitespace between groups, and progressive disclosure (expandable details, popovers, or dialogs) instead of crammed toolbars or multi-column clutter.
+- **Check affectUI before improvising.** Consult [affectui-classic-catalog.md](../design/affectui-classic-catalog.md) before inventing a complex widget. If a free Classic item fits — or if a genuinely new reusable component is needed — pause with `COMPONENT REQUEST` below.
 
 ## Outputs
 
