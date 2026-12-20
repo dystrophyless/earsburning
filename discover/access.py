@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -17,6 +18,7 @@ LOG = logging.getLogger(__name__)
 LEASE = timedelta(seconds=60)
 CONFIRMATION = timedelta(minutes=15)
 OUTAGE_EXTENSION = timedelta(hours=1)
+LOOKUP_PAUSE = timedelta(seconds=3)
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,36 @@ class Definite:
 @dataclass(frozen=True)
 class Ambiguous:
     pass
+
+
+@dataclass(frozen=True)
+class Lookup:
+    token: str
+
+
+@dataclass(frozen=True)
+class Paid:
+    id: str
+
+
+@dataclass(frozen=True)
+class Adopt:
+    session: polar.CheckoutSession = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Release:
+    pass
+
+
+@dataclass(frozen=True)
+class Wait:
+    pass
+
+
+@dataclass(frozen=True)
+class Unclear:
+    reason: str
 
 
 CheckoutDecision = Create | Retry | Reuse | Pending | Active
@@ -135,11 +167,38 @@ def _reservation_expired(row, now):
     return bool(start and now >= start + timedelta(seconds=polar.CHECKOUT_MAX_LIFETIME, minutes=10))
 
 
+def _recovery(sessions, account, started, lost_at, now):
+    """Decide what a lost checkout create became, from Polar's list of the account's sessions."""
+    if any(session.account != account for session in sessions):
+        return Unclear("unreadable")
+    cutoff = started - timedelta(seconds=polar.CHECKOUT_CLOCK_ALLOWANCE)
+    matching = [session for session in sessions if session.created >= cutoff]
+    paid = [session for session in matching if session.status in ("succeeded", "confirmed")]
+    if paid:
+        return Paid(max(paid, key=lambda session: session.created).id)
+    opened = [session for session in matching if session.status == "open"]
+    if len(opened) == 1:
+        return Adopt(opened[0])
+    if opened:
+        return Unclear("several_open")
+    if matching and any(session.created >= started for session in matching):
+        return Release()
+    if now >= lost_at + timedelta(seconds=polar.LOST_CHECKOUT_GRACE):
+        return Release()
+    return Wait()
+
+
+def _ambiguous(row):
+    return row.get("checkout_state") == "uncertain" and bool(row.get("checkout_ambiguous"))
+
+
 def _pending(row, now):
     status = row.get("checkout_state")
     if _confirming(row, now) or status == "completed":
         return True
     if status not in ("creating", "uncertain"):
+        return False
+    if _ambiguous(row) and _reservation_expired(row, now):
         return False
     lease = row["checkout_inflight_until"]
     if lease and lease > _iso(now):
@@ -157,6 +216,15 @@ class Access:
             # billing_access is first and uses types shared by SQLite and PostgreSQL.
             with self._connection() as conn:
                 conn.execute(migration.read_text(encoding="utf-8").split(";", 1)[0])
+            # Migration 0007 is PostgreSQL-only syntax, so SQLite adds the column here.
+            with self._connection(write=True) as conn:
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(billing_access)")}
+                if "checkout_lost_at" not in columns:
+                    try:
+                        conn.execute("ALTER TABLE billing_access ADD COLUMN checkout_lost_at TEXT")
+                    except sqlite3.OperationalError as error:
+                        if "duplicate column name" not in str(error):
+                            raise
 
     def _now(self):
         now = self.clock()
@@ -311,7 +379,8 @@ class Access:
             return set()
         with self._connection() as conn:
             rows = conn.execute("""SELECT account FROM billing_access
-                                    WHERE access_until <= ? OR checkout_state = 'completed'""",
+                                    WHERE access_until <= ? OR checkout_state = 'completed'
+                                    OR (checkout_state = 'uncertain' AND checkout_ambiguous = 1)""",
                                 (_iso(self._now()),)).fetchall()
         activated = set()
         for (account,) in rows:
@@ -321,9 +390,26 @@ class Access:
                 row = self._read(account)
                 if row["checkout_state"] == "completed" and not _confirming(row, self._now()):
                     self._resolve_known(account, row)
+                elif _ambiguous(row):
+                    self._background_lookup(account)
             except BillingError:
                 continue
         return activated
+
+    def _background_lookup(self, account):
+        """Recover a lost checkout without a click. A release only clears; it never creates."""
+        with self._connection(write=True) as conn:
+            row, now = self._row(conn, account), self._now()
+            if _active(row, now) or not _ambiguous(row):
+                return
+            token = row["checkout_token"]
+            if _reservation_expired(row, now):
+                self._clear(conn, account, token)
+                return
+            if (row["checkout_inflight_until"] and row["checkout_inflight_until"] > _iso(now)) or _retryable(row, now):
+                return
+            self._take_lookup_lease(conn, account, token, now)
+        self._recover_lost(account, token, None)
 
     def begin_checkout(self, account, plan, *, email=None, return_url=None) -> CheckoutDecision:
         with self._connection(write=True) as conn:
@@ -337,7 +423,8 @@ class Access:
                     return Pending()
                 state, token = row["checkout_state"], row["checkout_token"]
                 if state == "creating" and row["checkout_inflight_until"] <= _iso(now):
-                    conn.execute("""UPDATE billing_access SET checkout_state = 'uncertain', checkout_ambiguous = 1
+                    conn.execute("""UPDATE billing_access SET checkout_state = 'uncertain', checkout_ambiguous = 1,
+                                    checkout_lost_at = checkout_inflight_until
                                     WHERE account = ? AND checkout_token = ?""", (account, token))
                     continue
                 if state == "creating":
@@ -346,11 +433,17 @@ class Access:
                     attempt = self._retry_uncertain(conn, account, row, now)
                     if attempt is None:
                         continue
-                    return attempt
+                    if not isinstance(attempt, Lookup):
+                        return attempt
                 if state == "none":
                     token, key = self._claim(conn, account, plan, now)
             if state == "none":
                 return self._prepare_create(account, plan, token, key, email, return_url)
+            if state == "uncertain":
+                decision = self._recover_lost(account, attempt.token, plan)
+                if decision is not None:
+                    return decision
+                continue
             decision = self._resolve_known(account, row, plan)
             if decision is not None:
                 return decision
@@ -360,21 +453,78 @@ class Access:
         conn.execute("""UPDATE billing_access SET checkout_state = 'none', checkout_token = NULL,
                         checkout_key = NULL, checkout_plan = NULL, checkout_trial = NULL, checkout_body = NULL,
                         checkout_ambiguous = 0, checkout_inflight_until = NULL, checkout_started = NULL,
-                        checkout_id = NULL, checkout_url = NULL, checkout_expires = NULL
+                        checkout_id = NULL, checkout_url = NULL, checkout_expires = NULL,
+                        checkout_lost_at = NULL
                         WHERE account = ? AND checkout_token = ?""", (account, token))
 
+    @staticmethod
+    def _take_lookup_lease(conn, account, token, now):
+        conn.execute("""UPDATE billing_access SET checkout_inflight_until = ?
+                        WHERE account = ? AND checkout_token = ? AND checkout_state = 'uncertain'""",
+                     (_iso(now + LEASE), account, token))
+
     def _retry_uncertain(self, conn, account, row, now):
-        token = row["checkout_token"]
+        token, ambiguous = row["checkout_token"], bool(row["checkout_ambiguous"])
+        if ambiguous and _reservation_expired(row, now):
+            self._clear(conn, account, token)
+            return None
         if row["checkout_inflight_until"] and row["checkout_inflight_until"] > _iso(now):
             return Pending()
         if _retryable(row, now):
             conn.execute("""UPDATE billing_access SET checkout_inflight_until = ?
                             WHERE account = ? AND checkout_token = ?""", (_iso(now + LEASE), account, token))
             return Retry(token, json.loads(row["checkout_body"]), row["checkout_key"])
+        if ambiguous:
+            self._take_lookup_lease(conn, account, token, now)
+            return Lookup(token)
         if _reservation_expired(row, now):
             self._clear(conn, account, token)
             return None
         return Pending()
+
+    def _recover_lost(self, account, token, plan):
+        """Look up what a lost create became. Runs with no connection open.
+
+        Returns a decision, or None to continue the begin_checkout loop.
+        """
+        try:
+            sessions = self.billing.checkout_sessions(account)
+        except BillingError:
+            sessions = None
+        with self._connection(write=True) as conn:
+            row, now = self._row(conn, account), self._now()
+            if row.get("checkout_token") != token or row["checkout_state"] != "uncertain":
+                return Pending()
+            if sessions is None:
+                decision = Unclear("failed")
+            else:
+                started = _parse(row["checkout_started"])
+                lost = _parse(row["checkout_lost_at"]) or (started + LEASE if started else now)
+                decision = _recovery(sessions, account, started or lost, lost, now)
+            if isinstance(decision, Paid):
+                conn.execute("""UPDATE billing_access SET checkout_state = 'completed', checkout_id = ?,
+                                checkout_inflight_until = NULL WHERE account = ? AND checkout_token = ?""",
+                             (decision.id, account, token))
+                LOG.info("billing_checkout_recovered_paid")
+                return Pending()
+            if isinstance(decision, Adopt):
+                found = decision.session
+                conn.execute("""UPDATE billing_access SET checkout_state = 'open', checkout_id = ?, checkout_url = ?,
+                                checkout_expires = ?, checkout_inflight_until = NULL
+                                WHERE account = ? AND checkout_token = ?""",
+                             (found.id, found.url, found.expires, account, token))
+                LOG.info("billing_checkout_recovered_open")
+                return None
+            if isinstance(decision, Release):
+                self._clear(conn, account, token)
+                LOG.info("billing_checkout_released")
+                return None
+            if isinstance(decision, Unclear):
+                LOG.warning("billing_checkout_recovery_unclear reason=%s", decision.reason)
+            conn.execute("""UPDATE billing_access SET checkout_inflight_until = ?
+                            WHERE account = ? AND checkout_token = ?""",
+                         (_iso(now + LOOKUP_PAUSE), account, token))
+            return Pending()
 
     @staticmethod
     def _claim(conn, account, plan, now):
@@ -449,7 +599,8 @@ class Access:
                 self._clear(conn, account, token)
             elif isinstance(outcome, (Definite, Ambiguous)):
                 conn.execute("""UPDATE billing_access SET checkout_state = 'uncertain', checkout_ambiguous = 1,
-                                checkout_inflight_until = NULL WHERE account = ? AND checkout_token = ?""", (account, token))
+                                checkout_inflight_until = NULL, checkout_lost_at = COALESCE(checkout_lost_at, ?)
+                                WHERE account = ? AND checkout_token = ?""", (_iso(self._now()), account, token))
             else:
                 raise TypeError("Unknown checkout outcome")
             return True
