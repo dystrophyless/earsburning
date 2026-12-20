@@ -16,23 +16,23 @@
   2. No nested transaction inside an existing `BEGIN IMMEDIATE`.
   3. On PostgreSQL, a held row makes `deleting` wait.
   4. `hold_existing` returns only living accounts, locking in order.
-  5. On the full 5db48da schema plus `0007`, `unclassified_tables` and `missing_tables` are empty.
+  5. On the full 5db48da schema plus `0008`, `unclassified_tables` and `missing_tables` are empty.
   6. An extra account table is reported.
 - Done when: the new tests pass on both databases, the full `discover` suite passes, and ruff is clean.
 
 ### signup-db-limiter
 - Goal: Atomic database admission for one or more client keys, a session only for the verified account, and guarded referral issuance (plan "Signup storage, admission and auth writers").
-  - Migration `0007_signup_slots.sql` and the same table in `Auth._create`.
+  - Migration `0008_signup_slots.sql` and the same table in `Auth._create`.
   - `_write(path)`, `DatabaseSignupLimiter.admit`.
   - `signup` with `client=None | str | tuple`.
   - `login`: read `(salt, hash, account)`; after verification call `_after_verify()`; in the final `_write`, right after `BEGIN IMMEDIATE`, `held = hold_email(db, email)`; return `None` on `AccountGone` or when `held` differs from the verified account.
   - `referral_code` holds first inside `_write`.
   - Do not touch `discover/__main__.py`.
-- Files: discover/migrations/0007_signup_slots.sql, discover/auth.py, discover/test_signup_slots.py, discover/test_auth_guard.py
+- Files: discover/migrations/0008_signup_slots.sql, discover/auth.py, discover/test_signup_slots.py, discover/test_auth_guard.py
 - Depends: account-guard-core
 - Criteria: 5, 6, 7, 8, 9, 10, 11, 25, 26, 27
 - Tests: (SQLite and PostgreSQL)
-  1. `0007` applies after `0006`.
+  1. `0008` applies after `0007`.
   2. Two instances: 5 × `201`, then `429`.
   3. Ten concurrent signups give exactly 5 successes.
   4. A taken email keeps the quota.
@@ -182,9 +182,9 @@
 
 ### docs-runbook
 - Goal: Document the table, the coordination and layout rule, the release, the live check, the cleanup and the rollback, and update the handoff (plan "Runbook outline").
-  - In `docs/specs/DATA_MODEL.md`, add the `0007 | signup_slots` row. Add a paragraph: account-row writes hold the user row after any database write lock, in the database that holds `users`; deployments serving users keep users and data in one database; new account-owned tables must be classified in `discover/account_guard.py`; cleanup refuses unclassified tables and split layouts; login-throttling rows are exempt.
+  - In `docs/specs/DATA_MODEL.md`, add the `0008 | signup_slots` row. Add a paragraph: account-row writes hold the user row after any database write lock, in the database that holds `users`; deployments serving users keep users and data in one database; new account-owned tables must be classified in `discover/account_guard.py`; cleanup refuses unclassified tables and split layouts; login-throttling rows are exempt.
   - In `docs/infra/pilot.md`, add the section "Per-client signup limit (#302)" with the plan's five steps.
-  - In `docs/HANDOFF.md`, update the RT-1 and RT-2 row: the production code for #302 is in its PR, and the release, live check and cleanup are pending with the Platform, SRE & Load Lead per the section and ADR 0015.
+  - In `docs/HANDOFF.md`, update the RT-1 and RT-2 row: the production code for #302 is in its PR, and the release, live check and cleanup are pending with the Platform, SRE & Load Lead per the section and ADR 0018.
   - Use role names only and lowercase "earsburning".
 - Files: docs/specs/DATA_MODEL.md, docs/infra/pilot.md, docs/HANDOFF.md
 - Depends: purge-tool, terraform-off-switch
