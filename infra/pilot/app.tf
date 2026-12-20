@@ -10,6 +10,12 @@ variable "app_release" {
     error_message = "Use the hexadecimal release tag pushed to the app repository."
   }
 }
+variable "trust_proxy_client_ip" {
+  type        = bool
+  default     = true
+  nullable    = false
+  description = "Set false to disable per-client signup limiting when the app image enables it. True leaves the image's behavior in effect."
+}
 variable "db_password" {
   type        = string
   ephemeral   = true
@@ -233,6 +239,34 @@ resource "aws_lb_target_group" "app" {
   tags = local.app_tags
 }
 
+locals {
+  app_web_container = {
+    name                   = "app", essential = true
+    image                  = local.app_image
+    cpu                    = 112, memoryReservation = 224
+    readonlyRootFilesystem = true
+    command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [], local.fit ? ["--fit-check"] : [])
+    environment = concat(
+      local.app_data_environment,
+      local.app_otel_env, # observability.tf (#195)
+      local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
+      local.model_web ? [{ name = "EB_MODEL_ID", value = var.model_id }] : [],
+      var.trust_proxy_client_ip ? [] : [{ name = "EB_TRUST_PROXY_CLIENT_IP", value = "0" }]
+    )
+    secrets = concat(
+      [local.app_db_secret],
+      local.verify ? [{ name = "RESEND_API_KEY", valueFrom = var.resend_secret_arn }] : [],
+      local.model_web ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : []
+    )
+    dependsOn = local.app_pool_ready
+    healthCheck = {
+      command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8767/healthz', timeout=4)"]
+      startPeriod = 40, interval = 30, timeout = 6, retries = 3
+    }
+    logConfiguration = local.app_logging
+  }
+}
+
 resource "aws_ecs_task_definition" "app" {
   count                    = local.app_on ? 1 : 0
   family                   = local.app_name
@@ -245,30 +279,7 @@ resource "aws_ecs_task_definition" "app" {
   volume { name = "pgbouncer-tmp" }
   volume { name = "proxy-tmp" }
   container_definitions = jsonencode([
-    {
-      name                   = "app", essential = true
-      image                  = local.app_image
-      cpu                    = 112, memoryReservation = 224
-      readonlyRootFilesystem = true
-      command                = concat(["--sources", local.collection_sources], local.verify ? ["--verify-email"] : [], local.fit ? ["--fit-check"] : [])
-      environment = concat(
-        local.app_data_environment,
-        local.app_otel_env, # observability.tf (#195)
-        local.verify ? [{ name = "EB_MAIL_FROM", value = var.mail_from }] : [],
-        local.model_web ? [{ name = "EB_MODEL_ID", value = var.model_id }] : []
-      )
-      secrets = concat(
-        [local.app_db_secret],
-        local.verify ? [{ name = "RESEND_API_KEY", valueFrom = var.resend_secret_arn }] : [],
-        local.model_web ? [{ name = "OPENROUTER_API_KEY", valueFrom = var.model_secret_arn }] : []
-      )
-      dependsOn = local.app_pool_ready
-      healthCheck = {
-        command     = ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8767/healthz', timeout=4)"]
-        startPeriod = 40, interval = 30, timeout = 6, retries = 3
-      }
-      logConfiguration = local.app_logging
-    },
+    local.app_web_container,
     {
       # Fargate mounts the empty volume as root. Only this one-shot chown runs as root.
       name                   = "proxy-init", essential = false
