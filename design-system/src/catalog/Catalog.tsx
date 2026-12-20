@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import registryLock from "../../affect/registry.lock.json";
 import {
-  ActivityBadge, Badge, Button, Card, EmptyState, FeedbackProvider, Icon, IconButton, Notice, Skeleton, Tabs,
-  TextAreaField, ThemeSwitch, Tray, TrayFoot, TrayHead, useFeedback,
+  ActivityBadge, Badge, Button, Card, ChoiceMenu, EmptyState, FeedbackProvider, Hint, Icon, IconButton, Notice,
+  PasswordField, Skeleton, Tabs, TextAreaField, TextField, ThemeSwitch, Tray, TrayFoot, TrayHead, useFeedback,
 } from "../ui";
+import { SelectField } from "../ui/ChoiceMenu";
+import { MenuButton, ProfileMenuButton, type MenuItem } from "../app/Menu";
+import { factKinds, type FactKind } from "../app/validate";
 import { AppAccountParts, AppScreensPage } from "./AppPages";
 import { draftKey, emptyDraft } from "../discover/composer";
 import { FeedPost } from "../discover/FeedPost";
@@ -20,8 +24,11 @@ const pages = [
   { id: "app-screens", label: "App screens" },
 ] as const;
 type PageId = (typeof pages)[number]["id"];
+const invoiceStatusId = "invoice-status";
+const invoiceStatusHref = `#${invoiceStatusId}`;
 
 const pageFromHash = (): PageId => {
+  if (location.hash === invoiceStatusHref) return "components";
   const id = location.hash.replace(/^#\//, "").split("?")[0];
   return (pages.find((p) => p.id === id)?.id ?? "screens") as PageId;
 };
@@ -31,7 +38,10 @@ export function Catalog() {
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
-    const on = () => { setPage(pageFromHash()); main.current?.focus(); };
+    const on = () => {
+      setPage(pageFromHash());
+      if (location.hash !== invoiceStatusHref) main.current?.focus();
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
@@ -58,7 +68,7 @@ export function Catalog() {
         </nav>
         <main className="catalog-main" id="catalog-main" ref={main} tabIndex={-1}>
           {page === "foundations" && <Foundations theme={theme} />}
-          {page === "components" && <Components />}
+          {page === "components" && <Components theme={theme} onTheme={setTheme} />}
           {page === "discover-parts" && <DiscoverParts />}
           {page === "screens" && <Screens theme={theme} />}
           {page === "app-parts" && <AppParts theme={theme} onTheme={setTheme} />}
@@ -82,13 +92,23 @@ function Page({ title, intro, children }: { title: string; intro: ReactNode; chi
   );
 }
 
-function Specimen({ title, use, children }: { title: string; use: ReactNode; children: ReactNode }) {
-  const id = title.toLowerCase().replace(/[^a-z]+/g, "-");
+function Specimen({ title, use, children, registryItem }: {
+  title: string;
+  use?: ReactNode;
+  children: ReactNode;
+  registryItem?: (typeof registryLock.items)[number];
+}) {
+  const id = registryItem?.name ?? title.toLowerCase().replace(/[^a-z]+/g, "-");
   return (
-    <section className="specimen" aria-labelledby={id}>
+    <section className="specimen" aria-labelledby={id} data-registry-item={registryItem?.name}>
       <div className="specimen-head">
         <h2 className="t-h3" id={id}>{title}</h2>
-        <p className="t-meta">{use}</p>
+        {registryItem && (
+          <p className="t-meta">
+            <code>{registryItem.name}</code> · Retrieved <time dateTime={registryItem.retrieved}>{registryItem.retrieved}</time> · {registryItem.license} license
+          </p>
+        )}
+        {use && <p className="t-meta">{use}</p>}
       </div>
       <div className="specimen-body">{children}</div>
     </section>
@@ -164,7 +184,7 @@ function Foundations({ theme }: { theme: ThemeChoice }) {
           ))}
         </div>
       </Specimen>
-      <Specimen title="Motion" use="Nothing moves on its own except loading. No pulse. Reduced motion turns everything off.">
+      <Specimen title="Motion" use="Loading placeholders are static. The email code shimmers while verifying. Reduced motion turns animations off.">
         <table className="table">
           <thead><tr><th scope="col">Duration</th><th scope="col">Use</th></tr></thead>
           <tbody>
@@ -194,12 +214,37 @@ function resolveColor(v: string) {
 
 /* ── Components ─────────────────────────────────────────────── */
 
-function Components() {
+const registryItems = new Map(registryLock.items.map(item => [item.name, item]));
+
+function RegistrySpecimen({ name, title, use, children }: { name: string; title: string; use?: ReactNode; children: ReactNode }) {
+  const item = registryItems.get(name);
+  if (!item) throw new Error(`Missing registry item: ${name}`);
+  return <Specimen title={title} use={use} registryItem={item}>{children}</Specimen>;
+}
+
+const handBuilt = [
+  ["Button", "Matte action variants cover loading and unavailable states."],
+  ["Chip", "Selected values can be removed, and suggested values can be added."],
+  ["Notice", "Inline messages pair explanatory text with an icon and optional actions."],
+  ["Feedback", "Live announcements provide temporary feedback and actions such as Undo."],
+  ["Tray", "Groups cards with shared header and footer actions."],
+  ["Match", "The percentage and its in-place explanation show how the product meets the post's requirements."],
+  ["Recent post", "A compact post detail explains how recently the post was published."],
+  ["Popular", "A compact post detail explains the post's engagement."],
+  ["Catalog tool selects", "Native selects choose scenarios and preview states in the catalog."],
+];
+
+function Components({ theme, onTheme }: { theme: ThemeChoice; onTheme: (theme: ThemeChoice) => void }) {
   const { toast } = useFeedback();
+  const invoiceStatus = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"review" | "history">("review");
+  const [kind, setKind] = useState<FactKind>("audience");
   const [text, setText] = useState("Happy to help — I built this scheduler for this.");
+  useEffect(() => {
+    if (location.hash === invoiceStatusHref) invoiceStatus.current?.focus();
+  }, []);
   return (
-    <Page title="Components" intro="Only the variants the Discover scenario uses. Each specimen is the live component.">
+    <Page title="Components" intro="Explore the live affectUI Classic controls and the hand-built components. Use the theme switch to view them in Light or Dark.">
       <Specimen title="Button" use="Matte keys, 12 px radius. Primary is near-black; one primary per area. Effective target is 44 px.">
         <Row label="Variants">
           <Button variant="primary">Post reply</Button>
@@ -224,7 +269,7 @@ function Components() {
         </Row>
       </Specimen>
 
-      <Specimen title="Badge" use="For the landing and settings. Discover uses matte tags for post details.">
+      <RegistrySpecimen name="badge" title="Badge" use="Status labels use a static dot for Still active.">
         <Row label="Feed activity">
           <ActivityLine activity="active" fact="New reply today" />
           <ActivityLine activity="quiet" fact="Last reply 4 days ago" />
@@ -238,10 +283,16 @@ function Components() {
           <Badge tone="info">Changed since you last looked</Badge>
           <Badge tone="success">Posted</Badge>
           <Badge tone="error">Posting failed</Badge>
-          <Badge tone="planned">Planned · stage 2</Badge>
+          <Badge tone="planned">Planned</Badge>
           <Badge tone="neutral">New</Badge>
         </Row>
-      </Specimen>
+        <div id={invoiceStatusId} ref={invoiceStatus} tabIndex={-1} className="invoice-status">
+          <Row label="Invoice status">
+            <Badge tone="success">Paid</Badge>
+            <Badge tone="neutral">Pending</Badge>
+          </Row>
+        </div>
+      </RegistrySpecimen>
 
       <Specimen title="Tray and card" use="Content in the white card, actions on the gray tray head or foot.">
         <Tray as="div" className="specimen-tray">
@@ -251,18 +302,61 @@ function Components() {
         </Tray>
       </Specimen>
 
-      <Specimen title="Text area" use="16/24, grows with the text, visible label, identity read before the field. Enter inserts a new line; it never posts.">
-        <div className="specimen-stack">
-          <TextAreaField label="Your comment" hint="You post it yourself in the thread on Reddit." value={text} onChange={(e) => setText(e.target.value)} status="Draft saved · 10:42" limit={10000} rows={3} />
-          <TextAreaField label="Your reply" value="Check out our tool: https://example.com" readOnly={false} onChange={() => {}} error="The community doesn't allow links in replies. Your text is kept." rows={2} />
-          <TextAreaField label="Your reply (locked while we check)" value="I built this scheduler for exactly this." readOnly rows={2} />
+      <RegistrySpecimen name="text-field" title="Text field and password"
+        use="Hover or tab to the fields to see their interactive states. An error replaces the hint below the input.">
+        <div className="specimen-stack narrow">
+          <TextField label="Product name" hint="Use the name buyers know." />
+          <TextField label="Email (filled)" type="email" defaultValue="founder@example.com" />
+          <TextField label="Email (error)" type="email" defaultValue="founder@" hint="Use your work email."
+            error="Enter an email like name@example.com." />
+          <TextField label="Email (disabled)" type="email" defaultValue="founder@example.com" disabled />
+          <PasswordField label="Password" hint="At least 8 characters." />
+          <PasswordField label="Password (filled)" defaultValue="sample password" />
+          <PasswordField label="Password (error)" defaultValue="short" hint="At least 8 characters."
+            error="Use at least 8 characters." />
+          <PasswordField label="Password (disabled)" defaultValue="sample password" disabled />
         </div>
-      </Specimen>
+      </RegistrySpecimen>
 
-      <Specimen title="Tabs" use="Plain text views with an ink underline. Arrow keys move between tabs.">
-        <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "history", label: "Done", count: 2 }]} />
-        <p className="t-meta" id="demo-panel" role="tabpanel" aria-labelledby={`demo-tab-${tab}`}>Showing {tab}.</p>
-      </Specimen>
+      <RegistrySpecimen name="text-area" title="Text area" use="The reply field grows with the text. Enter inserts a new line.">
+        <div className="specimen-stack">
+          <TextAreaField label="Your reply" hint="Write a reply to the post." rows={2} />
+          <TextAreaField label="Your comment" hint="You post it yourself in the thread on Reddit." value={text} onChange={(e) => setText(e.target.value)} status="Draft saved · 10:42" limit={10000} rows={3} />
+          <TextAreaField label="Your reply (error)" defaultValue="Check out our tool: https://example.com"
+            hint="Write a reply to the post." error="The community doesn't allow links in replies. Your text is kept." rows={2} />
+          <TextAreaField label="Your reply (locked while we check)" value="I built this scheduler for exactly this." readOnly rows={2} />
+          <TextAreaField label="Your reply (disabled)" defaultValue="Replying is unavailable." disabled rows={2} />
+        </div>
+      </RegistrySpecimen>
+
+      <RegistrySpecimen name="select" title="Select" use="Choose a fact kind with the mouse or keyboard.">
+        <div className="specimen-stack narrow">
+          <SelectField label="Fact kind" value={kind} options={factKinds} onChange={setKind} />
+        </div>
+      </RegistrySpecimen>
+
+      <RegistrySpecimen name="segmented-control" title="Tabs" use="Arrow keys move between options.">
+        <Row label="Tabs">
+          <Tabs idPrefix="demo" label="Discover views" value={tab} onChange={setTab} items={[{ id: "review", label: "New", count: 5 }, { id: "history", label: "Done", count: 2 }]} />
+          <p className="t-meta" id="demo-panel" role="tabpanel" aria-labelledby={`demo-tab-${tab}`}>Showing {tab}.</p>
+        </Row>
+      </RegistrySpecimen>
+
+      <RegistrySpecimen name="toggle-group" title="Theme switch" use="Move with the arrow keys and choose a theme with Space or Enter.">
+        <Row label="Theme">
+          <ThemeSwitch label="Preview theme" value={theme} onChange={onTheme} icons />
+        </Row>
+      </RegistrySpecimen>
+
+      <MenuSpecimens theme={theme} />
+
+      <RegistrySpecimen name="tooltip" title="Tooltip and hint" use="Hover or focus a trigger to show the explanation. Escape closes it.">
+        <Row>
+          <IconButton icon="refresh" label="Check again" variant="secondary" />
+          <Hint className="metric recent" text="Posted within the last 24 hours."><Icon name="clock" />Recent post</Hint>
+          <Hint className="metric popular" text="At least 50 reactions and responses combined."><Icon name="popular" />Popular</Hint>
+        </Row>
+      </RegistrySpecimen>
 
       <Specimen title="Notice" use="Persistent, in place. Errors keep the user's text and say so.">
         <div className="specimen-stack">
@@ -279,20 +373,100 @@ function Components() {
         <Button onClick={() => toast({ text: "Skipped.", action: { label: "Undo", run: () => {} } })}>Show toast</Button>
       </Specimen>
 
-      <Specimen title="Skeleton" use="Stable layout while loading, with a status line. The sheen stops under reduced motion.">
-        <div className="specimen-stack narrow"><Skeleton width="80%" height={14} /><Skeleton width="50%" /><Skeleton width="35%" /></div>
-      </Specimen>
+      <RegistrySpecimen name="skeleton" title="Skeleton" use="Static placeholders hold the layout while content loads.">
+        <Row label="App start-up">
+          <div className="specimen-stack skeleton-preview" aria-hidden="true">
+            <Skeleton width="120px" height={20} /><Skeleton height={44} /><Skeleton width="70%" height={16} />
+          </div>
+        </Row>
+        <Row label="Loading feed">
+          <div className="specimen-stack skeleton-preview" aria-hidden="true">
+            <Skeleton width="40%" /><Skeleton width="85%" height={18} /><Skeleton /><Skeleton width="70%" />
+          </div>
+        </Row>
+      </RegistrySpecimen>
 
-      <Specimen title="Empty states" use="Five situations that must never look alike.">
+      <RegistrySpecimen name="empty-state" title="Empty states">
         <div className="empty-grid">
           <Card><EmptyState headingLevel={3} title="Tell us what your product supports before we check requests." icon="settings" actions={<Button variant="primary">Complete setup</Button>} /></Card>
           <Card><EmptyState headingLevel={3} title="Your product is saved. Discovery isn't available from these sources yet." icon="lock" actions={<Button>View source availability</Button>} /></Card>
-          <Card><EmptyState headingLevel={3} title="No suitable requests found in the sources checked." icon="search" actions={<Button>Review product facts</Button>} /></Card>
+          <Card><EmptyState headingLevel={3} title="No suitable posts found in the sources checked." icon="search" actions={<Button>Review product facts</Button>}>Example check of Reddit and Hacker News (Ask HN).</EmptyState></Card>
           <Card><EmptyState headingLevel={3} title="We couldn't complete the latest check." icon="alert">Your last successful check was at 10:42.</EmptyState></Card>
           <Card><EmptyState headingLevel={3} title="You're caught up." icon="check">You've reviewed every available conversation.</EmptyState></Card>
         </div>
+      </RegistrySpecimen>
+
+      <Specimen title="Hand-built">
+        <dl className="hand-built-list">
+          {handBuilt.map(([name, reason]) => (
+            <div key={name}><dt>{name}</dt><dd>{reason}</dd></div>
+          ))}
+        </dl>
       </Specimen>
     </Page>
+  );
+}
+
+const demoProducts = [
+  { id: "scheduler", label: "Social scheduler", avatar: "S" },
+  { id: "notes", label: "Meeting notes", avatar: "M" },
+];
+const demoFolders = [{ id: "inbox", label: "Inbox" }, { id: "done", label: "Done" }];
+const demoAccount = { name: "Demo Founder", email: "founder@example.com" };
+
+function MenuSpecimens({ theme }: { theme: ThemeChoice }) {
+  const [products, setProducts] = useState(demoProducts);
+  const [product, setProduct] = useState(demoProducts[0]);
+  const [folder, setFolder] = useState("inbox");
+  const demoScreen = (screen: "product" | "settings" | "sign-in") => `#/app/account?screen=${screen}&theme=${theme}`;
+  const addProduct = () => {
+    const number = products.length + 1;
+    const added = { id: `product-${number}`, label: `Product ${number}`, avatar: "P" };
+    setProducts([...products, added]);
+    setProduct(added);
+  };
+  const productItems: MenuItem[] = [
+    ...products.map(item => ({ id: item.id, label: item.label, checked: item.id === product.id, onSelect: () => setProduct(item) })),
+    { id: "add", label: "Add product", icon: "add", divider: true, onSelect: addProduct },
+    { id: "product", label: "Product settings", icon: "product", href: demoScreen("product") },
+  ];
+  const accountItems: MenuItem[] = [
+    { id: "billing", label: "Billing", icon: "billing", href: invoiceStatusHref },
+    { id: "settings", label: "Settings", icon: "settings", href: demoScreen("settings") },
+    { id: "sign-out", label: "Sign out", icon: "signOut", onSelect: () => { location.hash = demoScreen("sign-in"); } },
+  ];
+  return (
+    <>
+      <RegistrySpecimen name="dropdown-menu" title="Dropdown menu">
+        <Row label="Product switcher">
+          <MenuButton label="Products" nameFromContent className="product-switch" items={productItems}>
+            <span className="product-avatar" aria-hidden="true">{product.avatar}</span>
+            <span className="product-switch-name">{product.label}</span>
+            <span className="visually-hidden">, switch product</span>
+            <Icon name="switcher" />
+          </MenuButton>
+        </Row>
+        <Row label="Toolbar choice">
+          <ChoiceMenu label="Folder" value={folder} onChange={setFolder} options={demoFolders} />
+        </Row>
+      </RegistrySpecimen>
+      <RegistrySpecimen name="profile-menu" title="Profile menu" use="Opens above the sidebar row on desktop and below the top-bar avatar on narrow screens.">
+        <div className="catalog-profile">
+          <ProfileMenuButton label="Account menu" nameFromContent up account={demoAccount} items={accountItems}>
+            <span className="profile-avatar" aria-hidden="true">DF</span>
+            <span className="profile-text">
+              <span className="profile-name">{demoAccount.name}</span>
+              <span className="profile-meta t-meta">{demoAccount.email}</span>
+            </span>
+            <span className="visually-hidden">, account menu</span>
+          </ProfileMenuButton>
+          <ProfileMenuButton label="Account menu" nameFromContent account={demoAccount} items={accountItems}>
+            <span className="profile-avatar">DF</span>
+            <span className="visually-hidden">, account menu</span>
+          </ProfileMenuButton>
+        </div>
+      </RegistrySpecimen>
+    </>
   );
 }
 

@@ -1,4 +1,9 @@
 import { forwardRef, useId, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { Icon } from "./Icon";
+import { TextArea as AffectTextArea } from "./affect/text-area";
+import { installFocusSource } from "./focus-source";
+
+installFocusSource();
 
 export interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label: ReactNode;
@@ -17,39 +22,45 @@ export interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaE
  * carries information.
  */
 export const TextAreaField = forwardRef<HTMLTextAreaElement, TextAreaFieldProps>(function TextAreaField(
-  { label, context, hint, error, status, limit, id, value, ...rest },
+  { label, context, hint, error, status, limit, id, value, rows, className, ...rest },
   ref,
 ) {
   const auto = useId();
   const fieldId = id ?? auto;
-  const hintId = `${fieldId}-hint`;
-  const errorId = `${fieldId}-error`;
+  const contextId = `${fieldId}-context`;
   const countId = `${fieldId}-count`;
   const length = typeof value === "string" ? value.length : 0;
-  const describedBy = [context && `${fieldId}-context`, hint && hintId, error && errorId, limit && countId].filter(Boolean).join(" ");
+  const describedBy = [context && contextId, limit !== undefined && countId, rest["aria-describedby"]].filter(Boolean).join(" ");
   return (
     <div className="field">
-      <label className="field-label" htmlFor={fieldId}>{label}</label>
-      {context && <div id={`${fieldId}-context`}>{context}</div>}
-      {hint && <p className="field-hint" id={hintId}>{hint}</p>}
-      <textarea
+      {context && <div id={contextId}>{context}</div>}
+      <AffectTextArea
+        {...rest}
         ref={ref}
         id={fieldId}
-        className="textarea"
-        value={value}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
-        {...rest}
-      />
-      {error && <p className="field-error" id={errorId}>{error}</p>}
-      <div className="field-meta t-meta">
-        <span>{status}</span>
-        {limit && (
-          <span id={countId} className="tnum">
-            {length} / {limit}
+        label={label}
+        hint={hint}
+        error={error ? (
+          <span className="field-error">
+            <Icon name="alert" size={12} />
+            {error}
           </span>
-        )}
-      </div>
+        ) : undefined}
+        inputClassName={className}
+        minRows={rows}
+        value={value}
+        aria-describedby={describedBy || undefined}
+      />
+      {(status != null || limit !== undefined) && (
+        <div className="field-meta t-meta">
+          <span>{status}</span>
+          {limit !== undefined && (
+            <span id={countId} className="tnum">
+              {length} / {limit}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 });
