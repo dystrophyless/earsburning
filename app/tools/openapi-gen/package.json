@@ -1,0 +1,10 @@
+{
+  "name": "openapi-gen",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Isolated OpenAPI type generator. Needs TypeScript 5, so it is kept out of the app's TypeScript 7 install.",
+  "dependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

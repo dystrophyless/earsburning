@@ -13,15 +13,31 @@ Questions, status checks, research, product discovery and incident triage are no
 | Role | File | Model key in [.bb/roles.json](../../.bb/roles.json) | Edits files |
 | --- | --- | --- | --- |
 | Feature Planner | [team/pm.md](team/pm.md) | `pm` | No |
+| Designer | [team/designer.md](team/designer.md) | `designer` | Feature views and styles, prototype and mocks, `ui-spec.md` and design screenshots only |
+| Design Critic | [team/design-critic.md](team/design-critic.md) | `design_critic` | No |
 | Engineering & Consistency Reviewer | [team/reviewer.md](team/reviewer.md) | `consistency_review` | No |
 | Dev | [team/dev.md](team/dev.md) | `dev` | Assigned task files only |
 | QA | [team/qa.md](team/qa.md) | `qa` | No |
 
-The orchestrator writes the planning documents from the planner's replies, commits, pushes and opens the PR. It never writes product code or tests.
+The orchestrator writes the planning documents from the planner's replies, records owner approval in the UI spec, commits, pushes and opens the PR. It never writes product code or tests.
+
+### Roles and skills outside the lifecycle
+
+| Role or skill | Where it runs |
+| --- | --- |
+| Intake | The [legacy Python graph](GRAPH.md) handles intake. |
+| Incident | The [legacy Python graph](GRAPH.md) handles incident work. |
+| gstack CEO plan review | A [manual skill](LOCAL_SKILLS.md) for product and scope decisions. |
+| gstack engineering plan review | A [manual skill](LOCAL_SKILLS.md). The Engineering & Consistency Reviewer covers the plan in this lifecycle. |
+| gstack design plan review | A [manual skill](LOCAL_SKILLS.md) for reviewing a design plan. |
+| Design QA | QA owns conformance to the approved design through the [design checklist](design-checklist.md). |
+| Red-team QA | The manual [`eb-redteam-qa` skill](../../.agents/skills/eb-redteam-qa/SKILL.md). |
+| `eb-groom-issue` | A [legacy graph skill](../../.agents/skills/eb-groom-issue/SKILL.md) for validating planner output. |
+| `eb-qa-evidence` | A [legacy graph skill](../../.agents/skills/eb-qa-evidence/SKILL.md) for validating QA evidence. |
 
 ### Starting a role
 
-Run `bb pool status` before the first role. Start each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
+Run `python -B -m orchestrator roles` to validate the role policy and `bb pool status` before starting roles. Start each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
 
 ```sh
 bb thread spawn --project "$BB_PROJECT_ID" --parent-self \
@@ -31,7 +47,7 @@ bb thread spawn --project "$BB_PROJECT_ID" --parent-self \
 
 The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. Wait with `bb thread wait <id> --timeout 60m` and read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 
-If the primary provider is unavailable, use the role's declared fallback and nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. The planner and the reviewer must run on different models, and so must Dev and QA. When no allowed model is available, stop and tell the owner. Record any fallback in the PR body.
+If the primary provider is unavailable, use the role's declared fallback and nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across every primary and fallback route. When no allowed model is available, stop and tell the owner. Record any fallback in the PR body.
 
 ## Lifecycle
 
@@ -44,11 +60,21 @@ flowchart TD
     spec --> approve{Owner approves spec?}
     approve -->|changes| spec
     approve -->|yes| issue[Orchestrator: Issue, branch, worktree, spec.md]
-    issue --> plan[Planner: plan and ADR drafts]
+    issue -->|UI none or minor| plan[Planner: plan and ADR drafts]
+    issue -->|UI required| designer[Designer in Issue worktree]
+    designer --> critic[Fresh Design Critic thread]
+    critic -->|first BLOCK| design_fix[Same Designer revises]
+    design_fix --> critic
+    critic -->|second BLOCK| stop[Owner decides]
+    critic -->|PASS or notes| design_owner[Owner reviews live prototype and screenshots]
+    design_owner -->|changes| owner_fix[Same Designer revises and logs changes]
+    owner_fix --> design_owner
+    design_owner -->|explicit approval| design_commit[Orchestrator records approval and commits design]
+    design_commit --> plan
     plan --> tasks[Planner: task cards]
     tasks --> review[Reviewer: engineering and consistency]
     review -->|first BLOCK| plan
-    review -->|second BLOCK| stop[Owner decides]
+    review -->|second BLOCK| stop
     review -->|PASS or notes| dev[Dev: up to 3 independent tasks in parallel]
     dev -->|tasks left| dev
     dev --> qa[Fresh QA thread]
@@ -61,22 +87,73 @@ flowchart TD
 Send the planner **one step per message** and wait for its reply before the next step. Never ask for the specification, plan and tasks together.
 
 1. **Questions.** Start the planner in the main checkout with the owner's intent verbatim. Ask only for clarifying questions. Relay them to the owner in plain language with the planner's options and recommendation. Send the answers back to the same planner thread. Stop after three rounds and ask the owner how to proceed. Skip only when the planner replies `NO QUESTIONS`.
-2. **Specification.** Ask the same planner thread for the specification. Show it to the owner and wait for approval. Send requested changes back to the planner.
+2. **Specification.** Ask the same planner thread for the specification, including the proposed UI class in Constraints. Show it to the owner and wait for approval, which confirms the [UI class](#ui-classes). Send requested changes back to the planner.
 3. **Issue.** After approval, create the Issue. Use the owner's intent and answers as `Description` and the specification sections as the remaining headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md`.
-4. **Plan.** Ask the planner for the implementation plan. Save it as `plan.md`. Save each ADR draft under `docs/adr/` with the next free number. See [ADR rules](../adr/README.md).
-5. **Tasks.** Ask the planner for the task cards. Save them as `tasks.md`. Check that every criterion is covered and that no two tasks own the same file. Send problems back to the planner.
-6. **Review.** Start a fresh reviewer in the Issue worktree with the Issue number and the planning file paths. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers to the planner, which reissues the affected documents. Then start a new reviewer. A second `BLOCK` goes to the owner. Commit the planning documents.
+   - **3a. Design (`UI: required`).** Run the [design step](#design-step) in the Issue worktree. The orchestrator commits the owner-approved design to the Issue branch before asking for a plan.
+4. **Plan.** Ask the planner for the implementation plan using the [planner message](#planner-messages). For `UI: required`, the planner stops without producing a plan or task cards if the absolute worktree path is missing or its `ui-spec.md` lacks `Status: Approved`. Save the plan as `plan.md`. Save each ADR draft under `docs/adr/` with the next free number. See [ADR rules](../adr/README.md).
+5. **Tasks.** Use the planner message to ask for task cards. Save them as `tasks.md`. Check that every criterion is covered and that no two tasks own the same file. Cards for `UI: required` cite the approved screen IDs and exclude Designer-owned files. Use the same message format to send problems back for revision.
+6. **Review.** Start a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the approved UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then start a new reviewer. A second `BLOCK` goes to the owner. Commit the planning documents.
 7. **Dev.** Start one Dev thread per ready task in the Issue worktree. A task is ready when its dependencies are done. Run at most three in parallel, and only when their files do not overlap. Each Dev gets the Issue number, its task card and the paths of `spec.md` and `plan.md`. After each wave check that every Dev changed only its own files. Then commit the wave.
-8. **QA.** Start a **fresh** QA thread in the Issue worktree after all tasks are done. On `FAIL`, send each finding to the Dev thread that owns the failed criterion, commit the fix and start a new QA thread. Stop after three QA rounds and tell the owner.
+8. **QA.** Start a **fresh** QA thread in the Issue worktree after all tasks are done. Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL`, send each finding to the Dev thread that owns the failed criterion, commit the fix and start a new QA thread. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. Stop after three QA rounds and tell the owner.
 9. **Delivery.** On `PASS`, update the matching row in [the handoff](../HANDOFF.md) with the Issue, PR and next action, and commit it. Then push the Issue branch and open one PR with `Closes #N`. Summarize the QA result, the commands run and any fallback in the PR body. Tell the owner. Never merge without the owner's approval and never promote to production.
 
 Keep every role's reply short in the chat with the owner. Link the child threads instead of pasting their full output. Write files only through the worktree for the Issue. Keep private conversation text, credentials and raw logs out of Issues, commits and PRs.
+
+### UI classes
+
+- **`UI: none`** covers work with no UI change.
+- **`UI: minor`** covers small edits with existing components and no layout change, such as copy, a label or an icon swap. It skips the Designer and Design Critic. QA applies the checklist to the affected screens and attaches screenshots.
+- **`UI: required`** covers work that needs design, including any new screen, state or component, or any layout change.
+
+`UI: minor` exists only in this Markdown process. The [legacy Python graph](GRAPH.md) accepts only `UI: none` and `UI: required`.
+
+### Design step
+
+1. Start the Designer in the Issue worktree with the approved specification. The Designer delivers presentational views, mock states, the live prototype, rendered screenshots and a UI spec based on the [template](../specs/ui-spec-template.md).
+2. After the Designer's self-check and report, start a fresh Design Critic with the [allowed inputs](#design-critic-inputs). On the first `BLOCK`, send only the Critic's findings back to the same Designer thread. After the fixes, start a new Critic thread. A second `BLOCK` goes to the owner and ends Critic review for this design. There is no third Critic round.
+3. After `PASS` or `PASS WITH NOTES`, show the owner the live prototype and rendered screenshots. If a second `BLOCK` went to the owner, wait for their decision before continuing. Send any owner-requested revisions to the same Designer thread. The Designer adds one row per revision round with the round, date, owner feedback and change made. Show the updated prototype and screenshots to the owner.
+4. Only after explicit owner approval does the orchestrator set the standalone line `Status: Approved` and fill in the approval block in `ui-spec.md`. The Designer and Design Critic never mark it approved. Commit the approved UI spec, views, prototype, mocks and screenshots to the Issue branch before sending the plan step.
+
+### Design Critic inputs
+
+Before each Critic round, check the UI spec's revision log for rationale. Return any row that contains rationale to the Designer for correction before starting the Critic. The Designer keeps reasons in its report to the orchestrator.
+
+Send only the path to the approved specification, the path to the current UI spec, the screenshots folder, live prototype URLs, any owner decisions quoted verbatim, and the previous Critic's findings from round 2 onward. The Critic reads the design-system sources and existing screens directly in the worktree. Never send the Designer's reply, an excerpt, the Designer's thread ID or link, or any rationale, including paraphrased reasons.
+
+```text
+Read docs/agents/team/design-critic.md and act only as that role.
+Issue #N. Round <number>.
+Approved specification: docs/specs/features/issue-N/spec.md
+UI spec: docs/specs/features/issue-N/ui-spec.md
+Screenshots: docs/specs/features/issue-N/design/screens/
+Live prototype URLs: <list>
+Owner decisions: <verbatim decisions, if any>
+Previous Critic findings: <findings only, from round 2 onward>
+```
+
+### Planner messages
+
+Every plan, tasks and revise message includes the absolute Issue worktree path and the artifact paths inside it. The planner reads from that worktree. For `UI: required`, send these messages only after the approved design commit exists on the Issue branch. For the other classes, the UI spec and screenshots may be absent.
+
+```text
+Step: <plan | tasks | revise>.
+Worktree: <absolute path>.
+Read <worktree>/docs/specs/features/issue-N/spec.md,
+<worktree>/docs/specs/features/issue-N/ui-spec.md and
+<worktree>/docs/specs/features/issue-N/design/screens/.
+```
+
+### Design changes during Dev or QA
+
+When real data cannot fit an approved view, Dev stops the affected task and reports `DESIGN CHANGE NEEDED` with the reason. The orchestrator returns the report to the same Designer thread and brings the revised prototype and screenshots to the owner. Follow the same path if a QA finding requires a design change. The task waits for explicit owner approval and the orchestrator's commit of the revised design. If the approved change affects the plan or task cards, use the planner's revise step before resuming Dev.
 
 ## Artifacts
 
 | File | Written by | Content |
 | --- | --- | --- |
 | `docs/specs/features/issue-N/spec.md` | Orchestrator from planner reply | Goal, acceptance criteria, out of scope, constraints |
+| `docs/specs/features/issue-N/ui-spec.md` | Designer, with approval recorded by the orchestrator | Screens, exact copy, states, interactions, responsive behavior, test hooks and view contracts |
+| `docs/specs/features/issue-N/design/screens/` | Designer | Rendered prototype screenshots for every screen and state at desktop and mobile widths |
 | `docs/specs/features/issue-N/plan.md` | Orchestrator from planner reply | UI flag, approach, files, contracts, risks, verification |
 | `docs/specs/features/issue-N/tasks.md` | Orchestrator from planner reply | Task cards for Dev |
 | `docs/adr/NNNN-<slug>.md` | Orchestrator from planner reply | Significant architecture decisions |
