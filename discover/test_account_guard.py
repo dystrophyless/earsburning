@@ -10,8 +10,16 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
-from discover import account_guard as guard, db as database, migrate, reddit_collect
+from discover import account_guard as guard, db as database, migrate, reddit_collect, scoring, social_schedule, status
+from discover.access import Access
+from discover.auth import Auth
+from discover.feed import Store
+from discover.free_check import FreeChecks
 from discover.guardtest import deleting, paused_writer
+from discover.profile import ProfileStore
+from discover.signals import Competitors
+from discover.trial_reminder import send_due
+from discover.verify import Verifier
 
 EMAIL = "fixture@example.test"
 ACCOUNT, GONE = "u0000000000000001", "u0000000000000000"
@@ -66,6 +74,7 @@ class GuardChecks:
             self.assertEqual(guard.unclassified_tables(db), [])
             self.assertEqual(guard.missing_tables(db), [])
             self.assertIsNotNone(db.execute("SELECT COUNT(*) FROM signup_slots").fetchone())
+            self.assertEqual(db.execute("SELECT checkout_lost_at FROM billing_access").fetchall(), [])
             db.execute("DROP TABLE product_facts")
             self.assertEqual(guard.missing_tables(db), ["product_facts"])
 
@@ -86,9 +95,18 @@ class SQLiteGuardTests(GuardChecks, unittest.TestCase):
         self.path = str(Path(directory) / "guard.sqlite")
 
     def create_schema(self):
-        with closing(database.connect(self.path)) as db:
-            for _, file in migrate.migrations():
-                db.executescript(file.read_text(encoding="utf-8"))
+        Auth(self.path)
+        Verifier(self.path, None)
+        Store(self.path)
+        ProfileStore(self.path, "owner")
+        Competitors(self.path, "owner")
+        FreeChecks(self.path, {}, None)
+        access = Access(self.path, None, {"EB_PAYMENTS": "1"})
+        send_due(access, self.path, None, "")
+        social_schedule.ensure(self.path)
+        status.ensure(self.path)
+        with closing(database.connect(self.path)) as db, db:
+            scoring.setup(db)
 
     def test_fact_key_account(self):
         self.assertEqual(guard.fact_key_account(f"profile:{ACCOUNT}:42"), ACCOUNT)
@@ -119,6 +137,9 @@ class PostgresGuardTests(GuardChecks, unittest.TestCase):
 
     def create_schema(self):
         migrate.run(self.path)
+        with closing(database.connect(self.path)) as db:
+            applied = {version for (version,) in db.execute("SELECT version FROM discover_schema_migrations")}
+        self.assertTrue({7, 8} <= applied)
 
     def test_deleting_waits_for_held_row(self):
         with closing(database.connect(self.path)) as db, db:
