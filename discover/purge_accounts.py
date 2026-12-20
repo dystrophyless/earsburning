@@ -74,8 +74,8 @@ def _lock_users(db, users):
 
 
 def _check_signup_proof(db, email, account, proof):
-    sessions = db.execute("SELECT token FROM sessions WHERE email=? AND signup_account=?",
-                          (email, account)).fetchall()
+    sessions = db.execute("SELECT s.token FROM sessions s JOIN signup_sessions g ON g.token_hash=s.token "
+                          "WHERE s.email=? AND g.account=?", (email, account)).fetchall()
     if not any(sha256(f"earsburning-signup-cleanup:{token_hash}".encode()).hexdigest() == proof
                for token_hash, in sessions):
         raise Refused("A listed account has no matching signup session.")
@@ -126,7 +126,7 @@ def _purge(path, proofs, since, *, precheck, apply):
         emails = tuple(proofs)
         users = _users(db, emails)
         if precheck:
-            db.execute("SELECT signup_account FROM sessions LIMIT 0")
+            db.execute("SELECT token_hash FROM signup_sessions LIMIT 0")
             if users:
                 raise Refused("At least one address for this run is already registered.")
             return {"users": 0}

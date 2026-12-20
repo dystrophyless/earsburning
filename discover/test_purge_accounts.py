@@ -74,8 +74,8 @@ class PurgeChecks:
         self.sql("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
                  (email, account, b"salt", b"hash", self.since if created is None else created))
         session_hash = sha256(f"fixture-session:{email}".encode()).hexdigest()
-        self.sql("INSERT INTO sessions (token, email, expires, signup_account) VALUES (?, ?, 1, ?)",
-                 (session_hash, email, account))
+        self.sql("INSERT INTO sessions VALUES (?, ?, 1)", (session_hash, email))
+        self.sql("INSERT INTO signup_sessions VALUES (?, ?, 1)", (session_hash, account))
 
     def cli(self, *options, status=0, since=None):
         argv = ["--domain", DOMAIN, "--run", RUN, "--since", str(self.since if since is None else since), *options]
@@ -139,7 +139,7 @@ class PurgeChecks:
         for table in (*AUTH_BY_EMAIL, *AUTH_BY_ACCOUNT, "users"):
             self.assertIn(f"{table} 1\n", output)
         for table in (*AUTH_BY_EMAIL, *AUTH_BY_ACCOUNT):
-            self.assertEqual(self.sql(f"SELECT COUNT(*) FROM {table}"), [(int(table == "sessions"),)])
+            self.assertEqual(self.sql(f"SELECT COUNT(*) FROM {table}"), [(int(table in {"sessions", "signup_sessions"}),)])
         self.assertEqual(self.sql("SELECT email FROM sessions"), [(OTHER,)])
         self.assertEqual(self.sql("SELECT COUNT(*) FROM signup_slots"), [(1,)])
         self.assertEqual(self.sql("SELECT product FROM product_facts"), [(f"Profile:{account}:42",)])
@@ -198,7 +198,11 @@ class PurgeChecks:
         _, token = auth.signup(EMAIL, PASSWORD)
         for marker in (OTHER_ACCOUNT, None):
             with self.subTest(marker=marker):
-                self.sql("UPDATE sessions SET signup_account=? WHERE email=?", (marker, EMAIL))
+                self.sql("DELETE FROM signup_sessions WHERE token_hash IN (SELECT token FROM sessions WHERE email=?)",
+                         (EMAIL,))
+                if marker is not None:
+                    self.sql("INSERT INTO signup_sessions SELECT token, ?, 1 FROM sessions WHERE email=?",
+                             (marker, EMAIL))
                 self.cli("--email", proof_entry(EMAIL, token), "--apply", status=3)
                 self.assertIsNotNone(auth.lookup(token))
 

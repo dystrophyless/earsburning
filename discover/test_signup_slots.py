@@ -111,12 +111,12 @@ class SignupChecks:
             self.assertEqual(db.execute("SELECT utm_source FROM signup_attribution").fetchone(), ("test",))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM signup_slots").fetchone(), (2,))
             create_session(db, email, signup_account=signup_account)
-            self.assertEqual(db.execute("SELECT signup_account FROM sessions").fetchone(), (signup_account,))
+            self.assertEqual(db.execute("SELECT account FROM signup_sessions").fetchone(), (signup_account,))
             raise RuntimeError("injected before commit")
 
         with patch.object(auth, "_session", fail), self.assertRaisesRegex(RuntimeError, "injected"):
             auth.signup("retry@example.test", PASSWORD, {"utm_source": "test"}, client=(CLIENT, OTHER))
-        for table in ("users", "signup_attribution", "sessions", "signup_slots"):
+        for table in ("users", "signup_attribution", "sessions", "signup_sessions", "signup_slots"):
             self.assertEqual(self.rows(f"SELECT COUNT(*) FROM {table}"), [(0,)])
         self.assertEqual(auth.signup("retry@example.test", PASSWORD, client=CLIENT)[0], "retry@example.test")
 
@@ -154,6 +154,18 @@ class SignupChecks:
         auth.signup("retry@example.test", PASSWORD, client=(CLIENT, "third"))
         self.assertEqual(self.rows("SELECT client FROM signup_slots"), [])
 
+    def previous_release_session_insert(self):
+        """The previous release writes sessions with three positional values."""
+        with closing(database.connect(self.path)) as db, db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?)", ("old-release", "old@example.test", 1))
+        self.assertEqual(self.rows("SELECT token FROM sessions WHERE token='old-release'"), [("old-release",)])
+
+    def test_previous_release_session_insert_works_on_the_upgraded_schema(self):
+        auth = Auth(self.path)
+        auth.signup("new@example.test", PASSWORD, client=CLIENT)
+        self.previous_release_session_insert()
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM signup_sessions"), [(1,)])
+
     def test_no_client_bypasses_slot_storage(self):
         auth = Auth(self.path)
         for i in range(6):
@@ -176,10 +188,10 @@ class SQLiteSignupTests(SignupChecks, unittest.TestCase):
         email, token = auth.signup("existing@example.test", PASSWORD)
         with closing(database.connect(self.path)) as db, db:
             db.execute("DROP TABLE signup_slots")
-            db.execute("ALTER TABLE sessions DROP COLUMN signup_account")
+            db.execute("DROP TABLE signup_sessions")
         upgraded = Auth(self.path)
         self.assertEqual(upgraded.lookup(token)[0], email)
-        self.assertEqual(self.rows("SELECT signup_account FROM sessions"), [(None,)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM signup_sessions"), [(0,)])
         upgraded.signup("next@example.test", PASSWORD, client=CLIENT)
         self.assertEqual(self.rows("SELECT client FROM signup_slots"), [(CLIENT,)])
         self.assertEqual([row[2] for row in self.rows("PRAGMA index_info(signup_slots_client_at)")],
@@ -201,15 +213,14 @@ class PostgresSignupTests(SignupChecks, unittest.TestCase):
             db.execute("INSERT INTO sessions VALUES ('old-token', 'old@example.test', 1)")
         migrate.run(self.path)
         self.assertIn((8,), self.rows("SELECT version FROM discover_schema_migrations"))
-        self.assertEqual(self.rows("SELECT signup_account FROM sessions"), [(None,)])
-        with closing(database.connect(self.path)) as db, db:
-            db.execute("INSERT INTO sessions VALUES ('old-release', 'old@example.test', 1)")
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM signup_sessions"), [(0,)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM sessions"), [(1,)])
+        self.previous_release_session_insert()
         with patch.dict(os.environ, {"EB_MANAGED_SCHEMA": "1"}):
             migrate.require_current(self.path)
             auth = Auth(self.path)
             _, token = auth.signup("migrated@example.test", PASSWORD, client=CLIENT)
-        self.assertEqual(self.rows("SELECT signup_account FROM sessions ORDER BY email, token"),
-                         [(auth.lookup(token)[1],), (None,), (None,)])
+        self.assertEqual(self.rows("SELECT account FROM signup_sessions"), [(auth.lookup(token)[1],)])
         migrate.run(self.path)
         self.assertEqual(self.rows("SELECT client FROM signup_slots"), [(CLIENT,)])
         self.assertEqual(self.rows("""SELECT indexname FROM pg_indexes
