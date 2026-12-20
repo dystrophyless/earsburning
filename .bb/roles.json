@@ -58,5 +58,25 @@
       "model": "claude-sonnet-5-5",
       "reasoning": "high"
     }
+  },
+  "designer": {
+    "provider": "claude-code",
+    "model": "claude-opus-5-5",
+    "reasoning": "medium",
+    "fallback": {
+      "provider": "codex",
+      "model": "gpt-6.2-astra",
+      "reasoning": "medium"
+    }
+  },
+  "design_critic": {
+    "provider": "codex",
+    "model": "gpt-6.3-astra",
+    "reasoning": "high",
+    "fallback": {
+      "provider": "claude-code",
+      "model": "claude-sonnet-5-5",
+      "reasoning": "high"
+    }
   }
 }
