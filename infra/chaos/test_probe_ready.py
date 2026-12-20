@@ -184,8 +184,19 @@ class ProbeReadyTests(unittest.TestCase):
                 ("Threshold", 0),
                 ("ComparisonOperator", "GreaterThanThreshold"),
                 ("TreatMissingData", "notBreaching"),
+                ("Unit", "Seconds"),
+                ("Unit", "Count"),
             ):
                 self.assert_configuration_mismatch(stage, field, value)
+
+    def test_both_stages_accept_unitless_alarm_configurations(self):
+        for stage in ("switch", "retire"):
+            for unit in (None, "None"):
+                with self.subTest(stage=stage, unit=unit):
+                    with patch.dict(self.aws.alarm, {"Unit": unit}):
+                        code, checks, _ = self.run_gate(stage)
+                    self.assertEqual(code, 0)
+                    self.assertTrue(checks["alarm_configuration"]["passed"])
 
     def test_retire_requires_actions_enabled_and_a_valid_alarm_arn(self):
         self.assert_configuration_mismatch("retire", "ActionsEnabled", False)
