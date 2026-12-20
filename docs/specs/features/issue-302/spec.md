@@ -2,7 +2,7 @@
 
 Anyone on the internet can open earsburning in production and sign up. Red-team finding RT-2 showed that one client can create any number of accounts. That multiplies every quota counted per account, such as reply and draft limits. #284 closed RT-2 on DEV only. Production still runs the backend without the per-client signup limit. Production also runs up to six app instances behind a load balancer, so a limit kept in each instance's memory would let one client sign up five times per instance.
 
-After this change, production counts signups by the real client address. Its proxy takes that address from the load balancer, and the client can't forge it, even behind an older proxy. The counters live in the shared database, so one client gets at most 5 successful signups per rolling hour, however many app instances run. Operators can switch the limit off with one configuration value and a redeploy. Rolling back to an older release is always safe. Nothing else about production behaviour changes.
+After this change, production counts signups by the real client address. Its proxy takes that address from the load balancer, and the client can't forge it, even behind an older proxy. The counters live in the shared database, so one client gets at most 5 successful signups per rolling hour, however many app instances run. Operators can switch the limit off with one configuration value and a redeploy. Rolling back to an older release is always safe. The live check's test accounts can be removed without ever deleting a real account or leaving orphaned data. Nothing else about production behaviour changes.
 
 ## Acceptance criteria
 
@@ -24,12 +24,14 @@ After this change, production counts signups by the real client address. Its pro
 - [ ] An offline test sends a request with client-supplied forged `X-Real-IP` and `X-Forwarded-For` headers through the production proxy configuration and shows that the backend receives the address the load balancer appended.
 - [ ] The production load balancer is pinned to the `X-Forwarded-For` append mode. A Terraform test fails if the mode is missing or different.
 - [ ] The production proxy's existing per-address rate limits, the `auth` zone (10 requests per minute, burst 10) and the general zone, stay unchanged. So do its security headers.
-- [ ] ADR 0007 is superseded by a new ADR. The new ADR records shared database counters, production enablement, the off switch, the in-memory limiter's remaining role, the proxy-consistency check and rollback safety.
+- [ ] ADR 0007 is superseded by a new ADR. The new ADR records shared database counters, production enablement, the off switch, the in-memory limiter's remaining role, the proxy-consistency rule, rollback safety and the account-write coordination used by cleanup.
 - [ ] The production runbook documents the release order, the live check with test-domain or owner-mailbox addresses and a unique run identifier, the step that deletes the test accounts afterwards, and the rollback (set the variable to `false` and redeploy).
-- [ ] Behind a proxy that doesn't override `X-Real-IP` (for example an older proxy image), a client-supplied `X-Real-IP` that differs from the load balancer's last `X-Forwarded-For` entry is counted under the shared fail-closed key. A test shows that rotating forged values can't produce more than 5 successful signups.
+- [ ] Behind a proxy that doesn't override `X-Real-IP` (for example an older proxy image), a request whose `X-Real-IP` is missing, invalid or differs from the load balancer's last `X-Forwarded-For` entry counts against the quota of that last address as well. So one client address gets at most 5 successful signups per hour in total, whether its requests carry a matching, forged or missing `X-Real-IP`. A test that mixes matched and mismatched requests from one client address gets five `201`, then `429`.
 - [ ] A rollback to a release older than this change, including the deploy workflow's automatic rollback that reuses the current Terraform inputs, runs without the per-client mode. The mode is on only when the app image and the proxy image of the same release both carry this change. A test pins that both images come from the same release and that Terraform can't enable the mode.
-- [ ] CI runs the PostgreSQL limiter and cleanup tests with the pinned production PostgreSQL driver on CPython 3.13, and runs the proxy image test. CI fails if any of these tests is skipped.
-- [ ] Cleanup deletes only accounts the current live check created: emails that carry the run's unique identifier, returned `201` and were created after the run started, with no product data, checked inside the deletion transaction. If any listed account is not eligible, nothing is deleted. A pre-existing account on the same domain, including one that returned `409`, is preserved. Tests prove this on SQLite and on PostgreSQL.
+- [ ] CI runs the PostgreSQL limiter, account-write coordination and cleanup tests with the pinned production PostgreSQL driver on CPython 3.13, and runs the proxy image test. CI fails if any of these tests is skipped.
+- [ ] Cleanup deletes only accounts the current live check created: emails that carry the run's unique identifier, returned `201` and were created after the run started. The account must have no rows in any account-owned table, including product facts saved under its profile keys without a profile row, all checked inside the deletion transaction. If any listed account is not eligible, or the database has an account-owned table the tool doesn't know, nothing is deleted. A pre-existing account on the same domain, including one that returned `409`, is preserved. Tests prove this on SQLite and on PostgreSQL, including orphaned product facts and each other account-owned table.
+- [ ] Product writes and cleanup can't interleave. A write that creates rows for an account either commits before cleanup checks eligibility, in which case cleanup refuses and deletes nothing, or finds the account gone and writes nothing. No orphaned account rows remain. A concurrent test covers both orders on SQLite and on PostgreSQL.
+- [ ] A write for an account that no longer exists is refused. A request gets `401` and a background job skips that account. Writes for existing accounts and for the server's own product behave as before.
 
 ## Out of scope
 
@@ -39,15 +41,16 @@ After this change, production counts signups by the real client address. Its pro
 - CAPTCHA, email-domain blocklists or other anti-abuse measures.
 - Changing DEV's proxy or DEV's enablement, beyond what the shared counter storage needs to keep DEV working.
 - Changes to the deploy workflow's rollback logic.
+- General account deletion for users, foreign keys between tables, and cleaning orphaned rows that already exist.
 - IPv6 support on the load balancer, or changes to its listeners and certificates.
 
 ## Constraints
 
-- Security: only an address the trusted proxy derived from the load balancer's private range is ever counted. The backend never takes the client key from `X-Forwarded-For` alone or from any other client-controlled header. Any part that's missing or misconfigured must fail closed: one shared counter, never unlimited.
+- Security: only an address the trusted proxy derived from the load balancer's private range is ever counted on its own. The backend never takes the client key from `X-Forwarded-For` alone or from any other client-controlled header without also counting the load balancer's address. Any part that's missing or misconfigured must fail closed: a shared or combined counter, never unlimited.
 - Rollback safety: the per-client mode travels with the image pair of one release. Configuration can only turn it off.
-- Correctness under concurrency: admission and account creation are one atomic database transaction, so no interleaving of instances or threads can exceed the limit or leak quota.
+- Correctness under concurrency: admission and account creation are one atomic database transaction. Account-row creation and cleanup are serialized on the account's user row.
 - Privacy: stored client keys are IPv4 addresses or IPv6 `/64` prefixes. They are kept no longer than the rolling window plus pruning, and they never appear in API responses, logs or analytics.
-- Compatibility: the migration is additive and safe to apply while the previous release is still serving. A rollback to the previous image, or switching the mode off, must not need a schema rollback. SQLite and PostgreSQL behave the same.
+- Compatibility: the migration is additive and safe to apply while the previous release is still serving. A rollback to the previous image, or switching the mode off, must not need a schema rollback. SQLite and PostgreSQL behave the same. Accounts are never deleted outside the cleanup tool, so the new refusal of writes for deleted accounts doesn't change behaviour for anyone else.
 - The in-memory limiter is used only when a caller injects it explicitly. Production must never silently fall back to per-instance counting.
 - The rate stays 5 successful signups per client per rolling hour, then HTTP `429` with the existing error format.
 - Project conventions: the repository workflow (Issue → branch → PR), lowercase "earsburning", and only role names in repository documents. Existing tests are not modified.
