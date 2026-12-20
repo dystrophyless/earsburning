@@ -1,19 +1,20 @@
 # Production chaos drills
 
-These drills test ECS recovery, Telegram delivery and the signed-in feed during a partial upstream outage (#207, #285).
+These drills test ECS recovery, Telegram delivery during a full app outage and the signed-in feed during a partial upstream outage (#207, #285, #310).
+
+## External outage detector
+
+The `earsburning-prod-app-probe` Lambda in `us-east-1` checks the public `https://app.earsburning.app/healthz` endpoint from outside the app infrastructure, using a 5 s timeout and no credentials. A 2xx response records 1. A timeout, connection error or any other HTTP status, including a redirect, records 0. Each result goes to the high-resolution CloudWatch metric `earsburning/Probe` / `AppHealthz` with `Host=app.earsburning.app`, timestamped at the start of the probe.
+
+EventBridge fires every 10 minutes. Each run covers 72 consecutive 10 s UTC slots, starting in the slot that contains its start time. A late start catches up to the absolute slot boundaries within four slots under the configured probe and write timeouts. The 720 s coverage gives 120 s of overlap on schedule and tolerates at least 110 s of additional delivery delay between consecutive runs without leaving a gap.
+
+After the [rollout switches the live alarm](RUNBOOKS.md#external-outage-probe-rollout), `earsburning-prod-unreachable` evaluates `Maximum < 1` over 10 s periods, with 3 of 3 periods required and missing data treated as breaching. In an overlap, any success makes the slot healthy. Three consecutive failed or missing slots can raise ALARM. Missing reports can page even when the app is healthy. ALARM and OK go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay.
 
 ## Drill 1. Task kill
 
-- **Probe.** Route 53 independently checks `https://app.earsburning.app/healthz` over HTTPS every 10 seconds and marks it unhealthy after 3 consecutive failures. The CloudWatch alarm `earsburning-prod-unreachable` in `us-east-1` treats missing data as breaching. It sends ALARM and OK through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay.
-- **Hypothesis.** Stopping the only running `earsburning-app` task makes ECS start a replacement. The service is healthy again in under 5 minutes, Telegram receives the probe's ALARM within 2 minutes of the task stop, and an OK message follows on recovery.
+- **Hypothesis.** When a running `earsburning-app` task stops, ECS starts a replacement and the service is healthy again in under 5 minutes.
 - **Blast radius.** Expect a full app outage during replacement (about 1 to 3 minutes at `app_min_capacity=1`). State stays in RDS and SQS.
 - **Procedure.** The drill stops one running task and waits for the service and ALB targets to recover. It reads the histories of `earsburning-prod-unreachable` and `earsburning-prod-down`. The result JSON records the first ALARM time, OK time and seconds from injection to ALARM for each.
-
-### Two-minute objective
-
-The objective runs from task stop to receipt of the Telegram ALARM. The result's `objective_met` flag indicates whether the probe alarm entered ALARM within 120 seconds of injection. A true flag is necessary for the objective and covers only the alarm timing. The Telegram receipt can trail the ALARM time by up to the relay's on-call wait, a 20-second read timeout within the relay's 45-second Lambda timeout. The objective is proven only when the operator records the Telegram ALARM receipt in `telegram_alarm_received` and verifies that it arrived within 120 seconds of injection.
-
-The operator records the AI On-Call reply time in `oncall_reply_received` for measurement only. The summary may be thinner because the responder looks up alarms in `eu-central-1` and the probe alarm is in `us-east-1`.
 
 ## Drill 2. Upstream 503
 
@@ -50,7 +51,29 @@ Hacker News (`discover/feed.py`) does not honour `EB_FAULT_UPSTREAM` today and k
 
 The log window starts at the drill's own refresh request and ends at the end of the hold plus 120 seconds of log delay. Another user's refresh in that window can also produce a matching event. The drill exits 1 if any check fails and still attempts the revert. The drill records the 5xx alarm history alongside the six checks.
 
-## Running both drills
+## Drill 3. Full outage
+
+The Platform, SRE & Load Lead runs this drill in an announced window after completing stage `switch`. Use Python 3.11+ and an authorized AWS CLI session with permission to read and update the ECS service and its scalable target, stop app tasks, read target health and read the probe alarm and its history.
+
+```sh
+python infra/chaos/drill.py full-outage
+python infra/chaos/drill.py full-outage --hold 180 --execute --confirm earsburning-prod
+```
+
+1. Review the dry run. On execution, preflight requires a healthy service and the live alarm on `earsburning/Probe`. The drill snapshots desired count, scalable-target min/max and suspension state, and every running app task ARN.
+2. The drill suspends dynamic scale-in, dynamic scale-out and scheduled scaling. It requests desired count zero and records `injected` at the start of that call. It then stops every task from the snapshot.
+3. The drill waits up to 300 s to observe zero running and zero pending tasks. The hold begins at that first observation, `zero_running_at`. Hold for at least 180 s. The drill checks every 10 s and aborts if a running or pending task appears. It reads the probe alarm history during the hold.
+4. On completion or failure, the drill independently attempts to restore the original desired count and scaling configuration. It reads back both and waits for service health. Require `restored=true` before another run. If restoration fails, use the printed manual restore commands and confirm the original settings, healthy targets and public `/healthz`.
+
+### Measure Telegram delivery
+
+Run twice and record each result in [Issue #310](https://github.com/dystrophyless/earsburning/issues/310). Use UTC for `injected`, `zero_running_at` and the Telegram receipt. Capture the actual receipt of the matching `earsburning-prod-unreachable` ALARM in the team chat with seconds precision, and fill in `telegram_alarm_received` in the full-outage result JSON under `infra/chaos/results/`. Record the elapsed seconds from `injected` to that receipt, along with `outage_complete`, the hold duration and restoration. Save the recovery OK message and confirm it describes successful probes. Capture the ALARM's on-call summary when present.
+
+Both runs must show a complete outage held for at least 180 s and Telegram receipt within 120 s of `injected`. The result's `seconds_to_alarm` and `objective_met` use the CloudWatch transition time. Acceptance uses the measured Telegram receipt.
+
+Record a run as failed when delivery is missing or late. An on-call invoke transport error can consume the relay's 45 s Lambda timeout through a retry. A slow or failing Telegram API, an enabled HTTP hook fallback (up to about 40 s extra), or a relay failure or timeout followed by asynchronous retries can also cause late or missing delivery.
+
+## Running task-kill and upstream-503 together
 
 Use `infra/chaos/run_drills.py` with Python 3.11+ and the AWS CLI. The operator session needs ECS write access and read access to ELB, CloudWatch and CloudWatch Logs. ECS and the app logs are in `eu-central-1`. The probe alarm is in `us-east-1`.
 
@@ -74,19 +97,25 @@ The entry point runs task-kill followed by upstream-503 and stops on the first n
 
 The 120-second hold used app revision 4. During its completed deployment the app host returned HTTP 200 on /healthz. The script reported reverted=true and ECS confirmed revision 3 COMPLETED. No authenticated refresh or source failure log was captured, so the end-user degradation hypothesis remains open.
 
-Fill the pending rows from real runs. For task-kill, check the recorded Telegram receipt against the injection time before recording whether the objective passed. For upstream-503, use the six checks in the result JSON.
+Fill the pending rows from real runs. For task-kill, record service recovery and the alarm history. For upstream-503, use the six checks in the result JSON.
+
+| Full-outage run (#310) | `injected` (UTC) | `zero_running_at` (UTC) | Hold / complete | Telegram ALARM received (UTC) | Receipt minus `injected` (s) | Restored | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | pending | pending | pending | pending | pending | pending | pending |
+| 2 | pending | pending | pending | pending | pending | pending | pending |
 
 # Production drill checklist
 
 ## Before
 
-- [ ] Apply the probe Terraform off-peak and before the drill. A false ALARM followed by OK may arrive while the new health check has no data.
-- [ ] Announce the planned outage window to the team and run off-peak. Expect about 1–3 minutes of full outage at `app_min_capacity=1`, plus degraded collection for all users while the upstream fault is held on the `app` and `worker` containers.
+- [ ] For full-outage, complete stage `switch` and confirm the live alarm uses the probe metric and is OK before starting.
+- [ ] Announce the planned window to the team and run off-peak. At `app_min_capacity=1`, task-kill can interrupt service for about 1–3 minutes. Full-outage holds the service down for at least 180 s plus time to stop tasks and recover. Upstream-503 degrades collection while the fault is held on the `app` and `worker` containers.
 - [ ] Confirm the drill-account password once in the browser. Never retry failed sign-ins. Repeated failures can lock the account.
 
 ## Abort and recovery
 
 - [ ] Task-kill. Run `aws ecs update-service --cluster earsburning-pilot --service earsburning-app --force-new-deployment`.
+- [ ] Full-outage. Restore both desired count and scaling using the snapshot values and commands printed by the drill. Verify the scalable-target settings, healthy ECS service and public health endpoint.
 - [ ] Upstream-503. Run `aws ecs update-service --cluster earsburning-pilot --service earsburning-app --task-definition <original ARN from the result JSON>`, then `aws ecs describe-services --cluster earsburning-pilot --services earsburning-app`. Confirm that `taskDefinition` equals the original ARN and there is a single deployment.
 - [ ] If the drill printed `RESTORE NOT CONFIRMED` (`restored=false` in the result), run the printed command and confirm the original revision as above. Only then run `aws ecs deregister-task-definition --task-definition <fault_task_definition from the result>`.
 - [ ] Locked drill account (429). Wait for the lock to expire, check the password, then rerun once. Do not retry in a loop.
@@ -95,7 +124,7 @@ Fill the pending rows from real runs. For task-kill, check the recorded Telegram
 
 Save each file alongside `CHECKLIST.md` in the run directory.
 
-- [ ] `telegram-alarm.png` and `telegram-ok.png` with receipt times. Record the ALARM receipt time in the task-kill result's `telegram_alarm_received` and compare it with the injection time to verify the two-minute objective. The receipt can trail the ALARM time by up to about 20 seconds while the relay waits for the on-call reply.
+- [ ] `telegram-alarm.png` and `telegram-ok.png` with receipt times. For full-outage, record the ALARM receipt in the full-outage result's `telegram_alarm_received` and compare it with `injected`.
 - [ ] `oncall-reply.txt` with the AI On-Call reply and its receipt time. Record the time in the task-kill result's `oncall_reply_received`.
 - [ ] `dashboard-red.png` and `dashboard-use.png` from the `earsburning-prod` dashboard for the drill window. Capture rate, errors and duration for RED and utilization, saturation and errors for USE.
 - [ ] `xray-trace.png` and `xray-trace-id.txt` for one end-to-end app request. Find the trace with `aws xray get-trace-summaries --start-time <start> --end-time <end> --filter-expression 'service("earsburning-app")' --region eu-central-1`.
