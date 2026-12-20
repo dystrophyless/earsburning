@@ -16,7 +16,7 @@
   - A malformed `whsec_` value is treated as missing (503) and logged once.
 
   Add `import binascii` and `import logging` as needed. Never put real secrets in code or tests. Generate test keys with `os.urandom`/`secrets`.
-- Files: `discover/billing.py`, `discover/test_billing_whsec.py`
+- Files: `discover/billing.py`, `discover/test_billing_whsec.py`, `discover/test_paid_access_http.py`
 - Depends: none
 - Criteria: 1, 2, 3, 4, 6, 7, 8
 - Tests:
@@ -31,6 +31,7 @@
     - a timestamp of now+301
     - a signature header with no matching `v1,` entry
   - For the valid and the malformed `whsec_` cases, captured log output and `repr(billing)` contain neither the secret string, its base64 part, the decoded key bytes nor their base64 form.
+  - Owner-approved update to `discover/test_paid_access_http.py`: change only how the fixture secret and `signed()` build and sign with it (Polar style: `whsec_` + base64-encoded key, signing with the decoded key bytes after the prefix). Do not remove or weaken any assertion, and keep a legacy raw secret case without the `whsec_` prefix (covered by `test_legacy_raw_secret_still_accepted` in `discover/test_billing_whsec.py`).
   - The existing billing tests still pass unchanged.
 
 ### handoff-whsec-note
