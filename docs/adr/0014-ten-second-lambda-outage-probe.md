@@ -3,44 +3,50 @@
 Status: Proposed. Issue #310. Supersedes the detection part of ADR 0008.
 
 ## Context
-ADR 0008 alarmed on Route 53 `HealthCheckStatus`, which is published only at one-minute resolution. The 2026-12-20 task-kill drill raised ALARM 186.6 s after the fault, after the site had already recovered. The owner requires:
-- a Telegram ALARM within 120 s of a full outage;
+ADR 0008 alarmed on Route 53 `HealthCheckStatus`, which is published only at one-minute resolution. The 2026-12-20 task-kill drill raised ALARM 186.6 s after the fault, after the site had already recovered.
+
+The owner requires:
+- a Telegram ALARM within 120 s of a full outage, proven by two drills;
 - a detector outside the app's infrastructure;
 - no new secret;
 - the existing relay and message format;
 - a cost of at most $10 a month.
 
-The owner chose a scheduled probe in us-east-1 that writes a high-resolution metric, with a 10-second alarm, three consecutive failures and missing data treated as breaching. The new detector must be live before the old one is removed.
+The owner chose a scheduled probe in us-east-1 that writes a high-resolution metric, with a 10-second alarm, three consecutive failures and missing data treated as breaching. The new detector must be live before the old one is removed. EventBridge gives no precise delivery-time guarantee for scheduled rules.
 
 ## Decision
-- **Probe.** A Lambda in us-east-1, fired every minute by an EventBridge cron rule with no retries, probes `https://app.earsburning.app/healthz` once per 10-second wall-clock slot (5 s timeout, no redirects).
-  - An invocation owns the six slots of minute `floor((start + 10) / 60)`. It skips slots already over and never writes two datapoints for one slot.
-  - Each probe writes one datapoint to `earsburning/Probe` `AppHealthz` (`Host=app.earsburning.app`) at one-second storage resolution, timestamped inside its slot. Writes are single-attempt and bounded to 2 s.
-- **Alarm.** The existing alarm `earsburning-prod-unreachable` keeps its name and us-east-1 topic and switches to this metric: `Maximum`, 10 s period, 3 of 3, below 1, missing data breaching. Its description explains both states and never asserts a current failure. The relay is unchanged.
-- **Staged rollout.** It is controlled by `outage_probe_stage`:
-  - `probe` adds the probe and an action-less shadow alarm;
-  - `switch` moves the live alarm after a read-only gate proves 60 minutes of fresh, gap-free healthy data and a clean shadow history;
-  - `retire` removes the Route 53 health check after the live alarm has stayed OK for 30 minutes.
+- **Probe.** A Lambda in us-east-1, fired every 10 minutes by an EventBridge cron rule, covers 72 consecutive 10-second wall-clock slots (720 s) starting with the slot that contains its start time.
+  - One probe per slot: 5 s timeout, no redirects.
+  - One single-attempt datapoint per probe, written within 2 s to `earsburning/Probe` `AppHealthz` (`Host=app.earsburning.app`) at one-second resolution, timestamped inside the slot.
+  - The 120 s overlap with the next run absorbs delivery delay differences up to 110 s.
+  - In the overlap, `Maximum` keeps duplicate probes of one slot from ever creating an ALARM.
+- **Alarm.** The existing alarm `earsburning-prod-unreachable` keeps its name and topic and switches to this metric: `Maximum`, 10 s period, 3 of 3, below 1, missing data breaching. Its description covers both a failed host and a probe that stopped reporting. The relay is unchanged.
+- **Staged rollout** through `outage_probe_stage`:
+  - `probe` adds the probe and an action-less shadow alarm.
+  - `switch` moves the live alarm only after a read-only gate proves 60 minutes of clean data and shadow history, with the shadow configuration at least 60 minutes old.
+  - `retire` removes the Route 53 health check only after the live alarm's configuration is at least 30 minutes old and the alarm has stayed OK with full coverage for that whole time.
 - **IAM.** The probe role may call only `cloudwatch:PutMetricData` (namespace condition `earsburning/Probe`) and write its own log group.
 - **Proof.** A `full-outage` drill is the proof method:
-  - it snapshots tasks and scaling, suspends scaling, scales to zero and stops the snapshotted tasks;
-  - it holds ≥ 180 s from the first zero-running observation and aborts if a task reappears;
-  - it restores desired count and scaling in two independent attempts and verifies both.
+  - it snapshots tasks and scaling, suspends scaling, scales to zero (the measurement start) and stops the snapshotted tasks;
+  - it holds at least 180 s from the first zero-running observation and aborts if a task reappears;
+  - it restores desired count and scaling in independent attempts and verifies both.
+- **Acceptance.** The 120 s objective is accepted only from measured drill results. The timing model is an estimate.
 
 ## Alternatives
-- **Keep Route 53 and retune.** Not possible: there is no sub-minute resolution.
-- **CloudWatch Synthetics canary.** One-minute minimum, about $52 a month, and still a 60 s alarm period.
+- **Keep Route 53 and retune.** There is no sub-minute resolution.
+- **One-minute invocations of about 60 s each.** Any variation in delivery delay leaves gaps, and the overlap needed to absorb it pushes cost over $10.
+- **CloudWatch Synthetics canary.** One-minute minimum, about $52 a month, still a 60 s alarm period.
 - **Third-party uptime service.** It needs the Telegram token outside AWS, which is a new secret.
-- **A new alarm name alongside the old one.** Duplicate pages during transition and broken drill tooling. The shadow alarm gives the same evidence without actions.
-- **A single apply with Terraform `depends_on`.** It proves resource creation, not metric delivery, and risks a false ALARM on the live alarm.
-- **Statistic `Minimum` or `SampleCount`-based rules.** With slot ownership there is one probe per slot. On a rare duplicate delivery, `Maximum` can only delay an alarm, while `Minimum` could raise one from a single failed probe.
+- **A new alarm name alongside the old one.** Duplicate pages and broken drill tooling. The shadow alarm gives the same evidence without actions.
+- **A single apply ordered by `depends_on`.** It proves creation, not metric delivery.
+- **Statistic `Minimum`.** In the overlap, one failed duplicate probe could mark a slot failed and help raise a false ALARM.
+- **Changing the relay to bound its own wait.** The spec puts it out of scope. Its failure modes are documented and exposed by the drills.
 
 ## Consequences
-- Worst-case fault-to-Telegram is about 107 s and typical about 50–70 s. This holds only while the relay's `ONCALL_HOOK_URL` is empty, because its fallback could otherwise add about 40 s. The stage gate checks it.
-- Cost: baseline about $7.40 a month; bound about $8.39 with every run at its 70 s timeout (plus $0.30 while the shadow alarm exists).
-- **Limitation.** `PutMetricData` cannot be scoped to a metric name. The probe role could write other metrics inside `earsburning/Probe`, though no other namespace.
-- **Single location.** A us-east-1 Lambda or EventBridge problem raises ALARM because missing data counts as breaching. That is a possible false positive, never a silent miss.
-- **Undocumented evaluation lag.** CloudWatch's evaluation lag for the newest bucket is not documented. The shadow alarm measures it before the live switch.
-- Operators carry `outage_probe_stage` in the production tfvars until a follow-up removes the variable. A stale value would show up as a backwards plan.
-- `infra/pilot` owns Lambda code in two regions. Every tftest file still needs the aliased `us_east_1` mock (ADR 0008).
-- The 120 s objective remains a claim until two recorded full-outage drills prove it.
+- The estimated successful path is about 45–90 s from scale-down to Telegram. Relay failure modes can exceed 120 s: an on-call transport retry, a slow Telegram API, or a relay timeout with async retry. A run hit by one of them fails, and acceptance rests on the two measured runs.
+- Cost: baseline about $8.95 a month, bound about $9.12 (about $9.42 while the shadow alarm exists).
+- **Limitation.** `PutMetricData` cannot be scoped to a metric name. The probe role could write other metrics inside `earsburning/Probe`, but no other namespace.
+- **"Stopped reporting" ALARMs.** A delivery slip over 110 s, a lost invocation or a us-east-1 outage raises one. That is a false positive about the app, never a silent miss.
+- Operators carry `outage_probe_stage` in the production tfvars until a follow-up removes it.
+- The ADR 0008 offline test file is retired with the owner's exception, and its valid checks move verbatim.
+- Every tftest file still needs the aliased `us_east_1` mock (ADR 0008).
