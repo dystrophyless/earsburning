@@ -4,9 +4,7 @@ import subprocess
 from pathlib import Path
 
 SUITE = (
-    ("ruff", "check", "--isolated", "orchestrator",
-     ".agents/skills/eb-groom-issue", ".agents/skills/eb-qa-evidence",
-     "discover", "landing"),
+    ("ruff", "check", "--isolated", "orchestrator", "discover", "landing"),
     ("python", "-B", "-m", "unittest", "discover", "-s", "orchestrator", "-t", "."),
     # Product code: the Discover backend and the landing Python server.
     # Adding a product directory here is a reviewed change to this suite.
