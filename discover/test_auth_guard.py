@@ -1,4 +1,4 @@
-"""Sign-in and referral issuance coordinated with account cleanup."""
+"""Sign-in, password changes, and referral issuance coordinated with account cleanup."""
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
@@ -14,6 +14,8 @@ from discover.guardtest import deleting, paused_writer, replacing
 from discover.test_signup_slots import PASSWORD, auth_status, postgres_path, start_server
 
 EMAIL = "fixture@example.test"
+NEW_PASSWORD = "new-test-password"
+REPLACEMENT_PASSWORD = "replacement-password"
 
 
 class AuthGuardChecks:
@@ -110,6 +112,46 @@ class AuthGuardChecks:
         email, token = auth.login(EMAIL, "replacement")
         self.assertEqual(email, EMAIL)
         self.assertEqual(tuple(auth.lookup(token)), (EMAIL, auth.account(EMAIL)))
+
+    def test_cleanup_waits_for_password_change_to_finish(self):
+        auth = Auth(self.path)
+        _, token = auth.signup(EMAIL, PASSWORD)
+        account = auth.account(EMAIL)
+        started = Event()
+        with ThreadPoolExecutor(1) as pool:
+            with paused_writer(lambda: auth.change_password(token, PASSWORD, NEW_PASSWORD)) as writer:
+                deletion = pool.submit(self.delete, account, started)
+                self.assertTrue(started.wait(5))
+                with self.assertRaises(TimeoutError):
+                    deletion.result(timeout=0.15)
+            self.assertTrue(writer.result(timeout=5))
+            deletion.result(timeout=5)
+        _, replacement_token = auth.signup(EMAIL, REPLACEMENT_PASSWORD)
+        self.assertIsNone(auth.lookup(token))
+        self.assertIsNotNone(auth.lookup(replacement_token))
+        self.assertIsNone(auth.login(EMAIL, NEW_PASSWORD))
+        self.assertIsNotNone(auth.login(EMAIL, REPLACEMENT_PASSWORD))
+
+    def test_cleanup_first_leaves_replacement_password_and_session_intact(self):
+        auth = Auth(self.path)
+        _, token = auth.signup(EMAIL, PASSWORD)
+        account = auth.account(EMAIL)
+        replacement_tokens = []
+
+        def cleanup_and_replace():
+            with deleting(self.path, account):
+                pass
+            _, replacement_token = auth.signup(EMAIL, REPLACEMENT_PASSWORD)
+            replacement_tokens.append(replacement_token)
+
+        with patch.object(auth_module, "_after_verify", side_effect=cleanup_and_replace) as hook:
+            self.assertFalse(auth.change_password(token, PASSWORD, NEW_PASSWORD))
+            hook.assert_called_once_with()
+        self.assertNotEqual(auth.account(EMAIL), account)
+        self.assertIsNone(auth.lookup(token))
+        self.assertEqual(tuple(auth.lookup(replacement_tokens[0])), (EMAIL, auth.account(EMAIL)))
+        self.assertIsNone(auth.login(EMAIL, NEW_PASSWORD))
+        self.assertIsNotNone(auth.login(EMAIL, REPLACEMENT_PASSWORD))
 
 
 class SQLiteAuthGuardTests(AuthGuardChecks, unittest.TestCase):

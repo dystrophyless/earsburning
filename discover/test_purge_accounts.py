@@ -6,11 +6,13 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import closing, redirect_stderr, redirect_stdout
+from hashlib import sha256
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
 from discover import db as database, migrate, purge_accounts, reddit_collect
+from discover.access import Access
 from discover.account_guard import AUTH_BY_ACCOUNT, AUTH_BY_EMAIL, DATA_BY_ACCOUNT, AccountGone
 from discover.auth import Auth
 from discover.feed import Store
@@ -22,6 +24,13 @@ DOMAIN = "example.test"
 EMAIL, OTHER, MISSING = [f"rt2-{RUN}-{i}@{DOMAIN}" for i in (1, 2, 3)]
 ACCOUNT, OTHER_ACCOUNT = "u0000000000000001", "u0000000000000002"
 PASSWORD = "test-password"
+
+
+def proof_entry(email, signup_token=None):
+    session_hash = sha256((signup_token or f"fixture-session:{email}").encode()).hexdigest()
+    proof = sha256(f"earsburning-signup-cleanup:{session_hash}".encode()).hexdigest()
+    return f"{email}={proof}"
+
 
 # Required non-account columns for one row in each guarded data table.
 DATA_ROWS = {
@@ -60,6 +69,8 @@ class PurgeChecks:
     def user(self, email=EMAIL, account=ACCOUNT, created=None):
         self.sql("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
                  (email, account, b"salt", b"hash", self.since if created is None else created))
+        session_hash = sha256(f"fixture-session:{email}".encode()).hexdigest()
+        self.sql("INSERT INTO sessions VALUES (?, ?, 1)", (session_hash, email))
 
     def cli(self, *options, status=0, since=None):
         argv = ["--domain", DOMAIN, "--run", RUN, "--since", str(self.since if since is None else since), *options]
@@ -73,6 +84,10 @@ class PurgeChecks:
         self.assertEqual(actual, status, output)
         for private_value in (EMAIL, OTHER, MISSING, self.path, "fake-secret"):
             self.assertNotIn(private_value, output)
+        for option in options:
+            _, separator, proof = option.partition("=")
+            if separator and proof:
+                self.assertNotIn(proof, output)
         return output
 
     def users(self):
@@ -89,14 +104,13 @@ class PurgeChecks:
     def test_old_account_refuses_entire_batch(self):
         self.user()
         self.user(OTHER, OTHER_ACCOUNT, self.since - 1)
-        self.sql("INSERT INTO sessions VALUES ('fake-secret', ?, 1)", (EMAIL,))
-        self.cli("--email", EMAIL, OTHER, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), proof_entry(OTHER), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
-        self.assertEqual(self.sql("SELECT email FROM sessions"), [(EMAIL,)])
+        self.assertEqual(self.sql("SELECT email FROM sessions ORDER BY email"), [(EMAIL,), (OTHER,)])
 
     def test_missing_account_refuses_entire_batch(self):
         self.user()
-        self.cli("--email", EMAIL, MISSING, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), proof_entry(MISSING), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,)])
 
     def test_success_list_preserves_unlisted_conflict_and_deletes_auth_rows(self):
@@ -104,18 +118,18 @@ class PurgeChecks:
         auth = Auth(self.path)
         with self.assertRaises(KeyError):
             auth.signup(OTHER, PASSWORD)
-        auth.signup(EMAIL, PASSWORD, {"utm_source": "test"})
+        _, signup_token = auth.signup(EMAIL, PASSWORD, {"utm_source": "test"})
+        entry = proof_entry(EMAIL, signup_token)
         account, = self.sql("SELECT account FROM users WHERE email=?", (EMAIL,))[0]
         auth.referral_code(account)
         self.sql("INSERT INTO email_codes VALUES (?, 'fake-secret', 1, 0, 1)", (EMAIL,))
         self.sql("INSERT INTO login_failures VALUES (?, 1)", (EMAIL,))
-        self.sql("INSERT INTO sessions VALUES ('preserved', ?, 1)", (OTHER,))
         self.sql("INSERT INTO signup_slots (client, at) VALUES ('client', 1)")
         self.sql("INSERT INTO product_facts (product, kind, name, value, source, dated, saved) "
                  "VALUES (?, 'audience', 'name', 'value', 'source', 'today', 'now')", (f"Profile:{account}:42",))
-        output = self.cli("--email", EMAIL)
+        output = self.cli("--email", entry)
         self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
-        self.assertEqual(self.cli("--email", EMAIL, "--apply"), output)
+        self.assertEqual(self.cli("--email", entry, "--apply"), output)
         self.assertEqual(self.users(), [(OTHER,)])
         for table in (*AUTH_BY_EMAIL, *AUTH_BY_ACCOUNT, "users"):
             self.assertIn(f"{table} 1\n", output)
@@ -125,6 +139,31 @@ class PurgeChecks:
         self.assertEqual(self.sql("SELECT COUNT(*) FROM signup_slots"), [(1,)])
         self.assertEqual(self.sql("SELECT product FROM product_facts"), [(f"Profile:{account}:42",)])
 
+    def test_replayed_proof_refuses_replacement_and_preserves_entire_batch(self):
+        auth = Auth(self.path)
+        _, original_token = auth.signup(EMAIL, PASSWORD)
+        original = proof_entry(EMAIL, original_token)
+        original_account = auth.lookup(original_token)[1]
+        self.cli("--email", original, "--apply")
+
+        _, replacement_token = auth.signup(EMAIL, PASSWORD)
+        _, other_token = auth.signup(OTHER, PASSWORD)
+        replacement = tuple(auth.lookup(replacement_token))
+        self.assertNotEqual(replacement[1], original_account)
+        other = proof_entry(OTHER, other_token)
+        self.cli("--email", original, status=3)
+        self.cli("--email", other, original, "--apply", status=3)
+        self.assertEqual(tuple(auth.lookup(replacement_token)), replacement)
+        self.assertIsNotNone(auth.lookup(other_token))
+        self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
+
+    def test_proofs_cannot_be_swapped_between_addresses(self):
+        self.user()
+        self.user(OTHER, OTHER_ACCOUNT)
+        wrong = proof_entry(OTHER).replace(OTHER, EMAIL)
+        self.cli("--email", wrong, "--apply", status=3)
+        self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
+
     def test_every_account_data_table_refuses_cleanup(self):
         self.assertEqual(set(DATA_ROWS), set(DATA_BY_ACCOUNT))
         self.user()
@@ -132,10 +171,10 @@ class PurgeChecks:
         for table, row in DATA_ROWS.items():
             with self.subTest(table=table):
                 self.sql(f"INSERT INTO {table} {row}", (OTHER_ACCOUNT,))
-                self.cli("--email", EMAIL, "--email", OTHER, "--apply", status=3)
+                self.cli("--email", proof_entry(EMAIL), "--email", proof_entry(OTHER), "--apply", status=3)
                 self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
                 self.sql(f"DELETE FROM {table}")
-        self.cli("--email", EMAIL, OTHER, "--apply")
+        self.cli("--email", proof_entry(EMAIL), proof_entry(OTHER), "--apply")
         self.assertEqual(self.users(), [])
 
     def test_orphaned_profile_fact_refuses_cleanup(self):
@@ -143,7 +182,7 @@ class PurgeChecks:
         self.sql("INSERT INTO product_facts (product, kind, name, value, source, dated, saved) "
                  "VALUES (?, 'audience', 'name', 'value', 'source', 'today', 'now')", (f"profile:{ACCOUNT}:42",))
         self.assertEqual(self.sql("SELECT account FROM profiles"), [])
-        self.cli("--email", EMAIL, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,)])
 
     def test_referral_used_by_another_account_refuses_cleanup(self):
@@ -151,38 +190,40 @@ class PurgeChecks:
         self.user(OTHER, OTHER_ACCOUNT)
         self.sql("INSERT INTO referral_codes VALUES (?, 'fake-secret')", (ACCOUNT,))
         self.sql("INSERT INTO signup_attribution (account, ref) VALUES (?, 'fake-secret')", (OTHER_ACCOUNT,))
-        self.cli("--email", EMAIL, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
 
     def test_unclassified_table_refuses_cleanup(self):
         self.user()
         self.sql("CREATE TABLE extra_account_data (account TEXT)")
-        self.cli("--email", EMAIL, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,)])
 
     def test_partial_layout_and_database_without_users_refuse_cleanup(self):
         self.user()
         self.sql("DROP TABLE product_facts")
-        self.cli("--email", EMAIL, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,)])
         self.sql("DROP TABLE users")
         self.cli("--precheck", status=3)
-        self.cli("--email", EMAIL, "--apply", status=3)
+        self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
 
     def test_bad_input_is_rejected_without_echoing_it(self):
-        for options in ((), ("--precheck", "--apply"), ("--precheck", "--email", EMAIL),
-                        ("--email", EMAIL, EMAIL), ("--email", EMAIL.replace(DOMAIN, "other.test")),
-                        ("--email", EMAIL.replace(RUN, "fedcba987654")), ("--email", EMAIL.replace("-1@", "-7@")),
-                        ("--email", EMAIL, "--run", "fake-secret"), ("--unexpected", "fake-secret")):
+        entry = proof_entry(EMAIL)
+        for options in ((), ("--precheck", "--apply"), ("--precheck", "--email", entry),
+                        ("--email", EMAIL), ("--email", EMAIL + "=fake-secret"), ("--email", entry, entry),
+                        ("--email", entry, entry.replace(EMAIL, OTHER)),
+                        ("--email", entry.replace(DOMAIN, "other.test")),
+                        ("--email", entry.replace(RUN, "fedcba987654")), ("--email", entry.replace("-1@", "-7@")),
+                        ("--email", entry, "--run", "fake-secret"), ("--unexpected", "fake-secret")):
             with self.subTest(options=options):
                 self.cli(*options, status=2)
         for since in (float("nan"), float("inf"), time.time() + 600, time.time() - 90000):
             with self.subTest(since=since):
-                self.cli("--email", EMAIL, "--apply", status=2, since=since)
+                self.cli("--email", entry, "--apply", status=2, since=since)
 
     def test_delete_failure_rolls_back_the_auth_deletes(self):
         self.user()
-        self.sql("INSERT INTO sessions VALUES ('fake-secret', ?, 1)", (EMAIL,))
         delete = purge_accounts._delete
 
         def fail(db, users):
@@ -190,7 +231,7 @@ class PurgeChecks:
             db.execute("SELECT * FROM missing_table")
 
         with patch.object(purge_accounts, "_delete", fail):
-            self.cli("--email", EMAIL, "--apply", status=3)
+            self.cli("--email", proof_entry(EMAIL), "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,)])
         self.assertEqual(self.sql("SELECT email FROM sessions"), [(EMAIL,)])
 
@@ -207,8 +248,9 @@ class PurgeChecks:
             future.result(timeout=0.15)
         return future
 
-    def apply_purge(self):
-        return purge_accounts._purge(self.path, [EMAIL], self.since, precheck=False, apply=True)
+    def apply_purge(self, entry=None):
+        email, proof = (entry or proof_entry(EMAIL)).split("=", 1)
+        return purge_accounts._purge(self.path, {email: proof}, self.since, precheck=False, apply=True)
 
     def test_setup_commits_first_and_cleanup_refuses(self):
         self.user()
@@ -250,10 +292,10 @@ class PurgeChecks:
 
     def test_login_commits_first_and_cleanup_deletes_its_session(self):
         auth = Auth(self.path)
-        auth.signup(EMAIL, PASSWORD)
+        _, signup_token = auth.signup(EMAIL, PASSWORD)
         with ThreadPoolExecutor(1) as pool:
             with paused_writer(lambda: auth.login(EMAIL, PASSWORD)) as writer:
-                purge = self.submit_blocked(pool, self.apply_purge)
+                purge = self.submit_blocked(pool, lambda: self.apply_purge(proof_entry(EMAIL, signup_token)))
             self.assertEqual(writer.result(timeout=5)[0], EMAIL)
             self.assertEqual(purge.result(timeout=5)["sessions"], 2)
         self.assertEqual(self.users(), [])
@@ -268,7 +310,10 @@ class SQLitePurgeTests(PurgeChecks, unittest.TestCase):
     def create_schema(self):
         with closing(database.connect(self.path)) as db:
             for _, file in migrate.migrations():
-                db.executescript(file.read_text(encoding="utf-8"))
+                if file.name != "0007_checkout_lost_at.sql":
+                    db.executescript(file.read_text(encoding="utf-8"))
+        # The numbered checkout ALTER is PostgreSQL-specific.
+        Access(self.path, None, {})
 
 
 class PostgresPurgeTests(PurgeChecks, unittest.TestCase):
