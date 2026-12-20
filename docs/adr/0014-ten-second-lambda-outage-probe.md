@@ -16,15 +16,17 @@ The owner chose a scheduled probe in us-east-1 that writes a high-resolution met
 
 ## Decision
 - **Probe.** A Lambda in us-east-1, fired every 10 minutes by an EventBridge cron rule, covers 72 consecutive 10-second wall-clock slots (720 s) starting with the slot that contains its start time.
-  - One probe per slot: 5 s timeout, no redirects.
-  - One single-attempt datapoint per probe, written within 2 s to `earsburning/Probe` `AppHealthz` (`Host=app.earsburning.app`) at one-second resolution, timestamped inside the slot.
-  - The 120 s overlap with the next run absorbs delivery delay differences up to 110 s.
+  - Each probe starts inside its own slot: at the boundary, or after it when a late start or the previous probe delays it.
+  - Later probes return to the absolute schedule within at most four slots.
+  - Each probe has a 5 s timeout, no redirects, and one single-attempt datapoint written within 2 s to `earsburning/Probe` `AppHealthz` (`Host=app.earsburning.app`) at one-second resolution, timestamped inside its slot.
+  - The 120 s overlap with the next run keeps coverage contiguous for delivery delay differences up to at least 110 s.
   - In the overlap, `Maximum` keeps duplicate probes of one slot from ever creating an ALARM.
 - **Alarm.** The existing alarm `earsburning-prod-unreachable` keeps its name and topic and switches to this metric: `Maximum`, 10 s period, 3 of 3, below 1, missing data breaching. Its description covers both a failed host and a probe that stopped reporting. The relay is unchanged.
 - **Staged rollout** through `outage_probe_stage`:
   - `probe` adds the probe and an action-less shadow alarm.
-  - `switch` moves the live alarm only after a read-only gate proves 60 minutes of clean data and shadow history, with the shadow configuration at least 60 minutes old.
+  - `switch` moves the live alarm only after a read-only gate proves at least 60 minutes of clean data and shadow history, with the shadow configuration at least that old.
   - `retire` removes the Route 53 health check only after the live alarm's configuration is at least 30 minutes old and the alarm has stayed OK with full coverage for that whole time.
+  - The gate enforces these minimum windows and always uses the real current time.
 - **IAM.** The probe role may call only `cloudwatch:PutMetricData` (namespace condition `earsburning/Probe`) and write its own log group.
 - **Proof.** A `full-outage` drill is the proof method:
   - it snapshots tasks and scaling, suspends scaling, scales to zero (the measurement start) and stops the snapshotted tasks;
@@ -44,9 +46,9 @@ The owner chose a scheduled probe in us-east-1 that writes a high-resolution met
 
 ## Consequences
 - The estimated successful path is about 45–90 s from scale-down to Telegram. Relay failure modes can exceed 120 s: an on-call transport retry, a slow Telegram API, or a relay timeout with async retry. A run hit by one of them fails, and acceptance rests on the two measured runs.
-- Cost: baseline about $8.95 a month, bound about $9.12 (about $9.42 while the shadow alarm exists).
+- **Estimated operating cost** is about $8.95 a month healthy and about $9.12 with every run at its timeout (about $9.42 while the shadow alarm exists). Duplicate EventBridge deliveries add up to about $0.0019 each, so the actual cost is checked after the first month against the $10 ceiling.
 - **Limitation.** `PutMetricData` cannot be scoped to a metric name. The probe role could write other metrics inside `earsburning/Probe`, but no other namespace.
-- **"Stopped reporting" ALARMs.** A delivery slip over 110 s, a lost invocation or a us-east-1 outage raises one. That is a false positive about the app, never a silent miss.
+- **"Stopped reporting" ALARMs.** A delivery slip beyond the tolerance, a lost invocation or a us-east-1 outage raises one. That is a false positive about the app, never a silent miss.
 - Operators carry `outage_probe_stage` in the production tfvars until a follow-up removes it.
 - The ADR 0008 offline test file is retired with the owner's exception, and its valid checks move verbatim.
 - Every tftest file still needs the aliased `us_east_1` mock (ADR 0008).
