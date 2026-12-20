@@ -1,6 +1,6 @@
 # Engineering process
 
-The chat session is the orchestrator. This follows the [AI Shipping Blog role model](https://aishippingblog.com/p/ai-native-development-specifications) and its [parallel execution guidance](https://aishippingblog.com/p/coding-agent-building-blocks-reusable). The orchestrator reads this file, starts each role as a separate bb child thread and moves the work forward. Each role reads its own file in [team/](team/). [ADR 0002](../adr/0002-markdown-orchestrator.md) explains why this replaced the [Python graph](GRAPH.md).
+The chat session is the orchestrator. This follows the [AI Shipping Blog role model](https://aishippingblog.com/p/ai-native-development-specifications) and its [parallel execution guidance](https://aishippingblog.com/p/coding-agent-building-blocks-reusable). The orchestrator reads this file, starts each role as a separate bb child thread and moves the work forward. Each role reads its own file in [team/](team/). [ADR 0002](../adr/0002-markdown-orchestrator.md) and [ADR 0015](../adr/0015-remove-deterministic-graph.md) record how this became the single orchestration path.
 
 ## When this applies
 
@@ -25,15 +25,11 @@ The orchestrator writes the planning documents from the planner's replies, recor
 
 | Role or skill | Where it runs |
 | --- | --- |
-| Intake | The [legacy Python graph](GRAPH.md) handles intake. |
-| Incident | The [legacy Python graph](GRAPH.md) handles incident work. |
 | gstack CEO plan review | A [manual skill](LOCAL_SKILLS.md) for product and scope decisions. |
 | gstack engineering plan review | A [manual skill](LOCAL_SKILLS.md). The Engineering & Consistency Reviewer covers the plan in this lifecycle. |
 | gstack design plan review | A [manual skill](LOCAL_SKILLS.md) for reviewing a design plan. |
 | Design QA | QA owns conformance to the approved design through the [design checklist](design-checklist.md). |
 | Red-team QA | The manual [`eb-redteam-qa` skill](../../.agents/skills/eb-redteam-qa/SKILL.md). |
-| `eb-groom-issue` | A [legacy graph skill](../../.agents/skills/eb-groom-issue/SKILL.md) for validating planner output. |
-| `eb-qa-evidence` | A [legacy graph skill](../../.agents/skills/eb-qa-evidence/SKILL.md) for validating QA evidence. |
 
 ### Starting a role
 
@@ -104,8 +100,6 @@ Keep every role's reply short in the chat with the owner. Link the child threads
 - **`UI: none`** covers work with no UI change.
 - **`UI: minor`** covers small edits with existing components and no layout change, such as copy, a label or an icon swap. It skips the Designer and Design Critic. QA applies the checklist to the affected screens and attaches screenshots.
 - **`UI: required`** covers work that needs design, including any new screen, state or component, or any layout change.
-
-`UI: minor` exists only in this Markdown process. The [legacy Python graph](GRAPH.md) accepts only `UI: none` and `UI: required`.
 
 ### Design step
 

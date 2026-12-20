@@ -53,20 +53,11 @@ Static review of `discover/*.py` and `app/src` by the OWASP categories, with dyn
 
 `bash loadtest/run.sh` needs Docker and a fixture, and k6 is not installed on this machine, so no k6 run was made and none is claimed. The pinned skill was applied as a review checklist to [`protocol.js`](../../loadtest/protocol.js) and [`browser.js`](../../loadtest/browser.js): they use scenarios with `ramping-arrival-rate` and `constant-vus`, tagged requests, `check()` per call and thresholds (`http_req_failed` under 5 percent with `abortOnFail`, protocol p95 under 2 s, browser LCP, FCP and INP). `node loadtest/preflight.mjs` for tier 1K ran with exit 0: `0.10 sessions/s, 0.74 protocol RPS, 8 protocol + 1 browser VUs`, reserved $0.00 of $30.
 
-## 3 Custom skills
+## Custom skills
 
 | Skill | Enforced operation | Evidence |
 |---|---|---|
-| [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) | Validate PM output and retain each original checkbox | [Graph](../../orchestrator/graph.py) and [helper tests](../../orchestrator/test_skills.py) |
-| [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md) | Check criterion coverage, tested digest and command exits | [Retry trace](offline-trace.json) and [helper tests](../../orchestrator/test_skills.py) |
-| [eb-workflow](../../.bb/skills/eb-workflow/SKILL.md) | Make a chat session the orchestrator of [the role process](PROCESS.md) | [Routing tests](../../orchestrator/test_bb.py) and [scope of live checks](BB.md) |
-
-The first two skills have Python validators ([groom](../../.agents/skills/eb-groom-issue/scripts/check.py), [QA](../../.agents/skills/eb-qa-evidence/scripts/check.py)) that run even when a client has no skill discovery. The bb skill turns a feature request in chat into the role process. The legacy Python dispatcher enforces routing and transitions in code.
-
-## Red-team skill
-
-| Skill | Enforced operation | Evidence |
-|---|---|---|
+| [eb-workflow](../../.bb/skills/eb-workflow/SKILL.md) | Make a chat session the orchestrator of [the role process](PROCESS.md) | [Policy tests](../../orchestrator/test_policy_tool.py) and [bb setup](BB.md) |
 | [eb-redteam-qa](../../.agents/skills/eb-redteam-qa/SKILL.md) | Probe a PR head for IDOR, SQLi, XSS, races and rate-limit bypass, then validate the report | [Validator](../../.agents/skills/eb-redteam-qa/scripts/check.py), [tests](../../orchestrator/test_redteam.py) and [PR #240 report](redteam-report.md) |
 
-The skill is separate from the three above. Its probe harness ran on the head of PR #240, found 3 pre-existing weaknesses and posted the report as a PR comment.
+The bb skill turns a feature request in chat into the role process. The red-team skill's probe harness ran on the head of PR #240, found 3 pre-existing weaknesses and posted the report as a PR comment. Former graph-only QA skills were removed with the deterministic graph in [#309](https://github.com/dystrophyless/earsburning/issues/309); see the [historical note](HISTORY.md).
