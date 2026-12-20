@@ -18,6 +18,7 @@ const titles: Record<Path, string> = {
   "/verify": "Check your email",
   "/onboarding": "Set up your product",
   "/feed": "Feed",
+  "/feed/drafts": "Saved drafts",
   "/signals": "Brand Signals",
   "/product": "Product",
   "/billing": "Billing",

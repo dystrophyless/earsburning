@@ -1,7 +1,7 @@
 """Scheduled Monid collection for X, Threads, LinkedIn and G2 on the deployed service (#239).
 
 Each platform has one server-wide call cap per UTC day and one round-robin queue: the unique
-phrases of every saved product, or for G2 the competitors of every confirmed profile. Both
+phrases of eligible saved products, or for G2 the competitors of eligible confirmed profiles. Both
 live in the shared database, so every instance draws from the same queue. Spending is checked
 against the Monid daily budget shared with Reddit before each call (``social.MonidSearch``).
 
@@ -12,10 +12,11 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPException
 import json
+import os
 from threading import Lock
 import time
 
-from . import db as database, events, social, status
+from . import access, db as database, events, social, status
 from .db import connect
 from .reddit_sources import SourceFailure
 
@@ -45,19 +46,30 @@ def ensure(path):
             _create(db)
 
 
+def _polling_accounts(path):
+    if access.payments_on(os.environ):
+        return access.Access(path, None, os.environ).polling_accounts()
+    return None
+
+
 def saved_phrases(path, extra=()):
-    """Unique phrases of every product saved through setup, plus extra (account, product) pairs."""
+    """Unique phrases of eligible saved products, including eligible extra (account, product) pairs."""
+    allowed = _polling_accounts(path)
     with closing(connect(path)) as db:
-        rows = list(db.execute("""SELECT f.terms FROM feeds f JOIN setups s
+        rows = list(db.execute("""SELECT f.account, f.terms FROM feeds f JOIN setups s
             ON f.account = s.account AND f.product = s.product ORDER BY f.account"""))
         for account, product in extra:
-            rows += list(db.execute("SELECT terms FROM feeds WHERE account=? AND product=?", (account, product)))
-    return list(dict.fromkeys(term for (terms,) in rows for term in json.loads(terms)))
+            if allowed is None or account in allowed:
+                rows += list(db.execute("SELECT account, terms FROM feeds WHERE account=? AND product=?",
+                                        (account, product)))
+    return list(dict.fromkeys(term for account, terms in rows if allowed is None or account in allowed
+                              for term in json.loads(terms)))
 
 
 def saved_competitors(path):
-    """Unique competitor names of every confirmed profile, the G2 queue."""
+    """Unique competitor names of eligible confirmed profiles, the G2 queue."""
     from .profile import ProfileStore
+    allowed = _polling_accounts(path)
     with closing(connect(path)) as db:
         try:
             accounts = [account for (account,) in db.execute("SELECT account FROM profiles ORDER BY account")]
@@ -65,6 +77,8 @@ def saved_competitors(path):
             return []  # No profile has been confirmed on this database yet.
     names = []
     for account in accounts:
+        if allowed is not None and account not in allowed:
+            continue
         profile = ProfileStore(path, account).get()
         names += [item["text"] for item in (profile or {}).get("competitors", [])]
     return list(dict.fromkeys(names))

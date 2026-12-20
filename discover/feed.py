@@ -199,8 +199,8 @@ class Store:
             row = db.execute("SELECT product FROM setups WHERE account=?", (self.account,)).fetchone()
         return row and row[0]
 
-    def setup(self, product, phrases):
-        """Validate and save this account's product and 1-10 phrases in one transaction."""
+    def setup(self, product, phrases, reset=True):
+        """Save the product and phrases, optionally keeping the saved feed and decisions."""
         if not isinstance(product, str) or not 1 <= len(product.strip()) <= 80:
             raise ValueError("Product name must have 1 to 80 characters")
         if not isinstance(phrases, list) or not all(isinstance(q, str) for q in phrases):
@@ -212,13 +212,35 @@ class Store:
             raise ValueError("Each search phrase must have 1 to 100 characters")
         product, terms = product.strip(), list(dict.fromkeys(terms))
         with closing(connect(self.path)) as db, db:
-            db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
-                ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
-                items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
-                       (self.account, product, json.dumps(terms)))
+            if reset:
+                db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
+                    ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
+                    items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
+                           (self.account, product, json.dumps(terms)))
+            else:
+                db.execute("BEGIN IMMEDIATE")
+                self._save_without_reset(db, product, json.dumps(terms))
             db.execute("""INSERT INTO setups(account, product) VALUES (?, ?)
                 ON CONFLICT(account) DO UPDATE SET product=excluded.product""", (self.account, product))
         return product, terms
+
+    def _save_without_reset(self, db, product, terms):
+        # A new name inherits the frozen snapshot and its decisions, including the item keys
+        # used for saved reply text. A previously configured product keeps its own snapshot.
+        copied = db.execute("""INSERT INTO feeds(account, product, terms, state, checked, success, items)
+            SELECT f.account, ?, ?, f.state, f.checked, f.success, f.items FROM feeds f JOIN setups s
+            ON f.account=s.account AND f.product=s.product WHERE f.account=? AND f.product<>?
+            ON CONFLICT(account, product) DO NOTHING RETURNING product""",
+                            (product, terms, self.account, product)).fetchone()
+        if copied:
+            db.execute("""INSERT INTO decisions(account, product, item, decision, saved, reason)
+                SELECT d.account, ?, d.item, d.decision, d.saved, d.reason FROM decisions d JOIN setups s
+                ON d.account=s.account AND d.product=s.product WHERE d.account=? ORDER BY d.seq""",
+                       (product, self.account))
+        else:
+            db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
+                ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms""",
+                       (self.account, product, terms))
 
     def feed(self, product):
         with closing(connect(self.path)) as db:
