@@ -1,4 +1,4 @@
-# ADR 0015. Count signups per client in the shared database and enable the limit in production
+# ADR 0018. Count signups per client in the shared database and enable the limit in production
 
 Status: Proposed. Issue #302. Supersedes ADR 0007.
 
@@ -14,7 +14,7 @@ The server opens every store on one database. Some tests open stores on separate
 
 ## Decision
 
-- **Shared storage, atomic admission.** Slots are rows in `signup_slots(id, client, at)`: migration 0007 on PostgreSQL, created by the store on SQLite. For a signup with client keys, one write-locked transaction prunes expired slots, refuses if any key is at the limit, and inserts the user, attribution, one slot per key and the session. The password is hashed first.
+- **Shared storage, atomic admission.** Slots are rows in `signup_slots(id, client, at)`: migration 0008 on PostgreSQL, created by the store on SQLite. For a signup with client keys, one write-locked transaction prunes expired slots, refuses if any key is at the limit, and inserts the user, attribution, one slot per key and the session. The password is hashed first.
 - **In-memory limiter.** The database admission is the default. The in-memory limiter stays only as an injected test double.
 - **The mode travels with the image.** The production entrypoint carries `--trust-proxy-client-ip`. The same release's proxy overwrites `X-Real-IP` with the last `X-Forwarded-For` entry, taken only from `172.16.0.0/12` with recursion off. The load balancer is pinned to `append`.
 - **Off switch only.** `trust_proxy_client_ip` (default `true`) adds nothing when `true`, and `EB_TRUST_PROXY_CLIENT_IP=0` when `false`. Terraform can't enable the mode. Any other value stops startup.
@@ -51,4 +51,4 @@ The server opens every store on one database. Some tests open stores on separate
 - The database briefly holds client addresses or IPv6 `/64` prefixes, at most one hour plus pruning.
 - People behind one shared address share 5 signups per hour.
 - Changes to the load balancer's header mode, the trusted range or the proxy's header setup must keep this chain intact. Tests enforce it.
-- ADR 0007 is marked `Superseded by 0015`.
+- ADR 0007 is marked `Superseded by 0018`.

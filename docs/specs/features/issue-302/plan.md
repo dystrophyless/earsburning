@@ -1,6 +1,6 @@
 UI: none
 
-Baseline: `main` at 5db48da. The next free migration number is `0007`.
+Baseline: `main` at 5db48da. The next free migration number is `0008` (rebased onto main 9d8af84).
 
 ## Approach
 
@@ -42,7 +42,7 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
   - `replacing(path, email)`: deletes the user and signs up a new one with the same email in one transaction.
 
 ### Signup storage, admission and auth writers (`signup-db-limiter`)
-- `discover/migrations/0007_signup_slots.sql` (new): `signup_slots(id BIGSERIAL PRIMARY KEY, client TEXT NOT NULL, at DOUBLE PRECISION NOT NULL)` plus the index on `(client, at)`.
+- `discover/migrations/0008_signup_slots.sql` (new): `signup_slots(id BIGSERIAL PRIMARY KEY, client TEXT NOT NULL, at DOUBLE PRECISION NOT NULL)` plus the index on `(client, at)`.
 - `discover/auth.py`:
   - The same table in `Auth._create`.
   - Module-level `_write(path)`.
@@ -104,10 +104,10 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
 
 ### CI (`ci-jobs`), documentation (`docs-runbook`)
 - CI: as before, with `discover.test_guard_billing_writers` covering reminders.
-- `docs/specs/DATA_MODEL.md`: a `0007` row and the coordination paragraph, including the layout rule.
+- `docs/specs/DATA_MODEL.md`: a `0008` row and the coordination paragraph, including the layout rule.
 - `docs/infra/pilot.md`: the section "Per-client signup limit (#302)".
 - `docs/HANDOFF.md`: the RT-1 and RT-2 row.
-- The orchestrator saves ADR 0015 and the status line of ADR 0007.
+- The orchestrator saves ADR 0018 and the status line of ADR 0007.
 
 ## Shared interfaces
 
@@ -120,7 +120,7 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
 | Classification, `unclassified_tables`, `missing_tables` | `discover/account_guard.py` | Single source. |
 | `paused_writer`, `deleting`, `replacing` | `discover/guardtest.py` | Test support. |
 | `DatabaseSignupLimiter.admit(db, keys, now)` | `discover/auth.py` | Inside `_write`. |
-| `signup_slots` | migration `0007` and `Auth._create` | Index on `(client, at)`. |
+| `signup_slots` | migration `0008` and `Auth._create` | Index on `(client, at)`. |
 | `trusted_clients`, `trust_from` | `discover/__main__.py` | As above. |
 | `ENTRYPOINT` flag, `var.trust_proxy_client_ip`, `append` pin | infra | As above. |
 | `python -m discover.purge_accounts` | `discover/purge_accounts.py` | Exit 0, 2 or 3. Single database only. |
@@ -130,7 +130,7 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
 - Older images have no flag and ignore the variable, so they run today's behaviour.
 - The combined keys fail closed behind a proxy without the override.
 - Terraform can only switch off.
-- Migration `0007` and the guards need no rollback. Cleanup runs only after the release has stabilised.
+- Migration `0008` and the guards need no rollback. Cleanup runs only after the release has stabilised.
 
 ## Edge cases
 
@@ -145,10 +145,10 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
 
 1–5 and 14–18, 22: unchanged from the previous plan (proxy and image static and Docker tests, the Terraform test with default literals, off value only, paired images and the `append` pin, and the unmodified existing suites, including `test_postgres`, `test_trial_reminder`, `test_email_code`, billing and free-check).
 
-6. `0007` applies after `0006_paid_access`. SQLite creates the table.
+6. `0008` applies after `0007_checkout_lost_at`. SQLite creates the table.
 7–11. `test_signup_slots.py` on both databases: two instances, 10 concurrent signups, rollback after an injected failure, independent clients, window and pruning.
 12, 13, 21. `test_trust_switch.py`.
-19, 20. The reviewer checks ADR 0015, the status line of ADR 0007 and the runbook.
+19, 20. The reviewer checks ADR 0018, the status line of ADR 0007 and the runbook.
 23. The CI `integration` job and the proxy step with the skip guard.
 24. `test_purge_accounts.py`, both databases: precheck, a pre-existing account preserved, an unlisted `409` account, one refusal per `DATA_BY_ACCOUNT` table, orphaned facts, a shared referral code, an unclassified table, a database without `users` or with missing classified tables refused, bad input, dry run and `--apply`.
 25. Both orders through `guardtest` on both databases:

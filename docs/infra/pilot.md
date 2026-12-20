@@ -223,7 +223,7 @@ While `fit_check` is true, deploy or roll back only to a release that includes #
 
 ### Per-client signup limit (#302)
 
-The Platform, SRE & Load Lead runs this procedure after separate owner approval. The app and proxy images come from the same release. Together they allow five successful signups per client in a rolling hour across all app tasks. See [ADR 0015](../adr/0015-shared-signup-limit-in-production.md).
+The Platform, SRE & Load Lead runs this procedure after separate owner approval. The app and proxy images come from the same release. Together they allow five successful signups per client in a rolling hour across all app tasks. See [ADR 0018](../adr/0018-shared-signup-limit-in-production.md).
 
 1. **Preflight.** Pin the full SHA of the merged `main` revision. Complete the reviewed administrator apply of `aws_lb_listener.https[0]` before dispatching the release. Leave `trust_proxy_client_ip` unset or `true`. Confirm that `0007_signup_slots.sql` is the only pending migration. The release plan should change only the image references in the task definitions and roll the service to the new revision. The app command and environment should match the current release, and the load balancer should be a no-op with `X-Forwarded-For` in `append` mode. Stop on an unexpected diff.
 2. **Release.** After separate owner approval, follow [Deploy and rollback](#deploy-and-rollback) with the pinned SHA. The migration task applies `0007` before the new service revision starts. Wait for the service and smoke checks to pass, and confirm that no old service tasks remain.
