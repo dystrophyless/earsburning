@@ -1,42 +1,36 @@
 # DEV integration contract
 
-How a QA-passed PR reaches a DEV preview that the managed graph accepts. The runner side is implemented in [`Delivery._preview` and `recheck`](../../orchestrator/delivery.py) and described in [DELIVERY.md](DELIVERY.md#dev-evidence). The Platform, SRE & Load Lead implements the deployment side.
+How a QA-passed pull request reaches a DEV preview. The Platform, SRE & Load Lead implements the deployment side. QA and the orchestrator check DEV evidence for the exact PR head as part of [PROCESS.md delivery](PROCESS.md#lifecycle).
 
 ## Current gap
 
-No permanent DEV exists. The disposable preview of [#62](https://github.com/dystrophyless/earsburning/issues/62) ([runbook](../../infra/dev/README.md)) was verified on AWS at `dev.earsburning.app` and then removed manually; see the [cleanup record](../infra/pilot.md#remaining-project-requirements). Until a deployment workflow exists, every run reaches `await_dev` with an empty `dev_url` and a human or the Platform owner must publish the deployment for the exact PR SHA.
+No permanent DEV verification is closed yet. The disposable preview of [#62](https://github.com/dystrophyless/earsburning/issues/62) ([runbook](../../infra/dev/README.md)) was verified on AWS at `dev.earsburning.app` and then removed manually; see the [cleanup record](../infra/pilot.md#remaining-project-requirements). Standing DEV infrastructure is tracked in [#164](https://github.com/dystrophyless/earsburning/issues/164). Until live verification is recorded, a human or the Platform owner confirms the deployment for the exact PR SHA.
 
 ## Inputs
 
 | Input | Value |
 | --- | --- |
-| PR head SHA | Full 40-character SHA of the QA-reviewed commit, as stored in the run (`sha`). |
+| PR head SHA | Full 40-character SHA of the QA-reviewed commit. |
 | Environment name | GitHub deployment environment `dev`, exactly. |
 | URL pattern | HTTPS origin `https://dev.<domain>` matching `^https://dev\.[a-z0-9.-]+/?$`. The domain is `earsburning.app`, so `https://dev.earsburning.app`. |
-| Runner setting | `EB_DEV_URL` holds the same origin. Without it the result stays pending. |
 
-## What the runner reads
+## Evidence checked at delivery
 
-`GET deployments?environment=dev&per_page=1` must return the latest deployment with `sha` equal to the PR head and `environment` equal to `dev`. Its newest status (`deployments/{id}/statuses?per_page=1`) must have `state: success` and `environment_url` equal to `EB_DEV_URL`. The runner also rechecks that the PR is open, targets `main`, comes from the Issue branch in this repository and that the branch ref still equals the SHA. It does not request the URL, so the workflow must verify reachability and the served commit itself before reporting `success`.
+The latest GitHub deployment in environment `dev` must have `sha` equal to the PR head, and its newest status must report `state: success` with the expected HTTPS `environment_url`. The PR must be open, target `main` and come from the Issue branch in this repository, with the branch ref still equal to the QA-reviewed SHA. The deployment workflow must verify reachability and the served commit itself before reporting `success`.
 
 A later deployment for another SHA, a status other than `success`, another URL or a different environment name does not count.
-
-## Blocking `await_human`
-
-The graph moves from `deploy_dev` to `await_human` only when `dev_url` is non-empty. Otherwise it stays in `await_dev`. After CI finishes, `Delivery(root, issue).recheck(pr_url, sha)` is repeated until the matching success appears or the owner decides to stop. A force-push, closed PR or changed Issue makes the recheck fail, and the run needs a human decision.
 
 ## Timeouts
 
 - Deploy and health check: finish within 15 minutes of the PR head update. Report `failure` or `error` instead of leaving `in_progress`.
 - Preview lifetime: at most one hour unless the owner extends it. The #62 preview used a 30-minute monitor and a guest shutdown after an hour.
-- The runner has no polling loop. A person or `recheck` call asks again.
 
 ## Isolation and secrets
 
 - A separate network and storage from the production pilot. Synthetic data only; never copy invitations, events or reports.
 - Build and run only the reviewed SHA. Candidate code never runs with deployment credentials, and the workflow must not use `pull_request_target` with a checkout of fork or candidate code.
 - Use a scoped deployment role (GitHub OIDC), not interactive administrator credentials. Keep credentials, state and plans out of Git, logs, Issues and PR text.
-- Keep the DEV workflow and its credentials protected independently of the agent runner and out of candidate-editable paths.
+- Keep the DEV workflow and its credentials protected independently of agent roles and out of candidate-editable paths.
 - Budget and egress limits are set by the Platform owner. A budget alert is not a cap.
 
 ## Teardown
