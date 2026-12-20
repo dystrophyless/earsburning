@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { isValidElement, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { Tooltip as AffectTooltip } from "./affect/tooltip";
 import { Icon, type IconName } from "./Icon";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
@@ -61,15 +62,12 @@ export function IconButton({ icon, label, variant = "ghost", size = "md", toolti
 }
 
 export function Tooltip({ text, placement = "top", children }: { text: string; placement?: "top" | "bottom" | "start" | "end"; children: ReactNode }) {
-  const cls = ["tooltip", placement === "bottom" && "tooltip-bottom", placement === "start" && "tooltip-start", placement === "end" && "tooltip-end"]
-    .filter(Boolean)
-    .join(" ");
   return (
     <span className="tooltip-anchor">
-      {children}
-      <span className={cls} aria-hidden="true">
-        {text}
-      </span>
+      <AffectTooltip content={text} side={placement === "bottom" ? "bottom" : "top"}
+        align={placement === "start" || placement === "end" ? placement : "center"}>
+        {isValidElement(children) ? children : <span>{children}</span>}
+      </AffectTooltip>
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { Sparkles } from "lucide-react";
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Button, buttonClass, IconButton, Notice } from "../ui";
+import { Button, buttonClass, IconButton, Notice, TextAreaField } from "../ui";
 import { canGenerate, type Draft } from "./composer";
 import type { Conversation } from "./fixtures";
 import { Match, PostMetrics } from "./PostMetrics";
@@ -216,11 +216,6 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({
             <p className="sheet-title">{c.title}</p>
             <Match c={c} />
           </div>
-          <label className="reply-to" htmlFor={`${uid}-text`}>
-            {!allowed.edit ? "Your reply (read only)" : c.author
-              ? <>Reply to <span className="reply-author">{c.author}</span></>
-              : <>Reply on <span className="reply-author">{c.community}</span></>}
-          </label>
           {allowed.edit && c.replies.kind === "unknown" && <Notice tone="neutral" icon="alert">{c.replies.reason} Check the thread before you reply.</Notice>}
           {awaitingConsent && draft.pending !== undefined && (
             <Notice tone="info" title="A draft is ready. Replace your text with it?" actions={
@@ -235,17 +230,19 @@ export const FeedPost = forwardRef<FeedPostHandle, Props>(function FeedPost({
           {allowed.draft && draft.message && !awaitingConsent && (
             <Notice tone={draft.message.tone} role={draft.message.tone === "error" ? "alert" : undefined}>{draft.message.text}</Notice>
           )}
-          <textarea
-            ref={textRef}
-            id={`${uid}-text`}
-            className="textarea reply-field"
-            rows={2}
-            placeholder={allowed.edit ? "Write a reply" : undefined}
-            value={draft.text}
-            readOnly={!allowed.edit || awaitingConsent}
-            aria-describedby={`${uid}-note`}
-            onChange={allowed.edit ? (e) => actions.edit(e.target.value) : undefined}
-          />
+          <div className="reply-field">
+            <TextAreaField
+              ref={textRef}
+              id={`${uid}-text`}
+              label={!allowed.edit ? "Your reply (read only)" : <>{c.author ? "Reply to " : "Reply on "}<span className="reply-author">{c.author || c.community}</span></>}
+              rows={2}
+              placeholder={allowed.edit ? "Write a reply" : undefined}
+              value={draft.text}
+              readOnly={!allowed.edit || awaitingConsent}
+              aria-describedby={`${uid}-note`}
+              onChange={allowed.edit ? (e) => actions.edit(e.target.value) : undefined}
+            />
+          </div>
           {copy === "failed" && (
             <Notice tone="error" role="alert" title="Couldn't copy." actions={
               <>
