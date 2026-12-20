@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 
@@ -9,6 +10,7 @@ PROBE_REGION = "us-east-1"
 RELAY_REGION = "eu-central-1"
 PROBE_FUNCTION = "earsburning-prod-app-probe"
 RELAY_FUNCTION = "earsburning-prod-alerts"
+ALERT_TOPIC = "earsburning-prod-alerts-us-east-1"
 PROBE_HOST = "app.earsburning.app"
 PROBE_NAMESPACE = "earsburning/Probe"
 PROBE_METRIC = "AppHealthz"
@@ -20,12 +22,16 @@ STAGES = {
 ALARM_CONFIG = {
     "Namespace": PROBE_NAMESPACE,
     "MetricName": PROBE_METRIC,
+    "Dimensions": [{"Name": "Host", "Value": PROBE_HOST}],
     "Statistic": "Maximum",
     "Period": PROBE_PERIOD,
     "EvaluationPeriods": 3,
     "DatapointsToAlarm": 3,
+    "Threshold": 1,
+    "ComparisonOperator": "LessThanThreshold",
     "TreatMissingData": "breaching",
 }
+ALARM_ACTION_FIELDS = ("AlarmActions", "OKActions")
 
 
 def now():
@@ -50,11 +56,31 @@ def check(name, evaluate, *args):
     return {"name": name, "passed": not reasons, "reasons": reasons, **evidence}
 
 
-def alarm_configuration(alarm, since):
+def alarm_configuration(alarm, since, before):
     if alarm is None:
         return ["alarm_unavailable"], {}
     updated_at = datetime.fromisoformat(alarm["AlarmConfigurationUpdatedTimestamp"])
     mismatches = [key for key, expected in ALARM_CONFIG.items() if alarm.get(key) != expected]
+    if before == "switch":
+        mismatches.extend(
+            key for key in (*ALARM_ACTION_FIELDS, "InsufficientDataActions")
+            if alarm.get(key, []) != []
+        )
+    else:
+        if alarm.get("ActionsEnabled") is not True:
+            mismatches.append("ActionsEnabled")
+        # CloudWatch returns the owning account in the alarm ARN. The existing
+        # Terraform topic has a fixed name in that account and region.
+        alarm_name = STAGES[before][1]
+        arn = re.fullmatch(
+            rf"arn:aws:cloudwatch:{PROBE_REGION}:([0-9]{{12}}):alarm:{alarm_name}",
+            alarm.get("AlarmArn", ""),
+        )
+        if arn is None:
+            mismatches.append("AlarmArn")
+        else:
+            expected_actions = [f"arn:aws:sns:{PROBE_REGION}:{arn[1]}:{ALERT_TOPIC}"]
+            mismatches.extend(key for key in ALARM_ACTION_FIELDS if alarm.get(key) != expected_actions)
     reasons = []
     if mismatches:
         reasons.append("alarm_configuration_mismatch")
@@ -190,7 +216,7 @@ def main(argv=None, aws=run_aws, clock=now):
         configuration = {"name": "alarm_configuration", "passed": False, "reasons": ["invalid_aws_response"]}
 
     checks = [
-        configuration or check("alarm_configuration", alarm_configuration, alarm, since),
+        configuration or check("alarm_configuration", alarm_configuration, alarm, since, args.before),
         check("alarm_state_and_history", alarm_state, aws, alarm_name, alarm, since, checked_at),
         check("metric_coverage", probe_coverage, aws, since, checked_at),
         check("probe_health", probe_health, aws, since, checked_at),

@@ -9,6 +9,8 @@ from unittest.mock import patch
 from infra.chaos import probe_ready
 
 CHECKED_AT = datetime(2026, 12, 20, 12, 0, 7, tzinfo=timezone.utc)
+ACCOUNT_ID = "123456789012"
+ALERT_TOPIC_ARN = f"arn:aws:sns:us-east-1:{ACCOUNT_ID}:earsburning-prod-alerts-us-east-1"
 
 
 class FakeAws:
@@ -17,10 +19,13 @@ class FakeAws:
         self.alarm = {
             "Namespace": "earsburning/Probe",
             "MetricName": "AppHealthz",
+            "Dimensions": [{"Name": "Host", "Value": "app.earsburning.app"}],
             "Statistic": "Maximum",
             "Period": 10,
             "EvaluationPeriods": 3,
             "DatapointsToAlarm": 3,
+            "Threshold": 1.0,
+            "ComparisonOperator": "LessThanThreshold",
             "TreatMissingData": "breaching",
             "StateValue": "OK",
             "AlarmConfigurationUpdatedTimestamp": (CHECKED_AT - timedelta(minutes=90)).isoformat(),
@@ -40,7 +45,16 @@ class FakeAws:
 
         operation = tuple(args[:2])
         if operation == ("cloudwatch", "describe-alarms"):
-            return {"MetricAlarms": [self.alarm]}
+            alarm_name = option("--alarm-names")
+            actions = [] if alarm_name.endswith("-shadow") else [ALERT_TOPIC_ARN]
+            return {"MetricAlarms": [{
+                "AlarmArn": f"arn:aws:cloudwatch:us-east-1:{ACCOUNT_ID}:alarm:{alarm_name}",
+                "ActionsEnabled": True,
+                "AlarmActions": actions,
+                "OKActions": actions,
+                "InsufficientDataActions": [],
+                **self.alarm,
+            }]}
         if operation == ("cloudwatch", "describe-alarm-history"):
             return {"AlarmHistoryItems": self.history}
         if operation == ("cloudwatch", "get-metric-statistics"):
@@ -141,6 +155,56 @@ class ProbeReadyTests(unittest.TestCase):
         code, checks, _ = self.run_gate("retire")
         self.assertEqual(code, 1)
         self.assertEqual(checks["alarm_configuration"]["mismatches"], ["Namespace", "MetricName"])
+
+    def assert_configuration_mismatch(self, stage, field, value):
+        with self.subTest(stage=stage, field=field, value=value):
+            with patch.dict(self.aws.alarm, {field: value}):
+                code, checks, _ = self.run_gate(stage)
+            self.assertEqual(code, 1)
+            self.assertEqual(checks["alarm_configuration"]["reasons"], ["alarm_configuration_mismatch"])
+            self.assertEqual(checks["alarm_configuration"]["mismatches"], [field])
+            for name in ("alarm_state_and_history", "metric_coverage", "probe_health", "relay_hook"):
+                self.assertTrue(checks[name]["passed"])
+
+    def test_both_stages_reject_each_metric_configuration_mismatch(self):
+        for stage in ("switch", "retire"):
+            for field, value in (
+                ("Namespace", "AWS/Route53"),
+                ("MetricName", "HealthCheckStatus"),
+                ("Dimensions", [{"Name": "Host", "Value": "other.example"}]),
+                ("Dimensions", []),
+                ("Dimensions", [
+                    {"Name": "Host", "Value": "app.earsburning.app"},
+                    {"Name": "Environment", "Value": "prod"},
+                ]),
+                ("Statistic", "Minimum"),
+                ("Period", 60),
+                ("EvaluationPeriods", 4),
+                ("DatapointsToAlarm", 2),
+                ("Threshold", 0),
+                ("ComparisonOperator", "GreaterThanThreshold"),
+                ("TreatMissingData", "notBreaching"),
+            ):
+                self.assert_configuration_mismatch(stage, field, value)
+
+    def test_retire_requires_actions_enabled_and_a_valid_alarm_arn(self):
+        self.assert_configuration_mismatch("retire", "ActionsEnabled", False)
+        self.assert_configuration_mismatch("retire", "AlarmArn", "")
+
+    def test_retire_requires_exact_topic_for_alarm_and_ok_actions(self):
+        for field in ("AlarmActions", "OKActions"):
+            for actions in (
+                [],
+                [ALERT_TOPIC_ARN.replace("us-east-1:", "eu-central-1:")],
+                [ALERT_TOPIC_ARN.replace(ACCOUNT_ID, "111111111111")],
+                [ALERT_TOPIC_ARN.replace("earsburning-prod-alerts-us-east-1", "different-topic")],
+                [ALERT_TOPIC_ARN, f"arn:aws:sns:us-east-1:{ACCOUNT_ID}:different-topic"],
+            ):
+                self.assert_configuration_mismatch("retire", field, actions)
+
+    def test_switch_rejects_any_actions_on_shadow_alarm(self):
+        for field in ("AlarmActions", "OKActions", "InsufficientDataActions"):
+            self.assert_configuration_mismatch("switch", field, [ALERT_TOPIC_ARN])
 
     def test_missing_failed_and_stale_buckets_fail(self):
         for omit_slots, failed_slot, reason in (
