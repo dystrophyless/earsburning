@@ -128,6 +128,47 @@ def settle_motion(locator):
     }""")
 
 
+def settle_overlay(panel):
+    panel.wait_for()
+    panel.evaluate("""async panel => {
+      const deadline = performance.now() + 2500;
+      let stableFrames = 0;
+      while (performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+        const opening = panel.getAnimations({subtree: true}).some(animation =>
+          (animation.pending || animation.playState === 'running')
+          && Number.isFinite(animation.effect.getTiming().iterations));
+        stableFrames = !opening && getComputedStyle(panel).opacity === '1' ? stableFrames + 1 : 0;
+        if (stableFrames === 2) return;
+      }
+      throw new Error('Overlay did not settle at full opacity: ' + panel.className);
+    }""")
+
+
+def row_targets(rows, label):
+    rows.first.wait_for()
+    for row in rows.all():
+        row.scroll_into_view_if_needed()
+        result = row.evaluate("""row => {
+          const rect = row.getBoundingClientRect();
+          const firstY = rect.top + (rect.height - 44) / 2;
+          const misses = [];
+          // Measure the full height in CSS pixels, then verify hit testing
+          // across the row interior, clear of Chromium's shared-edge rounding.
+          for (const fraction of [.25, .5, .75]) {
+            const x = rect.left + rect.width * fraction;
+            for (let offset = 2; offset <= 42; offset++) {
+              const hit = document.elementFromPoint(x, firstY + offset);
+              if (!row.contains(hit)) misses.push([fraction, offset]);
+            }
+          }
+          return { height: rect.height, misses: misses.length, sample: misses[0] };
+        }""")
+        name = row.inner_text().strip()
+        check(result["height"] >= 44 and result["misses"] == 0,
+              f"{label}: {name!r} has a 44px clickable target {result}")
+
+
 @contextmanager
 def case(label):
     try:
@@ -420,7 +461,7 @@ def profile(page, base, label, width, theme):
     tab_to(page, trigger)
     ring(trigger, label + " account trigger")
     page.keyboard.press("Enter")
-    card.wait_for()
+    settle_overlay(card)
     check(trigger.get_attribute("aria-expanded") == "true", f"{label}, criterion 21: account expanded")
     card_rect, trigger_rect = card.bounding_box(), trigger.bounding_box()
     check(card_rect["y"] + card_rect["height"] <= trigger_rect["y"] if width >= 900
@@ -432,12 +473,14 @@ def profile(page, base, label, width, theme):
     check(card.locator(".ui-pm__setup").count() == 0, f"{label}, criterion 8: no setup bar")
     items = card.get_by_role("menuitem")
     check(items.all_inner_texts() == ["Billing", "Settings", "Sign out"], f"{label}, criterion 8: account actions")
+    row_targets(card.locator(".ui-pm__item"), label + " criterion 7 account actions")
     for i, name in enumerate(("Billing", "Settings", "Sign out")):
         item = card.get_by_role("menuitem", name=name, exact=True)
         ax(item, "menuitem", name)
         if i:
             page.keyboard.press("ArrowDown")
         menu_focus(page, item, label)
+    settle_overlay(card)
     contrast(card, label + " account focus")
     if theme == "dark":
         dark_colors(page.locator("body"), label + " account", [
@@ -450,6 +493,7 @@ def profile(page, base, label, width, theme):
     trigger.click()
     ring(trigger, label + " account pointer", False)
     card.get_by_role("menuitem", name="Billing").hover()
+    settle_overlay(card)
     contrast(card, label + " account hover")
     menu_link(card.get_by_role("menuitem", name="Billing"), "/billing", label + " criterion 8 Billing")
     menu_link(card.get_by_role("menuitem", name="Settings"), "/settings", label + " criterion 8 Settings")
@@ -468,7 +512,7 @@ def switcher(page, base, label, theme):
     tab_to(page, trigger)
     ring(trigger, label + " product switcher")
     page.keyboard.press("ArrowDown")
-    panel.wait_for()
+    settle_overlay(panel)
     menu = panel.get_by_role("menu")
     names = ["Your scheduling app", "Your support inbox", "Your invoicing app", "Add product", "Product settings"]
     items = [menu.get_by_role("menuitemradio" if i < 3 else "menuitem", name=name, exact=True)
@@ -482,10 +526,12 @@ def switcher(page, base, label, theme):
     check(menu.get_by_role("menuitemradio").count() == 3 and
           [item.get_attribute("aria-checked") for item in items[:3]] == ["true", "false", "false"],
           f"{label}, criteria 9/21: all products shown, current product checked")
+    row_targets(menu.locator(".ui-dm__item"), label + " criterion 9 product switcher")
     for index, item in enumerate(items):
         if index:
             page.keyboard.press("ArrowDown")
         menu_focus(page, item, label)
+        settle_overlay(panel)
         contrast(panel, label + f" product menu focus {index + 1}")
     page.keyboard.press("ArrowDown")
     menu_focus(page, items[0], label + " wraps down")
@@ -509,6 +555,7 @@ def switcher(page, base, label, theme):
     ax(link, "menuitem", "Product settings")
     menu_link(link, "/product", label + " criterion 9 Product settings")
     link.hover()
+    settle_overlay(panel)
     contrast(panel, label + " product menu hover")
     if theme == "dark":
         dark_colors(page.locator("body"), label + " product menu", [
@@ -527,19 +574,21 @@ def select_field(page, label, kind_name="Fact kind"):
     tab_to(page, combo)
     ring(combo, label + " select")
     page.keyboard.press("Space")
-    options = page.get_by_role("listbox").get_by_role("option")
-    options.first.wait_for()
+    panel = page.get_by_role("listbox")
+    settle_overlay(panel)
+    options = panel.get_by_role("option")
     check(combo.get_attribute("aria-expanded") == "true" and options.all_inner_texts() == KINDS,
           f"{label}, criteria 20/21: select options in approved order")
     check([o.get_attribute("aria-selected") for o in options.all()] == [str(k == initial).lower() for k in KINDS],
           f"{label}, criterion 21: select current option")
+    row_targets(panel.locator(".ui-sel__option"), label + " criterion 7 fact kind")
     for key, index in (("End", -1), ("Home", 0), ("ArrowDown", 1), ("ArrowUp", 0), ("s", 2)):
         page.keyboard.press(key)
         check(combo.get_attribute("aria-activedescendant") == options.nth(index).get_attribute("id"),
               f"{label}, criterion 20: select {key}")
     options.nth(1).hover()
-    settle_motion(page.get_by_role("listbox"))
-    contrast(page.get_by_role("listbox"), label + " select option hover")
+    settle_overlay(panel)
+    contrast(panel, label + " select option hover")
     page.keyboard.press("Escape")
     check(not options.first.is_visible() and focused(combo) and combo.get_attribute("aria-expanded") == "false",
           f"{label}, criteria 20/21: select Escape restores focus and collapsed state")
@@ -560,13 +609,17 @@ def choice(page, label, name, options):
     ring(trigger, label + f" {name} trigger")
     page.keyboard.press("Enter")
     panel = page.locator(".ui-dm__panel:visible")
+    settle_overlay(panel)
     radios = panel.get_by_role("menuitemradio")
     radios.first.wait_for()
     check(radios.all_inner_texts() == options and trigger.get_attribute("aria-expanded") == "true",
           f"{label}, criteria 7/21: {name} registry radio menu {radios.all_inner_texts()}")
     ax(radios.first, "menuitemradio", options[0], " [checked]")
+    row_targets(panel.locator(".ui-dm__item"), label + f" criterion 7 {name}")
     page.keyboard.press("ArrowDown")
     menu_focus(page, radios.nth(1), label + " toolbar choice")
+    settle_overlay(panel)
+    contrast(panel, label + f" {name} menu focus")
     page.keyboard.press("Space")
     check(options[1] in (trigger.get_attribute("aria-label") or trigger.inner_text()),
           f"{label}, criterion 20: {name} Space selects {options[1]}")
@@ -580,9 +633,9 @@ def tooltip(page, label):
     trigger = specimen(page, "tooltip").get_by_role("button", name="Check again", exact=True)
     trigger.hover()
     popover = page.get_by_role("tooltip", name="Check again")
-    popover.wait_for()
+    settle_overlay(popover)
     ax(popover, "tooltip", "Check again")
-    contrast(page.locator("body"), label + " tooltip hover")
+    contrast(popover, label + " tooltip hover")
     if page.locator("html").get_attribute("data-theme") == "dark":
         dark_colors(page.locator("body"), label, [
             (".ui-tip", "backgroundColor", "--primary"), (".ui-tip__text", "color", "--on-primary"),
@@ -590,7 +643,8 @@ def tooltip(page, label):
     page.mouse.move(0, 0)
     popover.wait_for(state="hidden")
     tab_to(page, trigger)
-    popover.wait_for()
+    settle_overlay(popover)
+    contrast(popover, label + " tooltip keyboard focus")
     ring(trigger, label + " tooltip trigger")
     page.keyboard.press("Escape")
     check(not popover.is_visible() and focused(trigger), f"{label}, criterion 20: Escape dismisses tooltip")
@@ -823,6 +877,18 @@ def feed(page, base, label):
     navigate(page, app(base, "product=product-a&view=new"), ".feed")
     check(page.locator(".feed .ui-dm:visible").count() > 0, f"{label}, criterion 7: feed choice menus")
     check(page.locator(".feed .ui-seg:visible").count() > 0, f"{label}, criterion 7: feed registry tabs")
+    for name, count in (("Folder", 2), ("Sort posts", 3)):
+        with case(f"{label} feed {name}, criteria 7/16"):
+            trigger = page.locator(".feed").get_by_role("button", name=re.compile(rf"^{name},"))
+            trigger.click()
+            panel = page.locator(".ui-dm__panel:visible")
+            settle_overlay(panel)
+            rows = panel.locator(".ui-dm__item")
+            check(rows.count() == count, f"{label}, criterion 7: {name} shows {count} registry rows")
+            row_targets(rows, label + f" criterion 7 feed {name}")
+            contrast(panel, label + f" feed {name}")
+            page.keyboard.press("Escape")
+            panel.wait_for(state="hidden")
     for selector in (".match", ".metric.recent", ".metric.popular"):
         detail = page.locator(f".feed {selector}")
         check(detail.count() > 0 and not detail.locator(".ui-bdg").count()
