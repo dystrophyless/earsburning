@@ -61,6 +61,9 @@ def alarm_configuration(alarm, since, before):
         return ["alarm_unavailable"], {}
     updated_at = datetime.fromisoformat(alarm["AlarmConfigurationUpdatedTimestamp"])
     mismatches = [key for key, expected in ALARM_CONFIG.items() if alarm.get(key) != expected]
+    # CloudWatch assigns unit "None" to probe datapoints published without a unit.
+    if alarm.get("Unit") not in (None, "None"):
+        mismatches.append("Unit")
     if before == "switch":
         mismatches.extend(
             key for key in (*ALARM_ACTION_FIELDS, "InsufficientDataActions")
