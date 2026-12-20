@@ -4,214 +4,184 @@ Baseline: `main` at 5db48da. The next free migration number is `0007`.
 
 ## Approach
 
-1. **Shared counters, one transaction.** Slots live in `signup_slots`. A signup with client keys runs in one write-locked transaction (`BEGIN IMMEDIATE` on SQLite; the transaction-scoped advisory lock `WRITE_LOCK` that `db.PgConnection` takes for `BEGIN IMMEDIATE` on PostgreSQL). The transaction prunes expired slots, refuses if any key is at 5, inserts the user, attribution and one slot per key, and creates the session. All or nothing. The password is hashed before the transaction.
-2. **The flag travels with the image.** The production `ENTRYPOINT` carries `--trust-proxy-client-ip`. The same release's proxy sets `X-Real-IP`. The Terraform variable `trust_proxy_client_ip` (default `true`) is only an off switch: `true` adds nothing, `false` adds `EB_TRUST_PROXY_CLIENT_IP=0`.
-3. **Combined keys.** `real = client_key(X-Real-IP)`. If `X-Forwarded-For` is present, `last = client_key(its last entry)`, using `"unknown"` if that entry is invalid. Keys are `{real}`, plus `{last}` when `X-Forwarded-For` is present and `last != real`. Every key must be below the limit.
-4. **Account-write coordination.** Every transaction that creates rows owned by a user account calls `hold_account(db, account)` or `hold_email(db, email)` before its first such write. Lock-order rule: if the transaction takes `BEGIN IMMEDIATE`, the hold comes right after it.
-   - On SQLite, the hold opens `BEGIN IMMEDIATE` itself when no transaction is open. Otherwise the caller must already hold the write lock, either through `BEGIN IMMEDIATE` or through a prior write.
-   - On PostgreSQL, it runs `SELECT ... FROM users ... FOR KEY SHARE`. A missing row raises `AccountGone`.
-   - Cleanup takes the advisory lock, then `FOR UPDATE` on the listed users, and checks and deletes in that transaction. A writer that held the row first makes cleanup wait and then refuse, or its session and code rows are deleted together with the account. A later writer waits and finds the row gone.
-   - All lock-taking parties take the advisory lock before any user-row lock, so there is no cycle.
+1. **Shared counters, one transaction.** Slots live in `signup_slots`. A signup with client keys runs in one write-locked transaction (`BEGIN IMMEDIATE` on SQLite; the transaction-scoped advisory lock `WRITE_LOCK` that `db.PgConnection` takes for `BEGIN IMMEDIATE` on PostgreSQL). The transaction prunes expired slots, refuses if any key is at 5, inserts the user, attribution and one slot per key, and creates the session. All or nothing. The password is hashed first.
+2. **The flag travels with the image.** The production `ENTRYPOINT` carries `--trust-proxy-client-ip`. The same release's proxy sets `X-Real-IP`. `trust_proxy_client_ip` (default `true`) is only an off switch: `false` adds `EB_TRUST_PROXY_CLIENT_IP=0`.
+3. **Combined keys.** `real = client_key(X-Real-IP)`. If `X-Forwarded-For` is present, `last = client_key(its last entry)`, using `"unknown"` if invalid. Keys are `{real}`, plus `{last}` when `X-Forwarded-For` is present and `last != real`. Every key must be below the limit.
+4. **Account-write coordination.** Every transaction that creates rows owned by a user account calls `hold_account`, `hold_email` or `hold_existing` before its first such write.
+   - Lock-order rule: if the transaction takes `BEGIN IMMEDIATE`, the hold comes right after it.
+   - On SQLite, the hold opens `BEGIN IMMEDIATE` itself when no transaction is open.
+   - If the database has a `users` table, the hold selects the user row (`FOR KEY SHARE` on PostgreSQL) and raises `AccountGone` when it is missing.
+   - If the database has no `users` table, nothing is checked and only the SQLite write lock is taken. There are no user accounts in that database to delete, and cleanup refuses to run on it.
+   - Cleanup takes the advisory lock, locks the listed users in `account` order with `FOR UPDATE`, and checks and deletes in that transaction.
+   - Every party takes the advisory lock (if any) before user-row locks, and multi-row lockers lock in `account` order. So there are no cycles.
+5. **Session ownership.** Login reads `(salt, hash, account)` together. The final write holds the user by email and compares the held account with the verified one. A mismatch or `AccountGone` returns `None`, which is a `401`.
+
+## Deployment layouts
+
+- **Production:** one PostgreSQL database with all tables, `users` included (migration 0001). Every hold checks and locks the user row, and cleanup runs there.
+- **Local server:** `discover/__main__.py` opens Auth, Verifier, Access, FreeChecks and every Store on the same `args.db` file. Behaviour is the same as production, with SQLite locking.
+- **Split files (tests and library use only):** for example `test_trial_reminder.py` keeps users in `auth.sqlite` and billing in `store.sqlite`. The billing database has no `users` table, so holds there only take the SQLite write lock and writes behave as before. Cleanup can't run against a split layout: it requires `users` and the data tables in its one database target, and refuses otherwise.
+- **`test_postgres.py` verification test:** it drops `users`, so `Verifier._issue` sees no `users` table and issues codes as before.
 
 ## Files and why
 
 ### Account guard (`account-guard-core`)
 - `discover/account_guard.py` (new):
-  - `USER_ACCOUNT = re.compile(r"^u[0-9a-f]{16}$")`.
-  - `class AccountGone(LookupError)`.
-  - `hold_account(db, account) -> None`. Non-user accounts (for example `owner`) return at once. Otherwise the SQLite or PostgreSQL behaviour from Approach 4, using `SELECT 1 FROM users WHERE account=?`.
-  - `hold_email(db, email) -> str`. Same, keyed by `email`. Returns the account.
-  - `_after_hold` is a module-level no-op callable, invoked after every successful hold. Tests replace it to pause a writer.
-  - `fact_key_account(product) -> str | None` for `profile:<account>:<n>`.
-  - Classification:
-    - `AUTH_BY_EMAIL = ("sessions", "email_codes", "login_failures")`
-    - `AUTH_BY_ACCOUNT = ("signup_attribution", "referral_codes")`
-    - `DATA_BY_ACCOUNT = ("feeds", "setups", "decisions", "profiles", "post_scores", "fit_matches", "brand_competitors", "collected_posts", "collected_channels", "collected_status", "collected_gone", "billing_access", "free_checks", "free_check_drafts", "trial_reminders")`
-    - `product_facts` is checked by key prefix. `users` is the root.
-  - `unclassified_tables(db) -> list[str]`: tables with an `account` or `email` column outside these lists. SQLite reads `sqlite_master` and `PRAGMA table_info`. PostgreSQL reads `information_schema.columns` for `current_schema()`.
-- `discover/guardtest.py` (new, test support only):
-  - `paused_writer(fn)` runs `fn` in a thread, pauses it in `_after_hold`, and returns resume and join handles.
-  - `deleting(path, account)` opens a cleanup-style transaction (advisory lock or `BEGIN IMMEDIATE`, then `FOR UPDATE`, then delete the user) and holds it until released.
+  - `USER_ACCOUNT = re.compile(r"^u[0-9a-f]{16}$")`, `class AccountGone(LookupError)`.
+  - `has_users(db) -> bool`. SQLite: `sqlite_master` lookup. PostgreSQL: `SELECT to_regclass('users') IS NOT NULL`. Evaluated on every call, not cached.
+  - `hold_account(db, account) -> None`. Non-user accounts return at once. On SQLite, `BEGIN IMMEDIATE` if `not db.in_transaction`. If `has_users(db)`, `SELECT 1 FROM users WHERE account=?` (`FOR KEY SHARE` on PostgreSQL), raising `AccountGone` if missing. Then `_after_hold()`.
+  - `hold_email(db, email) -> str | None`. The same, by email. Returns the account, or `None` when there's no `users` table.
+  - `hold_existing(db, accounts) -> set[str]`. Same locking for several accounts, in `account` order. Returns the existing user accounts, plus non-user accounts unchanged. Without a `users` table it returns the input set.
+  - `_after_hold`: a no-op called after every hold. Tests replace it.
+  - `fact_key_account(product)`.
+  - Classification: `AUTH_BY_EMAIL`, `AUTH_BY_ACCOUNT`, `DATA_BY_ACCOUNT` (as before: `feeds`, `setups`, `decisions`, `profiles`, `post_scores`, `fit_matches`, `brand_competitors`, `collected_posts`, `collected_channels`, `collected_status`, `collected_gone`, `billing_access`, `free_checks`, `free_check_drafts`, `trial_reminders`), `product_facts` by key prefix, and `users` as root.
+  - `unclassified_tables(db)` and `missing_tables(db) -> list[str]`. The second returns the classified tables absent from this database, used by cleanup.
+- `discover/guardtest.py` (new, test support):
+  - `paused_writer(fn)`.
+  - `deleting(path, account)`: a cleanup-style transaction that takes the advisory or IMMEDIATE lock, then `FOR UPDATE`, then deletes the user, held until released.
+  - `replacing(path, email)`: deletes the user and signs up a new one with the same email in one transaction.
 
 ### Signup storage, admission and auth writers (`signup-db-limiter`)
-- `discover/migrations/0007_signup_slots.sql` (new):
-  `CREATE TABLE IF NOT EXISTS signup_slots (id BIGSERIAL PRIMARY KEY, client TEXT NOT NULL, at DOUBLE PRECISION NOT NULL);`
-  `CREATE INDEX IF NOT EXISTS signup_slots_client_at ON signup_slots (client, at);`
+- `discover/migrations/0007_signup_slots.sql` (new): `signup_slots(id BIGSERIAL PRIMARY KEY, client TEXT NOT NULL, at DOUBLE PRECISION NOT NULL)` plus the index on `(client, at)`.
 - `discover/auth.py`:
-  - `Auth._create` adds the table and index (`id INTEGER PRIMARY KEY AUTOINCREMENT`).
-  - Module-level `_write(path)`. `Auth._write` stays as a wrapper.
-  - `DatabaseSignupLimiter(limit=5, window=3600).admit(db, keys, now)`: prune once, refuse if any key is at the limit, insert one row per key.
-  - `signup(email, password, attribution=None, client=None | str | tuple[str, ...])`:
-    - `None`: today's path.
-    - Default: one `_write` transaction with `admit`, the `users` insert (`IntegrityError` becomes `KeyError`), attribution and `_session`.
-    - Injected legacy limiter: reserve each key; on refusal or failure, release the reserved ones.
-    - The password is hashed outside the lock. Factor out `_insert_user`.
-  - `login`: the final `_write` transaction calls `hold_email(db, email)` right after `BEGIN IMMEDIATE`. On `AccountGone` it returns `None`, which is a `401`.
-  - `referral_code(account)`: runs in `_write`, `hold_account` first. `AccountGone` propagates.
-  - Other auth writes (`change_password` updates and deletes, `_reserve_failure`) are unchanged.
+  - The same table in `Auth._create`.
+  - Module-level `_write(path)`.
+  - `DatabaseSignupLimiter.admit(db, keys, now)`.
+  - `signup(..., client=None | str | tuple)`. Default: one transaction for admission, user, attribution and session. Legacy injected limiter: reserve and release per key. The password is hashed outside the lock. Factor out `_insert_user`.
+  - `login`: `SELECT salt, hash, account FROM users WHERE email=?`, then password verification, then the module-level no-op test hook `_after_verify()`. In the final `_write`, right after `BEGIN IMMEDIATE`: `held = hold_email(db, email)`. `AccountGone`, or `held` differing from the verified account, returns `None` and creates no session.
+  - `referral_code`: inside `_write`, `hold_account` first. `AccountGone` propagates.
 
 ### Request-path writers (`guard-request-writers`)
 - `discover/feed.py`:
-  - `configure`: `hold_account` first.
-  - `setup`: for `reset=False`, keep `db.execute("BEGIN IMMEDIATE")` as the first statement, then `hold_account`. For `reset=True`, `hold_account` first, which opens `BEGIN IMMEDIATE` on SQLite. That covers `_save_without_reset` and the `setups` upsert.
-  - `decide`: `hold_account` first in its transaction.
-- `discover/facts.py`: `FactStore.save` calls `hold_account` right after its `BEGIN IMMEDIATE`, only when `fact_key_account(product)` returns an account.
-- `discover/profile.py`: `ProfileStore.confirm`'s profile upsert, `hold_account` first. The facts go through the guarded `FactStore.save`.
-- `discover/signals.py`: `Competitors.save` (:222), `hold_account` first.
-- `discover/verify.py`: `_issue`, `hold_email` first. On `AccountGone`, no row is written and no mail is sent. The exception propagates.
+  - `configure`: hold first.
+  - `setup`: for `reset=False`, the existing `BEGIN IMMEDIATE` stays first and the hold comes right after; for `reset=True`, the hold comes first.
+  - `decide`: the hold comes right after its `BEGIN IMMEDIATE` (:269), before the feed read. A failure takes the existing `ROLLBACK` path.
+- `discover/facts.py`: `FactStore.save` holds right after its `BEGIN IMMEDIATE`, only for profile keys.
+- `discover/profile.py`: the `confirm` profile upsert holds first.
+- `discover/signals.py`: `Competitors.save` holds first.
+- `discover/verify.py`: `_issue` calls `hold_email` first. With a `users` table and no such user it raises `AccountGone`, with no row and no mail. Without a `users` table it behaves as today.
 
 ### Background writers (`guard-worker-writers`)
-- `discover/scoring.py`: the `post_scores` upsert. On `AccountGone`, log and skip the account's remaining posts.
-- `discover/fit_cache.py`: `_save`. `AccountGone` is caught like `database.Error` and logged.
-- `discover/reddit_collect.py`: the `collected_status`, `collected_channels`, `collected_gone` and `collected_posts` inserts. On `AccountGone`, the scheduler skips that product and logs.
+- `discover/scoring.py`: the `post_scores` upsert. `AccountGone` is logged and the account is skipped.
+- `discover/fit_cache.py`: `_save` catches `AccountGone` like `database.Error`.
+- `discover/reddit_collect.py`: the four collected inserts. The scheduler skips the product.
 
 ### Billing and free-check writers (`guard-billing-writers`)
-- `discover/access.py`: `_ensure` calls `hold_account` before its insert. All callers use `_connection(write=True)`, so the hold comes after `BEGIN IMMEDIATE`. A caller found outside a write transaction is moved into one. `AccountGone` in `state` and `sync` means no access, logged. In request paths it propagates.
-- `discover/free_check.py`:
-  - `start`: `hold_account` right after its `BEGIN IMMEDIATE` (:186), before the reads.
-  - `save_draft`: `hold_account` first.
-  - Updates are unchanged.
-- `discover/trial_reminder.py`: `_due` joins `users` (`JOIN users u ON u.account = billing_access.account`) in the `INSERT ... SELECT`. The safety comes transitively: a reminder needs a `billing_access` row, `billing_access` creation is guarded, and cleanup refuses an account that has one. The join stops reminders for rows whose user is gone.
+- `discover/access.py`: `_ensure` calls `hold_account` inside the `write=True` connection, after `BEGIN IMMEDIATE`. In split layouts the billing database has no `users` table, so the call is a no-op. Callers outside a write transaction are moved into one. `AccountGone` in `state` and `sync` means no access, logged.
+- `discover/free_check.py`: `start` holds right after its `BEGIN IMMEDIATE`. `save_draft` holds first.
+- `discover/trial_reminder.py`, `_due` rewritten as one transaction:
+  1. On SQLite, `BEGIN IMMEDIATE` first.
+  2. `SELECT DISTINCT account` from `billing_access` with the existing filter.
+  3. `alive = hold_existing(conn, accounts)`.
+  4. The existing `INSERT ... SELECT ... ON CONFLICT DO NOTHING`, restricted with `AND account IN (alive)`. Skip it when `alive` is empty.
+  - Without a `users` table, `hold_existing` returns all accounts, so the result is the same as today.
+  - `send_due` and the mail path are unchanged.
 
 ### Backend trust switch (`backend-trust-switch`)
 - `discover/__main__.py`:
-  - `trusted_clients(headers)` as in Approach 3. A single key is passed as `str`.
-  - `trust_from(args, environ)`: unset, `"0"`, or `SystemExit`.
+  - `trusted_clients(headers)`. A single key is passed as `str`.
+  - `trust_from(args, environ)`.
   - `main` uses it. Update the help text.
-  - Map `AccountGone` from any request handler (setup, profile, competitors, decisions, free check, drafts, referral, verify/resend, billing) to `401 {"error": "Sign in again"}`.
+  - Map `AccountGone` from request handlers to `401 {"error": "Sign in again"}`.
   - `client_key` is unchanged.
 
-### Proxy and app image (`proxy-client-ip`)
-- `infra/app/nginx.conf`: `real_ip_recursive off;` and server-level `proxy_set_header X-Real-IP $remote_addr;`. Nothing else.
-- `infra/app/Dockerfile`: `"--trust-proxy-client-ip"` appended to the `ENTRYPOINT`.
-- Tests: `infra/app/test_proxy_conf.py`, `infra/app/test_app_image.py`, `infra/app/test_proxy_client_ip.py`.
-
-### Terraform (`terraform-off-switch`)
-- `infra/pilot/app.tf`: `variable "trust_proxy_client_ip"` (default `true`). The `app` environment gets `EB_TRUST_PROXY_CLIENT_IP=0` appended last, only when `false`.
-- `infra/pilot/ingress.tf`: `xff_header_processing_mode = "append"`.
-- `infra/pilot/tests/signup_limit.tftest.hcl`.
+### Proxy and app image (`proxy-client-ip`), Terraform (`terraform-off-switch`)
+- `infra/app/nginx.conf`: `real_ip_recursive off;` and server-level `proxy_set_header X-Real-IP $remote_addr;`.
+- `infra/app/Dockerfile`: the flag in the `ENTRYPOINT`.
+- `infra/pilot/app.tf`: the off-switch variable.
+- `infra/pilot/ingress.tf`: the `append` pin.
+- The tests named in the cards.
 
 ### Cleanup tool (`purge-tool`)
-- `discover/purge_accounts.py`. `--domain D --run RUN --since EPOCH (--precheck | --email E... [--apply])`.
-  - Validation, exit 2 on failure: `RUN` matches `^[0-9a-f]{12}$`. Every `E` equals `rt2-{RUN}-{1..6}@{D}`. `EPOCH` is at most 300 s in the future and at most 24 h old.
-  - The database target is read like `discover/migrate.py`.
-  - `--precheck`: exit 3 if a run email exists.
-  - One `_write` transaction:
-    1. Refuse on `unclassified_tables`.
-    2. Lock users in sorted email order (`FOR UPDATE` on PostgreSQL).
-    3. Eligibility: the user exists, `created >= EPOCH`, zero rows in every existing `DATA_BY_ACCOUNT` table, zero `profile:<account>:` facts, and the referral code unused by others.
-    4. Any ineligible email: roll back and exit 3.
-    5. A dry run prints counts.
-    6. `--apply` deletes `AUTH_BY_EMAIL` rows by email, `AUTH_BY_ACCOUNT` rows by account, then `users`, and exits 0.
+- `discover/purge_accounts.py`. CLI and validation as before (exit 2). `--precheck` exits 3 if a run email exists.
+- One `_write` transaction:
+  1. Refuse with exit 3 if `not has_users(db)`, if `missing_tables(db)` is non-empty, or if `unclassified_tables(db)` is non-empty.
+  2. Read `(email, account, created)` for the listed emails.
+  3. Lock with `SELECT ... FROM users WHERE account IN (...) ORDER BY account FOR UPDATE` on PostgreSQL.
+  4. Re-read under the lock.
+  5. Check eligibility: the user exists, `created >= EPOCH`, no `DATA_BY_ACCOUNT` rows, no `profile:<account>:` facts, and the referral code unused by others.
+  6. All or nothing (exit 3). A dry run prints counts. `--apply` deletes `AUTH_BY_EMAIL`, then `AUTH_BY_ACCOUNT`, then `users`.
 
-### CI (`ci-jobs`)
-- `.github/workflows/agent-checks.yml`, new job `integration`:
-  - `container: python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`;
-  - a pinned `postgres:17-alpine` service with `pg_isready`;
-  - `EB_TEST_DATABASE_URL=postgresql://postgres:test@postgres:5432/postgres` and `EB_REQUIRE_INTEGRATION=1`;
-  - `pip install --require-hashes -r discover/requirements-postgres.txt`;
-  - `unittest -v` over `discover.test_account_guard`, `discover.test_signup_slots`, `discover.test_auth_guard`, `discover.test_guard_request_writers`, `discover.test_guard_worker_writers`, `discover.test_guard_billing_writers`, `discover.test_purge_accounts`, `discover.test_postgres`, `infra/app/test_proxy_conf.py` and `infra/app/test_app_image.py`, with `pipefail`, tee and a grep guard on `skipped`.
-- `.github/workflows/security.yml`: add the Trivy matrix entry `proxy` (`infra/app/Proxyfile`, context `infra/app`) and the proxy test step with `EB_REQUIRE_INTEGRATION=1` and the same guard.
-
-### Documentation (`docs-runbook`, plus the orchestrator for ADRs)
-- `docs/specs/DATA_MODEL.md`: a `0007 | signup_slots` row and an account-write coordination paragraph.
+### CI (`ci-jobs`), documentation (`docs-runbook`)
+- CI: as before, with `discover.test_guard_billing_writers` covering reminders.
+- `docs/specs/DATA_MODEL.md`: a `0007` row and the coordination paragraph, including the layout rule.
 - `docs/infra/pilot.md`: the section "Per-client signup limit (#302)".
 - `docs/HANDOFF.md`: the RT-1 and RT-2 row.
-- The orchestrator saves ADR 0015 and the status line of ADR 0007 ("Superseded by 0015").
+- The orchestrator saves ADR 0015 and the status line of ADR 0007.
 
 ## Shared interfaces
 
 | Interface | Location | Contract |
 | --- | --- | --- |
-| `hold_account(db, account)`, `hold_email(db, email) -> str`, `AccountGone` | `discover/account_guard.py` | Before the first account-row write, right after any `BEGIN IMMEDIATE`. Non-user accounts pass. |
-| `_after_hold` | `discover/account_guard.py` | No-op, replaced only by tests. |
-| `AUTH_BY_EMAIL`, `AUTH_BY_ACCOUNT`, `DATA_BY_ACCOUNT`, `fact_key_account`, `unclassified_tables` | `discover/account_guard.py` | The single classification. |
-| `paused_writer`, `deleting` | `discover/guardtest.py` | Test support for both orders. |
-| `DatabaseSignupLimiter.admit(db, keys, now)` | `discover/auth.py` | Inside `_write`. Every key below the limit. One slot per key. |
-| `Auth.signup(..., client=None \| str \| tuple)` | `discover/auth.py` | Atomic by default. |
-| `signup_slots(id, client, at)` | migration `0007` and `Auth._create` | Index on `(client, at)`. |
-| `trusted_clients(headers)`, `trust_from(args, environ)` | `discover/__main__.py` | As above. |
-| `--trust-proxy-client-ip` in the production `ENTRYPOINT` | `infra/app/Dockerfile` | Present. |
-| `var.trust_proxy_client_ip` | `infra/pilot/app.tf` | Off switch only. |
-| `xff_header_processing_mode = "append"` | `infra/pilot/ingress.tf` | Pinned. |
-| `python -m discover.purge_accounts` | `discover/purge_accounts.py` | Exit 0, 2 or 3. |
-| `EB_REQUIRE_INTEGRATION=1` | new test modules | Skips become failures. |
+| `has_users(db)` | `discover/account_guard.py` | Per call, not cached. |
+| `hold_account`, `hold_email -> str \| None`, `hold_existing -> set`, `AccountGone` | `discover/account_guard.py` | Right after any `BEGIN IMMEDIATE`, before the first account-row write. Checked only when `users` exists. |
+| `_after_hold` | `discover/account_guard.py` | Test hook. |
+| `_after_verify` | `discover/auth.py` | Test hook between password check and session write. |
+| Classification, `unclassified_tables`, `missing_tables` | `discover/account_guard.py` | Single source. |
+| `paused_writer`, `deleting`, `replacing` | `discover/guardtest.py` | Test support. |
+| `DatabaseSignupLimiter.admit(db, keys, now)` | `discover/auth.py` | Inside `_write`. |
+| `signup_slots` | migration `0007` and `Auth._create` | Index on `(client, at)`. |
+| `trusted_clients`, `trust_from` | `discover/__main__.py` | As above. |
+| `ENTRYPOINT` flag, `var.trust_proxy_client_ip`, `append` pin | infra | As above. |
+| `python -m discover.purge_accounts` | `discover/purge_accounts.py` | Exit 0, 2 or 3. Single database only. |
 
 ## Rollback safety
 
-- The automatic rollback re-applies older images with current inputs. A release before #302 has no flag and ignores the variable, so it runs today's behaviour and never trusts client headers.
-- Between releases that both include #302, the combined keys fail closed if a proxy drops the override.
+- Older images have no flag and ignore the variable, so they run today's behaviour.
+- The combined keys fail closed behind a proxy without the override.
 - Terraform can only switch off.
-- Migration `0007` and the guards need no rollback. Cleanup runs only after this release has stabilised.
+- Migration `0007` and the guards need no rollback. Cleanup runs only after the release has stabilised.
 
 ## Edge cases
 
 - Window: a slot counts while `at > now − window`. Pruning deletes `at <= now − window`.
-- A two-key request writes two slots.
-- SQLite: Python's sqlite3 doesn't begin a transaction before a `SELECT`, so the hold opens `BEGIN IMMEDIATE` when no transaction is open. Transactions that already run `BEGIN IMMEDIATE` (`Store.setup` with `reset=False`, `FactStore.save`, `Access._connection(write=True)`, `FreeChecks.start`, `Auth._write`) call the hold after it, so there is no nested transaction.
-- PostgreSQL: `FOR KEY SHARE` doesn't conflict with other writers or with updates of non-key user columns, such as password changes. Only cleanup's `FOR UPDATE` or delete waits.
-- Login and verification for a deleted account fail like a wrong password or a missing code. No session, code or mail is produced.
-- Facts without a profile (a crash inside `confirm`, which predates #302) make cleanup refuse.
-- The rolling deploy: old tasks don't hold rows. The runbook requires a stable service before cleanup.
-- Other stands running the production image behind a proxy without the override count signups under combined keys. The load-test stand seeds users without a client key (`loadtest/fixtures.py:46`).
+- Python's sqlite3 doesn't begin a transaction before a `SELECT`, so the hold opens `BEGIN IMMEDIATE`. Transactions with their own `BEGIN IMMEDIATE` (`decide`, `setup` with `reset=False`, `FactStore.save`, `Access._connection(write=True)`, `FreeChecks.start`, `Auth._write`, `_due`) hold after it, so there is no nesting.
+- `FOR KEY SHARE` doesn't conflict with other writers or with password updates. Only cleanup waits.
+- A replaced account (same email, new id) never receives a session verified against the old password.
+- Profile facts without a profile make cleanup refuse.
+- The rolling deploy: old tasks don't hold rows. Cleanup waits for a stable service.
 
 ## Verification per criterion
 
-1. `test_proxy_conf.py`: the real-ip lines and server-level `X-Real-IP`, with no `proxy_set_header` in any location and no `X-Forwarded-For` override.
-2. `test_app_image.py` plus 1.
-3. `test_trust_switch.py` (consistent last entry) plus `test_proxy_client_ip.py`.
-4. Live check after release per the runbook, `Refs #302` until then.
-5. The existing suites pass unmodified, including `test_redteam_regression`, `test_signup_reservation`, the billing, free-check and trial tests, `fit_check` and `model_drafts`.
-6. `test_signup_slots.py`: migration `0007` applies after `0006_paid_access`, and `migrate` stays strictly ordered. SQLite creates the table.
-7. Two HTTP instances on one database: 5 × `201`, then `429`. Both databases.
-8. Ten barrier-released signups across two instances give exactly 5 successes. Both databases.
-9. A taken email keeps the quota. `_session` raising after the insert leaves no user and no slot. Invalid input writes no slot. Both databases.
-10. A second client is independent.
-11. Controlled clock: allowed after 3601 s, and expired rows are pruned.
-12. `test_trust_switch.py`: a missing or invalid `X-Real-IP` without `X-Forwarded-For` shares `"unknown"`.
-13. `test_trust_switch.py`: without the flag or with `=0`, no limit and no slots. `=1` stops startup.
-14. `signup_limit.tftest.hcl`: default literals, `false` adds only the off value, the flag is never added.
-15. Same as 1.
-16. `test_proxy_client_ip.py`.
-17. `signup_limit.tftest.hcl`: the pinned mode.
-18. `test_proxy_conf.py`: the unchanged limits and headers.
-19. The reviewer checks ADR 0015 and the status line of ADR 0007.
-20. The reviewer checks the runbook against the tool.
-21. `test_trust_switch.py`: matched and forged mixes in both interleavings give 5, then `429`. A missing `X-Real-IP` counts against `A`. A fixed `X-Real-IP` with a rotating last entry stops at 5.
-22. `signup_limit.tftest.hcl` (paired images, no enabling) plus `test_app_image.py`.
-23. The CI `integration` job and the proxy step, both with the skip guard.
-24. `test_purge_accounts.py`, both databases: precheck, preserving a pre-existing account, an unlisted `409` account, one refusal test per `DATA_BY_ACCOUNT` table (including `billing_access`, `free_checks`, `free_check_drafts` and `trial_reminders`), orphaned profile facts, a shared referral code, an unclassified table, bad input, dry run and `--apply`.
+1–5 and 14–18, 22: unchanged from the previous plan (proxy and image static and Docker tests, the Terraform test with default literals, off value only, paired images and the `append` pin, and the unmodified existing suites, including `test_postgres`, `test_trial_reminder`, `test_email_code`, billing and free-check).
+
+6. `0007` applies after `0006_paid_access`. SQLite creates the table.
+7–11. `test_signup_slots.py` on both databases: two instances, 10 concurrent signups, rollback after an injected failure, independent clients, window and pruning.
+12, 13, 21. `test_trust_switch.py`.
+19, 20. The reviewer checks ADR 0015, the status line of ADR 0007 and the runbook.
+23. The CI `integration` job and the proxy step with the skip guard.
+24. `test_purge_accounts.py`, both databases: precheck, a pre-existing account preserved, an unlisted `409` account, one refusal per `DATA_BY_ACCOUNT` table, orphaned facts, a shared referral code, an unclassified table, a database without `users` or with missing classified tables refused, bad input, dry run and `--apply`.
 25. Both orders through `guardtest` on both databases:
-    - (a) the writer is paused in `_after_hold`, so cleanup blocks and then refuses, or deletes that writer's session or code rows with the account;
-    - (b) cleanup holds the lock, so the writer blocks and then gets `AccountGone` and writes nothing.
-    - Coverage: `test_auth_guard.py` (login session, referral code), `test_guard_request_writers.py` (`setup` with both `reset` values, `configure`, `decide`, profile facts, `confirm`, `Competitors.save`, `verify._issue`), `test_guard_worker_writers.py` (scoring, fit cache, collector), `test_guard_billing_writers.py` (`access._ensure`, `FreeChecks.start`, `save_draft`, `trial_reminder._due`), plus a `purge_accounts`-level test with `Store.setup` and with `login`.
-26. The same modules: with the user deleted, each writer refuses or skips and writes nothing; with an existing user it behaves as before; `owner` is unaffected. `test_trust_switch.py`: a handler `AccountGone` returns `401`.
+    - `test_auth_guard.py`: login session, referral code;
+    - `test_guard_request_writers.py`: `setup` with both `reset` values, `configure`, `decide`, profile facts, `confirm`, `Competitors.save`, `verify._issue`;
+    - `test_guard_worker_writers.py`: scoring, fit cache, collector;
+    - `test_guard_billing_writers.py`: `_ensure` via `sync`, `start`, `save_draft`, `_due`;
+    - purge-level tests with `Store.setup` and login.
+    - For `_due`: (a) paused after `hold_existing`, so `deleting` waits and the reminder exists only while the user exists; (b) `deleting` holds, so `_due` waits and then creates no reminder for the deleted account.
+    - Billing tests use a single database holding `users`.
+26. The same modules: a deleted user means refusal or skip with no rows, an existing user behaves as before, and `owner` is unaffected. A split-layout test (billing database without `users`, like `test_trial_reminder.py`) shows unchanged behaviour. `verify._issue` refuses an email without a user when `users` exists, and issues as before without a `users` table. `test_trust_switch.py`: a handler `AccountGone` gives `401`.
+27. `test_auth_guard.py`, both databases: login paused at `_after_verify`, then `replacing(path, email)` commits, then login resumes and returns `None`. No session row exists for the email, and the new account can still sign in with its own password.
 
 ## Runbook outline (docs/infra/pilot.md, "Per-client signup limit (#302)")
 
 1. **Preflight.** Pin merged `main`. Apply the pending administrator apply of `aws_lb_listener.https[0]` first. Only `0007` is pending at the migration gate. The plan changes only image tags, with the command and environment unchanged and a no-op load balancer.
 2. **Release** after separate owner approval. Wait until the service is stable with no old tasks.
-3. **Verify.**
-   - No `EB_TRUST_PROXY_CLIENT_IP` in the task definition.
-   - `RUN=$(openssl rand -hex 6)` and `SINCE=$(( $(date +%s) - 300 ))`.
-   - `--precheck` through a one-off migration-definition task must report 0.
-   - Send six signups to `rt2-$RUN-<n>@<test domain or owner mailbox domain>` with rotating `X-Forwarded-For`. Record the `201` emails. Expect 5 × `201`, then `429`.
-   - Attach only the status lines to #302.
-4. **Cleanup.** A dry run, then `--apply` with only the `201` emails. On exit 3, stop and investigate.
-5. **Rollback.** Set `trust_proxy_client_ip = false` and redeploy, or roll back the image. No schema rollback.
+3. **Verify.** No `EB_TRUST_PROXY_CLIENT_IP`. Set `RUN` and `SINCE`. `--precheck` through a one-off migration-definition task reports 0. Six signups to `rt2-$RUN-<n>@<domain>` with rotating `X-Forwarded-For`: record the `201` emails and expect 5 × `201`, then `429`. Attach only the status lines.
+4. **Cleanup** against the production database: a dry run, then `--apply` with only the `201` emails. On exit 3, stop.
+5. **Rollback.** Set `trust_proxy_client_ip = false` and redeploy, or roll back the image.
 
 ## Order
 
 1. Wave 1: `account-guard-core`, `proxy-client-ip`, `terraform-off-switch`.
-2. Wave 2: `signup-db-limiter`, `guard-request-writers`, `guard-worker-writers`, `guard-billing-writers` (all after `account-guard-core`).
-3. Wave 3: `backend-trust-switch` and `purge-tool`.
-4. Wave 4: `ci-jobs` and `docs-runbook`.
-5. The orchestrator saves ADR 0015 and the status line of ADR 0007. Offline QA, the owner merges with `Refs #302`, then the approved release, live check and cleanup, then `Closes #302`.
+2. Wave 2: `signup-db-limiter`, `guard-request-writers`, `guard-worker-writers`, `guard-billing-writers`.
+3. Wave 3: `backend-trust-switch`, `purge-tool`.
+4. Wave 4: `ci-jobs`, `docs-runbook`.
+5. ADR by the orchestrator, offline QA, merge with `Refs #302`, approved release, live check and cleanup, then `Closes #302`.
 
 ## Risks
 
-- The guard touches 12 modules. Mitigation: one helper, one call per row-creating transaction, the lock-order rule, both-order tests per writer group, and the full existing suite unchanged.
-- SQLite writers take the write lock at the start of their transaction. They hold it for the same writes, slightly earlier.
-- A future account-owned table must be classified. Cleanup refuses until it is, and the `unclassified_tables` test on the full schema fails in CI.
+- 12 modules change. Mitigation: one helper, the lock-order rule, both-order tests per group, and the existing suite unchanged.
+- `has_users` adds one catalogue lookup per guarded write. It's cheap on both databases and is skipped for non-user accounts.
+- A store pointed at a database without `users` while the real users live elsewhere would be unguarded. The server never does this. The data-model docs state the single-database rule, and cleanup refuses such layouts.
+- SQLite writers take the write lock earlier in their transaction.
 - New CI job and matrix entry: existing job names are unchanged.
-- The Docker proxy test relies on Linux bridge addressing.

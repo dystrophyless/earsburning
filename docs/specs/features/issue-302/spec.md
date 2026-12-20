@@ -2,7 +2,7 @@
 
 Anyone on the internet can open earsburning in production and sign up. Red-team finding RT-2 showed that one client can create any number of accounts. That multiplies every quota counted per account, such as reply and draft limits. #284 closed RT-2 on DEV only. Production still runs the backend without the per-client signup limit. Production also runs up to six app instances behind a load balancer, so a limit kept in each instance's memory would let one client sign up five times per instance.
 
-After this change, production counts signups by the real client address. Its proxy takes that address from the load balancer, and the client can't forge it, even behind an older proxy. The counters live in the shared database, so one client gets at most 5 successful signups per rolling hour, however many app instances run. Operators can switch the limit off with one configuration value and a redeploy. Rolling back to an older release is always safe. The live check's test accounts can be removed without ever deleting a real account or leaving orphaned data. Nothing else about production behaviour changes.
+After this change, production counts signups by the real client address. Its proxy takes that address from the load balancer, and the client can't forge it, even behind an older proxy. The counters live in the shared database, so one client gets at most 5 successful signups per rolling hour, however many app instances run. Operators can switch the limit off with one configuration value and a redeploy. Rolling back to an older release is always safe. The live check's test accounts can be removed without ever deleting a real account, leaving orphaned data or handing a session to the wrong account. Nothing else about production behaviour changes.
 
 ## Acceptance criteria
 
@@ -31,7 +31,8 @@ After this change, production counts signups by the real client address. Its pro
 - [ ] CI runs the PostgreSQL limiter, account-write coordination and cleanup tests with the pinned production PostgreSQL driver on CPython 3.13, and runs the proxy image test. CI fails if any of these tests is skipped.
 - [ ] Cleanup deletes only accounts the current live check created: emails that carry the run's unique identifier, returned `201` and were created after the run started. The account must have no rows in any account-owned table, including product facts saved under its profile keys without a profile row, all checked inside the deletion transaction. If any listed account is not eligible, or the database has an account-owned table the tool doesn't know, nothing is deleted. A pre-existing account on the same domain, including one that returned `409`, is preserved. Tests prove this on SQLite and on PostgreSQL, including orphaned product facts and each other account-owned table.
 - [ ] Writes that create rows for an account and cleanup can't interleave. This covers sign-in sessions, verification codes, referral codes, billing and free-check rows, trial reminders and product data. Such a write either commits before cleanup checks eligibility, in which case cleanup refuses or deletes those rows with the account, or finds the account gone and writes nothing. No orphaned account rows remain. Concurrent tests cover both orders for each group of writers on SQLite and on PostgreSQL.
-- [ ] A write for an account that no longer exists is refused. A request gets `401` and a background job skips that account. Writes for existing accounts and for the server's own product behave as before.
+- [ ] In the database that holds the users, a write for an account that no longer exists is refused. A request gets `401`, a background job skips that account, and no verification code is issued for an email without an account. Writes for existing accounts and for the server's own product behave as before. So do stores used in a database without a users table.
+- [ ] A sign-in whose password was checked against an account that is deleted and replaced by a new signup with the same email before the session is written gets `401` and no session is created. A test proves this interleaving on SQLite and on PostgreSQL.
 
 ## Out of scope
 
@@ -41,18 +42,19 @@ After this change, production counts signups by the real client address. Its pro
 - CAPTCHA, email-domain blocklists or other anti-abuse measures.
 - Changing DEV's proxy or DEV's enablement, beyond what the shared counter storage needs to keep DEV working.
 - Changes to the deploy workflow's rollback logic.
-- General account deletion for users, foreign keys between tables, and cleaning orphaned rows that already exist.
+- General account deletion for users, foreign keys between tables, cleaning orphaned rows that already exist, and cleanup across several database files.
 - IPv6 support on the load balancer, or changes to its listeners and certificates.
 
 ## Constraints
 
 - Security: only an address the trusted proxy derived from the load balancer's private range is ever counted on its own. The backend never takes the client key from `X-Forwarded-For` alone or from any other client-controlled header without also counting the load balancer's address. Any part that's missing or misconfigured must fail closed: a shared or combined counter, never unlimited.
 - Rollback safety: the per-client mode travels with the image pair of one release. Configuration can only turn it off.
-- Correctness under concurrency: admission and account creation are one atomic database transaction. Account-row creation and cleanup are serialized on the account's user row, always after any database-wide write lock the transaction takes.
+- Correctness under concurrency: admission and account creation are one atomic database transaction. Account-row creation and cleanup are serialized on the account's user row, always after any database-wide write lock the transaction takes. A session is issued only to the account whose password was checked.
+- Deployment layout: the server opens every store on one database, PostgreSQL in production and one SQLite file locally. Coordination applies in the database that holds `users`. Cleanup is supported only on such a single database, and it refuses otherwise.
 - Login throttling rows keyed by email are written for any address, registered or not. They expire on their own and are not account data. Cleanup deletes them for the listed emails but doesn't guard them.
 - Privacy: stored client keys are IPv4 addresses or IPv6 `/64` prefixes. They are kept no longer than the rolling window plus pruning, and they never appear in API responses, logs or analytics.
 - Compatibility: the migration is additive and safe to apply while the previous release is still serving. A rollback to the previous image, or switching the mode off, must not need a schema rollback. SQLite and PostgreSQL behave the same. Accounts are never deleted outside the cleanup tool, so the new refusal of writes for deleted accounts doesn't change behaviour for anyone else.
 - The in-memory limiter is used only when a caller injects it explicitly. Production must never silently fall back to per-instance counting.
 - The rate stays 5 successful signups per client per rolling hour, then HTTP `429` with the existing error format.
-- Project conventions: the repository workflow (Issue → branch → PR), lowercase "earsburning", and only role names in repository documents. Existing tests are not modified.
+- Project conventions: the repository workflow (Issue → branch → PR), lowercase "earsburning", and only role names in repository documents. Existing tests and fixtures are not modified.
 - Live production checks use only test-domain or owner-mailbox addresses, and the test accounts are deleted afterwards.
