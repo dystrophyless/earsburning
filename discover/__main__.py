@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect,
                reddit_sources, reply, scoring, signals, social, social_schedule, stackexchange, status)
+from .account_guard import AccountGone
 from .auth import SESSION_SECONDS, Auth, Locked
 from .access import Access, Active, Ambiguous, Definite, Pending, Reuse, payments_on
 from .billing import FEATURES, Billing, BillingError, CheckoutDefinite, Created
@@ -74,6 +75,29 @@ def client_key(value):
             return str(address.ipv4_mapped)
         return str(ipaddress.ip_network((address, 64), strict=False))
     return str(address)
+
+
+def trusted_clients(headers):
+    """Count both keys when the proxy and load balancer addresses disagree."""
+    real = client_key(headers.get("X-Real-IP"))
+    # Repeated field lines are equivalent to a single comma-separated list.
+    forwarded = None
+    for name, value in headers.items():
+        if name.lower() == "x-forwarded-for":
+            forwarded = value
+    if forwarded is None:
+        return real
+    last = client_key(forwarded.rsplit(",", 1)[-1])
+    return real if last == real else (real, last)
+
+
+def trust_from(args, environ):
+    off = environ.get("EB_TRUST_PROXY_CLIENT_IP")
+    if off is None:
+        return args.trust_proxy_client_ip
+    if off != "0":
+        raise ValueError("EB_TRUST_PROXY_CLIENT_IP must be unset or 0")
+    return False
 
 
 def refresh_all(store, product, queue=None, *, access=None, **options):
@@ -169,22 +193,24 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             return parsed
 
         def handle_one_request(self):
-            if telemetry is None:
-                return super().handle_one_request()
-            self.trace_token = None
-            start = (time.monotonic_ns(), time.time_ns())
-            self.account, self.status, self.command = None, None, None
+            if telemetry is not None:
+                self.trace_token = None
+                start = (time.monotonic_ns(), time.time_ns())
+                self.account, self.status, self.command = None, None, None
             try:
                 super().handle_one_request()
+            except AccountGone:
+                self.send_json(401, {"error": "Sign in again"})
             finally:
-                if self.trace_token:
-                    current.reset(self.trace_token)
-                elif self.command:
-                    self.trace, self.parent = trace_context({})
-                    self.span = new_span_id()
-                if self.command:
-                    telemetry.request(self.command, getattr(self, "path", ""), self.status, start,
-                                      self.trace, self.span, self.parent, self.account)
+                if telemetry is not None:
+                    if self.trace_token:
+                        current.reset(self.trace_token)
+                    elif self.command:
+                        self.trace, self.parent = trace_context({})
+                        self.span = new_span_id()
+                    if self.command:
+                        telemetry.request(self.command, getattr(self, "path", ""), self.status, start,
+                                          self.trace, self.span, self.parent, self.account)
 
         def send_response(self, code, message=None):
             self.status = code
@@ -773,7 +799,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.send_json(400, {"error": "Invalid request"})
             email, password = data.get("email"), data.get("password")
             if self.path == "/api/auth/signup":
-                client = client_key(self.headers.get("X-Real-IP")) if trust_client_ip else None
+                client = trusted_clients(self.headers) if trust_client_ip else None
                 try:
                     email, token = auth.signup(email, password, data, client=client)
                 except Locked:
@@ -922,9 +948,14 @@ def main():
     parser.add_argument("--verify-email", action="store_true",
                         help="send a one-time code through Resend before a new account can use Discover")
     parser.add_argument("--trust-proxy-client-ip", action="store_true",
-                        help="limit signups per client using X-Real-IP from a trusted proxy")
+                        help="limit signups using the trusted proxy's X-Real-IP and the load balancer's "
+                             "last X-Forwarded-For entry; EB_TRUST_PROXY_CLIENT_IP=0 disables this")
     parser.add_argument("--secure-cookies", action="store_true", help="mark the session cookie Secure")
     args = parser.parse_args()
+    try:
+        trust_client_ip = trust_from(args, os.environ)
+    except ValueError as e:
+        parser.error(str(e))
     if args.source_status:
         print(json.dumps(status.read(args.db if database.is_postgres(args.db) else Path(args.db)), indent=2))
         return
@@ -1005,7 +1036,7 @@ def main():
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
                   billing=billing, access=access, free_checks=free_checks,
-                  trust_client_ip=args.trust_proxy_client_ip)
+                  trust_client_ip=trust_client_ip)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue, access=access)
         success = urlsplit(billing.success_url or f"http://127.0.0.1:{server.server_port}")
