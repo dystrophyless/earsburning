@@ -4,7 +4,7 @@ UI: required
 
 This plan builds the approved screens in `docs/specs/features/issue-298/ui-spec.md` (Status: Approved): **/feed routing**, `free-check-start`, `free-check-result` (Offer and Quiet variants), `free-check-rerun`, `saved-drafts`, `feed-frozen`, `billing-trial` and `trial-reminder-email`.
 
-Criterion numbers are the 1-based checkboxes of `spec.md`. ADR 0012 records the access record. ADR 0013 records the free check.
+Criterion numbers are the 1-based checkboxes of `spec.md`. ADR 0014 records the access record. ADR 0013 records the free check.
 
 ## Approach
 
@@ -361,5 +361,5 @@ Also run Ruff, the Python suites, `node --test` in `app` and `design-system`, th
 
 ## ADRs
 
-- [ADR 0012](../../../adr/0012-paid-access-synced-from-polar.md): paid access comes from a local record synced only from the Polar API.
+- [ADR 0014](../../../adr/0014-paid-access-synced-from-polar.md): paid access comes from a local record synced only from the Polar API.
 - [ADR 0013](../../../adr/0013-free-check-separate-backfill.md): the free check is a one-time 30-day backfill stored apart from the polled feed.
