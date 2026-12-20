@@ -73,10 +73,9 @@ def _lock_users(db, users):
     ).fetchall()
 
 
-def _check_signup_proof(db, email, proof):
-    # The signup session commits with the user. Purge removes every session at the
-    # email with that user, so a replacement never inherits the original proof.
-    sessions = db.execute("SELECT token FROM sessions WHERE email=?", (email,)).fetchall()
+def _check_signup_proof(db, email, account, proof):
+    sessions = db.execute("SELECT token FROM sessions WHERE email=? AND signup_account=?",
+                          (email, account)).fetchall()
     if not any(sha256(f"earsburning-signup-cleanup:{token_hash}".encode()).hexdigest() == proof
                for token_hash, in sessions):
         raise Refused("A listed account has no matching signup session.")
@@ -127,6 +126,7 @@ def _purge(path, proofs, since, *, precheck, apply):
         emails = tuple(proofs)
         users = _users(db, emails)
         if precheck:
+            db.execute("SELECT signup_account FROM sessions LIMIT 0")
             if users:
                 raise Refused("At least one address for this run is already registered.")
             return {"users": 0}
@@ -138,7 +138,7 @@ def _purge(path, proofs, since, *, precheck, apply):
                 raise Refused("A listed account changed while locking the batch.")
         for email, account, created in users:
             _check_user(db, account, created, since)
-            _check_signup_proof(db, email, proofs[email])
+            _check_signup_proof(db, email, account, proofs[email])
         counts = _auth_rows(db, users, "SELECT COUNT(*)")
         counts["users"] = len(users)
         if apply:
