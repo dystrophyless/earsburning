@@ -101,7 +101,7 @@ class Auth:
         self.path, self.clock = path, clock
         self.signup_limiter = signup_limiter
         if not database.once(path, "auth", self._create):
-            with closing(connect(path)) as db, db:
+            with _write(path) as db:
                 self._create(db)
         # Spent on unknown emails so both login failures take similar time.
         self._dummy = _hash("x", b"\0" * 16)
@@ -112,7 +112,11 @@ class Auth:
             email TEXT PRIMARY KEY, account TEXT NOT NULL UNIQUE,
             salt BLOB NOT NULL, hash BLOB NOT NULL, created REAL NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS sessions (
-            token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL)""")
+            token TEXT PRIMARY KEY, email TEXT NOT NULL, expires REAL NOT NULL, signup_account TEXT)""")
+        if getattr(db, "dialect", "sqlite") == "postgres":
+            db.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS signup_account TEXT")
+        elif not any(row[1] == "signup_account" for row in db.execute("PRAGMA table_info(sessions)")):
+            db.execute("ALTER TABLE sessions ADD COLUMN signup_account TEXT")
         db.execute("CREATE TABLE IF NOT EXISTS login_failures (email TEXT NOT NULL, at REAL NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS signup_slots (
             id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, at REAL NOT NULL)""")
@@ -131,10 +135,10 @@ class Auth:
                        (account, secrets.token_urlsafe(16)))
             return db.execute("SELECT code FROM referral_codes WHERE account=?", (account,)).fetchone()[0]
 
-    def _session(self, db, email):
+    def _session(self, db, email, *, signup_account=None):
         token = secrets.token_urlsafe(32)
-        db.execute("INSERT INTO sessions VALUES (?, ?, ?)",
-                   (_token_hash(token), email, self.clock() + SESSION_SECONDS))
+        db.execute("INSERT INTO sessions (token, email, expires, signup_account) VALUES (?, ?, ?, ?)",
+                   (_token_hash(token), email, self.clock() + SESSION_SECONDS, signup_account))
         return token
 
     def signup(self, email, password, attribution=None, client=None):
@@ -171,8 +175,8 @@ class Auth:
             now = self.clock()
             if keys:
                 DatabaseSignupLimiter.admit(db, keys, now)
-            self._insert_user(db, email, salt, digest, attribution, now)
-            return email, self._session(db, email)
+            account = self._insert_user(db, email, salt, digest, attribution, now)
+            return email, self._session(db, email, signup_account=account)
 
     @staticmethod
     def _insert_user(db, email, salt, digest, attribution, now):
@@ -194,6 +198,7 @@ class Auth:
             if ref or any(tags):
                 db.execute("INSERT INTO signup_attribution VALUES (?, ?, ?, ?, ?, ?, ?)",
                            (account, ref, *tags))
+        return account
 
     def _reserve_failure(self, email):
         """Record a failure for email before its password is checked; Locked at the limit.

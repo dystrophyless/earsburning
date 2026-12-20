@@ -1,5 +1,7 @@
 """Exercise live-check cleanup on the SQLite and PostgreSQL schemas."""
+import http.client
 import io
+import json
 import os
 import tempfile
 import time
@@ -7,17 +9,19 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import closing, redirect_stderr, redirect_stdout
 from hashlib import sha256
+from http.cookies import SimpleCookie
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
 from discover import db as database, migrate, purge_accounts, reddit_collect
+from discover.__main__ import COOKIE
 from discover.access import Access
 from discover.account_guard import AUTH_BY_ACCOUNT, AUTH_BY_EMAIL, DATA_BY_ACCOUNT, AccountGone
 from discover.auth import Auth
 from discover.feed import Store
 from discover.guardtest import paused_writer
-from discover.test_signup_slots import postgres_path
+from discover.test_signup_slots import auth_status, postgres_path, start_server
 
 RUN = "0123456789ab"
 DOMAIN = "example.test"
@@ -70,7 +74,8 @@ class PurgeChecks:
         self.sql("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
                  (email, account, b"salt", b"hash", self.since if created is None else created))
         session_hash = sha256(f"fixture-session:{email}".encode()).hexdigest()
-        self.sql("INSERT INTO sessions VALUES (?, ?, 1)", (session_hash, email))
+        self.sql("INSERT INTO sessions (token, email, expires, signup_account) VALUES (?, ?, 1, ?)",
+                 (session_hash, email, account))
 
     def cli(self, *options, status=0, since=None):
         argv = ["--domain", DOMAIN, "--run", RUN, "--since", str(self.since if since is None else since), *options]
@@ -163,6 +168,39 @@ class PurgeChecks:
         wrong = proof_entry(OTHER).replace(OTHER, EMAIL)
         self.cli("--email", wrong, "--apply", status=3)
         self.assertEqual(self.users(), [(EMAIL,), (OTHER,)])
+
+    def test_conflict_then_login_proof_refuses_entire_batch(self):
+        self.cli("--precheck")
+        auth = Auth(self.path)
+        port = start_server(self, auth)
+        self.assertEqual(auth_status(port, "signup", EMAIL), 201)
+        self.assertEqual(auth_status(port, "signup", EMAIL), 409)
+        with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=15)) as conn:
+            conn.request("POST", "/api/auth/login", json.dumps({"email": EMAIL, "password": PASSWORD}),
+                         {"Content-Type": "application/json"})
+            with conn.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                login_token = SimpleCookie(response.getheader("Set-Cookie"))[COOKIE].value
+                response.read()
+
+        _, other_signup_token = auth.signup(OTHER, PASSWORD)
+        good, wrong = proof_entry(OTHER, other_signup_token), proof_entry(EMAIL, login_token)
+        before = self.sql("SELECT email, account FROM users ORDER BY email")
+        self.cli("--email", wrong, status=3)
+        self.cli("--email", good, wrong, "--apply", status=3)
+        self.assertEqual(self.sql("SELECT email, account FROM users ORDER BY email"), before)
+        self.assertIsNotNone(auth.lookup(login_token))
+        self.assertIsNotNone(auth.lookup(other_signup_token))
+        self.assertEqual(self.cli("--email", good).splitlines()[-1], "users 1")
+
+    def test_signup_proof_requires_matching_account_record(self):
+        auth = Auth(self.path)
+        _, token = auth.signup(EMAIL, PASSWORD)
+        for marker in (OTHER_ACCOUNT, None):
+            with self.subTest(marker=marker):
+                self.sql("UPDATE sessions SET signup_account=? WHERE email=?", (marker, EMAIL))
+                self.cli("--email", proof_entry(EMAIL, token), "--apply", status=3)
+                self.assertIsNotNone(auth.lookup(token))
 
     def test_every_account_data_table_refuses_cleanup(self):
         self.assertEqual(set(DATA_ROWS), set(DATA_BY_ACCOUNT))
@@ -310,10 +348,11 @@ class SQLitePurgeTests(PurgeChecks, unittest.TestCase):
     def create_schema(self):
         with closing(database.connect(self.path)) as db:
             for _, file in migrate.migrations():
-                if file.name != "0007_checkout_lost_at.sql":
+                if file.name not in {"0007_checkout_lost_at.sql", "0008_signup_slots.sql"}:
                     db.executescript(file.read_text(encoding="utf-8"))
-        # The numbered checkout ALTER is PostgreSQL-specific.
+        # Use the SQLite store schemas for changes with PostgreSQL-specific migrations.
         Access(self.path, None, {})
+        Auth(self.path)
 
 
 class PostgresPurgeTests(PurgeChecks, unittest.TestCase):

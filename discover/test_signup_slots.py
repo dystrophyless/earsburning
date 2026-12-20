@@ -106,11 +106,12 @@ class SignupChecks:
         auth = Auth(self.path)
         create_session = auth._session
 
-        def fail(db, email):
+        def fail(db, email, *, signup_account):
             self.assertIsNotNone(db.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone())
             self.assertEqual(db.execute("SELECT utm_source FROM signup_attribution").fetchone(), ("test",))
             self.assertEqual(db.execute("SELECT COUNT(*) FROM signup_slots").fetchone(), (2,))
-            create_session(db, email)
+            create_session(db, email, signup_account=signup_account)
+            self.assertEqual(db.execute("SELECT signup_account FROM sessions").fetchone(), (signup_account,))
             raise RuntimeError("injected before commit")
 
         with patch.object(auth, "_session", fail), self.assertRaisesRegex(RuntimeError, "injected"):
@@ -175,8 +176,10 @@ class SQLiteSignupTests(SignupChecks, unittest.TestCase):
         email, token = auth.signup("existing@example.test", PASSWORD)
         with closing(database.connect(self.path)) as db, db:
             db.execute("DROP TABLE signup_slots")
+            db.execute("ALTER TABLE sessions DROP COLUMN signup_account")
         upgraded = Auth(self.path)
         self.assertEqual(upgraded.lookup(token)[0], email)
+        self.assertEqual(self.rows("SELECT signup_account FROM sessions"), [(None,)])
         upgraded.signup("next@example.test", PASSWORD, client=CLIENT)
         self.assertEqual(self.rows("SELECT client FROM signup_slots"), [(CLIENT,)])
         self.assertEqual([row[2] for row in self.rows("PRAGMA index_info(signup_slots_client_at)")],
@@ -194,11 +197,19 @@ class PostgresSignupTests(SignupChecks, unittest.TestCase):
         self.assertEqual(self.rows("SELECT MAX(version) FROM discover_schema_migrations"), [(7,)])
         self.assertEqual(self.rows("SELECT checkout_lost_at FROM billing_access"), [])
         self.assertEqual(self.rows("SELECT to_regclass('signup_slots')"), [(None,)])
+        with closing(database.connect(self.path)) as db, db:
+            db.execute("INSERT INTO sessions VALUES ('old-token', 'old@example.test', 1)")
         migrate.run(self.path)
         self.assertIn((8,), self.rows("SELECT version FROM discover_schema_migrations"))
+        self.assertEqual(self.rows("SELECT signup_account FROM sessions"), [(None,)])
+        with closing(database.connect(self.path)) as db, db:
+            db.execute("INSERT INTO sessions VALUES ('old-release', 'old@example.test', 1)")
         with patch.dict(os.environ, {"EB_MANAGED_SCHEMA": "1"}):
             migrate.require_current(self.path)
-            Auth(self.path).signup("migrated@example.test", PASSWORD, client=CLIENT)
+            auth = Auth(self.path)
+            _, token = auth.signup("migrated@example.test", PASSWORD, client=CLIENT)
+        self.assertEqual(self.rows("SELECT signup_account FROM sessions ORDER BY email, token"),
+                         [(auth.lookup(token)[1],), (None,), (None,)])
         migrate.run(self.path)
         self.assertEqual(self.rows("SELECT client FROM signup_slots"), [(CLIENT,)])
         self.assertEqual(self.rows("""SELECT indexname FROM pg_indexes
