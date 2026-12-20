@@ -30,6 +30,7 @@ Run from `design-system/`.
 - `npm run affect:import -- <item>` refreshes the named item.
 - `npm run affect:check` verifies the checked-in files against the recorded source and lock offline.
 - `npm run affect:versions` reports registry updates without changing files. It exits with 0 when current, 1 when updates are available and 2 when a registry check fails.
+- To add a new free affectUI Classic item, add its slug to `PINNED` in `design-system/scripts/affect-registry.mjs`, run `npm run affect:import -- <item>`, record provenance above, add any theme patches and adapter exports, and run `npm run affect:check` alongside the design-system tests and `verify`.
 
 ## Adapter composition
 
