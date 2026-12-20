@@ -70,4 +70,3 @@ export function Loading({ label = "Loading", className, children, ...rest }: Loa
     </div>
   );
 }
-

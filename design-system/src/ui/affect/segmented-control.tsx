@@ -387,4 +387,3 @@ export function SegmentedControl<T extends string = string>({
 
 /** 1284 → "1,284"; NaN and Infinity show nothing */
 const countText = (c: number | string | undefined) => (typeof c === "number" ? (Number.isFinite(c) ? c.toLocaleString("en-US") : null) : c);
-

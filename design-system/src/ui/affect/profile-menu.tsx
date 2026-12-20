@@ -227,4 +227,3 @@ const defaultItems: ProfileMenuItem[] = [
 ];
 
 /* ---------- Styles ---------- */
-
