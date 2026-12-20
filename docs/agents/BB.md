@@ -21,26 +21,30 @@ worktree and is limited to the design files in its [role](team/designer.md).
 
 ## Role policy
 
-[.bb/roles.json](../../.bb/roles.json) gives every role a primary model and a
-fallback model from the other provider. A SHA-256 pin in
+[.bb/roles.json](../../.bb/roles.json) gives every child role a primary model
+and an ordered `fallbacks` list of one or two models on distinct providers
+(`claude-code`, `codex`, `acp-antigravity`). A SHA-256 pin in
 [orchestrator/policy.py](../../orchestrator/policy.py) protects the file, so
 any edit needs a reviewed change to both files.
 
-| Role | Primary | Fallback | Reasoning |
+Recommended orchestrator chat session (not a child role in `.bb/roles.json`):
+`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low).
+
+| Role | Primary | Fallback 1 | Fallback 2 |
 | --- | --- | --- | --- |
-| Feature Planner (`pm`) | Claude Opus 5.5 | GPT-6.2 Astra | medium |
-| Designer (`designer`) | Claude Opus 5.5 | GPT-6.2 Astra | medium |
-| Design Critic (`design_critic`) | GPT-6.3 Astra | Claude Sonnet 5.5 | high |
-| Consistency Reviewer (`consistency_review`) | GPT-6.3 Astra | Claude Sonnet 5.5 | medium (fallback: high) |
-| Dev (`dev`) | GPT-6.2 Sol | Claude Sonnet 5.5 | high (fallback: medium) |
-| QA (`qa`) | GPT-6.3 Astra | Claude Opus 5.5 | medium |
+| Feature Planner (`pm`) | `claude-code/claude-opus-5-5` (medium) | `codex/gpt-6.2-sol` (high) | `acp-antigravity/claude-opus-5-5` (medium) |
+| Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | — |
+| Designer (`designer`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
+| Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
+| Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
+| QA (`qa`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
 
 On the primary route, a provider other than the PM's reviews the plan.
 One planner thread writes the specification, plan and tasks in separate steps.
 A fresh session checks engineering feasibility and consistency. A different
-model reviews the Dev implementation. The policy check keeps the planner and
-reviewer, Designer and Design Critic, and Dev and QA on different models
-across every primary and fallback route.
+model reviews the Dev implementation and the Designer's output. The policy
+check keeps the planner and reviewer, Designer and Design Critic, and Dev and
+QA on different models across primary and every fallback route.
 
 For `UI: required`, the [design step](PROCESS.md#design-step) starts after
 specification approval and Issue worktree creation. The Designer works there
@@ -56,8 +60,18 @@ python -B -m orchestrator bb-check  # confirm every model and level in this bb e
 ## Fallback
 
 In [the chat process](PROCESS.md), check `bb pool status` before starting
-roles. If a role's primary provider is unavailable, switch only to the role's
-declared fallback in `.bb/roles.json`, and record the fallback in the PR body.
+roles. Try the role's primary setting first; if its provider is unavailable or
+rate-limited, walk its ordered `fallbacks` list from first to last and record
+any fallback used in the PR body.
+
+- Any single provider outage (`claude-code`, `codex` or `acp-antigravity`) is
+  absorbed without stopping work.
+- Simultaneous `claude-code` + `acp-antigravity` outage continues on `codex`,
+  and simultaneous `claude-code` + `codex` outage continues on
+  `acp-antigravity`, while preserving author/reviewer model separation.
+- Simultaneous `codex` + `acp-antigravity` outage (or all three providers
+  exhausted) stops the orchestrator cleanly until a quota window resets.
+
 Never run a role in the orchestrator session or with project defaults. When no
 allowed model is available, stop and tell the owner.
 
@@ -73,7 +87,9 @@ rejects an entry that no longer matches its source, and
 ## Scope of live checks
 
 The tests in [test_policy_tool.py](../../orchestrator/test_policy_tool.py) use
-stubbed bb calls. `bb-check` reads only the live catalog. A real managed run
+stubbed bb calls. `bb-check` reads only the live catalog (accepting models
+whose catalog entry reports `reasoningDiscovery: "unknown"` with an empty
+`supportedReasoningEfforts` list, such as `gemini-helium`). A real managed run
 still depends on provider quotas. Check `bb pool status` before starting, and
 keep the coordinator thin. It dispatches roles and reads their replies; it does
 not do the role work itself.
