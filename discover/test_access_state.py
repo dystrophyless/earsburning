@@ -32,7 +32,7 @@ class FakeBilling:
             raise BillingError("Billing provider unavailable")
         return self.rows.get(account, [])
 
-    def checkout_sessions(self, account):
+    def checkout_sessions(self, account, *, since=None):
         raise BillingError("Billing provider unavailable")
 
 

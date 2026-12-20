@@ -43,13 +43,17 @@ ORDER_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 # different session), so the replay window is 0 and an ambiguous create
 # cannot be retried automatically. An ambiguous create is recovered by
 # listing the account's checkout sessions; the 24-hour lifetime is only
-# the fallback when that listing cannot settle it.
+# the fallback when that listing cannot settle it. Sandbox finding: the
+# external_customer_id filter of the list matches only sessions whose Polar
+# customer already exists, so the list is walked unfiltered and filtered here.
 CHECKOUT_MAX_LIFETIME = 24 * 60 * 60
 POLAR_IDEMPOTENCY_WINDOW = 0
 # Seconds to wait before an ambiguous create without a listed session counts as lost.
 LOST_CHECKOUT_GRACE = 120
 # Seconds of clock difference tolerated between this server and Polar.
 CHECKOUT_CLOCK_ALLOWANCE = 120
+# Most pages (100 sessions each) one listing walk may read.
+CHECKOUT_LIST_MAX_PAGES = 10
 
 
 class BillingError(Exception):
@@ -269,24 +273,52 @@ class Billing:
                 return rows
             page += 1
 
-    def checkout_sessions(self, account):
-        """Every checkout session Polar holds for this account; malformed data raises."""
+    def checkout_sessions(self, account, *, since):
+        """The account's checkout sessions created at or after `since`, newest first.
+
+        Walks the organisation's checkout list and filters on our side; malformed data raises.
+        """
         if not self.configured:
             raise BillingError("Billing provider error")
-        sessions, page = [], 1
-        while True:
+        sessions, seen, previous = [], set(), None
+        for number in range(1, CHECKOUT_LIST_MAX_PAGES + 1):
             found = self._request("GET", "/checkouts/?" + urlencode({
-                "external_customer_id": account, "page": page, "limit": 100,
+                "sorting": "-created_at", "page": number, "limit": 100,
             }))
             if not isinstance(found, dict) or not isinstance(found.get("items"), list):
                 raise BillingError("Billing provider error")
             pagination = found.get("pagination")
             if not isinstance(pagination, dict) or type(pagination.get("max_page")) is not int:
                 raise BillingError("Billing provider error")
-            sessions.extend(self._checkout_session(item) for item in found["items"])
-            if page >= pagination["max_page"]:
+            for row in found["items"]:
+                created = self._created_at(row)
+                if previous is not None and created > previous:
+                    raise BillingError("Billing provider error")
+                previous = created
+                if created < since:
+                    return sessions
+                reference = row.get("external_customer_id") or row.get("customer_external_id")
+                if reference != account:
+                    continue
+                session = self._checkout_session(row)
+                if session.id not in seen:
+                    seen.add(session.id)
+                    sessions.append(session)
+            if number >= pagination["max_page"]:
                 return sessions
-            page += 1
+        raise BillingError("Billing provider error")
+
+    @staticmethod
+    def _created_at(item):
+        if not isinstance(item, dict):
+            raise BillingError("Billing provider error")
+        try:
+            created = datetime.fromisoformat(item.get("created_at"))
+        except (TypeError, ValueError):
+            raise BillingError("Billing provider error") from None
+        if created.tzinfo is None:
+            raise BillingError("Billing provider error")
+        return created.astimezone(timezone.utc)
 
     @staticmethod
     def _checkout_session(item):

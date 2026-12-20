@@ -16,11 +16,12 @@ class ListingBilling(HttpBilling):
 
     def __init__(self):
         super().__init__()
-        self.listing, self.listed = [], []
+        self.listing, self.listed, self.since = [], [], []
 
-    def checkout_sessions(self, account):
+    def checkout_sessions(self, account, *, since=None):
         self.listed.append(account)
-        return list(self.listing)
+        self.since.append(since)
+        return [session for session in self.listing if session.account == account]
 
 
 class RecoveryHttpCase(PaidCase):

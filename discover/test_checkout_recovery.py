@@ -21,17 +21,19 @@ class ListingBilling(CheckoutBilling):
     def __init__(self):
         super().__init__()
         self.listed = []
+        self.since = []
         self.listing = []
         self.listing_error = False
         self.during = None
 
-    def checkout_sessions(self, account):
+    def checkout_sessions(self, account, *, since=None):
         self.listed.append(account)
+        self.since.append(since)
         if self.during is not None:
             self.during()
         if self.listing_error:
             raise BillingError("Billing provider unavailable")
-        return list(self.listing)
+        return [session for session in self.listing if session.account == account]
 
 
 class RecoveryTest(unittest.TestCase):
@@ -149,7 +151,6 @@ class RecoveryTest(unittest.TestCase):
         cases = {
             "error": lambda: setattr(self.billing, "listing_error", True),
             "several_open": lambda: setattr(self.billing, "listing", [self.session(), self.session(id="co-2")]),
-            "foreign": lambda: setattr(self.billing, "listing", [self.session(account="other")]),
         }
         for name, arrange in cases.items():
             with self.subTest(name=name):
@@ -162,6 +163,30 @@ class RecoveryTest(unittest.TestCase):
                 self.assertEqual(self.billing.sessions, {})
                 self.pause_is_3s()
                 self.advance(3)
+
+    def test_listing_passes_the_match_window_start(self):
+        self.billing.listing = [self.session()]
+        self.assertEqual(self.begin("pro"), Reuse(URL))
+        self.assertEqual(self.billing.since, [self.started - timedelta(seconds=billing.CHECKOUT_CLOCK_ALLOWANCE)])
+
+    def test_changed_token_returns_pending_without_listing(self):
+        self.assertEqual(self.access._recover_lost("account", "stale-token", None), Pending())
+        self.assertEqual(self.billing.listed, [])
+        self.assertEqual(self.row()["checkout_state"], "uncertain")
+
+    def test_only_another_accounts_sessions_wait_for_grace_then_create(self):
+        self.billing.listing = [self.session(account="other")]
+        self.advance(10)
+        self.assertEqual(self.begin(), Pending())
+        self.assertEqual(self.row()["checkout_state"], "uncertain")
+        self.assertEqual(self.billing.listed, ["account"])
+        self.advance(GRACE - 10)
+        self.assertIsInstance(self.begin(), Create)
+
+    def test_recovery_safety_net_rejects_foreign_session(self):
+        from discover.access import Unclear, _recovery
+        decision = _recovery([self.session(account="other")], "account", self.started, self.lost, self.clock.now)
+        self.assertEqual(decision, Unclear("unreadable"))
 
     def test_fallback_still_releases_after_failed_lookup(self):
         self.billing.listing_error = True

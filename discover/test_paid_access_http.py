@@ -67,7 +67,7 @@ class HttpBilling(Billing):
             raise billing_module.BillingError("Billing provider unavailable")
         return self.rows.get(account, [])
 
-    def checkout_sessions(self, account):
+    def checkout_sessions(self, account, *, since=None):
         raise billing_module.BillingError("Billing provider unavailable")
 
     def invoices(self, account):
