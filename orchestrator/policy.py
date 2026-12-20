@@ -12,12 +12,13 @@ import sys
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "a693e5343542c57bcb28c1045774adabcb2c1eb485c40c3369a7ca084972412a"
+POLICY_SHA256 = "fca4695821652ac725cbb6357f77805a4033bbfdda3bcfe6ef088b07a6018eb9"
 ROLES = frozenset({"pm", "consistency_review", "dev", "qa", "designer", "design_critic"})
 PAIRS = (("dev", "qa"), ("pm", "consistency_review"), ("designer", "design_critic"))
-PROVIDERS = frozenset({"claude-code", "codex"})
+PROVIDERS = frozenset({"claude-code", "codex", "acp-antigravity"})
 KEYS = frozenset({"provider", "model", "reasoning"})
 LEVELS = frozenset({"low", "medium", "high"})
+MAX_FALLBACKS = 2
 STRIP_PREFIXES = ("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
 
 
@@ -39,7 +40,17 @@ def _valid(spec: object) -> bool:
 
 
 def _candidates(entry: dict) -> list[dict]:
-    return [{key: entry[key] for key in KEYS}, entry["fallback"]]
+    return [{key: entry[key] for key in KEYS}, *entry["fallbacks"]]
+
+
+def _valid_entry(entry: object) -> bool:
+    if not isinstance(entry, dict) or set(entry) != KEYS | {"fallbacks"}:
+        return False
+    fallbacks = entry["fallbacks"]
+    if not isinstance(fallbacks, list) or not (1 <= len(fallbacks) <= MAX_FALLBACKS):
+        return False
+    specs = _candidates(entry)
+    return all(_valid(spec) for spec in specs) and len({s["provider"] for s in specs}) == len(specs)
 
 
 def policy() -> dict:
@@ -51,13 +62,7 @@ def policy() -> dict:
         "Unreviewed role policy",
     )
     for role, entry in roles.items():
-        _require(
-            isinstance(entry, dict)
-            and set(entry) == KEYS | {"fallback"}
-            and all(_valid(spec) for spec in _candidates(entry))
-            and entry["fallback"]["provider"] != entry["provider"],
-            f"Invalid role settings: {role}",
-        )
+        _require(_valid_entry(entry), f"Invalid role settings: {role}")
     for author, reviewer in PAIRS:
         first = {spec["model"] for spec in _candidates(roles[author])}
         second = {spec["model"] for spec in _candidates(roles[reviewer])}
@@ -69,12 +74,11 @@ def table(roles: dict) -> list[str]:
     """Return one sorted summary line per role."""
     lines = []
     for role in sorted(roles):
-        entry = roles[role]
-        fb = entry["fallback"]
-        lines.append(
-            f"{role} {entry['provider']}/{entry['model']} {entry['reasoning']}"
-            f" -> {fb['provider']}/{fb['model']} {fb['reasoning']}"
+        route = " -> ".join(
+            f"{spec['provider']}/{spec['model']} {spec['reasoning']}"
+            for spec in _candidates(roles[role])
         )
+        lines.append(f"{role} {route}")
     return lines
 
 
@@ -102,6 +106,19 @@ def command(*args: str, prompt: str | None = None, timeout: int = 30) -> dict:
     return json.loads(proc.stdout)
 
 
+def _model_supported(rows: list[dict], spec: dict) -> bool:
+    for row in rows:
+        if row.get("id") != spec["model"]:
+            continue
+        efforts = row.get("supportedReasoningEfforts") or []
+        if efforts:
+            if any(effort.get("reasoningEffort") == spec["reasoning"] for effort in efforts):
+                return True
+        elif row.get("reasoningDiscovery") == "unknown":
+            return True
+    return False
+
+
 def check_catalog(roles: dict, call=command) -> dict:
     """Confirm every primary and fallback model and reasoning effort exists in bb."""
     env_id = os.environ.get("BB_ENVIRONMENT_ID", "")
@@ -113,14 +130,7 @@ def check_catalog(roles: dict, call=command) -> dict:
             if provider not in catalogs:
                 catalogs[provider] = call("provider", "models", provider, "--environment", env_id)
             _require(
-                any(
-                    row["id"] == spec["model"]
-                    and any(
-                        effort["reasoningEffort"] == spec["reasoning"]
-                        for effort in row["supportedReasoningEfforts"]
-                    )
-                    for row in catalogs[provider]
-                ),
+                _model_supported(catalogs[provider], spec),
                 f"Unavailable model or reasoning for {role}",
             )
     return roles
