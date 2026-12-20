@@ -225,7 +225,6 @@
   --ui-tf-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 
-
 /* affectUI Classic: text-area (1ad809803815e0b6908e07f81b1db18a4b3c3b3ecbfb9d8bf09b70bcce8dd50e) */
 
 /* Colors and motion as variables – override them on .ui-ta (see Theming in the docs) */
@@ -403,7 +402,6 @@
   --ui-ta-danger-wash: color-mix(in srgb, var(--aui-red, #ff6b5f) 6%, transparent);
   --ui-ta-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
-
 
 /* affectUI Classic: select (38183275b398d0dc6ef3d4616f73e016a7876f896f35c16cbb7b33e99873bc14) */
 
@@ -598,7 +596,6 @@
   --ui-sel-danger-wash: color-mix(in srgb, var(--aui-red, #ff6b5f) 6%, transparent);
   --ui-sel-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
-
 
 /* affectUI Classic: segmented-control (6e4303382350f70b232e451816113855311512e7197410984bac4a764064f730) */
 
@@ -805,7 +802,6 @@
   --ui-seg-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
 }
 
-
 /* affectUI Classic: skeleton (a2e1dffc943448bbae17d83170cd4ff6d4940dd1e8da90fcc428d04eeac4b759) */
 
 /* Colors and motion as variables – override them on .ui-skl (see Theming in the docs) */
@@ -851,7 +847,6 @@
   --ui-skl-fill: #242428;
   --ui-skl-sheen: rgba(255, 255, 255, 0.05);
 }
-
 
 /* affectUI Classic: tooltip (8d1634b5f7ea343fee1439fd87c110c175e5abba832fa2fc962fde9d7ab4b6e7) */
 
@@ -939,7 +934,6 @@
   --ui-tip-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
   color-scheme: dark;
 }
-
 
 /* affectUI Classic: dropdown-menu (4dd402c22bff7ba4cb40958278f53dc78832f842c33b409b31ae1f1d87d7508d) */
 
@@ -1111,7 +1105,6 @@
   --ui-dm-focus: var(--aui-focus, rgba(77, 141, 255, 0.8));
   color-scheme: dark;
 }
-
 
 /* affectUI Classic: profile-menu (608da39abcdc3cc651fe12298f763db0b05ef6e94de00a19714b53e509946b5b) */
 
@@ -1359,7 +1352,6 @@
 :where(.dark, [data-theme="dark"]) .ui-pm__next:hover,
 :where(.dark, [data-theme="dark"]) .ui-pm__next:focus-visible { background: var(--aui-subtle, rgba(255, 255, 255, 0.06)); }
 
-
 /* affectUI Classic: empty-state (425c9c03937cbb1d289cc1632958f4b94e018bcdb9de2c980b60968ff929793f) */
 
 /* Colors as variables – override them on .ui-est (see Theming in the docs) */
@@ -1464,7 +1456,6 @@
   --ui-est-frame: rgba(255, 255, 255, 0.02);
   --ui-est-line: var(--aui-border, rgba(255, 255, 255, 0.12));
 }
-
 
 /* affectUI Classic: toggle-group (1ddf35a0ed451bfcf2c53715d0dcb90ac15321f32db8d3b369534743c3e045d1) */
 
@@ -1620,7 +1611,6 @@
 }
 :where(.dark, [data-theme="dark"]) .ui-tgl[data-variant="buttons"] .ui-tgl__item { box-shadow: inset 0 0 0 1px var(--ui-tgl-line); }
 
-
 /* affectUI Classic: badge (d08ed5ce421b57d2aeee7c7863d6d10f5b65defc0f91b0297fc2ccd21d2b7244) */
 
 /* Colors as variables – override them on .ui-bdg (see Theming in the docs) */
@@ -1762,4 +1752,3 @@
   --ui-bdg-purple-bg: #2a1c3d;
   --ui-bdg-purple-fg: #c9a2f5;
 }
-

@@ -9,7 +9,7 @@
       "upstreamPath": "registry/text-field/text-field.tsx",
       "upstreamSha256": "466dc0c3d4eaf6bcfb7a0eca035b6d4affd26dc254f6f5a0ff985d660cbfb1b6",
       "componentPath": "src/ui/affect/text-field.tsx",
-      "componentSha256": "bb92d83351db71f9be57de44185a8179c4601e51967992ab85574ac9e34f80b7",
+      "componentSha256": "86c1ae57edcf519b0f98b46b5257dcac45bdbb327fa839c6d49cf40d0788a94d",
       "cssSha256": "af75f8bcfbe12f9296e18832b16c5cb3a1c855b210f821352b759ae791daad7a",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -21,7 +21,7 @@
       "upstreamPath": "registry/text-area/text-area.tsx",
       "upstreamSha256": "1ad809803815e0b6908e07f81b1db18a4b3c3b3ecbfb9d8bf09b70bcce8dd50e",
       "componentPath": "src/ui/affect/text-area.tsx",
-      "componentSha256": "db80eade3d389a2ef9c7526522e51028a5068d8743de501c01e37c417fad9541",
+      "componentSha256": "da063ca5833ed66127f257984e6e34a8ca25d60e745496e587a912b1d4fc240b",
       "cssSha256": "fc681b8bba4b1cb7373063e4b7354148ccbdb7eae8232696e60d334eb4e1b1b6",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -33,7 +33,7 @@
       "upstreamPath": "registry/select/select.tsx",
       "upstreamSha256": "38183275b398d0dc6ef3d4616f73e016a7876f896f35c16cbb7b33e99873bc14",
       "componentPath": "src/ui/affect/select.tsx",
-      "componentSha256": "596b11b632d8a0c9f9bfe339c9455bcf5f59d55cf5414c2d654f31b482b698b0",
+      "componentSha256": "3025c152af0997b36366b83dcca6482db9ffa6086b698a922dda01347a4d2e34",
       "cssSha256": "0e4d366cef9b7944c0bc270f9a6a4c91dbe0579102ccf7ce8bc3eaefb7d4c397",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -45,7 +45,7 @@
       "upstreamPath": "registry/segmented-control/segmented-control.tsx",
       "upstreamSha256": "6e4303382350f70b232e451816113855311512e7197410984bac4a764064f730",
       "componentPath": "src/ui/affect/segmented-control.tsx",
-      "componentSha256": "cefc2ff94e8dcae1038245fd238cde0b1ef30f390703775dc71b469372f53079",
+      "componentSha256": "5a6a2d3024cc643141f0e427af7d6d2bc0098bba93d52a2f78c3463d8173bd31",
       "cssSha256": "b7d74be3d20eef9cbf7e9bcfa7186adf062f70d26f9e6eabe01e1645b624eda8",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -57,7 +57,7 @@
       "upstreamPath": "registry/skeleton/skeleton.tsx",
       "upstreamSha256": "a2e1dffc943448bbae17d83170cd4ff6d4940dd1e8da90fcc428d04eeac4b759",
       "componentPath": "src/ui/affect/skeleton.tsx",
-      "componentSha256": "8834fcdc9729978dc3d8e2e0a757e10d8d42e1ec50d3d18720701ef35261581e",
+      "componentSha256": "e371b4ee1ddde132dd24fd002e55ef14e306bf426ada8d6e9c4fed15e398e9b0",
       "cssSha256": "46c7ab4d348c4280a5beb4c098de975b5be7bbd6866875cd755fed5ab956ed10",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -69,7 +69,7 @@
       "upstreamPath": "registry/tooltip/tooltip.tsx",
       "upstreamSha256": "8d1634b5f7ea343fee1439fd87c110c175e5abba832fa2fc962fde9d7ab4b6e7",
       "componentPath": "src/ui/affect/tooltip.tsx",
-      "componentSha256": "bb859b66290f0a66f1cac180b23936a221df5099bcfb242125d907628e999f6f",
+      "componentSha256": "95789674b5956aa66f683effd40e9c7e0b88a584697bbb515238c68c0310ff1e",
       "cssSha256": "d8c2a7b17c04697bf3a15347eda8faa88c64ce85566231de47491981ff2fbe2e",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -81,7 +81,7 @@
       "upstreamPath": "registry/dropdown-menu/dropdown-menu.tsx",
       "upstreamSha256": "4dd402c22bff7ba4cb40958278f53dc78832f842c33b409b31ae1f1d87d7508d",
       "componentPath": "src/ui/affect/dropdown-menu.tsx",
-      "componentSha256": "2d52b9aa318556330b45359e8ee5ad8c5130aeb96422d31309b0fdc32879b687",
+      "componentSha256": "56b0adee4edb260d051181b552060b03f1e4517291adf2ac276b2c00e77a0246",
       "cssSha256": "28f8c371bdb73c83f14a53b0d83cfced9d204ceb9ca6563fcf636aefbc202aa1",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -93,7 +93,7 @@
       "upstreamPath": "registry/profile-menu/profile-menu.tsx",
       "upstreamSha256": "608da39abcdc3cc651fe12298f763db0b05ef6e94de00a19714b53e509946b5b",
       "componentPath": "src/ui/affect/profile-menu.tsx",
-      "componentSha256": "cffff38f5c8dc8f4b4b34f1b73fb016c2cea62b42652914050efb83a99acd749",
+      "componentSha256": "c86901500fa5f6bf614b177ef7101ad86ab007e28df32cd9b5fc46d762910543",
       "cssSha256": "b6fc6419bee12ab38802907e6adf2deb281ff68939a97213cb791b37bdb86213",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -105,7 +105,7 @@
       "upstreamPath": "registry/empty-state/empty-state.tsx",
       "upstreamSha256": "425c9c03937cbb1d289cc1632958f4b94e018bcdb9de2c980b60968ff929793f",
       "componentPath": "src/ui/affect/empty-state.tsx",
-      "componentSha256": "3b051dc00ea326daaca11c01eba1b52424e118262192b4c9de7f90a5605a5069",
+      "componentSha256": "ef9544c7f05e4ba941e412247ab4b4a0b44bb40baae01a02131e872f98f60315",
       "cssSha256": "4cdb0160c9db3e12ccea13006ec4941ed858047e5c33631cf77bd0d3d9885055",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -117,7 +117,7 @@
       "upstreamPath": "registry/toggle-group/toggle-group.tsx",
       "upstreamSha256": "1ddf35a0ed451bfcf2c53715d0dcb90ac15321f32db8d3b369534743c3e045d1",
       "componentPath": "src/ui/affect/toggle-group.tsx",
-      "componentSha256": "8902a6174ff2ad15c287c3220b85454a06b2133d0b0029706e2219c40956813c",
+      "componentSha256": "1184147232d8989a7a2ec2ef3f4372b4553e41f9122d7bcba2d5f62fce8a7222",
       "cssSha256": "3034236fffb9707d47f388f7ce33d5eaafbee8eb80b9a82a8cd108b60ea4c96a",
       "retrieved": "2026-12-20",
       "license": "MIT"
@@ -129,7 +129,7 @@
       "upstreamPath": "registry/badge/badge.tsx",
       "upstreamSha256": "d08ed5ce421b57d2aeee7c7863d6d10f5b65defc0f91b0297fc2ccd21d2b7244",
       "componentPath": "src/ui/affect/badge.tsx",
-      "componentSha256": "fa4f6413685a05c56605a4b51447c480f07df5c84a33a0a1b92819f0e206fcab",
+      "componentSha256": "91479c52f67786ee0a1142b23d9578172a3d70427c6a787011445644715fe1e5",
       "cssSha256": "93ff6d098d93c77e2dfaa861304007aea615ca1528a910522b99a20857e1ab80",
       "retrieved": "2026-12-20",
       "license": "MIT"

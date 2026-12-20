@@ -298,4 +298,3 @@ function place(el: HTMLElement, trigger: HTMLElement, side: "top" | "bottom" | "
 }
 
 /* ---------- Styles ---------- */
-

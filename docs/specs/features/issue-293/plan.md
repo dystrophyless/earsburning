@@ -343,4 +343,3 @@ On 20 December 2026 the `verify-app` Dev found that the `ThemeSwitch` adapter ov
 - `toggle-group` becomes the eleventh pinned item, imported with the same script and checked by the same offline check.
 - `ThemeSwitch` becomes an adapter over `affect/toggle-group` with `type="single"`. It ignores the `null` that a second press on the pressed item emits, so one option always stays on. `Tabs` stays on `affect/segmented-control`.
 - The patch layer covers `toggle-group` like the other items (token mapping, 44 px targets, focus ring), and every "ten items" text becomes "eleven".
-

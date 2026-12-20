@@ -90,4 +90,3 @@ function Glyph({ icon }: { icon: ReactNode | HugeIcon }) {
 const STROKE = 2;
 
 /* ---------- Styles ---------- */
-

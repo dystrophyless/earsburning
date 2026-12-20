@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -67,6 +67,38 @@ export function ChoiceMenu<T extends string>({
 export function SelectField<T extends string>({
   label, value, options, onChange, "data-key": dataKey,
 }: ChoiceProps<T> & { "data-key"?: string }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const selectWhileClosed = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || trigger.getAttribute("aria-expanded") !== "false") return;
+
+      const { key } = event;
+      let index: number;
+      if (key === "Home") index = 0;
+      else if (key === "End") index = options.length - 1;
+      else if (key === "ArrowUp" || key === "ArrowDown") {
+        const current = options.findIndex(option => option.id === value);
+        const next = current + (key === "ArrowUp" ? -1 : 1);
+        index = Math.max(0, Math.min(next, options.length - 1));
+      } else return;
+
+      // A closed native select commits these keys. Handle them before React
+      // dispatches the registry handler, where the arrows would open the list.
+      event.preventDefault();
+      event.stopPropagation();
+      const option = options[index];
+      if (option && option.id !== value) onChange(option.id);
+    };
+
+    trigger.addEventListener("keydown", selectWhileClosed);
+    return () => trigger.removeEventListener("keydown", selectWhileClosed);
+  }, [onChange, options, value]);
+
   return <Select
     size="lg"
     label={label}
@@ -77,6 +109,7 @@ export function SelectField<T extends string>({
       if (option) onChange(option.id);
     }}
     ref={trigger => {
+      triggerRef.current = trigger;
       if (!trigger) return;
       if (dataKey === undefined) trigger.removeAttribute("data-key");
       else trigger.dataset.key = dataKey;

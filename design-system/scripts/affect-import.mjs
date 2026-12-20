@@ -27,6 +27,20 @@ function prepare(item, raw, retrieved) {
   return { entry, raw, tsx, css };
 }
 
+function prepareRecorded(root, entry) {
+  let raw;
+  try {
+    raw = readFileSync(join(root, sourcePath(entry.name)));
+  } catch (error) {
+    throw new AffectError("invalid", entry.name, error.message);
+  }
+  const result = prepare(entry.name, raw, entry.retrieved);
+  if (entry.upstreamSha256 !== result.entry.upstreamSha256) {
+    throw new AffectError("invalid", entry.name, "Recorded source hash mismatch");
+  }
+  return result;
+}
+
 function publish(root, staging, outputs) {
   const createdDirectories = [];
   function ensureDirectory(dir) {
@@ -64,7 +78,7 @@ function publish(root, staging, outputs) {
   }
 }
 
-async function importItems(root, args, fetchImpl) {
+async function importItems(root, args, fetchImpl, fromSource = false) {
   const names = args.length ? [...new Set(args)] : PINNED;
   for (const item of names) {
     if (!PINNED.includes(item)) throw new AffectError("invalid", item, "Unknown pinned item");
@@ -72,7 +86,7 @@ async function importItems(root, args, fetchImpl) {
 
   const retrieved = new Date().toISOString().slice(0, 10);
   const selected = new Map();
-  for (const item of names) {
+  for (const item of fromSource ? [] : names) {
     const response = await requestItem(item, fetchImpl);
     let raw;
     try {
@@ -87,17 +101,22 @@ async function importItems(root, args, fetchImpl) {
   mkdirSync(staging);
   try {
     const retained = new Map();
-    if (names.length < PINNED.length && existsSync(join(root, LOCK_PATH))) {
+    if (fromSource) {
+      const lock = new Map(readLock(root).items.map((entry) => [entry.name, entry]));
+      for (const item of PINNED) {
+        const entry = lock.get(item);
+        if (!entry) throw new AffectError("invalid", item, "Missing registry lock entry");
+        const result = prepareRecorded(root, entry);
+        selected.set(item, {
+          ...result,
+          entry: { ...entry, componentSha256: result.entry.componentSha256, cssSha256: result.entry.cssSha256 },
+        });
+      }
+    } else if (names.length < PINNED.length && existsSync(join(root, LOCK_PATH))) {
       for (const entry of readLock(root).items) {
         if (selected.has(entry.name)) continue;
-        let raw;
-        try {
-          raw = readFileSync(join(root, sourcePath(entry.name)));
-        } catch (error) {
-          throw new AffectError("invalid", entry.name, error.message);
-        }
-        const previous = prepare(entry.name, raw, entry.retrieved);
-        if (entry.upstreamSha256 !== previous.entry.upstreamSha256 || entry.cssSha256 !== previous.entry.cssSha256) {
+        const previous = prepareRecorded(root, entry);
+        if (entry.cssSha256 !== previous.entry.cssSha256) {
           throw new AffectError("invalid", entry.name, "Recorded source hash mismatch");
         }
         retained.set(entry.name, { ...previous, entry });
@@ -113,7 +132,7 @@ async function importItems(root, args, fetchImpl) {
       items.push(result.entry);
       parts.push({ item, sha256: result.entry.upstreamSha256, css: result.css });
       if (selected.has(item)) {
-        outputs.push({ item, path: sourcePath(item), text: result.raw });
+        if (!fromSource) outputs.push({ item, path: sourcePath(item), text: result.raw });
         outputs.push({ item, path: componentPath(item), text: result.tsx });
       }
     }
@@ -121,7 +140,7 @@ async function importItems(root, args, fetchImpl) {
     const lock = { registry: REGISTRY, stylesheet: STYLESHEET, items };
     outputs.push({ item: "lock", path: LOCK_PATH, text: JSON.stringify(lock, null, 2) + "\n" });
     publish(root, staging, outputs);
-    console.log(`Imported ${selected.size} affectUI Classic components`);
+    console.log(`${fromSource ? "Regenerated" : "Imported"} ${selected.size} affectUI Classic components`);
   } finally {
     rmSync(staging, { recursive: true });
   }
@@ -134,7 +153,11 @@ export async function runImport(root, args, fetchImpl = globalThis.fetch) {
     return problems.length ? 1 : 0;
   }
   try {
-    await importItems(root, args[0] === "import" ? args.slice(1) : args, fetchImpl);
+    if (args.length === 1 && args[0] === "--from-source") {
+      await importItems(root, [], fetchImpl, true);
+    } else {
+      await importItems(root, args[0] === "import" ? args.slice(1) : args, fetchImpl);
+    }
     return 0;
   } catch (error) {
     console.error(`Could not import: ${error.item ?? "registry"}: ${error.message}`);
