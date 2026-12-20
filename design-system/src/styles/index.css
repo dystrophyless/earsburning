@@ -3,5 +3,7 @@
 @import "./base.css";
 @import "./components.css";
 @import "./otp-input.css";
+@import "./affect-registry.css";
+@import "./affect-theme.css";
 @import "./discover.css";
 @import "./app.css";

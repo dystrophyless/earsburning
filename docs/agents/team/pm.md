@@ -26,7 +26,9 @@ Write Markdown with exactly these four headings, in this order:
 - **Out of scope** lists exclusions.
 - **Constraints** holds shared rules: security, compatibility, conventions and limits.
 
-End **Constraints** with exactly one of `UI class: none`, `UI class: minor` or `UI class: required` on its own line. The owner confirms the proposed class by approving the specification. `UI: minor` is for small edits to existing components that preserve the layout, such as a copy edit, a label change or an icon swap. A new screen, state, component or layout change requires `UI: required`.
+End **Constraints** with the proposed track (`Track: fast`, `Track: standard` or `Track: full`) and UI class (`UI class: none`, `UI class: minor` or `UI class: required`), each on its own line. The owner confirms both by approving the specification.
+- `Track: fast` (Fast Track) is only for small low-risk changes of 1–3 files with `UI class: none` or text-only `UI class: minor` that do not touch `infra/`, `auth`, `billing`, database migrations, OpenAPI or `.bb/roles.json`. On `Track: fast`, stop after `spec.md` — no `plan.md` or `tasks.md` is requested unless Dev escalates.
+- `UI: minor` is strictly for text, copy and typo edits inside existing components with zero visual or layout change. Any visual or design change (including icon swaps, colors, spacing, states, components or layout) requires `UI class: required` and `Track: full`.
 
 Describe what and why, not how. Do not name files or libraries here unless the owner required them.
 

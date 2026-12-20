@@ -92,7 +92,7 @@ The 24-hour plus 10-minute expiry in `_reservation_expired` is unchanged, and it
 | `discover/test_paid_access_http.py` | Dev (fake only) | `HttpBilling.checkout_sessions(self, account, *, since=None)` raises `BillingError`. No test case changes. |
 | `discover/test_checkout_recovery.py` | Dev | Reservation-level recovery tests. |
 | `discover/test_checkout_recovery_http.py` | Dev | Handler-level recovery tests. |
-| `docs/adr/0014-recover-lost-polar-checkouts-by-listing.md` | Orchestrator | ADR. |
+| `docs/adr/0017-recover-lost-polar-checkouts-by-listing.md` | Orchestrator | ADR. |
 | `docs/HANDOFF.md` | Orchestrator | Payments row. |
 | `docs/specs/DATA_MODEL.md` | Orchestrator | Migration 0007, `checkout_lost_at` and the lookup rule. |
 | `docs/specs/ARCHITECTURE.md` | Orchestrator | The sentence about the 24-hour pending checkout. |

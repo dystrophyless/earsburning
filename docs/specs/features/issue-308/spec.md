@@ -33,7 +33,7 @@ After an ambiguous create, the server lists the organisation's recent Polar chec
 
 ## Constraints
 
-- Builds on #298 (PR #300) and its paid-access ADR, "paid access synced from Polar" (`docs/adr/0012-paid-access-synced-from-polar.md` on current `main`). Record the decision as a new ADR or an amendment that follows ADR rules.
+- Builds on #298 (PR #300) and its paid-access ADR, "paid access synced from Polar" (`docs/adr/0014-paid-access-synced-from-polar.md`). Record the decision as a new ADR or an amendment that follows ADR rules.
 - Polar remains the source of truth. A Polar error never grants access and never creates a second session.
 - Must be done before `EB_PAYMENTS` is turned on in production.
 - Every write remains conditional on the current reservation token, so concurrent requests and the background check cannot race each other into a second session.
