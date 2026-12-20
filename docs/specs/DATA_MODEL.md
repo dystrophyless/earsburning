@@ -23,6 +23,7 @@ This describes the managed PostgreSQL schema in [discover/migrations](../../disc
 | 0006 | `free_checks` | Serial `id` primary key, unique `(account, seq)` with `seq` 1 or 2. Product, input digest, `state`, error, window, sources, terms, the stored top 20 items, `qualifying`, `unscored`, `outcome` (`offer` or `quiet`), `drafts_used` (0 to 3) and cost. |
 | 0006 | `free_check_drafts` | Primary key `(account, check_id, item)`. Snapshot of the post, draft text, kind (`ai` or `own`) and update time. |
 | 0006 | `trial_reminders` | Primary key `(subscription_id, trial_end)`. Account, state, attempts, first attempt, lease, send time, Resend email ID, `key_suffix` and error. |
+| 0007 | `billing_access` | Adds the nullable `checkout_lost_at`, the end of the last ambiguous checkout create attempt. PostgreSQL uses migration 0007; SQLite adds the column at start-up. |
 | Migration runner | `discover_schema_migrations` | Version primary key. Tracks successfully applied numbered migrations. |
 
 Account scope is enforced in the application. These migrations declare primary keys, uniqueness and enum checks. Their account and email relationships are logical and have no foreign key or row-level security clauses. Shared source scheduling and budgets use platform or source keys. Structured values such as cached items and match summaries are serialized into text columns.
@@ -48,7 +49,7 @@ Design: [ADR 0014](../adr/0014-paid-access-synced-from-polar.md) and [ADR 0013](
 | `completed` | Polar reported the session `succeeded` or `confirmed`. The state returns to `none` once sync sees access. |
 
 - `checkout_key` is `checkout/<account>/<checkout_token>` and `checkout_body` is the create body. Both stay unchanged for retries of one token.
-- `checkout_ambiguous` becomes 1 once any create for the token had an ambiguous outcome (timeout, network error or 5xx). Then a definite 4xx on a retry leaves the state `uncertain`, because it does not prove that no session exists. Without an ID, absence is proven only after `CHECKOUT_MAX_LIFETIME` plus 10 minutes, and only then can a new token be claimed.
+- `checkout_ambiguous` becomes 1 once any create for the token had an ambiguous outcome (timeout, network error or 5xx). Then a definite 4xx on a retry leaves the state `uncertain`, because it does not prove that no session exists. Without an ID, the server walks the organisation's Polar checkout sessions newest first and keeps those whose own `external_customer_id` equals the account, on the next checkout request and in the background reconcile ([ADR 0017](../adr/0017-recover-lost-polar-checkouts-by-listing.md)). A matching paid session marks the reservation `completed`, exactly one matching open session is adopted, and confirmed absence releases it after a 2-minute grace counted from `checkout_lost_at`. A failed or ambiguous listing leaves a 3-second lookup pause in `checkout_inflight_until` and keeps the state `uncertain`. If no listing settles it, absence is proven only after `CHECKOUT_MAX_LIFETIME` plus 10 minutes.
 - A stale `creating` (lease expired, no outcome) becomes `uncertain` with `checkout_ambiguous` 1.
 - `return_confirming_until` is set for 15 minutes by `POST /api/billing/return` and cleared when sync sees access. It only restricts actions and is separate from the session lifetime.
 

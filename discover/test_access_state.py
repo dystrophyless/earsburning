@@ -32,6 +32,9 @@ class FakeBilling:
             raise BillingError("Billing provider unavailable")
         return self.rows.get(account, [])
 
+    def checkout_sessions(self, account, *, since=None):
+        raise BillingError("Billing provider unavailable")
+
 
 class AccessStateTest(unittest.TestCase):
     def setUp(self):
