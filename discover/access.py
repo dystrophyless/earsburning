@@ -168,7 +168,10 @@ def _reservation_expired(row, now):
 
 
 def _recovery(sessions, account, started, lost_at, now):
-    """Decide what a lost checkout create became, from Polar's list of the account's sessions."""
+    """Decide what a lost checkout create became, from Polar's list of the account's sessions.
+
+    `checkout_sessions` never returns foreign sessions; the check below is a safety net.
+    """
     if any(session.account != account for session in sessions):
         return Unclear("unreadable")
     cutoff = started - timedelta(seconds=polar.CHECKOUT_CLOCK_ALLOWANCE)
@@ -487,8 +490,14 @@ class Access:
 
         Returns a decision, or None to continue the begin_checkout loop.
         """
+        row = self._read(account)
+        if row.get("checkout_token") != token:
+            return Pending()
+        started = _parse(row.get("checkout_started"))
+        lost = _parse(row.get("checkout_lost_at")) or (started + LEASE if started else self._now())
+        since = (started or lost) - timedelta(seconds=polar.CHECKOUT_CLOCK_ALLOWANCE)
         try:
-            sessions = self.billing.checkout_sessions(account)
+            sessions = self.billing.checkout_sessions(account, since=since)
         except BillingError:
             sessions = None
         with self._connection(write=True) as conn:
