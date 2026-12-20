@@ -12,8 +12,8 @@ The team running earsburning production learns about a complete outage of the ap
 - [ ] A complete outage means every running app task is stopped. Each drill run holds that outage for at least 180 s.
 - [ ] Two drill runs are recorded in Issue #310. For each run the record gives the stop time, the Telegram ALARM receipt time and the difference, and each difference is at most 120 s.
 - [ ] The probe requests `https://app.earsburning.app/healthz` every 10 s from us-east-1 with a 5 s timeout. It counts a timeout, a connection error or a non-2xx response as a failed probe.
-- [ ] Three consecutive failed probes raise ALARM through the existing alert topic and Telegram relay.
-- [ ] A single failed probe, or any run of failures shorter than three consecutive probes, does not raise ALARM. Unit or Terraform tests show this.
+- [ ] Three consecutive 10-second slots in which every probe failed raise ALARM through the existing alert topic and Telegram relay.
+- [ ] A single failed probe, or failed probes in fewer than three consecutive 10-second slots, does not raise ALARM. Unit or Terraform tests show this.
 - [ ] If the probe stops reporting, the missing data counts as a failure and raises ALARM.
 - [ ] Neither the new alarm's description nor its OK message says that a failure is happening now. Its ALARM message still states that the app host is unreachable.
 - [ ] The Telegram message for the new alarm uses the existing relay format, including the AI on-call summary when one is available.

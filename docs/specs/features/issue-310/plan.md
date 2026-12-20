@@ -2,138 +2,179 @@ UI: none
 
 # Plan for #310: detect a full app outage within 120 s
 
-Spec unchanged. No acceptance criterion changes are needed. The staged rollout, slot rules and drill rules below are implementation detail of criteria 1, 6–11 and 14.
+Criteria 9 and 10 use "slots" (owner-approved 2026-12-20), because overlapping invocations may probe one slot twice. Everything else in the spec is unchanged.
 
 ## Approach
 
-1. **Probe Lambda in us-east-1** (`earsburning-prod-app-probe`: python3.12, arm64, 128 MB, timeout 70 s).
-   - An EventBridge rule `cron(* * * * ? *)` invokes it at the start of every minute.
-   - The EventBridge target has `retry_policy { maximum_retry_attempts = 0, maximum_event_age_in_seconds = 60 }`, and the Lambda async config has `maximum_retry_attempts = 0` and `maximum_event_age_in_seconds = 60`. Late redeliveries never pile up.
-2. **Slot rules.** These guarantee one probe per 10-second slot under any start offset, jitter or overlap.
-   - Slots are the wall-clock grid `[10n, 10n+10)` in UTC seconds.
-   - An invocation that starts at time `t` owns minute `M = floor((t + 10) / 60)`. It is responsible for slots `60M + 10i`, `i = 0..5`.
-   - For each owned slot in order:
-     - If `now ≥ slot_end`, the slot is skipped and no datapoint is written. Missing data counts as breaching, so a skip is conservative.
-     - Otherwise wait until `max(now, slot_start)`, probe, and write one datapoint whose timestamp is the probe start. The timestamp is always inside the slot, so each datapoint lands in its own 10-second bucket.
-   - **Bounds.** Probe ≤ 5 s (timeout). Metric write ≤ 2 s: botocore `connect_timeout=1`, `read_timeout=1`, `total_max_attempts=1`, and a failed write is logged and dropped. The wait is ≤ 10 s because `t ≥ 60M − 10`. The last probe starts ≤ 60M + 59.9, so a run ends by about `t + 70` s worst case, inside the 70 s timeout. A normal start at second 0–5 runs about 57 s.
-   - **Coverage.** Consecutive cron firings about 60 s apart own consecutive minutes. Slot 0 of a minute is covered whenever the firing lands before `M + 10 s`, and EventBridge delivery is normally within a few seconds. A firing 10 s late or more loses only the slots already over. It never shifts later slots.
-   - **Overlap.** Two invocations own the same minute only on a duplicate delivery, since EventBridge is at least once. Both then probe the same slots at nearly the same instant. The alarm statistic `Maximum` makes such a slot fail only when every probe of it failed. A duplicate can therefore delay an alarm by a slot at most and can never create one. Outside duplicates there is exactly one datapoint per slot, so "three consecutive failed slots" equals "three consecutive failed probes" (criteria 9 and 10).
-3. **Probe result** (criteria 8, 16):
-   - 2xx is success, value 1.
-   - Anything else is failure, value 0: non-2xx including 3xx (redirects are not followed), timeout, DNS, TLS or connection error.
-   - Generic User-Agent `earsburning-probe`, no credentials, no body logged. One log line per failed probe (reason only, ≤ 200 bytes). Successes are not logged.
-4. **Staged rollout** with a Terraform variable `outage_probe_stage` = `"probe"` (default) | `"switch"` | `"retire"`, with validation. The operator sets it in the production tfvars, the same file the production workflow reads, and plans, reviews and applies one stage at a time. Production deploy applies are targeted at app resources and never touch these resources.
+### 1. Probe Lambda in us-east-1
+- `earsburning-prod-app-probe`: python3.12, arm64, 128 MB, **timeout 730 s**.
+- An EventBridge rule `cron(0/10 * * * ? *)` invokes it every 10 minutes.
+- The target has `retry_policy { maximum_retry_attempts = 2, maximum_event_age_in_seconds = 300 }`. The Lambda async config has `maximum_retry_attempts = 0` and `maximum_event_age_in_seconds = 300`. The handler never raises, so function-error retries never happen.
 
-| Stage | Terraform changes | Gate before applying | Verification after applying |
+### 2. Scheduling contract
+- **Slots** are the UTC wall-clock grid `[10n, 10n + 10)`.
+- **Coverage.** An invocation that starts at `t` covers the 72 consecutive slots starting with `floor10(t)`, the slot that contains `t`. That is 720 s, two minutes longer than the 600 s firing period.
+- **Per-slot behaviour:**
+  - Slot 0: probe immediately.
+  - Slots 1–71: wait until the slot boundary, then probe.
+  - Skip a slot only if `now ≥ slot_end`. That cannot happen in one run, because probe (≤ 5 s) plus write (≤ 2 s) is under 10 s.
+  - Stop if the Lambda context has less than 10 s left.
+  - Each probe writes one datapoint whose timestamp is the probe start, which is always inside its slot.
+- **Run length.** The last probe starts ≤ `t + 710` and ends ≤ `t + 717`, inside the 730 s timeout.
+- **Write bound.** CloudWatch client with `connect_timeout = 1`, `read_timeout = 1`, `total_max_attempts = 1`. A failed or slow write is logged and dropped, never retried, and never delays the next slot, which is scheduled by its absolute boundary.
+- **Delay tolerance.** Firing `k` is scheduled at `600k` and delivered at `600k + d_k`.
+  - Coverage is contiguous when `floor10(600(k+1) + d_{k+1}) ≤ floor10(600k + d_k) + 720`.
+  - That holds whenever `d_{k+1} − d_k ≤ 110 s`. The overlap is 120 s, and slot rounding costs up to 10 s.
+  - A delay of 0 or 50 s, or a firing at second 59, keeps full coverage. The reviewer's example (one firing delayed 50 s, the next on time) gives a 70 s overlap, not a gap.
+  - Only a delivery that slips more than 110 s relative to the previous one, or a lost or crashed invocation, leaves slots without data. Missing data counts as breaching, so 3 or more consecutive empty slots raise ALARM. That is the spec's "probe stopped reporting" behaviour (criterion 11), and the description says so.
+- **Overlap.** For the overlap of up to 120 s, two invocations probe the same slots at nearly the same instant. The alarm statistic `Maximum` marks a slot failed only when every probe in it failed, so overlap can never create an ALARM. In a real outage every probe fails, so overlap does not delay detection.
+
+### 3. Probe result (criteria 8, 16)
+- 2xx is success, value 1.
+- Anything else is failure, value 0: non-2xx including 3xx (redirects are not followed), timeout, DNS, TLS or connection error.
+- Generic User-Agent `earsburning-probe`, no credentials, no body logged. One log line of ≤ 200 bytes per failed probe; successes are not logged.
+
+### 4. Staged rollout
+- A Terraform variable `outage_probe_stage` takes `"probe"` (default), `"switch"` or `"retire"`, with validation.
+- The operator sets it in the production tfvars, the file the production workflow reads, then plans, reviews and applies one stage at a time.
+- Production deploy applies are targeted at app resources and never touch these resources.
+
+| Stage | Terraform changes | Gate before applying the stage | Verification after applying |
 | --- | --- | --- | --- |
-| `probe` | Creates the probe Lambda, schedule, IAM and log group, plus a **shadow alarm** `earsburning-prod-unreachable-shadow` with the final settings and **no actions**. `earsburning-prod-unreachable` and the Route 53 health check stay unchanged. | Reviewed plan contains only creations. | `python infra/chaos/probe_ready.py --stage probe --window 60` passes: every 10 s bucket in the last 60 min has Maximum 1; the newest bucket is ≤ 30 s old; probe Lambda Errors and Throttles are 0; the shadow alarm is OK with zero ALARM history items in the window; the relay's `ONCALL_HOOK_URL` is empty. |
-| `switch` | In-place update of `aws_cloudwatch_metric_alarm.unreachable` to the probe metric and neutral description. The shadow alarm is destroyed and the dashboard widget repointed. The health check stays. | `probe_ready --stage probe --window 60` passed within the last 10 minutes, and `earsburning-prod-unreachable` is OK. | `probe_ready --stage switch --window 30` passes: the live alarm reads `earsburning/Probe`, is OK and has no ALARM since the apply. PutMetricAlarm keeps the current alarm state, so an OK alarm stays OK and no Telegram message is sent. |
-| `retire` | Destroys `aws_route53_health_check.app`. | `probe_ready --stage switch --window 30` passes. | The health check is gone from `aws route53 list-health-checks`, and the alarm is still OK. |
+| `probe` | Creates the probe Lambda, schedule, IAM and log group, and the shadow alarm `earsburning-prod-unreachable-shadow` (final settings, **no actions**). The live alarm and the Route 53 health check stay unchanged. | Reviewed plan contains only creations. | Wait at least 60 min. |
+| `switch` | In-place update of `aws_cloudwatch_metric_alarm.unreachable` to the probe metric and new description. The shadow alarm is destroyed, the dashboard widget repointed, the health check kept. | `probe_ready.py --before switch` passes within the last 10 minutes. | `probe_ready.py --before retire` starts passing once 30 min have elapsed. |
+| `retire` | Destroys `aws_route53_health_check.app`. | `probe_ready.py --before retire` passes within the last 10 minutes. | The health check is absent from `aws route53 list-health-checks`, and the alarm is OK. |
 
-   - Rollback: set the previous stage value and apply.
-   - At no point is production without a live outage alarm, and the live alarm moves only after the probe has proved fresh, gap-free healthy data and a clean shadow history (criterion 14).
-   - Removing the variable after `retire` is follow-up work, recorded in the PR and in HANDOFF.
-5. **Final alarm `earsburning-prod-unreachable`** (same address, same name, same us-east-1 topic):
-   - Namespace `earsburning/Probe`, metric `AppHealthz`, `dimensions = { Host = local.hosts.app }`, statistic `Maximum`, period 10, evaluation periods 3, datapoints to alarm 3, threshold 1, `LessThanThreshold`, `treat_missing_data = "breaching"`, and both actions on `aws_sns_topic.alerts_us_east_1[0].arn`.
-   - Description: "External probe of https://app.earsburning.app/healthz from us-east-1 every 10 s. ALARM: 3 consecutive probes failed, the app host is unreachable. OK: probes succeed. Runbook: Production SLOs and alerts."
-   - The shadow alarm uses identical settings with empty action lists.
-6. **Relay unchanged** (criteria 5, 13). `infra/pilot/alert_lambda/handler.py` is not modified.
-7. **Drill `full-outage`** in `infra/chaos/drill.py`. It is a new mode; `task-kill` and `upstream-503` stay unchanged.
-   1. Preflight: the service is healthy, and `earsburning-prod-unreachable` already reads `earsburning/Probe`. Otherwise refuse with "finish stage switch first".
-   2. Snapshot: the service `desiredCount`; the app scalable target's `MinCapacity`, `MaxCapacity` and `SuspendedState`; and the task ARNs from `list-tasks --desired-status RUNNING`. All of this happens **before** any change.
-   3. Suspend scaling: dynamic scale-in, scale-out and scheduled scaling.
-   4. `update-service --desired-count 0`, then `stop-task` on every snapshotted ARN. An "already stopped" response is recorded, not fatal. `injected` = time of the first `stop-task` call. This is the measurement start, which is conservative.
-   5. Wait for zero: poll `describe-services` until `runningCount == 0` and `pendingCount == 0` (timeout 300 s, then abort). `zero_running_at` = first zero observation, and the **hold starts here**.
-   6. Hold until `zero_running_at + hold` (default and minimum 180 s), polling every 10 s. If any poll shows running or pending > 0, the outage is broken: mark `outage_complete = false` and abort to restore. While holding, also read the probe alarm history.
-   7. Restore in `finally`, catching `BaseException` so Ctrl-C also restores. Two **independent** attempts, each in its own try:
-      - (a) `update-service --desired-count <original>`;
-      - (b) `register-scalable-target` with the original suspended state, leaving min and max unchanged.
+**What the gates check** (read-only; window W = 60 min for `switch`, 30 min for `retire`):
 
-      Then read both back and compare with the snapshot, and wait for healthy. `restored = true` only if both read-backs match and the service is healthy.
-   8. Result JSON: `drill`, `start`, `tasks_snapshot`, `tasks_stopped`, `injected`, `zero_running_at`, `hold_seconds`, `hold_end`, `outage_complete`, `alarm`, `alert_alarm`, `alert_ok`, `seconds_to_alarm` (from `injected`), `objective_met` (alarm ≤ 120 s and `outage_complete`), `restore_errors`, `restored`, `recovered`, `telegram_alarm_received = null`, `objective_note`.
-   9. Exit codes: 1 if the outage was broken, the zero wait timed out or the restore failed. In those cases print the exact manual restore commands with the snapshot values.
+1. **Configuration age.** The gated alarm's `AlarmConfigurationUpdatedTimestamp` is at least W minutes old. Its current configuration reads `earsburning/Probe` `AppHealthz` with `Maximum`, period 10, 3 of 3 and missing data breaching.
+   - For `switch` the gated alarm is the shadow alarm; for `retire` it is the live alarm.
+   - So the whole window ran on the new configuration. Healthy history from before a recent switch cannot satisfy the gate.
+2. **Alarm state and history.** The alarm is OK and has zero ALARM history items since `now − W`, a window that by check 1 lies entirely after its configuration update.
+3. **Metric coverage.** Every 10 s bucket in the window has Maximum 1, and the newest bucket is ≤ 30 s old. Duplicate buckets (SampleCount 2, from overlap) are reported but do not fail the gate.
+4. **Probe health.** The probe Lambda's `Errors` and `Throttles` are 0 in the window.
+5. **Relay hook.** The relay's `ONCALL_HOOK_URL` is empty. Only emptiness is reported.
 
-## Time budget (fault → Telegram), worst case
-| Step | Bound |
+- PutMetricAlarm leaves the current state unchanged, so an OK alarm stays OK through `switch` and no Telegram message is sent.
+- Rollback: set the previous stage and apply.
+- Production always has exactly one live outage alarm. It moves only after an hour of clean shadow evidence, and the old check is removed only after 30 minutes of the live alarm on its new configuration (criterion 14).
+- Removing the variable afterwards is follow-up work, recorded in the PR and in HANDOFF.
+
+### 5. Final alarm `earsburning-prod-unreachable`
+- Same address, same name, same us-east-1 topic.
+- Settings: `earsburning/Probe` `AppHealthz`, `dimensions = { Host = local.hosts.app }`, statistic `Maximum`, period 10, evaluation periods 3, datapoints to alarm 3, threshold 1, `LessThanThreshold`, `treat_missing_data = "breaching"`, both actions on `aws_sns_topic.alerts_us_east_1[0].arn`.
+- Description: "External probe of https://app.earsburning.app/healthz from us-east-1 every 10 s. ALARM: every probe failed in 3 consecutive 10 s slots or the probe stopped reporting; the app host is unreachable or unmonitored. OK: probes succeed. Runbook: Production SLOs and alerts."
+- The shadow alarm has identical settings and empty actions.
+
+### 6. Relay unchanged
+`infra/pilot/alert_lambda/handler.py` is not modified (criteria 5, 13; the spec puts relay behaviour out of scope). Its timing is modelled below.
+
+### 7. Drill `full-outage` in `infra/chaos/drill.py`
+A new mode; `task-kill`, `upstream-503`, `PROBE_ALARM`, `PROBE_REGION` and `run_drills.py` stay unchanged.
+
+1. **Preflight.** The service is healthy, and `earsburning-prod-unreachable` reads `earsburning/Probe`. Otherwise exit 2.
+2. **Snapshot**, before any change: `desiredCount`; the scalable target's `MinCapacity`, `MaxCapacity` and `SuspendedState`; the RUNNING task ARNs.
+3. **Suspend scaling**: dynamic scale-in, scale-out and scheduled scaling. This is not disruptive.
+4. **Scale down.** `update-service --desired-count 0`. **`injected` = the time this call is made**, the first disruptive call.
+5. **Stop tasks.** `stop-task` on every snapshotted ARN. "Already stopped" is recorded, not fatal.
+6. **Wait for zero.** Poll `describe-services` until `runningCount == 0` and `pendingCount == 0`; abort after 300 s. `zero_running_at` = the first zero observation, and the hold starts there.
+7. **Hold** until `zero_running_at + hold`. The default and minimum hold is 180 s. Poll every 10 s; any running or pending task sets `outage_complete = false` and aborts. Read the probe alarm history during the hold.
+8. **Restore** in `finally`, catching `BaseException`. Two independent attempts, each in its own try:
+   - (a) `update-service --desired-count <snapshot>`;
+   - (b) `register-scalable-target` with the snapshot suspended state.
+
+   Then read both back against the snapshot and wait for healthy. `restored = true` only when both match and the service is healthy.
+9. **Result** fields: `drill`, `start`, `tasks_snapshot`, `tasks_stopped`, `injected`, `zero_running_at`, `hold_seconds`, `hold_end`, `outage_complete`, `alarm`, `alert_alarm`, `alert_ok`, `seconds_to_alarm` (from `injected`), `objective_met` (alarm ≤ 120 s and `outage_complete`), `restore_errors`, `restored`, `recovered`, `telegram_alarm_received = null`, `objective_note`.
+10. **Exit codes.** Exit 1 on a broken outage, a zero-wait timeout or a failed restore, printing manual restore commands with the snapshot values. Exit 2 on a refused preflight or a confirmation problem.
+
+## Timing: estimate versus acceptance
+
+**Acceptance is measured, not derived.** The objective counts as met only when two recorded full-outage drills each show the Telegram ALARM receipt within 120 s of `injected` (criteria 1, 7). The figures below are an estimate for the successful path, not a guaranteed worst case.
+
+**Estimated successful path:**
+| Step | Estimate |
 | --- | --- |
-| Fault to the start of the first probe that fails | ≤ 10 s |
-| Three failed slots: third probe starts | ≤ 30 s after the fault |
-| Third probe result (5 s timeout) + write (≤ 2 s) | ≤ 37 s |
-| High-resolution alarm evaluation (every 10 s) + ingestion | about ≤ 20 s → ALARM ≤ about 57 s |
-| SNS cross-region delivery to the relay | about ≤ 5 s → about 62 s |
-| Relay: `read_secret` (boto defaults, normally < 1 s) | about 1 s |
-| Relay: `ask_function` → on-call Lambda (relay handler line 68: `read_timeout=20`, `connect_timeout=3`, `max_attempts=1`; responder timeout 19 s) | ≤ 23 s |
-| Relay: fallback `ask_oncall` (POST, 20 s per blocking operation), runs only if `ONCALL_HOOK_URL` is set **and** the function returned nothing | 0 s in production (gate: empty hook URL); otherwise up to about 40 s |
-| Relay: Telegram `sendMessage` (10 s per blocking operation) | normally < 1 s, ≤ 20 s |
-| **Relay total** | capped by its 45 s Lambda timeout |
+| `injected` to the first failing probe | 0–10 s. ECS stops the tasks and the ALB answers 503 once no target is healthy. |
+| Third consecutive failed slot reported | first failure + 20 s + up to 7 s (probe 5 s, write 2 s) |
+| High-resolution alarm evaluation and ingestion | about 10–20 s → ALARM about 40–60 s after `injected` |
+| SNS cross-region delivery to the relay | a few seconds |
+| Relay: secret read + on-call Lambda (responder timeout 19 s, so the invoke returns within about 20 s) + Telegram send | about 2–22 s |
+| **Total** | **about 45–90 s** |
 
-   - Worst case is about 62 + 45 = **107 s**, under 120 s. Typical is about 50–70 s.
-   - The bound holds only with an empty `ONCALL_HOOK_URL`. `probe_ready` checks it as a gate, and the runbook states it.
-   - If the relay invocation fails or times out, SNS and Lambda retry it a minute or more later. That is outside the 120 s budget, and the drills would expose it as a failed run.
+**Failure modes that can exceed 120 s.** The relay is unchanged, so these are documented, not fixed:
+- **On-call invoke transport error.** `Config(retries={"max_attempts": 1})` at `alert_lambda/handler.py:72` allows one retry. Two attempts of up to 3 s connect plus 20 s read can use about 46 s, more than the relay's 45 s Lambda timeout. The invocation then fails before posting to Telegram.
+- **Telegram API slow or failing.** 10 s per blocking operation. An exception fails the invocation.
+- **Hook fallback.** It runs only if `ONCALL_HOOK_URL` is set; it is empty in production and checked by the gate. It would add up to about 40 s.
+- **Relay failure or timeout.** Lambda's async retries re-run the relay after about 1 minute and then about 2 minutes, so the Telegram ALARM arrives late or, after the retries, not at all. The CloudWatch alarm state is still ALARM.
+- **Probe delivery slip > 110 s, or a lost invocation.** This produces a "stopped reporting" ALARM. It is a false positive about the app, never a silent miss.
+
+A drill run hit by any of these fails its objective and is recorded as failed. Bounding the relay's own wait is a candidate follow-up Issue and stays out of scope here.
 
 ## Cost (criterion 17)
-The bound assumes one invocation per minute (43,800 per month), every invocation running the full 70 s timeout, every probe failing and logging, and no write retries.
-| Item | Baseline (typical, about 57 s per run, healthy) | Bound |
+Assumptions: 4,380 invocations per month (every 10 minutes), arm64 128 MB at $0.0000133334 per GB-s, free tiers exhausted.
+| Item | Baseline (healthy, about 711 s per run) | Bound (every run at the 730 s timeout, every probe failing and logging) |
 | --- | --- | --- |
-| Lambda compute, arm64 128 MB at $0.0000133334 per GB-s | 312,075 GB-s → $4.16 | 383,250 GB-s → $5.11 |
-| PutMetricData, 6 per run, single attempt, $0.01 per 1,000 | $2.63 | $2.63 |
+| Lambda compute | 389,272 GB-s → $5.19 | 399,675 GB-s → $5.33 |
+| PutMetricData: 72 per run, single attempt, $0.01 per 1,000 | 315,360 → $3.15 | $3.15 |
 | High-resolution alarm | $0.30 | $0.30 |
 | Custom metric | $0.30 | $0.30 |
-| Lambda requests, EventBridge scheduled rule | $0.01 | $0.01 |
-| Logs (REPORT lines plus ≤ 200 B per failed probe, 14-day retention) | < $0.01 | ≈ $0.04 |
-| **Total** | **≈ $7.40** | **≈ $8.39** |
-| Shadow alarm (only between stages `probe` and `switch`) | +$0.30 prorated | +$0.30 |
+| Requests and EventBridge scheduled rule | < $0.01 | < $0.01 |
+| Logs (≤ 200 B per failed probe, 14-day retention) | < $0.01 | ≈ $0.03 |
+| **Total** | **≈ $8.95** | **≈ $9.12** |
+| Shadow alarm (only between `probe` and `switch`) | +$0.30 prorated | +$0.30 → ≈ $9.42 |
 
-The bound stays under $10 with or without the shadow alarm. Duplicate EventBridge deliveries add about $0.0002 each. The removed Route 53 health check saves its own charge. These numbers assume free tiers are exhausted.
+- Each duplicate EventBridge delivery adds at most about $0.0019 (730 s of compute plus 72 writes).
+- Target retries replace failed deliveries rather than add runs.
+- The removed Route 53 health check saves its own charge.
 
 ## Files to change and why
-- `infra/pilot/probe_lambda/handler.py` (new): slot rules, classification and bounded write.
+- `infra/pilot/probe_lambda/handler.py` (new): slot contract, classification, bounded write.
 - `infra/pilot/test_probe_lambda.py` (new): unit tests.
-- `infra/pilot/probe.tf` (new): `outage_probe_stage` variable with validation, archive, log group, IAM, Lambda, async invoke config, EventBridge rule and target, invoke permission, shadow alarm (`count` = 1 only in stage `probe` with the app on), and output `outage_probe_stage`.
-- `infra/pilot/observability.tf`: stage-conditional `unreachable` alarm (Route 53 settings in `probe`, probe settings otherwise); health check `count` = 0 in `retire`; `depends_on` the probe; dashboard widget follows the stage.
+- `infra/pilot/probe.tf` (new): the stage variable with validation and output, archive, log group, IAM, Lambda, async invoke config, EventBridge rule, target and permission, and the shadow alarm (`count` = 1 only in stage `probe` with the app on).
+- `infra/pilot/observability.tf`: stage-conditional `unreachable` alarm, health check `count = 0` in `retire`, `depends_on` the probe, dashboard widget.
 - `infra/pilot/tests/outage_probe.tftest.hcl` (new): one `run` per stage.
-- `infra/chaos/test_outage_probe_tf.py`: retire, if the owner grants the exception (pending, review item 4). Its still-valid tests move verbatim to `infra/chaos/test_fast_probe_tf.py`.
-- `infra/chaos/probe_ready.py` and `infra/chaos/test_probe_ready.py` (new): the stage gate.
-- `infra/chaos/drill.py` and `infra/chaos/test_drill_full_outage.py` (new test file): the full-outage mode.
-- `.github/workflows/agent-checks.yml`: run the new unittest files.
+- `infra/chaos/test_outage_probe_tf.py`: **deleted, with the owner's approved exception**. Its still-valid tests move verbatim to `infra/chaos/test_fast_probe_tf.py` (new).
+- `infra/chaos/probe_ready.py` and `infra/chaos/test_probe_ready.py` (new): stage gates.
+- `infra/chaos/drill.py` and `infra/chaos/test_drill_full_outage.py` (new test file): full-outage mode.
+- `.github/workflows/agent-checks.yml`: run the new unittest files and drop the deleted one.
 - `docs/infra/chaos-drills.md`, `docs/infra/RUNBOOKS.md`, `docs/infra/finops.md`, `docs/HANDOFF.md`: documentation.
 
 ## Shared interfaces
 - `probe_lambda/handler.py`:
-  - `owned_slots(start: float) -> list[float]` returns the six slot starts of minute `floor((start + 10) / 60)`.
+  - `covered_slots(start: float, count: int = 72) -> list[float]` returns `floor10(start) + 10i`.
   - `classify(url, opener, timeout=5) -> tuple[bool, str]` returns `ok`, `http_<code>`, `timeout` or `error`, and never raises.
-  - `handler(event, context, *, opener=None, cloudwatch=None, clock=time.time, sleep=time.sleep, environ=os.environ) -> dict` returns `{"probes", "failures", "skipped", "write_errors"}`.
+  - `handler(event, context, *, opener=None, cloudwatch=None, clock=time.time, sleep=time.sleep, environ=os.environ) -> dict` returns `{"probes", "failures", "skipped", "write_errors"}`. It uses `context.get_remaining_time_in_millis()` when present.
   - Environment: `PROBE_URL`, `METRIC_NAMESPACE`, `METRIC_NAME`, `METRIC_HOST`.
-- IAM policy of the probe role, exactly two statements and nothing else:
-  - `cloudwatch:PutMetricData` on `*` with `Condition = { StringEquals = { "cloudwatch:namespace" = "earsburning/Probe" } }`;
-  - `logs:CreateLogStream` and `logs:PutLogEvents` on `"${probe_log_group_arn}:*"`.
-  - **Limitation (documented in ADR 0014):** `PutMetricData` supports no resource or metric-name scoping. The role could write other metric names inside `earsburning/Probe`, but no other namespace. Only this Lambda uses the namespace.
-- `probe_ready.py --stage {probe,switch} [--window MIN]`: read-only AWS CLI calls, a JSON verdict on stdout, and exit 0 for pass or 1 for fail with a reason per check. It reports only whether `ONCALL_HOOK_URL` is empty and never prints environment values.
-- Drill CLI: `drill.py full-outage [--hold N≥180] [--execute --confirm earsburning-prod]`. Exit 2 on a confirmation problem or a refused preflight, exit 1 on a failed run or restore.
+- Probe IAM policy, exactly two statements:
+  - `cloudwatch:PutMetricData` on `*` with `StringEquals cloudwatch:namespace = "earsburning/Probe"`;
+  - `logs:CreateLogStream` and `logs:PutLogEvents` on `"${log_group_arn}:*"`.
+  - Documented limitation: no metric-name scoping exists for `PutMetricData`.
+- `probe_ready.py --before {switch,retire} [--window MIN] [--now ISO]`: read-only AWS CLI, a JSON verdict, exit 0 for pass, 1 for fail, 2 for bad arguments.
+- Drill CLI: `drill.py full-outage [--hold N≥180] [--execute --confirm earsburning-prod]`.
 
 ## Risks and edge cases
-1. **Existing test file.** Retiring `test_outage_probe_tf.py` waits on the owner's exception. If it is refused, the Route 53 resources cannot be removed without failing that test, and the `retire` stage would move to a follow-up Issue.
-2. **Alarm name reuse versus criterion 14.** The reviewer will judge it. Staging keeps exactly one live alarm throughout.
-3. **CloudWatch evaluation lag on the newest bucket under missing-breaching.** It is not fully documented by AWS. The shadow alarm measures it empirically for 60 min before the live switch. Any shadow ALARM blocks the switch.
-4. **us-east-1 Lambda or EventBridge failure** means no data, which counts as breaching, so ALARM fires. That is a possible false positive, never a silent miss. The runbook names it.
-5. **Stale tfvars.** A full apply with an older stage value would plan a step backwards. The plan review shows it, and the runbook requires the stage in the production tfvars.
-6. **Drill restore failure** leaves production down. The drill prints the manual commands. Both restores are always attempted, and the result says `restored = false`.
-7. **Relay hook.** A configured `ONCALL_HOOK_URL` breaks the 120 s bound. The gate refuses until it is empty.
-8. **AI on-call summary** for us-east-1 alarms may stay thin. This is out of scope.
+1. **Alarm name reuse versus criterion 14.** The reviewer will judge it. Staging keeps one live alarm throughout.
+2. **Criteria 9 and 10 wording.** With overlap, one slot can hold two probes. The proposed wording "slots" makes the criteria match the alarm exactly.
+3. **CloudWatch evaluation lag on the newest bucket with missing-breaching.** It is undocumented. The shadow alarm measures it for 60 minutes, which spans six invocation overlaps, before the switch.
+4. **us-east-1 Lambda or EventBridge failure, or a delivery slip over 110 s,** produces a "stopped reporting" ALARM. That is never a silent miss, and the description names it.
+5. **Stale tfvars** would plan a step backwards. The plan review catches it; the runbook requires the stage in the production tfvars.
+6. **Drill restore failure** leaves production down. Both restores are always attempted, manual commands are printed and `restored = false`.
+7. **Relay failure modes** can push one run past 120 s. The acceptance runs expose them; the relay stays out of scope.
+8. **Code updates to the probe Lambda** take effect at the next firing. A running invocation finishes on the old code.
 
 ## Verification per criterion
 | # | How |
 | --- | --- |
-| 1, 6, 7 | Live: two `full-outage --execute` runs after stage `switch`, recorded in #310 (stop time, Telegram receipt, difference ≤ 120 s, `outage_complete = true`, hold ≥ 180 s from `zero_running_at`). Offline drill tests: tasks are snapshotted before scale-down; the hold is measured from zero running; a task reappearing aborts; restores are independent; read-back mismatches are detected. |
-| 2 | The tftest asserts the probe is in us-east-1 and the policy has exactly the allowlisted actions and scopes, with no secret access. |
-| 3, 12 | The source test feeds the final description into relay `format_alarm` for OK and ALARM. Live: Telegram screenshots. |
-| 4 | The alarm history over one production release after `switch` shows no ALARM (runbook step). |
-| 5, 13 | Empty diff for `alert_lambda`. The moved test confirms the other alarm paths. Live: Telegram ALARM shows the summary. |
-| 8, 16 | Probe unit tests. |
-| 9, 10 | Unit tests of slot ownership over start offsets, jitter and duplicate runs, showing exactly one datapoint per slot except on duplicates; tftest asserts 3 of 3 with `Maximum`. |
-| 11, 15 | tftest per stage: period, threshold, missing data and actions; the shadow alarm has no actions. |
-| 14 | tftest per stage: `probe` keeps the health check and the Route 53 alarm; `switch` keeps the health check; `retire` has none. Live: `probe_ready` gates recorded in #310. |
-| 17 | The finops table equals this cost table. |
+| 1, 6, 7 | Live: two `full-outage --execute` runs after `retire` (or at least after `switch`), recorded in #310: `injected`, Telegram receipt, difference ≤ 120 s, `outage_complete`, hold ≥ 180 s from `zero_running_at`. Offline drill tests listed in the drill card. |
+| 2 | tftest: the probe is in us-east-1, the policy holds exactly the allowed actions and scopes, there is no secret access. |
+| 3, 12 | Source test feeds the final description into relay `format_alarm` for OK and ALARM. Live: Telegram screenshots. |
+| 4 | Alarm history over one production release after `switch` shows no ALARM. |
+| 5, 13 | Empty diff for `alert_lambda`. The moved tests check the other alarm paths. Live: the ALARM message carries the summary. |
+| 8, 16 | Probe unit tests: classification and cadence. |
+| 9, 10 | Probe unit tests: contiguous coverage across adjacent invocations with delays, one datapoint per slot outside overlap. tftest: 3 of 3 with `Maximum`. |
+| 11, 15 | tftest per stage: settings, missing-breaching, actions, shadow alarm without actions. Probe test: a lost invocation leaves empty slots. |
+| 14 | tftest per stage (health check present in `probe` and `switch`, absent in `retire`). Gate tests, including rejection of a recent switch. Live: gate verdicts recorded in #310. |
+| 17 | finops table equals this cost table. |
 | 18 | Doc review. |
 
 Local checks:
