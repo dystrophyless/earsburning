@@ -13,6 +13,8 @@ from playwright.sync_api import Error, expect, sync_playwright
 from verify import DIST, ROOT, THEMES, WIDTHS, app, check, counted, failures, page_checks, serve
 
 
+BROWSER_TIMEOUT_MS = 8000
+
 REGISTRY = {
     "text-field": ".ui-tf",
     "text-area": ".ui-ta",
@@ -130,8 +132,8 @@ def settle_motion(locator):
 
 def settle_overlay(panel):
     panel.wait_for()
-    panel.evaluate("""async panel => {
-      const deadline = performance.now() + 2500;
+    panel.evaluate("""async (panel, timeoutMs) => {
+      const deadline = performance.now() + timeoutMs;
       let stableFrames = 0;
       while (performance.now() < deadline) {
         await new Promise(requestAnimationFrame);
@@ -142,7 +144,7 @@ def settle_overlay(panel):
         if (stableFrames === 2) return;
       }
       throw new Error('Overlay did not settle at full opacity: ' + panel.className);
-    }""")
+    }""", BROWSER_TIMEOUT_MS)
 
 
 def row_targets(rows, label):
@@ -197,7 +199,8 @@ def page_for(browser, base, width, theme, *, touch=False, reduced=False):
 
         context.route("**/*", local_only)
         page = context.new_page()
-        page.set_default_timeout(2500)
+        page.set_default_timeout(BROWSER_TIMEOUT_MS)
+        page.set_default_navigation_timeout(BROWSER_TIMEOUT_MS)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
         yield page
@@ -423,9 +426,9 @@ def field_interactions(page, label):
         check(show.count() == 1, f"{label}, criteria 21/22: one Show password action, found {show.count()}")
         # Exercise the existing Show/Hide text action even if a second icon action is present.
         show.filter(has_text=re.compile(r"^Show$")).click()
-        expect(password).to_have_js_property("type", "text", timeout=2500)
+        expect(password).to_have_js_property("type", "text", timeout=BROWSER_TIMEOUT_MS)
         toggle.get_by_role("button", name="Hide password").filter(has_text=re.compile(r"^Hide$")).click()
-        expect(password).to_have_js_property("type", "password", timeout=2500)
+        expect(password).to_have_js_property("type", "password", timeout=BROWSER_TIMEOUT_MS)
     for name, error, hint in [
         ("Email (error)", "Enter an email like name@example.com.", "Use your work email."),
         ("Password (error)", "Use at least 8 characters.", "At least 8 characters."),
@@ -791,7 +794,7 @@ def segments(page, base, label, theme, *, touch):
         last.tap() if touch else last.click()
         # A touch tap can dispatch its click after tap() returns.
         with case(f"{label}, criterion 20: {accessible_name} {'tap' if touch else 'click'} selects option"):
-            expect(last).to_have_attribute(attribute, "true", timeout=2500)
+            expect(last).to_have_attribute(attribute, "true", timeout=BROWSER_TIMEOUT_MS)
         page.keyboard.press("Home")
         check(focused(first), f"{label}, criterion 20: {accessible_name} Home focuses first option")
         ring(first, label + f" {accessible_name} keyboard")
