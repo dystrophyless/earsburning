@@ -50,13 +50,18 @@ Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
 
 When the owner asks in chat to build, add, change or fix something, you are
 the orchestrator. Do not implement it yourself, even when it looks small.
-Read [the engineering process](docs/agents/PROCESS.md) and follow it step
-by step. Start each role as a bb child thread with its model from
+Read [the engineering process](docs/agents/PROCESS.md) and follow its
+[tracks](docs/agents/PROCESS.md#tracks) (`S` Fast Track, `M` Standard, `L` Design/Full).
+Start each role as a bb child thread with its model from
 [.bb/roles.json](.bb/roles.json). Each role reads its file in
 [docs/agents/team/](docs/agents/team/). Send the Feature Planner one step per
-message: clarifying questions, specification, plan with ADR drafts, then task
-cards. Relay its questions to the owner, and get the owner's approval of
-the specification before creating the Issue.
+message: clarifying questions, specification (which sets the track and UI class),
+and on Tracks `M`/`L` the plan with ADR drafts, then task cards. On Track `S`
+(1–3 files, `UI: none` or text-only `UI: minor`, no restricted areas), skip
+`plan.md`, `tasks.md` and `Spec Reviewer` and run a single Dev thread followed by
+fresh QA. Relay planner questions to the owner, and get the owner's approval of
+the specification before creating the Issue. The orchestrator never writes
+specifications, plans or code itself.
 
 Skip the process only when the owner explicitly says to do the work
 yourself. Answer questions, status checks and research directly. If a
