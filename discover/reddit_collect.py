@@ -35,6 +35,7 @@ import re
 import time
 
 from . import access, db as database, feed
+from .account_guard import AccountGone, hold_account
 from .profile import ProfileStore
 from .reddit import Unavailable, excerpt
 from .reddit_sources import Budget, Failover, Health, MonidTransport
@@ -255,6 +256,7 @@ def _fail(db, key, started, clock, reason):
     now = int(clock())
     LOG.warning("reddit cycle failed account=%s product=%s reason=%s at=%s", key[0], key[1], reason, now)
     with db:
+        hold_account(db, key[0])
         db.execute("INSERT INTO collected_status(account, product, state, checked, started, duration, due) "
                    "VALUES(?,?,?,?,?,?,?) ON CONFLICT(account,product) DO UPDATE SET state=excluded.state, "
                    "checked=excluded.checked, started=excluded.started, duration=excluded.duration, "
@@ -317,6 +319,7 @@ def collect(db, account, profile, transport, clock=time.time):
     matchers = _matcher(profile)
     gone_ids = {"reddit:" + i: c for i, c in gone.items()}
     with db:
+        hold_account(db, account)
         before = dict(db.execute("SELECT id, channels FROM collected_posts WHERE account=? AND product=?", key))
         current = {c for c, _, _ in channels(profile)}
         for channel in set(rows_state) - current:
@@ -445,7 +448,11 @@ class Scheduler:
             now = self.clock()
             if due and due[0][0] <= now:
                 _, account, product, profile = due[0]
-                collect(db, account, profile, self.factory(db, self.clock), self.clock)
+                try:
+                    collect(db, account, profile, self.factory(db, self.clock), self.clock)
+                except AccountGone:
+                    LOG.info("Reddit collection skipped because the account was deleted")
+                    return self.gap
                 if collect.last_changed and self.on_update is not None:
                     self.on_update(account, product)
                 return self.gap

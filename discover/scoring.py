@@ -29,6 +29,7 @@ from urllib.request import Request, urlopen
 
 from .fit_contract import HardRuleFinding
 from . import db as database
+from .account_guard import AccountGone, hold_account
 from .db import connect
 from .profile import ProfileStore
 
@@ -225,13 +226,18 @@ def score_items(path, account, items, provider, profile, clock=time.monotonic):
             cost = usage.get("cost") if isinstance(usage.get("cost"), (int, float)) else None
             LOG.info("scored provider=%s post=%s seconds=%.2f cost=%s", provider.name, item["id"],
                      clock() - started, cost)
-            with db:
-                db.execute("""INSERT INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT(account, product, id, basis, provider) DO UPDATE SET request=excluded.request,
-                    fit=excluded.fit, matched=excluded.matched, scored=excluded.scored""",
-                           (account, product, item["id"], basis(item, profile), provider.name,
-                            result.request, result.fit, json.dumps(result.matched),
-                            datetime.now(timezone.utc).isoformat()))
+            try:
+                with db:
+                    hold_account(db, account)
+                    db.execute("""INSERT INTO post_scores VALUES(?,?,?,?,?,?,?,?,?)
+                        ON CONFLICT(account, product, id, basis, provider) DO UPDATE SET request=excluded.request,
+                        fit=excluded.fit, matched=excluded.matched, scored=excluded.scored""",
+                               (account, product, item["id"], basis(item, profile), provider.name,
+                                result.request, result.fit, json.dumps(result.matched),
+                                datetime.now(timezone.utc).isoformat()))
+            except AccountGone:
+                LOG.info("Score write skipped because the account was deleted")
+                break
             done += 1
     return done, failed
 
