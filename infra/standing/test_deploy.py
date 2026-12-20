@@ -136,3 +136,4 @@ class Queue(unittest.TestCase):
               patch.object(d, "deploy") as publish):
             d.drain("registry")
         self.assertEqual([call.args[1] for call in publish.call_args_list], [SHA, "2" * 40])
+from infra.standing.test_build_sources import BuildSources  # noqa: E402,F401
