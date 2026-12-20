@@ -119,10 +119,27 @@ Keep every role's reply short in the chat with the owner. Link the child threads
 
 ### Design step
 
-1. Start the Designer in the Issue worktree with the approved specification. The Designer delivers presentational views, mock states, the live prototype, rendered screenshots and a UI spec based on the [template](../specs/ui-spec-template.md).
+1. Start the Designer in the Issue worktree with the approved specification. The Designer delivers presentational views, mock states, the live prototype, rendered screenshots and a UI spec based on the [template](../specs/ui-spec-template.md). If existing design-system components cannot meet a requirement, the Designer pauses and sends `COMPONENT REQUEST` (see [Component requests during design](#component-requests-during-design)).
 2. After the Designer's self-check and report, start a fresh Design Critic with the [allowed inputs](#design-critic-inputs). On the first `BLOCK`, send only the Critic's findings back to the same Designer thread. After the fixes, start a new Critic thread. A second `BLOCK` goes to the owner and ends Critic review for this design. There is no third Critic round.
 3. After `PASS` or `PASS WITH NOTES`, show the owner the live prototype and rendered screenshots. If a second `BLOCK` went to the owner, wait for their decision before continuing. Send any owner-requested revisions to the same Designer thread. The Designer adds one row per revision round with the round, date, owner feedback and change made. Show the updated prototype and screenshots to the owner.
 4. Only after explicit owner approval does the orchestrator set the standalone line `Status: Approved` and fill in the approval block in `ui-spec.md`. The Designer and Design Critic never mark it approved. Commit the approved UI spec, views, prototype, mocks and screenshots to the Issue branch before sending the plan step.
+
+### Component requests during design
+
+When the Designer pauses with `COMPONENT REQUEST` because existing design-system components cannot support a required screen behavior:
+
+1. Review the request: screen, affected state, required behavior, why existing components fall short, and either a direct link to a free affectUI Classic catalog item or a custom-component proposal.
+2. **Approval gate:**
+   - Paid affectUI items and automatic imports are out of scope.
+   - For a custom component (when no suitable free affectUI Classic item exists), get explicit owner approval before assigning implementation.
+   - If the request is declined or cannot be fulfilled, keep the affected design blocked until the owner agrees to a change that resolves the gap.
+3. **Component-only step before page approval:** For a request that proceeds, assign a component-only Dev task in the **same Issue and branch** (`issue-N/<slug>`) before page approval:
+   - For a free affectUI Classic item, Dev pins it in `design-system/scripts/affect-registry.mjs`, imports it manually with `npm run affect:import -- <item>`, adds any needed theme patches and adapter/export, and updates provenance in `design-system/affect/README.md`.
+   - For an owner-approved custom component, Dev implements it in `design-system/src` using project tokens.
+   - The component must meet the project's existing design-system requirements for provenance, licensing, accessibility, light and dark themes, catalog coverage and verification (`npm test`, `npm run build`, `npm run verify`, plus `npm run affect:check` for affectUI ports). Dev leaves Designer-owned files untouched.
+   - Commit the component-only change to the Issue branch with `#N`.
+4. **Resume design:** Send the same Designer thread the new component's location and API so it resumes the affected design, uses the component in the prototype, and proceeds through the usual Design Critic review and explicit owner approval.
+5. **Single PR:** The component and the page ship together in the same PR. Page implementation still waits for the usual Design Critic review and explicit owner approval of `ui-spec.md`.
 
 ### Design Critic inputs
 
