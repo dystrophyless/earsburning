@@ -56,11 +56,9 @@ class PolicyToolTests(unittest.TestCase):
         expected = []
         for role in sorted(raw):
             entry = raw[role]
-            fb = entry["fallback"]
-            expected.append(
-                f"{role} {entry['provider']}/{entry['model']} {entry['reasoning']}"
-                f" -> {fb['provider']}/{fb['model']} {fb['reasoning']}"
-            )
+            specs = [entry, *entry["fallbacks"]]
+            route = " -> ".join(f"{s['provider']}/{s['model']} {s['reasoning']}" for s in specs)
+            expected.append(f"{role} {route}")
         self.assertEqual(out.getvalue().splitlines(), expected)
 
     def test_shared_author_reviewer_models_are_rejected(self):
@@ -68,19 +66,31 @@ class PolicyToolTests(unittest.TestCase):
             ("dev and qa share a model", lambda r: r["qa"].__setitem__("model", r["dev"]["model"])),
             (
                 "dev and qa share a model",
-                lambda r: r["qa"]["fallback"].__setitem__("model", r["dev"]["fallback"]["model"]),
+                lambda r: r["qa"]["fallbacks"][0].__setitem__("model", r["dev"]["fallbacks"][0]["model"]),
+            ),
+            (
+                "dev and qa share a model",
+                lambda r: r["qa"]["fallbacks"][1].__setitem__("model", r["dev"]["model"]),
             ),
             (
                 "pm and consistency_review share a model",
                 lambda r: r["consistency_review"].__setitem__("model", r["pm"]["model"]),
             ),
             (
-                "designer and design_critic share a model",
-                lambda r: r["design_critic"]["fallback"].__setitem__("model", r["designer"]["model"]),
+                "pm and consistency_review share a model",
+                lambda r: r["pm"]["fallbacks"][1].__setitem__(
+                    "model", r["consistency_review"]["fallbacks"][0]["model"]
+                ),
             ),
             (
                 "designer and design_critic share a model",
-                lambda r: r["design_critic"].__setitem__("model", r["designer"]["fallback"]["model"]),
+                lambda r: r["design_critic"]["fallbacks"][0].__setitem__("model", r["designer"]["model"]),
+            ),
+            (
+                "designer and design_critic share a model",
+                lambda r: r["design_critic"]["fallbacks"][1].__setitem__(
+                    "model", r["designer"]["fallbacks"][0]["model"]
+                ),
             ),
         ]
         for expected_error, mutate in cases:
@@ -107,18 +117,36 @@ class PolicyToolTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Role policy error: Unreviewed role policy", err)
 
-    def test_missing_fallback_is_rejected(self):
-        code, _, err = self.run_mutated(lambda r: r["dev"].pop("fallback"))
-        self.assertEqual(code, 1)
-        self.assertIn("Role policy error: Invalid role settings: dev", err)
+    def test_missing_or_empty_fallbacks_are_rejected(self):
+        for mutate in (
+            lambda r: r["dev"].pop("fallbacks"),
+            lambda r: r["dev"].__setitem__("fallbacks", []),
+        ):
+            code, _, err = self.run_mutated(mutate)
+            self.assertEqual(code, 1)
+            self.assertIn("Role policy error: Invalid role settings: dev", err)
 
-    def test_same_provider_fallback_is_rejected(self):
-        def same_provider(roles):
-            roles["designer"]["fallback"]["provider"] = roles["designer"]["provider"]
+    def test_oversized_fallbacks_list_is_rejected(self):
+        def add_third(roles):
+            roles["qa"]["fallbacks"].append(
+                {"provider": "acp-antigravity", "model": "gemini-4-hydrogen", "reasoning": "medium"}
+            )
 
-        code, _, err = self.run_mutated(same_provider)
+        code, _, err = self.run_mutated(add_third)
         self.assertEqual(code, 1)
-        self.assertIn("Role policy error: Invalid role settings: designer", err)
+        self.assertIn("Role policy error: Invalid role settings: qa", err)
+
+    def test_duplicate_provider_in_fallbacks_is_rejected(self):
+        def same_as_primary(roles):
+            roles["designer"]["fallbacks"][0]["provider"] = roles["designer"]["provider"]
+
+        def duplicate_fallbacks(roles):
+            roles["qa"]["fallbacks"][1]["provider"] = roles["qa"]["fallbacks"][0]["provider"]
+
+        for role, mutate in (("designer", same_as_primary), ("qa", duplicate_fallbacks)):
+            code, _, err = self.run_mutated(mutate)
+            self.assertEqual(code, 1)
+            self.assertIn(f"Role policy error: Invalid role settings: {role}", err)
 
     def test_invalid_reasoning_is_rejected(self):
         def bad_reasoning(roles):
@@ -133,7 +161,7 @@ class PolicyToolTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Run in a bb project thread"):
                 policy.check_catalog(policy.policy(), call=lambda *a, **kw: [])
 
-    def test_check_catalog_reports_missing_model(self):
+    def test_check_catalog_reports_missing_model_or_effort(self):
         def fake_call(*args, **kwargs):
             return [{"id": "other-model", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}]
 
@@ -141,24 +169,46 @@ class PolicyToolTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Unavailable model or reasoning for"):
                 policy.check_catalog(policy.policy(), call=fake_call)
 
-    def test_check_catalog_succeeds_with_matching_catalog(self):
+    def test_check_catalog_rejects_mismatched_known_effort_and_accepts_unknown_discovery(self):
         roles = policy.policy()
 
-        def fake_call(*args, **kwargs):
+        def fake_call_ok(*args, **kwargs):
             provider = args[2]
             models = {}
             for entry in roles.values():
-                for spec in (entry, entry["fallback"]):
+                for spec in (entry, *entry["fallbacks"]):
                     if spec["provider"] == provider:
                         models.setdefault(spec["model"], set()).add(spec["reasoning"])
-            return [
-                {"id": model, "supportedReasoningEfforts": [{"reasoningEffort": level} for level in levels]}
-                for model, levels in models.items()
-            ]
+            rows = []
+            for model, levels in models.items():
+                if model == "gemini-helium":
+                    rows.append({
+                        "id": model,
+                        "reasoningDiscovery": "unknown",
+                        "supportedReasoningEfforts": [],
+                    })
+                else:
+                    rows.append({
+                        "id": model,
+                        "reasoningDiscovery": "known",
+                        "supportedReasoningEfforts": [{"reasoningEffort": level} for level in levels],
+                    })
+            return rows
 
         with patch.dict("os.environ", {"BB_ENVIRONMENT_ID": "env_test"}, clear=True):
-            result = policy.check_catalog(roles, call=fake_call)
+            result = policy.check_catalog(roles, call=fake_call_ok)
         self.assertEqual(result, roles)
+
+        def fake_call_bad_effort(*args, **kwargs):
+            rows = fake_call_ok(*args, **kwargs)
+            for row in rows:
+                if row["id"] == "gpt-6.3-astra":
+                    row["supportedReasoningEfforts"] = [{"reasoningEffort": "low"}]
+            return rows
+
+        with patch.dict("os.environ", {"BB_ENVIRONMENT_ID": "env_test"}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Unavailable model or reasoning for"):
+                policy.check_catalog(roles, call=fake_call_bad_effort)
 
     def test_command_strips_credential_variables(self):
         captured = {}
