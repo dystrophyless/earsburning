@@ -127,6 +127,12 @@ export function OnboardingScreen({ email }: { email: string }) {
   const [draftSource, setDraftSource] = useState<string>("");
   const [saving, setSaving] = useState(false);
   const [saveFailure, setSaveFailure] = useState<string>();
+  const [payments, setPayments] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.access().then((a) => { if (live) setPayments(a.payments); }, () => {});
+    return () => { live = false; };
+  }, []);
   const [checkFailed, setCheckFailed] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const urlField = useRef<HTMLInputElement>(null);
@@ -589,7 +595,7 @@ export function OnboardingScreen({ email }: { email: string }) {
                 <TrayFoot>
                   <Button variant="ghost" icon="back" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>
                   <span role="status" className="t-meta" />
-                  <Button variant="primary" type="submit" loading={saving}>{saving ? "Saving…" : "Save and start my feed"}</Button>
+                  <Button variant="primary" type="submit" loading={saving}>{saving ? "Saving…" : payments ? "Save and continue to free check" : "Save and start my feed"}</Button>
                 </TrayFoot>
               </Tray>
             </form>

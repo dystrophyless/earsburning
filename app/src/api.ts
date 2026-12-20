@@ -74,11 +74,19 @@ export type Invoice = S["Invoice"];
 
 export type ReplyDraft = JsonOf<"/api/discover/reply/draft", "post", 200>;
 
+export type Access = S["Access"];
+export type FreeCheckSummary = S["FreeCheckSummary"];
+export type FreeCheckView = S["FreeCheck"];
+export type SavedDraft = S["FreeCheckDraft"];
+export type Subscription = S["Subscription"];
+
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -108,9 +116,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const data = res.headers.get("Content-Type")?.startsWith("application/json") ? await res.json() : undefined;
   if (res.ok) return data as T;
   const message = typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
+  const code = typeof data?.code === "string" ? data.code : undefined;
   if (res.status === 401 && !OWN_401.has(path)) onSession(401);
-  if (res.status === 403 && data?.error === "verify") onSession(403);
-  throw new ApiError(res.status, message);
+  if (res.status === 403 && (code === "verify" || data?.error === "verify")) onSession(403);
+  throw new ApiError(res.status, message, code);
 }
 
 export const api = {
@@ -139,7 +148,15 @@ export const api = {
     call<S["Competitors"]>("PUT", "/api/discover/competitors", { competitors } satisfies S["Competitors"]),
   draftReply: (item: string) =>
     call<ReplyDraft>("POST", "/api/discover/reply/draft", { item } satisfies JsonBody<"/api/discover/reply/draft", "post">),
+  access: () => call<Access>("GET", "/api/access"),
+  startFreeCheck: () => call<FreeCheckSummary>("POST", "/api/free-check"),
+  freeCheck: () => call<FreeCheckView>("GET", "/api/free-check"),
+  savedDrafts: () => call<SavedDraft[]>("GET", "/api/free-check/drafts"),
+  saveDraft: (checkId: number, item: string, text: string) =>
+    call<void>("PUT", "/api/free-check/drafts", { check_id: checkId, item, text } satisfies JsonBody<"/api/free-check/drafts", "put">),
   billing: () => call<Billing>("GET", "/api/billing"),
+  billingReturned: () => call<void>("POST", "/api/billing/return"),
+  billingPortal: () => call<S["RedirectURL"]>("POST", "/api/billing/portal"),
   checkout: (plan: Plan["slug"]) =>
     call<S["RedirectURL"]>("POST", "/api/billing/checkout", { plan } satisfies JsonBody<"/api/billing/checkout", "post">),
   // The wrapper merges the 200 RedirectURL and 202 Error responses into one shape.
