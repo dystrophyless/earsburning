@@ -34,8 +34,32 @@ flowchart LR
 5. Profile and reply drafts depend on OpenRouter configuration. A profile draft can return a successful response with no draft. Reply generation returns an explicit error when disabled, rate-limited or unavailable. A founder reviews profile drafts and manually sends replies.
 6. Resend sends verification codes. If sending on signup fails, the account can still be created and can request another code. Polar checkout is configuration-dependent and invoices are scoped to the session account. Billing reads can return a successful response carrying a provider error.
 
+## Paid access and the free check (#298)
+
+Decisions: [ADR 0012](../adr/0012-paid-access-synced-from-polar.md) (access record) and [ADR 0013](../adr/0013-free-check-separate-backfill.md) (free check). Every web and worker process must share the switch `EB_PAYMENTS=1`. It is off by default, and while it is off the mode is `open` and all existing paths are unchanged.
+
+```mermaid
+stateDiagram-v2
+    [*] --> none
+    none --> creating: claim (new token)
+    creating --> open: session returned
+    creating --> none: definite failure, no earlier ambiguity
+    creating --> uncertain: ambiguous failure or lease expired
+    uncertain --> open: retry inside window returns session
+    uncertain --> none: lifetime plus 10 min elapsed
+    open --> none: session expired or failed
+    open --> completed: Polar succeeded or confirmed
+    completed --> none: access synced
+```
+
+- **Access gate.** `discover/access.py` gives each account one mode: `open` (switch off), `active` (Polar reports a trial or plan whose access end has not passed) or `restricted`. The server reads the mode for decisions, AI drafts, product and profile saves and every polling path. The browser only displays it. The record is written only by sync from the Polar API: on `GET /api/billing` (at most every 3 s per account), on `GET /api/access` (every 60 s, or 3 s while a checkout is pending), by forced sync after a verified webhook, and by a 15-minute reconcile job. A webhook body is never applied. If Polar is down when `access_until` passes, reconcile extends access by an hour and logs `billing_sync_failed`. A Polar error never grants access.
+- **Frozen feed.** In restricted mode the feed stays readable. Decisions and drafts outside the current free-check result return 403 `frozen`. Product and profile saves keep the existing feed (`reset=False`) and start no collection. Collectors skip accounts that are not entitled. The first sync that sees access enqueues one refresh.
+- **Free check.** A restricted account with a profile can start one check in a background thread of the web process (at most 2 at a time). It snapshots the phrases and description once, then backfills the last 30 days from every configured source. Reddit uses the read-only `reddit_window` over the shared daily Monid budget, with no watermarks and no writes to the collected tables. A failing source is retried once, then the attempt fails without being counted. The check scores at most 60 candidates with the fit check and stores the top 20 apart from the polled feed. The outcome is `offer` at 3 or more posts of 70% or higher, otherwise `quiet`. One rerun is allowed after a description or phrase change, and a third check is refused. Three AI drafts are reserved per result before the model call and refunded on a model failure.
+- **Checkout.** One session per account lists both plans. An open session is reused with its product switched. An eligible account gets a 7-day trial that requires a payment method, and an ineligible one is charged at once. Create requests carry an idempotency key, and ambiguous outcomes are resolved only by Polar or by waiting out the maximum session lifetime (state machine above). While unresolved, or while a payment return is being confirmed, the routes answer 409 `pending` and the plan buttons stay disabled. The measured constants are `CHECKOUT_MAX_LIFETIME` (24 h) and `POLAR_IDEMPOTENCY_WINDOW` (0: Polar does not honor the key on checkout creation, so replay stays disabled).
+- **Trial reminder.** A job in the 15-minute loop emails once per trialing subscription, up to 48 hours before `trial_end`. A database lease claims each row. It revalidates against Polar before every attempt, and a cancelled or changed trial is skipped. Retries reuse one Resend idempotency key and stop blind retries at 23 hours. After that, Resend's listing decides between `sent` and a new key. If the listing cannot decide, the alert `trial_reminder_uncertain` is raised.
+
 ## Verification boundaries and open choices
 
-The API inventory check detects added and removed HTTP method/path pairs. Schema validation checks the OpenAPI document and the application build checks the TypeScript client. Local SQLite tests and recorded model responses cover deterministic behavior. PostgreSQL integration tests require an isolated database. Deployed reachability, source access, model quality, mail delivery, billing completion and load capacity require separate evidence.
+The API inventory check detects added and removed HTTP method/path pairs. Schema validation checks the OpenAPI document and the application build checks the TypeScript client. Local SQLite tests and recorded model responses cover deterministic behavior. PostgreSQL integration tests require an isolated database. Deployed reachability, source access, model quality, mail delivery, billing completion and load capacity require separate evidence. For #298, the Polar sandbox behavior (trial fields with a required card, immediate charge after a prior trial, product switching, restricted mode after revocation, the 24-hour session lifetime and the absence of idempotent replay on checkout creation) and PostgreSQL 17 (migrations 0001 to 0006 and the full discover suite) were verified live on 20 December 2026. The webhook customer reference field locations on a real delivery, Resend listing permissions with the `Idempotency-Key` header on a real send, and the real cost of one free check against the $0.10 estimate are not yet verified.
 
 The [PRD](PRD.md) tracks V1 choices. Source coverage depends on integration access and budgets. Fit matching and billing configuration are deployment choices. Paid conversion and sustained capacity need direct measurements. See the [load testing report](../load-testing/REPORT.md) for measured and pending cells.

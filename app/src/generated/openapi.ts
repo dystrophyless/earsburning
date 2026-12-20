@@ -982,7 +982,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record a decision for an item in the current feed */
+        /**
+         * Record a decision for an item in the current feed
+         * @description With payments on and the account restricted, the route returns 403 with code frozen and changes nothing.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1023,7 +1026,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                /** @description Email verification required (JSON), a restricted account with code frozen, or a rejected Host header (HTML). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1059,7 +1062,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Draft a reply for a current feed item */
+        /**
+         * Draft a reply for a current feed item
+         * @description With payments on and the account restricted, the item must belong to the account's current free-check result. The route reserves one of 3 free AI drafts before the model call and refunds it on a model failure. The reply then carries check_id, drafts_used and current. A 4th draft returns 403 with code draft_limit and no model call. Any other item returns 403 with code frozen.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1083,6 +1089,12 @@ export interface paths {
                     content: {
                         "application/json": {
                             text: string;
+                            /** @description Free-check result charged for this draft. Present only in restricted mode. */
+                            check_id?: number;
+                            /** @description Drafts used on that check. Present only in restricted mode. */
+                            drafts_used?: number;
+                            /** @description False when a rerun replaced that check while the draft ran. Present only in restricted mode. */
+                            current?: boolean;
                         };
                     };
                 };
@@ -1104,7 +1116,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                /** @description Email verification required (JSON), a restricted account with code frozen or draft_limit, or a rejected Host header (HTML). */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1306,7 +1318,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read plan, invoices and renewal from the billing integration */
+        /**
+         * Read plan, invoices and renewal from the billing integration
+         * @description With payments on, the plan and next payment come from the synced access record (at most one Polar sync every 3 seconds per account), and the reply adds subscription, trial_eligible, pending and provider_error.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -1365,7 +1380,7 @@ export interface paths {
         put?: never;
         /**
          * Authenticate and acknowledge a Polar notification
-         * @description Verify HMAC-SHA256 over the ID, timestamp and raw body within five minutes. Orders remain authoritative.
+         * @description Verify HMAC-SHA256 over the ID, timestamp and raw body within five minutes. With payments on, a verified notification yields only the customer reference and triggers a forced Polar sync. The body is never applied to access. Orders remain authoritative.
          */
         post: {
             parameters: {
@@ -1435,7 +1450,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a Polar checkout URL */
+        /**
+         * Create a Polar checkout URL
+         * @description With payments on, an account has at most one live checkout session for both plans. An open session is reused with its product switched, and an eligible account gets a 7-day trial that requires a payment method. An ineligible account is charged at once. While the outcome of an earlier request is unknown, or while a payment return is being confirmed, the route returns 409 with code pending and does not call Polar. An account that already has access gets 409 with code active.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1468,6 +1486,447 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Code pending while a checkout outcome or payment return is unresolved, or code active when the subscription already gives access. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Billing provider failed. An ambiguous failure keeps the reservation, so a retry never creates a second session. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the session account's access mode and free-check summary
+         * @description Syncs from Polar at most every 60 seconds, or every 3 seconds while a checkout is pending. Reports only the session account.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Access state. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Access"];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/free-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the account's free-check attempt and current result
+         * @description The attempt is the latest numbered check in any state. The result is the latest check that finished. While a rerun runs or has failed, the first result stays.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Attempt and result. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FreeCheck"];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description No free check yet. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Start a free check
+         * @description Takes an empty body. Runs once as a 30-day backfill of every configured source. A second check needs a changed description or phrase list, and a third is refused. Failed attempts are not counted.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Check accepted. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FreeCheckSummary"];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Code not_restricted, profile_required, running, rerun_unavailable or checks_used. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Code unavailable when the fit check is off or the shared source budget is spent. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/free-check/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the account's free-check drafts
+         * @description Includes drafts from a replaced first check.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Drafts, newest first. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["FreeCheckDraft"][];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        /**
+         * Save the founder's own draft for a free-check post
+         * @description Allowed only while the account is restricted. At most 10,000 characters. Does not use the AI draft allowance.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        check_id: number;
+                        item: string;
+                        text: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Draft saved. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid check ID, item or text. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The check or post is not the caller's. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/billing/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start payment-return confirmation
+         * @description Called when the app opens /billing?paid=1. Starts a 15-minute window that disables checkout until Polar shows access. Ignored for active accounts.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Confirmation recorded. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Sign-in required. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Email verification required (JSON) or rejected Host header (HTML). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/html": string;
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/billing/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the Polar customer portal
+         * @description Returns a portal URL for the session account.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Portal URL. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RedirectURL"];
                     };
                 };
                 /** @description Sign-in required. */
@@ -1596,6 +2055,8 @@ export interface components {
     schemas: {
         Error: {
             error: string;
+            /** @description Machine-readable reason on paid-access routes, such as frozen, draft_limit, pending, active, not_restricted, profile_required, running, rerun_unavailable, checks_used or unavailable. */
+            code?: string;
         };
         Credentials: {
             /** Format: email */
@@ -1831,6 +2292,108 @@ export interface components {
                 currency: string;
                 date: string;
             } | null;
+            /** @description Present only with payments on. */
+            subscription?: components["schemas"]["Subscription"] | null;
+            /** @description Present only with payments on. False once any Polar subscription had a trial. */
+            trial_eligible?: boolean;
+            /** @description Present only with payments on. True while a checkout outcome or payment return is unresolved. Both plan buttons stay disabled. */
+            pending?: boolean;
+            /** @description Present only with payments on. True when the last Polar read failed. */
+            provider_error?: boolean;
+        };
+        Subscription: {
+            id: string;
+            status: string;
+            plan: ("starter" | "pro") | null;
+            trial_end: string | null;
+            current_period_end: string | null;
+            cancel_at_period_end: boolean;
+            amount: number | null;
+            currency: string | null;
+        };
+        Access: {
+            /** @description The EB_PAYMENTS switch. Off reports mode open. */
+            payments: boolean;
+            /** @enum {unknown} */
+            mode: "open" | "active" | "restricted";
+            plan: ("starter" | "pro") | null;
+            status: ("trialing" | "active" | "past_due" | "canceled") | null;
+            /** Format: date-time */
+            access_until: string | null;
+            ended: {
+                plan: string;
+                /** @enum {unknown} */
+                kind: "trial" | "plan";
+                date: string;
+            } | null;
+            trial_eligible: boolean;
+            pending_checkout: boolean;
+            provider_error: boolean;
+            saved_posts: boolean;
+            has_profile: boolean;
+            free_check: components["schemas"]["FreeCheckSummary"];
+        };
+        FreeCheckSummary: {
+            /** @enum {unknown} */
+            attempt: "none" | "running" | "failed" | "done";
+            checks_used: number;
+            /** @enum {unknown} */
+            rerun: "unavailable" | "available" | "used";
+            drafts_used: number;
+            saved_drafts: number;
+        };
+        FreeCheck: {
+            attempt: {
+                check_id: number;
+                /** @enum {unknown} */
+                seq: 1 | 2;
+                /** @enum {unknown} */
+                state: "running" | "failed" | "done";
+                started: string;
+                /** @description source or scoring when the attempt failed. */
+                error: string | null;
+            };
+            result: {
+                check_id: number;
+                /** @enum {unknown} */
+                seq: 1 | 2;
+                finished: string;
+                window: {
+                    start: string;
+                    end: string;
+                };
+                sources: string[];
+                terms: string[];
+                items: components["schemas"]["FeedItem"][];
+                /** @description Posts at 70% or higher. */
+                qualifying: number;
+                unscored: number;
+                /**
+                 * @description offer when qualifying is at least 3.
+                 * @enum {unknown}
+                 */
+                outcome: "offer" | "quiet";
+                drafts_used: number;
+            } | null;
+        };
+        FreeCheckDraft: {
+            check_id: number;
+            item: string;
+            post: {
+                title: string;
+                url: string;
+                platform: string;
+                posted: string;
+                /** @description The post author, present only when the stored post has one. */
+                author?: string;
+                match: components["schemas"]["Match"];
+            };
+            text: string;
+            /** @enum {unknown} */
+            kind: "ai" | "own";
+            updated: string;
+            /** @description When the check that produced the post finished. */
+            check_finished: string;
         };
         Plan: {
             /** @enum {unknown} */
