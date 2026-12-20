@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from . import billing as polar
 from . import db
+from .account_guard import USER_ACCOUNT, AccountGone, has_users, hold_account
 from .billing import BillingError, Created
 
 LOG = logging.getLogger(__name__)
@@ -249,15 +250,24 @@ class Access:
 
     @staticmethod
     def _ensure(conn, account):
+        hold_account(conn, account)
         conn.execute("INSERT INTO billing_access(account) VALUES (?) ON CONFLICT (account) DO NOTHING", (account,))
 
-    def _read(self, account):
+    def _read(self, account, *, require_account=False):
         with self._connection() as conn:
+            if require_account and USER_ACCOUNT.fullmatch(account) and has_users(conn):
+                if conn.execute("SELECT 1 FROM users WHERE account = ?", (account,)).fetchone() is None:
+                    raise AccountGone()
             return self._row(conn, account)
 
     def state(self, account):
         now, enabled = self._now(), payments_on(self.environ)
-        row = self._read(account) if enabled else {}
+        gone = False
+        try:
+            row = self._read(account, require_account=True) if enabled else {}
+        except AccountGone:
+            LOG.info("billing_account_gone")
+            row, gone = {}, True
         active = _active(row, now)
         mode = ("active" if active else "restricted") if enabled else "open"
         status = row.get("status")
@@ -276,8 +286,9 @@ class Access:
             "payments": enabled, "mode": mode, "plan": row.get("plan"),
             "status": status if status in ("trialing", "active", "past_due", "canceled") else None,
             "access_until": row.get("access_until"), "ended": ended,
-            "trial_eligible": not row.get("had_trial"), "pending_checkout": enabled and not active and _pending(row, now),
-            "provider_error": enabled and account in self._failed, "subscription": subscription,
+            "trial_eligible": not gone and not row.get("had_trial"),
+            "pending_checkout": enabled and not active and _pending(row, now),
+            "provider_error": enabled and not gone and account in self._failed, "subscription": subscription,
         }
 
     def allows(self, account):
@@ -302,24 +313,30 @@ class Access:
         if not payments_on(self.environ):
             return False
         with self._sync_locks[hash(account) % len(self._sync_locks)]:
-            now, row = self._now(), self._read(account)
-            interval = min_interval if min_interval is not None else (3 if _pending(row, now) else 60)
-            last = max(filter(None, (_parse(row.get("synced")), self._failed.get(account))), default=None)
-            if not force and last and now < last + timedelta(seconds=interval):
-                return False
             try:
-                subscriptions = self.billing.subscriptions(account)
-            except BillingError:
-                self._failed[account] = now
-                self._extend_on_outage(account)
-                raise
-            self._failed.pop(account, None)
-            return self._store_sync(account, subscriptions, now)
+                now, row = self._now(), self._read(account, require_account=True)
+                interval = min_interval if min_interval is not None else (3 if _pending(row, now) else 60)
+                last = max(filter(None, (_parse(row.get("synced")), self._failed.get(account))), default=None)
+                if not force and last and now < last + timedelta(seconds=interval):
+                    return False
+                try:
+                    subscriptions = self.billing.subscriptions(account)
+                except BillingError:
+                    self._failed[account] = now
+                    self._extend_on_outage(account)
+                    raise
+                self._failed.pop(account, None)
+                return self._store_sync(account, subscriptions, now)
+            except AccountGone:
+                self._failed.pop(account, None)
+                LOG.info("billing_account_gone")
+                return False
 
     def _extend_on_outage(self, account):
         now = self._now()
         LOG.warning("billing_sync_failed")
         with self._connection(write=True) as conn:
+            hold_account(conn, account)
             conn.execute("""UPDATE billing_access SET access_until = ?
                             WHERE account = ? AND access_until <= ?""",
                          (_iso(now + OUTAGE_EXTENSION), account, _iso(now)))
@@ -391,7 +408,7 @@ class Access:
                 if self.sync(account, force=True):
                     activated.add(account)
                 row = self._read(account)
-                if row["checkout_state"] == "completed" and not _confirming(row, self._now()):
+                if row.get("checkout_state") == "completed" and not _confirming(row, self._now()):
                     self._resolve_known(account, row)
                 elif _ambiguous(row):
                     self._background_lookup(account)
