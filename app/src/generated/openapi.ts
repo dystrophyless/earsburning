@@ -2362,7 +2362,10 @@ export interface components {
                     start: string;
                     end: string;
                 };
+                /** @description Source labels that completed in this check. */
                 sources: string[];
+                /** @description Source labels that failed in this check. Empty when every source completed. `sources` lists only completed sources. */
+                failed_sources?: string[];
                 terms: string[];
                 items: components["schemas"]["FeedItem"][];
                 /** @description Posts at 70% or higher. */
