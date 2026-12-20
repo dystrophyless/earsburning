@@ -11,10 +11,11 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
     - `(False, "timeout")` for timeouts;
     - `(False, "error")` for DNS, TLS or connection errors.
     - Never raises. User-Agent `earsburning-probe`, no credentials, body never logged.
-  - `handler(event, context, *, opener=None, cloudwatch=None, clock=time.time, sleep=time.sleep, environ=os.environ) -> dict`:
-    - Slot 0: probe immediately. Later slots: wait until the absolute slot start. Skip a slot only if `now ≥ slot_end`. Stop if the context has less than 10 s left.
-    - After each probe, one `PutMetricData` call: value 1 or 0, `StorageResolution=1`, `Timestamp` = probe start, dimension `Host`.
-    - The client uses `connect_timeout=1`, `read_timeout=1`, `total_max_attempts=1`. A write error is logged and dropped.
+  - `handler(event, context, *, opener=None, cloudwatch=None, clock=time.time, sleep=time.sleep, environ=os.environ) -> dict`. For each covered slot `s_i`:
+    1. Wait until `max(s_i, now)`, using absolute boundaries, never relative to the previous probe.
+    2. Probe only if `now < s_i + 10`; otherwise count the slot as skipped and write nothing.
+    3. Call `PutMetricData` once: value 1 or 0, `StorageResolution=1`, `Timestamp` = probe start, dimension `Host`. The client uses `connect_timeout=1`, `read_timeout=1`, `total_max_attempts=1`. A write error is logged and dropped.
+    4. Stop if the context has less than 10 s left.
     - One log line of ≤ 200 bytes per failed probe.
     - Returns `{"probes", "failures", "skipped", "write_errors"}`.
     - Reads `PROBE_URL`, `METRIC_NAMESPACE`, `METRIC_NAME` and `METRIC_HOST` from the environment.
@@ -23,9 +24,17 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
 - Criteria: 2, 8, 9, 10, 11, 16
 - Tests:
   - Classification: 200 and 204 succeed; 301, 404 and 503 fail with their codes; timeout and connection or TLS error map to their reasons; timeout=5 is passed.
-  - One invocation from starts at seconds 0, 9.9, 50 and 59.9 writes 72 datapoints, one per slot, each timestamp inside its slot. The last probe starts ≤ start + 710 and the run ends ≤ start + 717.
-  - Adjacent invocations with delivery delays (`d_k`, `d_{k+1}`) of (0, 0), (50, 0), (0, 50), (59.9, 0) and (0, 110) give a contiguous union with no empty slot, and overlap slots hold exactly two datapoints. (0, 121) yields empty slots, as documented.
-  - A 5 s probe plus a 2 s delayed write on every slot never shifts later probes off their boundaries.
+  - Starts at seconds 0, 50 and 59.9 with fast probes write 72 datapoints, one per slot, each timestamp inside its slot. The last probe starts ≤ start + 710 and the run ends ≤ start + 717.
+  - **Late start:** start at 9.9 with every probe taking 5 s and every write 2 s.
+    - Probe starts are 9.9, 16.9, 23.9, 30.9, 40.0, 50.0 and so on; each start is inside its own slot.
+    - Zero skipped, 72 datapoints.
+    - From slot 4 onward every probe starts exactly on its boundary.
+    - The run ends ≤ start + 717.
+  - Adjacent runs, with run k at `d_k` and run k+1 at `600 + d_{k+1}`:
+    - (0, 0), (0, 50), (59.9, 0), (0, 110) and (0, 121) give a contiguous union with no empty slot.
+    - (50, 0) gives a 170 s overlap (slots 600…760 hold exactly two datapoints).
+    - (0, 130) leaves exactly one empty slot (720); (0, 150) leaves exactly three (720, 730, 740).
+  - A 5 s probe plus a 2 s delayed write on every slot never shifts later probes off their boundaries once lateness is 0.
   - A write exception does not stop later probes.
   - A context with 5 s remaining stops the loop.
   - One failure among successes never gives three consecutive slots with Maximum 0.
@@ -66,10 +75,12 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
     - The moved tests pass unchanged.
 
 ### probe-readiness
-- Goal: Add the read-only gate `infra/chaos/probe_ready.py --before {switch,retire} [--window MIN] [--now ISO]`. The window defaults to 60 for `switch` and 30 for `retire`. It uses the AWS CLI through subprocess, like `drill.py`, and issues no write calls.
+- Goal: Add the read-only gate `infra/chaos/probe_ready.py --before {switch,retire} [--window MIN]`. It uses the AWS CLI through subprocess, like `drill.py`, and issues no write calls.
+  - **Minimum windows:** 60 minutes for `switch` and 30 for `retire`. `--window` defaults to the minimum. A smaller value is refused with exit 2 before any AWS call. Larger values are allowed.
+  - **No time override:** the CLI has no option that changes the current time. The entry point is `main(argv=None, aws=run_aws, clock=now)`. `aws` and `clock` exist only for tests and cannot be set from the command line. A live run always uses the real UTC clock.
   - The gated alarm is `earsburning-prod-unreachable-shadow` for `switch` and `earsburning-prod-unreachable` for `retire`.
   - Checks:
-    1. The gated alarm's `AlarmConfigurationUpdatedTimestamp` ≤ `now − window`, and its configuration is `earsburning/Probe` `AppHealthz`, `Maximum`, period 10, 3 of 3, breaching.
+    1. `AlarmConfigurationUpdatedTimestamp` ≤ `now − window`, and the configuration is `earsburning/Probe` `AppHealthz`, `Maximum`, period 10, 3 of 3, breaching.
     2. State is OK, with zero ALARM history items since `now − window`.
     3. Every 10 s bucket of the metric in the window has Maximum 1, and the newest bucket is ≤ 30 s old. Duplicate buckets are reported but do not fail.
     4. The probe Lambda's `Errors` and `Throttles` sums are 0 in the window.
@@ -78,9 +89,11 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
 - Files: infra/chaos/probe_ready.py, infra/chaos/test_probe_ready.py
 - Depends: none
 - Criteria: 4, 14
-- Tests (fake AWS):
+- Tests (fake AWS and injected clock):
   - A complete healthy window with an old enough configuration passes.
-  - **A live alarm switched 5 minutes ago, with 30 minutes of healthy OK history before that, is rejected for `retire`.**
+  - A live alarm switched 5 minutes ago, with 30 minutes of healthy OK history before that, is rejected for `retire`.
+  - `--window 10` for `retire` and `--window 59` for `switch` exit 2 with no AWS call. `--window 90` for `switch` is accepted.
+  - Argument parsing rejects any `--now` (or similar time) option. A CLI run without an injected clock uses the real current time (assert the default `clock` is the module's UTC `now`).
   - A live alarm still on `AWS/Route53` is rejected.
   - A shadow alarm created 20 minutes ago is rejected for `switch`.
   - One missing bucket, one failed bucket, or a newest bucket older than 30 s each fail with a named reason.
@@ -126,17 +139,18 @@ Live evidence is operator work after merge, done stage by stage: the gate verdic
 ### docs
 - Goal: Document the detector, the staged rollout and the proof, using role names only.
   - `docs/infra/chaos-drills.md`:
-    - Replace the Route 53 probe description with the 10 s probe: 72-slot runs every 10 minutes, 120 s overlap, 110 s delay tolerance, "stopped reporting" ALARM, and the alarm settings.
+    - Replace the Route 53 probe description with the 10 s probe: 72-slot runs every 10 minutes, 120 s overlap, delay tolerance of at least 110 s, late-start catch-up, "stopped reporting" ALARM, and the alarm settings.
     - Add the `full-outage` procedure: run only after stage `switch`, in an announced window, with `--execute --confirm`; measurement starts at scale-down; hold ≥ 180 s from zero running; independent restore.
     - Add two pending result rows and how to record `injected`, the Telegram receipt and the difference (≤ 120 s) in #310.
     - State that acceptance is measured, and list the relay failure modes that fail a run.
   - `docs/infra/RUNBOOKS.md` (Production SLOs and alerts):
     - The ALARM and OK meaning, including "stopped reporting".
-    - The three-stage rollout table with `probe_ready.py --before switch|retire` gates, including the configuration-age rule, plan-review expectations and rollback.
+    - The three-stage rollout table with `probe_ready.py --before switch|retire` gates, including the minimum windows, the configuration-age rule, and the fact that the gate always uses the real time.
+    - Plan-review expectations and rollback.
     - Keeping `outage_probe_stage` in the production tfvars.
     - The empty `ONCALL_HOOK_URL` requirement.
     - How to check one release for no ALARM.
-  - `docs/infra/finops.md`: the baseline and bound cost table from plan.md, the temporary shadow alarm, the removed health check, and the $10 ceiling.
+  - `docs/infra/finops.md`: the estimated operating cost table from plan.md (healthy and all-failing estimates), the note that duplicate deliveries add up to about $0.0019 each, the first-month Cost Explorer check, the temporary shadow alarm, the removed health check, and the $10 ceiling.
   - `docs/HANDOFF.md`: update the "Outage alert and drills" row for #310 (stages, drills, follow-ups: remove the stage variable, and a possible Issue to bound the relay wait).
 - Files: docs/infra/chaos-drills.md, docs/infra/RUNBOOKS.md, docs/infra/finops.md, docs/HANDOFF.md
 - Depends: none
