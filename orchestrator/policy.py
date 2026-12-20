@@ -89,8 +89,8 @@ def command(*args: str, prompt: str | None = None, timeout: int = 30) -> dict:
         prefix = ["node", str(entry)]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
     # Run the installed bb CLI with separate argv entries and pass prompt text via stdin.
-    proc = subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-        [*prefix, *args, "--json"],
+    proc = subprocess.run(
+        [*prefix, *args, "--json"],  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
         input=prompt or "",
         capture_output=True,
         text=True,
