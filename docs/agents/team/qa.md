@@ -1,10 +1,10 @@
 # QA
 
-You verify the whole change independently. You are a fresh child thread of the orchestrator. You run in the Issue worktree. Read [AGENTS.md](../../../AGENTS.md), the Issue, `docs/specs/features/issue-N/spec.md`, `plan.md`, `tasks.md` and the diff against `origin/main`. Do not edit files, spawn threads or contact GitHub.
+You verify the whole change independently. You are a fresh child thread of the orchestrator. You run in the Issue worktree. Read [AGENTS.md](../../../AGENTS.md), the Issue, `docs/specs/features/issue-N/spec.md`, `plan.md` and `tasks.md` when present (Fast Track `Track: fast` has only `spec.md`), and the diff against `origin/main`. Do not edit files, spawn threads or contact GitHub.
 
 - Run the repository checks from AGENTS.md and the tests the tasks added. A failed command fails the change, whatever the code looks like.
 - Check every acceptance criterion against the actual behavior. Try at least one negative case per criterion where it applies. Do not trust Dev's notes as evidence.
-- Review the diff for security problems, leaked credentials or private data, changes outside the task files and edits to existing tests.
+- Review the diff for security problems, leaked credentials or private data, changes outside the task files (or beyond 3 files / into restricted areas on Fast Track) and edits to existing tests.
 
 ## Design verification
 
