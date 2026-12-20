@@ -1,4 +1,4 @@
-# ADR 0012. Paid access comes from a local record synced only from the Polar API
+# ADR 0014. Paid access comes from a local record synced only from the Polar API
 
 Status: Proposed. Issue #298.
 

@@ -33,7 +33,7 @@ Confirmed profile facts use a versioned product key derived from account and pro
 
 ## Paid access (#298)
 
-Design: [ADR 0012](../adr/0012-paid-access-synced-from-polar.md) and [ADR 0013](../adr/0013-free-check-separate-backfill.md). The SQLite stores create these tables in their owning modules, and PostgreSQL uses migration 0006. Accounts created before the payment switch have no `billing_access` row and are restricted.
+Design: [ADR 0014](../adr/0014-paid-access-synced-from-polar.md) and [ADR 0013](../adr/0013-free-check-separate-backfill.md). The SQLite stores create these tables in their owning modules, and PostgreSQL uses migration 0006. Accounts created before the payment switch have no `billing_access` row and are restricted.
 
 **Access record.** Only `access.sync` writes the status columns, from the Polar subscription list. A webhook supplies only the customer reference. `access_until` is `trial_end` for `trialing`, and `current_period_end` for `active`, `past_due` and cancelled-at-period-end. It is NULL for revoked or ended subscriptions. `had_trial` is set once a subscription has had a trial.
 

@@ -19,7 +19,7 @@ Criteria are the 1-based checkboxes in `spec.md`. Screen IDs come from the appro
 - Repository text names roles only.
 
 ### access-core
-- **Goal:** Build the access record synced only from Polar (ADR 0012), the checkout state machine and the payment-return confirmation from plan.md §9.
+- **Goal:** Build the access record synced only from Polar (ADR 0014), the checkout state machine and the payment-return confirmation from plan.md §9.
 - **Migration:** `discover/migrations/0006_paid_access.sql` creates the four tables exactly as plan.md lists them.
 - **`discover/access.py`:**
   - `payments_on(environ)`.
@@ -296,7 +296,7 @@ Criteria are the 1-based checkboxes in `spec.md`. Screen IDs come from the appro
 - **Goal:** Document the contract and state:
   - **`openapi.yaml`:** all routes, fields and codes, including `POST /api/billing/return`, `attempt`/`result`, `check_id` and `current`.
   - **`DATA_MODEL.md`:** the four tables, the checkout states with `checkout_ambiguous`, tokens and return confirmation, and the reminder states.
-  - **`ARCHITECTURE.md`:** the access gate, free check, Reddit window, checkout state machine and reminder delivery, citing ADRs 0012 and 0013.
+  - **`ARCHITECTURE.md`:** the access gate, free check, Reddit window, checkout state machine and reminder delivery, citing ADRs 0014 and 0013.
   - **`HANDOFF.md`, V1 app row:**
     - the switch;
     - the Polar sandbox setup and its measured constants;
