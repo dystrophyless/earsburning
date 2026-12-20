@@ -26,5 +26,5 @@ COPY --from=deps /deps /opt/deps
 COPY discover/ discover/
 COPY --from=web /src/app/dist app/dist
 USER 65534:65534
-ENTRYPOINT ["python", "-B", "-m", "discover", "--auth", "--secure-cookies", "--port", "8767"]
+ENTRYPOINT ["python", "-B", "-m", "discover", "--auth", "--secure-cookies", "--port", "8767", "--trust-proxy-client-ip"]
 CMD ["--sources", "hn,stackexchange,lemmy"]
