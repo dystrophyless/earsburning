@@ -1,4 +1,4 @@
-# ADR 0018. A free check keeps completed sources and channels after bounded page retries
+# ADR 0020. A free check keeps completed sources and channels after bounded page retries
 
 Status: Proposed. Issue #330. Supersedes the failure handling of ADR 0013.
 
@@ -10,7 +10,7 @@ ADR 0013 made any Reddit channel failure fail the attempt, and the check retried
 - In the free-check window reader, a Reddit channel that still fails is recorded and skipped, and the completed channels are kept. Reddit fails only when every channel fails. The reader without this opt-in stays strict.
 - Monid sources get no whole-collector retry. Free sources keep one more try.
 - A source that still fails is recorded and the check continues. The attempt fails with `source` only when no source completes, and with `scoring` when scoring cannot run.
-- A successful row stores only the completed sources in `sources`, and the failed ones in a new `failed_sources` column (migration 0008). The API returns `failed_sources`. `free_check_finished` carries `failed_sources` and `failed_channels`.
+- A successful row stores only the completed sources in `sources`, and the failed ones in a new `failed_sources` column (migration 0009). The API returns `failed_sources`. `free_check_finished` carries `failed_sources` and `failed_channels`.
 - A partial result counts as a normal successful check.
 - All other decisions of ADR 0013 stay unchanged: the snapshot, no polling-state writes, `free_checks`/`free_check_drafts`, the drafts bound to the check, and the rule that a failed attempt does not count.
 
@@ -21,4 +21,4 @@ ADR 0013 made any Reddit channel failure fail the attempt, and the check retried
 - **Store failed sources inside the cost JSON.** This mixes billing data with result data and needs no migration, but the API would read it from the cost log.
 
 ## Consequences
-A founder gets a result in most transient outages, with fewer posts when sources are missing, and the Sources line says what was searched. A partial check uses up the free check just like a full one. A check can spend up to three times the cost of a failing page. Migration 0008 must be applied before deploy. Mark ADR 0013 `Superseded by 0018`.
+A founder gets a result in most transient outages, with fewer posts when sources are missing, and the Sources line says what was searched. A partial check uses up the free check just like a full one. A check can spend up to three times the cost of a failing page. Migration 0009 must be applied before deploy. Mark ADR 0013 `Superseded by 0020`.

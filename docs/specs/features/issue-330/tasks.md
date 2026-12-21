@@ -53,9 +53,10 @@
     - In `view()`, set `result["failed_sources"] = json.loads(row["failed_sources"] or "[]")`.
     - In `_schema` (SQLite), after the CREATE, run `ALTER TABLE free_checks ADD COLUMN failed_sources TEXT` when `PRAGMA table_info(free_checks)` lacks it.
     - Quota, rerun, stale and scoring rules are unchanged. A partial success counts like a full success. All sources failing gives `error="source"`, no fit-check call, cost logged and no check used up. Scoring failure gives `"scoring"`.
-  - Add the PostgreSQL migration `discover/migrations/0008_free_check_failed_sources.sql` containing `ALTER TABLE free_checks ADD COLUMN IF NOT EXISTS failed_sources TEXT;` with a one-line comment.
+  - Add the PostgreSQL migration `discover/migrations/0009_free_check_failed_sources.sql` containing `ALTER TABLE free_checks ADD COLUMN IF NOT EXISTS failed_sources TEXT;` with a one-line comment.
+  - After rebasing onto #302, add `"0009_free_check_failed_sources.sql"` to the PostgreSQL-only migration skip set in `discover/test_purge_accounts.py` (`SQLitePurgeTests.create_schema`).
   - Existing tests in `test_free_check_run.py` and `test_reddit_window.py` must pass unchanged.
-- **Files:** `discover/free_check.py`, `discover/migrations/0008_free_check_failed_sources.sql`, `discover/test_free_check_resilience.py`
+- **Files:** `discover/free_check.py`, `discover/migrations/0009_free_check_failed_sources.sql`, `discover/test_free_check_resilience.py`, `discover/test_purge_accounts.py`
 - **Depends:** window-retry
 - **Criteria:** 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18
 - **Tests:**
@@ -75,13 +76,13 @@
 - **Goal:** Document the new field and the partial-result rule.
   - In `docs/specs/openapi.yaml`, add `failed_sources` to `FreeCheck.result`: `type: array` with `items: {type: string}`, NOT in `required`. Description: "Source labels that failed in this check. Empty when every source completed. `sources` lists only completed sources." Also extend the description of `sources` to say it lists the completed sources.
   - Regenerate `app/src/generated/openapi.ts` with `npm run gen:api` in `app/`. Change no app component. The existing "Sources" line already renders `result.sources`.
-  - In `docs/specs/DATA_MODEL.md`, add the nullable `failed_sources` column of `free_checks` (a JSON list of labels; NULL reads as empty), migration 0008, and that `sources` holds completed sources on a successful row.
+  - In `docs/specs/DATA_MODEL.md`, add the nullable `failed_sources` column of `free_checks` (a JSON list of labels; NULL reads as empty), migration 0009, and that `sources` holds completed sources on a successful row.
   - In `docs/specs/ARCHITECTURE.md`, update the "Paid access and the free check (#298)" section:
     - the page retries (2 more tries, 2 s/5 s, no retry for budget/key or near the stale limit);
     - keeping completed Reddit channels and sources;
     - failure only when no source completes, or `scoring`;
     - `failed_sources`/`failed_channels` on `free_check_finished` for done and failed attempts, including when all of Reddit failed;
-    - a link to ADR 0018.
+    - a link to ADR 0020.
 
     Do not add live-cost evidence and do not edit the verification paragraph about #330. Use role names only.
 - **Files:** `docs/specs/openapi.yaml`, `app/src/generated/openapi.ts`, `docs/specs/DATA_MODEL.md`, `docs/specs/ARCHITECTURE.md`
@@ -90,5 +91,5 @@
 - **Tests:** No new tests. Run `python -m openapi_spec_validator docs/specs/openapi.yaml`, `python -B docs/specs/check_openapi.py`, and the app type check and build with the regenerated types.
 
 **Coverage notes:**
-- Criterion 19 is already done: ADR 0018 is saved and ADR 0013's status line is updated.
+- Criterion 19 is already done: ADR 0020 is saved and ADR 0013's status line is updated.
 - Criteria 5 and 20 (the live run and its cost evidence in HANDOFF/ARCHITECTURE) belong to QA and the orchestrator, not to Dev cards.

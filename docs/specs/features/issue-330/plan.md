@@ -20,13 +20,13 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 | --- | --- |
 | `discover/reddit_window.py` | Adds `retry_page`, `PageRetry` and the opt-in partial mode for `read_window`. |
 | `discover/free_check.py` | Changes the collectors, `SourceFailed`, `_collect`, `run`, `_finish`, `view`, the SQLite `_schema` column, and the event fields. |
-| `discover/migrations/0008_free_check_failed_sources.sql` | `ALTER TABLE free_checks ADD COLUMN IF NOT EXISTS failed_sources TEXT;` for PostgreSQL. |
+| `discover/migrations/0009_free_check_failed_sources.sql` | `ALTER TABLE free_checks ADD COLUMN IF NOT EXISTS failed_sources TEXT;` for PostgreSQL. |
 | `docs/specs/openapi.yaml` | Adds the optional `failed_sources` to `FreeCheck.result`. |
 | `app/src/generated/openapi.ts` | Regenerated with `npm run gen:api` in `app/`. |
 | `docs/specs/DATA_MODEL.md`, `docs/specs/ARCHITECTURE.md` | Document the new column and the partial-result rule (Dev). The criterion 5 evidence is added later by QA and the orchestrator. |
 | `docs/HANDOFF.md` | Updates the #298/#314/#330 row with the live cost and the cleared pending item (QA and orchestrator). |
 | New tests: `discover/test_free_check_resilience.py`, `discover/test_reddit_window_retry.py` | See Verification. |
-| `docs/adr/0013-…md` status line, `docs/adr/0018-free-check-partial-results.md` | Already saved by the orchestrator. |
+| `docs/adr/0013-…md` status line, `docs/adr/0020-free-check-partial-results.md` | Already saved by the orchestrator. |
 
 ## Shared interfaces
 
@@ -100,7 +100,7 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 - **Retry inside `MonidClient.run`** would settle only the final try against the budget. That is why it is avoided.
 - **Strict mode and partial mode both in `read_window`.** Tests must cover both. Partial mode must not drop `gone` handling.
 - **Failed channel ids lost on an exception.** The Reddit collector converts every exception into `SourceFailed(transport.failed)`, and `_collect` reads `failed_channels` from the exception. Tests cover the done and failed attempts where all of Reddit fails.
-- **SQLite databases created before the change** need the ALTER guard. PostgreSQL needs migration 0008 applied before deploy, which HANDOFF notes.
+- **SQLite databases created before the change** need the ALTER guard. PostgreSQL needs migration 0009 applied before deploy, which HANDOFF notes.
 - **Labels or ids in events.** Channel ids contain the founder's phrases and competitor names. The spec allows channel identifiers, and the same strings are already stored in `terms`.
 
 ## Verification per criterion
@@ -122,6 +122,6 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 - **Criterion 17 (no regression):** the existing `test_free_check_run.py` and `test_reddit_window.py` pass unchanged. The all-success test asserts `failed_sources == []` and `failed_channels == []`.
 - **Criterion 18 (no polling writes):** the resilience tests compare the `collected_*` dump and the `feeds` before and after, reusing the `polling_rows` approach.
 - **Criterion 4:** covered by the test files above.
-- **Criterion 19 (ADR):** ADR 0018 is saved and ADR 0013's status line is changed.
+- **Criterion 19 (ADR):** ADR 0020 is saved and ADR 0013's status line is changed.
 - **Criteria 5 and 20 (live run):** QA runs one real free check on the PR branch with `EB_PAYMENTS=1`, `--fit-check`, real Monid and OpenRouter keys, the #314 synthetic profile (r/SaaS, r/startups) and all 8 sources. It passes if `state=done`. QA records `free_check_finished` cost (Monid per source, fit) and the failed sources/channels next to the $0.10 estimate in HANDOFF and ARCHITECTURE. Spend stays within the owner's approval of about $0.10. Stop and report if the Monid daily-budget reading suggests it would go beyond that.
-- **Full suite:** `ruff check --isolated discover` and `python -B -m unittest discover -s discover -t .`. Migration 0008 is applied twice on PostgreSQL with no change on the second run, if an isolated database is available.
+- **Full suite:** `ruff check --isolated discover` and `python -B -m unittest discover -s discover -t .`. Migration 0009 is applied twice on PostgreSQL with no change on the second run, if an isolated database is available.

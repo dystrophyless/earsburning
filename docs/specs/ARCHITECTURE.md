@@ -36,7 +36,7 @@ flowchart LR
 
 ## Paid access and the free check (#298)
 
-Decisions: [ADR 0014](../adr/0014-paid-access-synced-from-polar.md) (access record), [ADR 0013](../adr/0013-free-check-separate-backfill.md) (free check) and [ADR 0018](../adr/0018-free-check-partial-results.md) (partial results and page retries). Every web and worker process must share the switch `EB_PAYMENTS=1`. It is off by default, and while it is off the mode is `open` and all existing paths are unchanged.
+Decisions: [ADR 0014](../adr/0014-paid-access-synced-from-polar.md) (access record), [ADR 0013](../adr/0013-free-check-separate-backfill.md) (free check) and [ADR 0020](../adr/0020-free-check-partial-results.md) (partial results and page retries). Every web and worker process must share the switch `EB_PAYMENTS=1`. It is off by default, and while it is off the mode is `open` and all existing paths are unchanged.
 
 ```mermaid
 stateDiagram-v2
