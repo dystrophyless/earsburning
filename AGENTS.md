@@ -76,6 +76,16 @@ criterion and returns failures to Dev. Never bypass a failed check, retry
 uncertain remote writes, merge without the owner or promote to production.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
 
+Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession):
+run `python -B -m orchestrator watch mark` when taking on managed work,
+`watch mark --issue N` after creating the Issue, `watch done` at delivery or
+cancellation, and `watch check` before any turn that changes something (exit
+`3` means replaced: make no change and reply with the link). Use
+`watch diagnose <thread> [--resumed-at T]` on failed children or
+quota-warning-only Gemini replies, and `watch outage` when all three providers
+are unavailable. Run `git pull --ff-only` in the main checkout after merges
+and before creating the watchdog automation ([WATCHDOG.md](docs/agents/WATCHDOG.md)).
+
 For changes to the role tools in `orchestrator/`, use Python 3.11+, Node 22 and Ruff 0.14.14.
 Run from the repository root.
 
