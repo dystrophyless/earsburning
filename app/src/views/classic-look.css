@@ -281,6 +281,48 @@ html.eb-classic[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigge
   color: var(--ui-tf-ink);
 }
 
+/* Auth header, field and button spacing (shared by S1, S2 and S3). */
+.eb-classic .classic-auth .auth-card {
+  gap: 0;
+}
+.eb-classic .classic-auth .auth-title {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: var(--type-h1-track);
+  font-weight: 500;
+  color: var(--ink);
+}
+.eb-classic .classic-auth .auth-lead {
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-2xl);
+  color: var(--text-muted);
+}
+.eb-classic .classic-auth .form {
+  gap: var(--space-lg);
+}
+.eb-classic .classic-auth-submit {
+  margin-top: var(--space-sm);
+}
+.eb-classic .classic-auth-pw-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 0 var(--space-2xs);
+}
+.eb-classic .classic-auth-pw-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.eb-classic .classic-auth .auth-footer {
+  color: var(--text-muted);
+}
+.eb-classic .classic-auth .auth-footer .link {
+  color: var(--ink);
+}
+
 /* Constrain auth, settings, tabs and field wrappers inside 320px and 390px viewports without widening max-width. */
 .eb-classic .auth-main,
 .eb-classic .auth-card,
