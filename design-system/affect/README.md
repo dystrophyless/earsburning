@@ -20,7 +20,7 @@ The hash is the SHA-256 of the registry item's upstream file content. The commit
 | `toggle-group` | Classic | [Registry item](https://www.affectui.com/r/toggle-group.json) | `1ddf35a0ed451bfcf2c53715d0dcb90ac15321f32db8d3b369534743c3e045d1` | 2026-12-20 |
 | `badge` | Classic | [Registry item](https://www.affectui.com/r/badge.json) | `d08ed5ce421b57d2aeee7c7863d6d10f5b65defc0f91b0297fc2ccd21d2b7244` | 2026-12-20 |
 
-The [legacy OTP input](../src/ui/OtpInput.tsx) is the earlier Classic port of [otp-input](https://www.affectui.com/r/otp-input.json). It is first visible in the worktree history on 18 December 2026. That port did not record an upstream hash or retrieval date. Its stylesheet retains the approved email-code shimmer.
+The [legacy OTP input](../src/ui/OtpInput.tsx) is the earlier Classic port of [otp-input](https://www.affectui.com/r/otp-input.json). It is first visible in the worktree history on 18 December 2026. That port did not record an upstream hash or retrieval date. Its stylesheet retains the approved email-code shimmer and mirrors the pinned Classic text-field surfaces and edges.
 
 ## Commands
 
@@ -58,39 +58,23 @@ Values below are applied in [affect-theme.css](../src/styles/affect-theme.css). 
 
 | Rule | Value | Reason |
 | --- | --- | --- |
-| `:root` | `--aui-blue: var(--info); --aui-border: var(--border); --aui-border-strong: var(--field-border); --aui-danger: var(--error); --aui-danger-soft: var(--error-tint); --aui-ease: var(--ease-out); --aui-focus: var(--focus); --aui-font: var(--font); --aui-info: var(--info); --aui-info-soft: var(--info-tint); --aui-ink: var(--ink); --aui-muted: var(--text-muted); --aui-overlay: var(--surface); --aui-placeholder: var(--text-muted); --aui-radius: var(--radius-md); --aui-radius-lg: var(--radius-lg); --aui-radius-sm: var(--radius-sm); --aui-red: var(--error); --aui-shadow-popover: var(--shadow-pop), 0 0 0 1px var(--border); --aui-subtle: var(--subtle); --aui-success: var(--success); --aui-success-soft: var(--success-tint); --aui-surface: var(--surface); --aui-warning: var(--cooling); --aui-warning-soft: var(--cooling-tint)` | Use application tokens for Classic surfaces and ensure placeholder and count text stay legible. |
-| `.ui-tf` | `--ui-tf-line: var(--field-border); --ui-tf-text: var(--text); --ui-tf-wash: var(--subtle); --ui-tf-readonly: var(--subtle); --ui-tf-danger-edge: var(--error); --ui-tf-danger-edge-focus: var(--error); --ui-tf-danger-wash: var(--error-tint)` | Keep text-field edges and messages legible in both themes. |
-| `.ui-ta` | `--ui-ta-line: var(--field-border); --ui-ta-text: var(--text); --ui-ta-wash: var(--subtle); --ui-ta-readonly: var(--subtle); --ui-ta-danger-edge: var(--error); --ui-ta-danger-edge-focus: var(--error); --ui-ta-danger-wash: var(--error-tint)` | Give text areas the same edge and message contrast as text fields. |
-| `.ui-sel` | `--ui-sel-line: var(--field-border); --ui-sel-glow: var(--subtle); --ui-sel-readonly: var(--subtle); --ui-sel-shadow-menu: var(--aui-shadow-popover); --ui-sel-danger-edge: var(--error); --ui-sel-danger-wash: var(--error-tint)` | Match the select edge, option highlight and error colors to the fields. |
+| `:root` | `--aui-blue: var(--info); --aui-danger: var(--error); --aui-danger-soft: var(--error-tint); --aui-focus: var(--focus); --aui-font: var(--font); --aui-info: var(--info); --aui-info-soft: var(--info-tint); --aui-muted: var(--text-muted); --aui-placeholder: var(--text-muted); --aui-red: var(--error); --aui-success: var(--success); --aui-success-soft: var(--success-tint); --aui-warning: var(--cooling); --aui-warning-soft: var(--cooling-tint)` | Retain app font, accessible muted and placeholder text, focus ring and functional colors while letting Classic neutrals apply. |
+| `.ui-tf` | `--ui-tf-danger-edge: var(--error); --ui-tf-danger-edge-focus: var(--error); --ui-tf-danger-wash: var(--error-tint)` | Keep functional error colors on text fields in both themes. |
+| `.ui-ta` | `--ui-ta-danger-edge: var(--error); --ui-ta-danger-edge-focus: var(--error); --ui-ta-danger-wash: var(--error-tint)` | Keep functional error colors on text areas in both themes. |
+| `.ui-sel` | `--ui-sel-danger-edge: var(--error); --ui-sel-danger-wash: var(--error-tint)` | Keep functional error colors on selects in both themes. |
 | `.ui-tf__message, .ui-ta__message, .ui-sel__message` | `animation: none` | Show field hints and errors at full contrast as soon as they appear. |
-| `.ui-tf .ui-tf__input, .ui-ta .ui-ta__input` | `font-size: var(--type-reading-size); line-height: var(--type-reading-line)` | Use the reading type size for text users enter. |
-| `.ui-tf[data-size="lg"], .ui-sel[data-size="lg"]` | `--h: var(--control-lg)` | Keep large fields at the application control height. |
-| `@media (max-width: 680px), (pointer: coarse)` | `See scoped rules below` | Give fields full-size targets on phones and touch screens. |
-| `.ui-tf[data-size], .ui-sel[data-size]` | `--h: var(--target-min)` | Apply the minimum target across all field and select sizes. |
-| `.ui-seg__opt` | `min-height: var(--target-min)` | Keep tabs at the 44 px target on every screen. |
+| `@media (pointer: coarse)` | `See scoped rules below` | Use 16 px input text on touch screens across every field and select size, including lg. |
+| `.ui-tf[data-size], .ui-sel[data-size]` | `--fs: var(--type-reading-size)` | Override size-variant --fs on coarse pointers so iOS Safari does not zoom on focus. |
+| `.ui-tf__input:-webkit-autofill, .ui-tf__input:-webkit-autofill:hover, .ui-tf__input:-webkit-autofill:focus, .ui-tf__input:autofill` | `-webkit-box-shadow: 0 0 0 100vmax var(--ui-tf-surface) inset; box-shadow: 0 0 0 100vmax var(--ui-tf-surface) inset; -webkit-text-fill-color: var(--ui-tf-ink); caret-color: var(--ui-tf-ink); transition: background-color 9999s ease-out 0s` | Paint browser autofill with the Classic surface and keep text and caret readable. |
+| `.ui-tf:is([data-readonly], [data-disabled]) .ui-tf__input:-webkit-autofill, .ui-tf:is([data-readonly], [data-disabled]) .ui-tf__input:autofill` | `-webkit-box-shadow: 0 0 0 100vmax var(--ui-tf-readonly) inset; box-shadow: 0 0 0 100vmax var(--ui-tf-readonly) inset` | Keep read-only and disabled autofill aligned with the Classic read-only surface. |
 | `.ui-tf__box:has(.input-leading)` | `position: relative` | Keep the leading icon inside the input geometry used by the onboarding forms. |
 | `.ui-tf__affix[data-side="start"]:has(> .input-leading)` | `position: absolute; inset-inline-start: var(--px); margin: 0` | Overlay the leading icon while leaving the registry affix in its own slot. |
 | `.ui-tf__box:has(.input-leading) .ui-tf__input` | `padding-inline-start: calc(var(--space-lg) + var(--space-sm))` | Reserve the leading icon's space inside the native input. |
-| `.ui-seg` | `--ui-seg-count: var(--selected-row); --ui-seg-accent-soft: var(--info-tint); --ui-seg-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border)` | Use the application tray and selection colors for segmented controls. |
-| `.ui-tgl` | `--ui-tgl-tray: var(--tray); --ui-tgl-pill-shadow: var(--shadow-card), 0 0 0 1px var(--border); --ui-tgl-line-strong: var(--field-border); --ui-tgl-fill: var(--selected-row); --ui-tgl-wash: var(--ghost-hover)` | Use themed selection colors, edges and shadows for both toggle group variants. |
-| `.ui-tgl[data-size]` | `--ui-tgl-h: var(--target-min)` | Keep every toggle button at least 44 px tall and wide at every input size. |
 | `.ui-tgl[data-variant="tray"]` | `padding: max(var(--ui-tgl-pad), var(--space-xs)); scroll-padding-inline: var(--space-xs)` | Reserve room for the keyboard ring inside the scrolling toggle tray. |
 | `.ui-tgl[data-variant] .ui-tgl__item:focus-visible` | `outline: 2px solid var(--focus); outline-offset: 2px; z-index: 2` | Draw the full keyboard ring above adjacent buttons, including in the tray. |
-| `.ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"])` | `box-shadow: inset 0 0 0 1px var(--ui-tgl-line), var(--shadow-card)` | Use the themed edge and shadow on unpressed buttons. |
-| `@media (hover: hover)` | `See scoped rules below` | Use the themed shadow and stronger edge on hover. |
-| `.ui-tgl[data-variant="buttons"] .ui-tgl__item:not([aria-pressed="true"]):not(:disabled):hover` | `box-shadow: inset 0 0 0 1px var(--ui-tgl-line-strong), var(--shadow-card)` | Keep the stronger hover edge on available, unpressed buttons. |
-| `.ui-skl` | `--ui-skl-fill: var(--tray); --ui-skl-sheen: transparent` | Use the application tray as the static loading fill. |
-| `.ui-tip` | `--ui-tip-bg: var(--primary); --ui-tip-ink: var(--on-primary); --ui-tip-muted: var(--on-primary); --ui-tip-key: color-mix(in srgb, var(--on-primary) 12%, var(--primary)); --ui-tip-shadow: var(--aui-shadow-popover)` | Keep the tooltip and its keyboard hint legible in both themes. |
-| `.ui-dm` | `--ui-dm-glow: var(--subtle); --ui-dm-danger-glow: var(--error-tint)` | Use the same row highlight and danger wash throughout the menu. |
-| `.ui-pm` | `--ui-pm-off: var(--subtle); --ui-pm-badge: var(--error); --ui-pm-badge-wash: var(--error-tint); --ui-pm-tray: var(--tray); font-size: var(--type-body-size); line-height: var(--type-body-line)` | Match the profile frame and optional setup colors to the application. |
-| `.ui-pm__card` | `box-shadow: var(--shadow-card)` | Match the shadow on the profile card to the other application cards. |
+| `.ui-dm` | `--ui-dm-danger-glow: var(--error-tint)` | Keep the functional danger wash on destructive menu items. |
+| `.ui-pm` | `--ui-pm-badge: var(--error); --ui-pm-badge-wash: var(--error-tint)` | Keep functional error colors on the profile menu badge. |
 | `.ui-pm--account .ui-pm__card > .ui-pm__user` | `display: none` | Hide the duplicate profile header when the account identity is inside the menu. |
-| `.ui-pm--account .ui-pm__item` | `min-height: var(--target-min)` | Keep account actions at the 44 px touch target on every screen. |
-| `.ui-dm__item` | `min-height: var(--target-min)` | Give each dropdown row a 44 px clickable area on every screen. |
-| `.ui-sel__option` | `min-height: calc(var(--target-min) + 1px)` | Allow for Chromium snapping hit tests at fractional select popup edges. |
-| `.ui-pm__item:active` | `background: var(--selected-row)` | Use the normal row selection fill while a profile item is pressed. |
-| `.ui-pm__track` | `background: var(--border)` | Use the application edge token on the profile setup track. |
-| `.ui-est` | `--ui-est-tile-shadow: var(--shadow-card); --ui-est-frame: var(--subtle)` | Give the empty state a themed frame and a muted icon tile. |
 | `.ui-bdg` | `--ui-bdg-neutral-bg: var(--closed-tint); --ui-bdg-neutral-fg: var(--closed); --ui-bdg-neutral-dot: var(--closed); --ui-bdg-purple-bg: var(--closed-tint); --ui-bdg-purple-fg: var(--closed)` | Use closed colors for neutral and planned statuses in both themes. |
 | `.ui-bdg.badge-active` | `--bg: var(--brand-tint); --fg: var(--brand-text); --dot: var(--brand)` | DESIGN.md Warm look: burn red means still warm (owner, 20 December 2026). |
 | `html:not([data-focus-source="pointer"]) :is(.ui-tf__box, .ui-ta__box):has(:focus-visible)` | `outline: 2px solid var(--focus); outline-offset: 2px` | Show keyboard focus on the field box while keeping mouse-focused text entry ring-free. |
@@ -102,7 +86,6 @@ Values below are applied in [affect-theme.css](../src/styles/affect-theme.css). 
 | `.ui-dm__list` | `padding: var(--space-xs)` | Reserve room for the focus ring inside the scrolling menu list. |
 | `.ui-pm__items` | `padding: var(--space-xs); scroll-padding: var(--space-xs)` | Keep the full keyboard ring inside the profile menu scroll area. |
 | `.ui-dm__glow` | `inset-inline: var(--space-xs)` | Keep the moving menu highlight aligned with the padded list rows. |
-| `.ui-skl, .ui-skl::before, .ui-skl::after, .ui-skl-loading` | `animation: none` | Keep loading placeholders and their sheen layers still. |
 | `.ui-bdg__dot[data-live]::after` | `animation: none; content: none` | Suppress the live halo even if a caller enables the registry's live prop. |
 | `.ui-seg__pill, .ui-seg__pill[data-dir]` | `transition: left var(--dur-control) var(--ease-out), right var(--dur-control) var(--ease-out)` | Move both edges of the segmented indicator together in either direction. |
 | `a.ui-dm__item, a.ui-pm__item` | `text-decoration: none` | Portaled links share the registry item layout without link underlines. |

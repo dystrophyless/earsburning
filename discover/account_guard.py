@@ -13,7 +13,8 @@ DATA_BY_ACCOUNT = (
 _ACCOUNT_TABLES = {*AUTH_BY_EMAIL, *AUTH_BY_ACCOUNT, *DATA_BY_ACCOUNT, "product_facts", "users"}
 _OTHER_TABLES = {
     "collected_sources", "collected_spend", "discover_schema_migrations",
-    "signup_slots", "social_budget", "social_phrases", "source_status",
+    "signup_email_sends", "signup_enrollments", "signup_slots",
+    "signup_start_slots", "social_budget", "social_phrases", "source_status",
 }
 
 
