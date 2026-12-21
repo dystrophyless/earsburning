@@ -4,7 +4,10 @@ The access token is read once and sent only as a request header. Errors carry
 fixed messages so neither the token nor Polar responses can leak to the page.
 
 Environment:
-  POLAR_WEBHOOK_SECRET     signing secret for standard webhook deliveries
+  POLAR_WEBHOOK_SECRET     signing secret: Standard Webhooks whsec_<base64>
+                           (key is decoded bytes after the prefix) or legacy
+                           raw string (key is the string itself); a malformed
+                           whsec_ value is treated as missing (503) and logged once
   POLAR_ACCESS_TOKEN       organization access token (sandbox token for sandbox)
   POLAR_SERVER             "sandbox" (default) or "production"
   POLAR_PRODUCT_STARTER    Polar product ID for each plan; a plan without
@@ -13,9 +16,11 @@ Environment:
 """
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -113,9 +118,26 @@ def _call(method, url, token, body=None, timeout=20, *, idempotency_key=None):
         return json.loads(raw) if raw else None
 
 
+def _signing_key(secret: str) -> bytes | None:
+    if not secret:
+        return b""
+    if secret.startswith("whsec_"):
+        try:
+            key = base64.b64decode(secret[len("whsec_"):], validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        return key or None
+    return secret.encode()
+
+
 class Billing:
     def __init__(self, token, server="sandbox", products=None, success_url=None, call=_call, webhook_secret=""):
-        self._secret = webhook_secret.encode()
+        key = _signing_key(webhook_secret)
+        if key is None:
+            logging.getLogger(__name__).error("Polar webhook secret configuration error (invalid_whsec)")
+            self._secret = b""
+        else:
+            self._secret = key
         self._token = token
         self.server = server if server in SERVERS else "sandbox"
         self.base = SERVERS[self.server]
