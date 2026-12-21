@@ -96,6 +96,47 @@ def _token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+UTM_NAMES = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content")
+
+
+def normalize_email(email):
+    """Strip, lowercase and validate a signup email address."""
+    if not isinstance(email, str):
+        raise ValueError("Invalid email")
+    normalized = email.strip().lower()
+    if len(normalized) > 254 or not EMAIL_RE.fullmatch(normalized):
+        raise ValueError("Invalid email")
+    normalized.encode("utf-8")
+    return normalized
+
+
+def validate_password(password):
+    """Validate signup password length and UTF-8 encodability."""
+    if not isinstance(password, str) or len(password) < 8 or len(password) > 1024:
+        raise ValueError("Invalid password")
+    password.encode("utf-8")
+    return password
+
+
+def clean_attribution(attribution):
+    """Return validated referral and UTM fields, or None values for invalid entries."""
+    out = {"ref": None, **{name: None for name in UTM_NAMES}}
+    if not isinstance(attribution, dict):
+        return out
+    ref = attribution.get("ref")
+    if isinstance(ref, str) and len(ref) <= 64 and ref.isprintable() and ref.strip():
+        out["ref"] = ref
+    for name in UTM_NAMES:
+        value = attribution.get(name)
+        if isinstance(value, str) and len(value) <= 128 and value.isprintable() and value.strip():
+            out[name] = value.strip()
+    return out
+
+
+def _client_keys(client):
+    return (client,) if isinstance(client, str) else tuple(dict.fromkeys(client or ()))
+
+
 class Auth:
     def __init__(self, path, clock=time.time, signup_limiter=None):
         self.path, self.clock = path, clock
@@ -147,12 +188,12 @@ class Auth:
 
         With client keys, every key must have quota; SignupLimited beyond it.
         """
-        if not isinstance(email, str) or not isinstance(password, str):
-            raise ValueError("Invalid input")
-        email = email.strip().lower()
-        if len(email) > 254 or not EMAIL_RE.fullmatch(email) or len(password) < 8 or len(password) > 1024:
-            raise ValueError("Invalid email or password")
-        keys = (client,) if isinstance(client, str) else tuple(dict.fromkeys(client or ()))
+        try:
+            email = normalize_email(email)
+            validate_password(password)
+        except ValueError:
+            raise ValueError("Invalid email or password") from None
+        keys = _client_keys(client)
         if self.signup_limiter is None or not keys:
             return self._signup(email, password, attribution, keys)
 
