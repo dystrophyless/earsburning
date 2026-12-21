@@ -12,12 +12,12 @@ import sys
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "fca4695821652ac725cbb6357f77805a4033bbfdda3bcfe6ef088b07a6018eb9"
+POLICY_SHA256 = "1e618f883494dbedae9ea72dbaad39e9ceda08206833072a95cfdb0e40953ccf"
 ROLES = frozenset({"pm", "consistency_review", "dev", "qa", "designer", "design_critic"})
 PAIRS = (("dev", "qa"), ("pm", "consistency_review"), ("designer", "design_critic"))
 PROVIDERS = frozenset({"claude-code", "codex", "acp-antigravity"})
 KEYS = frozenset({"provider", "model", "reasoning"})
-LEVELS = frozenset({"low", "medium", "high"})
+LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 MAX_FALLBACKS = 2
 STRIP_PREFIXES = ("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
 
@@ -82,16 +82,44 @@ def table(roles: dict) -> list[str]:
     return lines
 
 
-def command(*args: str, prompt: str | None = None, timeout: int = 30) -> dict:
+def _bb_prefix(resolved: str, windows: bool) -> tuple[list[str], dict[str, str]]:
+    """Return the argv prefix for bb and the environment defaults it needs.
+
+    On Windows, arguments never pass through cmd.exe, which would interpret them.
+    """
+    path = Path(resolved)
+    suffix = path.suffix.lower()
+    if not windows or suffix not in ("", ".cmd"):
+        return [resolved], {}
+    sibling = path.with_suffix("")
+    if sibling.is_file():
+        return ["node", str(sibling)], {}
+    # bb's own generated bb.cmd has no sibling; its run line names node and bb.js.
+    text = path.read_text(encoding="utf8", errors="replace") if path.is_file() else ""
+    run = re.search(r'^"([^"\n]+)" "([^"\n]+\.js)" %\*[ \t\r]*$', text, re.MULTILINE)
+    if run:
+        node, entry = (part.replace("%%", "%") for part in run.groups())
+        if Path(entry).is_file():
+            data = re.search(r'set "BB_DATA_DIR=([^"\n]+)"', text)
+            defaults = {"BB_DATA_DIR": data[1]} if data else {}
+            return [node if Path(node).is_file() else "node", entry], defaults
+    raise RuntimeError(
+        "Missing bb entry point: no sibling bb file and no usable node run line in bb.cmd"
+    )
+
+
+def command(
+    *args: str,
+    prompt: str | None = None,
+    timeout: int = 30,
+    exe: str | None = None,
+) -> dict:
     """Invoke the installed bb CLI with --json and stripped credential variables."""
-    exe = shutil.which("bb") or os.environ.get("BB_CLI")
-    _require(bool(exe), "Missing bb CLI")
-    prefix = [exe]
-    if os.name == "nt" and Path(exe).suffix.lower() in ("", ".cmd"):
-        entry = Path(exe).with_suffix("")
-        _require(entry.is_file(), "Missing bb entry point")
-        prefix = ["node", str(entry)]
+    resolved = exe or shutil.which("bb") or os.environ.get("BB_CLI")
+    _require(bool(resolved), "Missing bb CLI")
+    prefix, defaults = _bb_prefix(resolved, os.name == "nt")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
+    env = {**defaults, **env}
     # Run the installed bb CLI with separate argv entries and pass prompt text via stdin.
     proc = subprocess.run(
         [*prefix, *args, "--json"],  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
@@ -102,7 +130,8 @@ def command(*args: str, prompt: str | None = None, timeout: int = 30) -> dict:
         timeout=timeout,
         env=env,
     )
-    _require(proc.returncode == 0, f"bb {args[0]} {args[1]} failed")
+    label = " ".join(args[:2])
+    _require(proc.returncode == 0, f"bb {label} failed")
     return json.loads(proc.stdout)
 
 

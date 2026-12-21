@@ -27,17 +27,18 @@ and an ordered `fallbacks` list of one or two models on distinct providers
 [orchestrator/policy.py](../../orchestrator/policy.py) protects the file, so
 any edit needs a reviewed change to both files.
 
-Recommended orchestrator chat session (not a child role in `.bb/roles.json`):
-`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low).
+Recommended session model order (not a child role in `.bb/roles.json`):
+`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low),
+then `claude-code/claude-sonnet-5-6` (medium).
 
 | Role | Primary | Fallback 1 | Fallback 2 |
 | --- | --- | --- | --- |
-| Feature Planner (`pm`) | `claude-code/claude-opus-5-5` (medium) | `codex/gpt-6.2-sol` (high) | `acp-antigravity/claude-opus-5-5` (medium) |
-| Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | — |
-| Designer (`designer`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
-| Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
-| Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
-| QA (`qa`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
+| Feature Planner (`pm`) | `claude-code/claude-sonnet-5-6` (high) | `acp-antigravity/gemini-helium` (xhigh) | `codex/gpt-6.2-sol` (xhigh) |
+| Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | `claude-code/claude-opus-5-6` (low) |
+| Designer (`designer`) | `claude-code/claude-sonnet-5-6` (medium) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (high) |
+| Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-6` (low) | `acp-antigravity/gemini-4-neon` (medium) |
+| Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `claude-code/claude-sonnet-5-6` (medium) | `codex/gpt-6.2-sol` (high) |
+| QA (`qa`) | `claude-code/claude-opus-5-6` (low) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
 
 On the primary route, a provider other than the PM's reviews the plan.
 One planner thread writes the specification, plan and tasks in separate steps.
@@ -66,14 +67,24 @@ any fallback used in the PR body.
 
 - Any single provider outage (`claude-code`, `codex` or `acp-antigravity`) is
   absorbed without stopping work.
-- Simultaneous `claude-code` + `acp-antigravity` outage continues on `codex`,
-  and simultaneous `claude-code` + `codex` outage continues on
-  `acp-antigravity`, while preserving author/reviewer model separation.
-- Simultaneous `codex` + `acp-antigravity` outage (or all three providers
-  exhausted) stops the orchestrator cleanly until a quota window resets.
+- Any simultaneous two-provider outage continues on the remaining provider
+  (`claude-code`, `codex` or `acp-antigravity`) while preserving author/reviewer
+  model separation across all six roles.
+- For a failed child or a Gemini reply consisting only of a quota warning, run
+  `python -B -m orchestrator watch diagnose <thread> [--resumed-at T]` and
+  follow `wait` (reset under 30 minutes), `resume` (once), or `switch` (reset
+  30 minutes or more away or unknown, or non-limit failure after 15 minutes)
+  without asking the owner.
+- When all three providers are unavailable, run
+  `python -B -m orchestrator watch outage` (one notification per outage) and
+  schedule a self-message for the printed retry time (nearest known reset, else
+  30 minutes).
+- Background orchestrators are restored the same way by the chat that started
+  them, using the recommended session model order above.
 
-Never run a role in the orchestrator session or with project defaults. When no
-allowed model is available, stop and tell the owner.
+Never run a role in the orchestrator session or with project defaults. See
+[recovery, marking and supersession](PROCESS.md#recovery-marking-and-supersession)
+and [WATCHDOG.md](WATCHDOG.md).
 
 ## Skill discovery
 
