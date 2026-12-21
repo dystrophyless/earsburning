@@ -12,6 +12,7 @@ from contextlib import closing
 from http.cookies import SimpleCookie
 from http.server import ThreadingHTTPServer
 from threading import Thread
+from unittest.mock import patch
 
 from discover import db as database
 from discover.__main__ import handler
@@ -70,6 +71,10 @@ class ServerCase(unittest.TestCase):
         return os.path.join(directory.name, "d.sqlite")
 
     def setUp(self):
+        # Password strength is test_auth's concern; these journeys only need hashes that round-trip.
+        cheap = patch("discover.auth.ITERATIONS", 1_000)
+        cheap.start()
+        self.addCleanup(cheap.stop)
         self.path = self.database_path()
         self.clock = Clock()
         self.mailer = FakeMailer(clock=self.clock)
@@ -84,7 +89,7 @@ class ServerCase(unittest.TestCase):
         app = handler(Store(self.path), None, auth=auth, verifier=verifier, secure=secure,
                       trust_client_ip=True, app_url=APP_URL, app_dir=os.devnull)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return server.server_port

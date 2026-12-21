@@ -64,7 +64,7 @@ class EmailCodeHttpTests(unittest.TestCase):
         self.verifier = Verifier(self.path, self.mailer, clock=self.clock)
         server = ThreadingHTTPServer(("127.0.0.1", 0),
                                      handler(self.owner, "p", auth=self.auth, verifier=self.verifier))
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.port = server.server_port
@@ -177,7 +177,7 @@ class EmailCodeHttpTests(unittest.TestCase):
 
     def test_without_verification_signup_is_unchanged(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.owner, "p", auth=self.auth))
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.port = server.server_port

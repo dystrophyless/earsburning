@@ -50,6 +50,10 @@ def extract_code(mailer, index=-1):
 
 class SignupStoreTests(unittest.TestCase):
     def setUp(self):
+        # Password strength is test_auth's concern; these tests only need hashes that round-trip.
+        cheap = patch("discover.auth.ITERATIONS", 1_000)
+        cheap.start()
+        self.addCleanup(cheap.stop)
         self.dir = self.enterContext(tempfile.TemporaryDirectory())
         self.path = str(Path(self.dir) / "signup.sqlite")
         self.clock = Clock()
