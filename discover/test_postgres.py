@@ -10,24 +10,29 @@ import http.client
 import json
 import os
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.server import ThreadingHTTPServer
-from threading import Thread
+from threading import Barrier, Thread
+from unittest.mock import patch
 
-from discover import db as database
+from discover import db as database, migrate
 from discover.__main__ import handler
 from discover.auth import Auth, Locked
 from discover.facts import FactStore
 from discover.feed import Store
 from discover.profile import ProfileStore
 from discover.scoring import RuleProvider, annotate, score_items
+from discover import test_signup_http as signup_http
 from discover.test_product_setup import FakeSource
 from discover.test_profile import confirmed
+from discover.test_signup_slots import postgres_path
 from discover.verify import Verifier
 
 URL = os.environ.get("EB_TEST_DATABASE_URL", "")
 TABLES = ("users", "sessions", "login_failures", "email_codes", "feeds", "setups", "decisions",
-          "product_facts", "profiles", "post_scores")
+          "product_facts", "profiles", "post_scores", "signup_enrollments", "signup_start_slots",
+          "signup_email_sends")
 
 
 class Mailer:
@@ -134,8 +139,9 @@ class PostgresServerTests(unittest.TestCase):
     def setUp(self):
         PostgresStoreTests.setUp(self)
         self.mailer = Mailer()
-        app = handler(Store(URL), None, auth=Auth(URL), options={"sources": [FakeSource()]},
-                      source_names=["fake"], verifier=Verifier(URL, self.mailer), app_dir=os.devnull)
+        self.auth, self.verifier = Auth(URL), Verifier(URL, self.mailer)
+        app = handler(Store(URL), None, auth=self.auth, options={"sources": [FakeSource()]},
+                      source_names=["fake"], verifier=self.verifier, app_dir=os.devnull)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -160,8 +166,9 @@ class PostgresServerTests(unittest.TestCase):
 
     def test_signup_verify_onboard_and_feed(self):
         self.assertEqual(self.request("GET", "/healthz")[:2], (200, b"ok\n"))
-        status, body, token = self.request("POST", "/api/auth/signup", {"email": "ann@example.com", "password": "password1"})
-        self.assertEqual((status, body["verified"]), (201, False))
+        # An account left unverified by the previous signup flow.
+        _, token = self.auth.signup("ann@example.com", "password1")
+        self.verifier.start("ann@example.com")
         self.assertEqual(self.request("GET", "/api/discover/product", token=token)[0], 403)
         code = self.mailer.codes["ann@example.com"]
         self.assertEqual(self.request("POST", "/api/auth/verify", {"code": code}, token)[0], 200)
@@ -180,6 +187,108 @@ class PostgresServerTests(unittest.TestCase):
         self.assertEqual((status, body["decision"]), (200, "watch"))
         _, _, again = self.request("POST", "/api/auth/login", {"email": "ann@example.com", "password": "password1"})
         self.assertEqual(self.request("GET", "/api/auth/me", token=again)[1]["verified"], True)
+
+
+class PostgresCase(signup_http.ServerCase):
+    """A private schema for each test."""
+
+    def database_path(self):
+        url = postgres_path(self)
+
+        def close_pooled():
+            # Every schema has its own URL; idle connections would exhaust the server.
+            for conn in database._pool.idle.pop(url, []):
+                conn.close()
+
+        self.addCleanup(close_pooled)
+        return url
+
+
+@unittest.skipUnless(database.is_postgres(URL), "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+class PostgresSignupHttpTests(signup_http.SignupHttpChecks, PostgresCase):
+    pass
+
+
+@unittest.skipUnless(database.is_postgres(URL), "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+class PostgresSignupConcurrencyTests(PostgresCase):
+    """Two server instances share one database."""
+
+    def together(self, calls):
+        barrier = Barrier(len(calls), timeout=20)
+
+        def run(call):
+            barrier.wait()
+            return call()[0]
+
+        with ThreadPoolExecutor(len(calls)) as pool:
+            return sorted(pool.map(run, calls))
+
+    def test_one_enrollment_completes_once(self):
+        first, second = self.serve(), self.serve()
+        browser = signup_http.Browser(first)
+        enrollment = self.verified(browser)
+        browsers = []
+        for i in range(8):
+            copy = signup_http.Browser((first, second)[i % 2])
+            copy.cookies, copy.paths = dict(browser.cookies), dict(browser.paths)
+            browsers.append(copy)
+        statuses = self.together([lambda b=b, i=i: self.complete(b, enrollment, f"password-{i}")
+                                  for i, b in enumerate(browsers)])
+        self.assertEqual(statuses, [201] + [409] * 7)
+        for table in ("users", "sessions", "signup_sessions", "signup_slots"):
+            self.assertEqual(self.rows(f"SELECT COUNT(*) FROM {table}"), [(1,)], table)
+
+    def test_completion_limit_holds_across_instances(self):
+        ports = [self.serve(), self.serve()]
+        ready = []
+        for i in range(6):
+            browser = signup_http.Browser(ports[i % 2], client=f"198.51.100.{100 + i}")
+            ready.append((browser, self.verified(browser, f"a{i}@example.com")))
+            browser.client = signup_http.CLIENT
+        statuses = self.together([lambda b=b, e=e: self.complete(b, e) for b, e in ready])
+        self.assertEqual(statuses, [201] * 5 + [429])
+        for table in ("users", "sessions", "signup_slots"):
+            self.assertEqual(self.rows(f"SELECT COUNT(*) FROM {table}"), [(5,)], table)
+
+    def test_start_and_send_limits_hold_across_instances(self):
+        ports = [self.serve(), self.serve()]
+
+        def start(i, email, client):
+            browser = signup_http.Browser(ports[i % 2], client=client)
+            return lambda: browser.request("POST", "/api/auth/signup/start", {"email": email})
+
+        statuses = self.together([start(i, f"a{i}@example.com", signup_http.CLIENT) for i in range(10)])
+        self.assertEqual(statuses, [202] * 5 + [429] * 5)
+        self.assertEqual(len(self.mailer.messages), 5)
+        statuses = self.together([start(i, "same@example.com", f"203.0.113.{i}") for i in range(8)])
+        self.assertEqual(statuses, [202] + [429] * 7)
+        self.assertEqual(len(self.mailer.messages), 6)
+
+
+@unittest.skipUnless(database.is_postgres(URL), "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+class PostgresSignupMigrationTests(PostgresCase):
+    def test_populated_0009_database_migrates_and_keeps_its_accounts(self):
+        steps = migrate.migrations()
+        with patch.object(migrate, "migrations", lambda: [s for s in steps if s[0] <= 9]):
+            migrate.run(self.path)
+        salt, account = b"s" * 16, "u" + "0" * 16
+        with closing(database.connect(self.path)) as db, db:
+            for email, owner in (("done@example.com", account), ("waiting@example.com", "u" + "1" * 16)):
+                db.execute("INSERT INTO users VALUES (?, ?, ?, ?, ?)",
+                           (email, owner, salt, b"h" * 32, 1.0))
+            db.execute("INSERT INTO email_codes VALUES (?, ?, ?, 0, ?)", ("waiting@example.com", "x", 2.0, 1.0))
+        users = self.rows("SELECT email, account FROM users ORDER BY email")
+        migrate.run(self.path)
+        migrate.run(self.path)
+        self.assertEqual(self.rows("SELECT MAX(version) FROM discover_schema_migrations"), [(10,)])
+        self.assertEqual(self.rows("SELECT email, account FROM users ORDER BY email"), users)
+        self.assertEqual(self.rows("SELECT email FROM email_codes"), [("waiting@example.com",)])
+        # Managed deployments rely on the migration alone for the signup tables.
+        with patch.dict(os.environ, {"EB_MANAGED_SCHEMA": "1"}):
+            migrate.require_current(self.path)
+            browser = signup_http.Browser(self.serve())
+            enrollment = self.verified(browser, "new@example.com")
+            self.assertEqual(self.complete(browser, enrollment)[0], 201)
 
 
 if __name__ == "__main__":

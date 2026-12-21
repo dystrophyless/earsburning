@@ -240,10 +240,11 @@ the process `--account`.
 
 ## Email verification
 
-`--verify-email` (requires `--auth`) makes new accounts prove they own their
-address. The server sends a one-time code through the
-[Resend](https://resend.com) API from a sender on the project domain. It reads
-two environment variables and refuses to start if either is missing:
+`--verify-email` (requires `--auth`) switches signup to email first: a person
+proves they own the address before an account exists. The server sends mail
+through the [Resend](https://resend.com) API from a sender on the project
+domain. It reads two environment variables and refuses to start if either is
+missing:
 
 | Variable | Meaning |
 | --- | --- |
@@ -257,22 +258,56 @@ Keep the key in the environment or a secret store, never in the repository.
 It is sent only in the `Authorization` header to Resend and never appears in
 logs or responses.
 
-Sign-up then returns 201 `{"email", "verified": false}` and emails a 6-digit
-code. Until the code is entered, every `/api/discover` route returns
-403 `{"error": "verify"}` and `GET /api/auth/me` returns
-`{"email", "verified": false}`. Signing in again does not skip the step.
+### Signup modes
+
+`GET /api/auth/signup/status` reports the configured mode. Without
+`--verify-email` it returns `{"mode": "direct"}`: `POST /api/auth/signup`
+creates the account and signs in at once, and the routes below return 404.
+With it, the response is `{"mode": "email-first", "stage": ...}`, where the
+stage is `idle`, `code`, `password` or `expired`, and `POST /api/auth/signup`
+returns 409 `signup_email_first_required` without creating anything.
+
+| Route | Request | Success |
+| --- | --- | --- |
+| `POST /api/auth/signup/start` | JSON `{email}` plus optional `ref` and `utm_*` | 202 `{"stage": "code", "enrollmentId", "email", "resendAt"}`, sets `eb_signup` |
+| `POST /api/auth/signup/verify` | header, JSON `{code}` | 200 `{"stage": "password", "enrollmentId", "email", "expiresAt"}` |
+| `POST /api/auth/signup/resend` | header | 202, same shape as start |
+| `POST /api/auth/signup/complete` | header, JSON `{password}` | 201 `{"email", "verified": true}`, sets `eb_session` |
+| `DELETE /api/auth/signup/status` | header | 204 |
+
+The header is `X-Signup-Enrollment-Id`, carrying the `enrollmentId` of the form
+that sends the request. The `eb_signup` cookie (`HttpOnly; SameSite=Strict;
+Path=/api/auth/signup`, plus `Secure` with `--secure-cookies`) proves the
+browser and grants no access to signed-in routes. If it names another
+enrollment, the server answers 409 `signup_enrollment_changed` and changes
+nothing, the cookie included.
+[openapi.yaml](../docs/specs/openapi.yaml) lists every error code.
+
+Codes are 6 digits, stored only as hashes, expire after 10 minutes and allow 5
+wrong entries. A verified browser has 15 minutes to choose a password. Limits
+are shared by all instances through the database: 5 signup starts and 5
+completed signups per connection in an hour, and one email per address a minute
+up to 5 an hour. A verified address gets the same responses as a new one, and
+its owner receives sign-in guidance by email instead of a code. The link in that
+email uses the origin of `POLAR_SUCCESS_URL`; a server with `--secure-cookies`
+and no such value sends the guidance without a link.
+
+A rejected email answers 502 `signup_delivery_failed`. When Resend does not
+confirm a message, the request is accepted because the code may have arrived.
+
+### Accounts left unverified by the earlier flow
+
+They sign in with their existing password. Until the code is entered,
+`/api/discover` routes return 403 `{"error": "verify"}` and
+`GET /api/auth/me` returns `{"email", "verified": false}`.
 
 | Route | Request | Success | Errors |
 | --- | --- | --- | --- |
 | `POST /api/auth/verify` | JSON `{code}` | 200 `{"email", "verified": true}` | 400 wrong or expired code, 401 no session, 429 after 5 wrong codes |
-| `POST /api/auth/resend` | none | 204, new code sent | 401 no session, 429 within 60 s of the last code, 502 Resend unavailable |
+| `POST /api/auth/resend` | none | 204, new code sent | 401 no session, 429 within 60 s of the last code or after 5 in an hour, 502 Resend unavailable |
 
-Codes are 6 digits from `secrets.randbelow`, stored only as SHA-256 hashes,
-expire after 10 minutes and allow 5 attempts; a new code resets both. Resend
-requests use a 10-second timeout and up to 3 retries with exponential backoff
-and jitter on 429, 5xx and network errors. The page shows a code step with
-Verify and Send a new code, then continues to product setup. Tests in
-`discover/test_email_code.py` use a fake mailer and never contact Resend.
+Tests in `discover/test_signup_http.py` and `discover/test_email_code.py` use a
+fake mailer and never contact Resend.
 
 ## Verification
 
