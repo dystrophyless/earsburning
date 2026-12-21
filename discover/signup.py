@@ -245,7 +245,8 @@ class SignupStore:
             if allow_missing:
                 return None
             raise EnrollmentMissing("No active signup enrollment")
-        if not hmac.compare_digest(row[0], enrollment_id):
+        # compare_digest accepts only ASCII text, and the header can carry any Latin-1 character.
+        if not hmac.compare_digest(row[0].encode(), enrollment_id.encode("utf-8", "surrogatepass")):
             raise EnrollmentChanged("Signup enrollment changed")
         return row
 
@@ -256,12 +257,13 @@ class SignupStore:
             subject, text, html = existing_account_message(self.app_url, unverified=unverified)
         self.mailer.send_message(email, subject, text, html, idempotency_key=delivery_id)
 
-    def _clear_challenge_if_current(self, enrollment_id, code_hash):
+    def _clear_challenge_if_current(self, enrollment_id, code_expires):
+        """Drop a rejected challenge. Matched by expiry because existing accounts have no code hash."""
         with _write(self.path) as db:
             db.execute("""UPDATE signup_enrollments
                 SET code_hash=NULL, code_expires=NULL, updated_at=?
-                WHERE enrollment_id=? AND stage='code' AND code_hash=?""",
-                       (self.clock(), enrollment_id, code_hash))
+                WHERE enrollment_id=? AND stage='code' AND code_expires=?""",
+                       (self.clock(), enrollment_id, code_expires))
 
     def status(self, cookie_token):
         if not _valid_cookie(cookie_token):
@@ -298,6 +300,8 @@ class SignupStore:
 
     def start(self, email, attribution=None, *, client=None, previous_cookie=None):
         email = normalize_email(email)
+        if "\0" in email:  # PostgreSQL text cannot hold NUL
+            raise ValueError("Invalid email")
         attr = clean_attribution(attribution)
         keys = _client_keys(client)
         enrollment_id = "enr_" + secrets.token_urlsafe(18)
@@ -333,8 +337,7 @@ class SignupStore:
         try:
             self._dispatch(email, kind, unverified, code, delivery_id)
         except MailDefinite:
-            if code_hash is not None:
-                self._clear_challenge_if_current(enrollment_id, code_hash)
+            self._clear_challenge_if_current(enrollment_id, code_expires)
             raise DeliveryFailed(
                 "Could not send the code, try again later",
                 ambiguous=False,
@@ -390,8 +393,7 @@ class SignupStore:
         try:
             self._dispatch(email, kind, unverified, code, delivery_id)
         except MailDefinite:
-            if code_hash is not None:
-                self._clear_challenge_if_current(enrollment_id, code_hash)
+            self._clear_challenge_if_current(enrollment_id, code_expires)
             raise DeliveryFailed(
                 "Could not send the code, try again later",
                 ambiguous=False,
@@ -450,6 +452,12 @@ class SignupStore:
                 expected = code_hash if (kind == "new" and code_hash is not None) else self._dummy_code_hash
                 matched = hmac.compare_digest(_enrollment_code_hash(enrollment_id, email, given), expected)
                 if kind == "new" and code_hash is not None and matched:
+                    # Another enrollment may have created the account since this code was sent.
+                    if self._account_kind(db, email)[0] == "existing":
+                        db.execute("""UPDATE signup_enrollments SET kind='existing', code_hash=NULL
+                            WHERE enrollment_id=? AND stage='code'""", (enrollment_id,))
+                        matched = False
+                if kind == "new" and code_hash is not None and matched:
                     password_expires = now + PASSWORD_WINDOW_SECONDS
                     expires_at = password_expires + EXPIRED_GRACE_SECONDS
                     db.execute("""UPDATE signup_enrollments
@@ -475,24 +483,32 @@ class SignupStore:
                 attempts_remaining=max(0, MAX_ATTEMPTS - next_attempts),
             )
 
+    def _completable(self, db, cookie_token, enrollment_id, now):
+        row = self._match_enrollment(db, cookie_token, enrollment_id)
+        _, _, kind, stage, _, _, _, _, _, password_expires = row[:10]
+        if stage == "consumed":
+            raise EnrollmentUsed("Signup enrollment already used")
+        if stage == "revoked":
+            raise EnrollmentMissing("No active signup enrollment")
+        if stage != "password" or kind != "new":
+            raise EnrollmentNotVerified("Verify your email before setting a password")
+        if password_expires is None or now >= password_expires:
+            raise EnrollmentExpired("Email verification expired")
+        return row
+
     def complete(self, cookie_token, enrollment_id, password, *, client=None):
         enrollment_id = _require_enrollment_id(enrollment_id)
         password = validate_password(password)
         keys = _client_keys(client)
+        # Hashing is expensive: refuse unusable enrollments first, outside the write lock.
+        with closing(connect(self.path)) as db:
+            self._completable(db, cookie_token, enrollment_id, self.clock())
         salt = secrets.token_bytes(16)
         digest = _hash(password, salt)
         with _write(self.path) as db:
             now = self.clock()
-            row = self._match_enrollment(db, cookie_token, enrollment_id)
-            _, email, kind, stage, _, _, _, _, _, password_expires = row[:10]
-            if stage == "consumed":
-                raise EnrollmentUsed("Signup enrollment already used")
-            if stage == "revoked":
-                raise EnrollmentMissing("No active signup enrollment")
-            if stage != "password" or kind != "new":
-                raise EnrollmentNotVerified("Verify your email before setting a password")
-            if password_expires is None or now >= password_expires:
-                raise EnrollmentExpired("Email verification expired")
+            row = self._completable(db, cookie_token, enrollment_id, now)
+            email = row[1]
             if keys:
                 DatabaseSignupLimiter.admit(db, keys, now)
             attribution = {
