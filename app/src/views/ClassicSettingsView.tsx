@@ -146,7 +146,7 @@ export function SettingsClassicView({
                     <PasswordField
                       label="New password"
                       autoComplete="new-password"
-                      hint="At least 10 characters."
+                      hint="At least 8 characters."
                       defaultValue=""
                       data-testid="settings-new-password"
                     />
