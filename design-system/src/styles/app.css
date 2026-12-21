@@ -15,26 +15,60 @@
 .auth { min-height: 100dvh; background: var(--subtle); display: grid; }
 .auth-main {
   display: grid; align-content: center; justify-items: center; gap: var(--space-xl);
-  width: 100%; max-width: 440px; margin: 0 auto;
+  width: 100%; max-width: 440px; min-width: 0; margin: 0 auto;
   padding: var(--space-3xl) var(--space-lg);
 }
 .auth-main:focus-visible { outline: none; }
 .auth-card {
-  width: 100%;
-  display: grid; gap: var(--space-lg);
+  width: 100%; min-width: 0;
+  display: grid; gap: 0;
   padding: var(--space-2xl);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
-.auth-title { font-size: var(--type-h3-size); }
-.auth-lead { margin-top: calc(-1 * var(--space-sm)); }
+.auth-title {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: var(--type-h1-track);
+  font-weight: 500;
+  color: var(--ink);
+}
+.auth-lead {
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-2xl);
+  color: var(--text-muted);
+}
+.auth-card .form { gap: var(--space-lg); min-width: 0; }
+.auth-card .field-label-row { padding: 0 var(--space-2xs); }
+.auth-submit { margin-top: var(--space-sm); }
+.auth-card :is(.ui-tf, .ui-tf__box, .ui-tf__input) { min-width: 0; max-width: 100%; }
+.auth-card .ui-tf__input { width: 0; }
 .auth-email { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
-.auth-footer { text-align: center; }
+.auth-footer { text-align: center; color: var(--text-muted); }
+.auth-footer .link, .auth-footer .link-button { color: var(--ink); }
 @media (max-width: 479.98px) {
   .auth-main { align-content: start; padding-top: var(--space-2xl); }
   .auth-card { padding: var(--space-xl) var(--space-lg); }
+}
+
+/* ── Settings invite link (S5) ───────────────────────────────── */
+.invite-field { min-width: 0; max-width: 100%; }
+.invite-field .ui-tf__input::selection { background: var(--selection); color: var(--ink); }
+.invite-field .ui-tf__affix[data-side="end"] {
+  overflow: visible;
+  max-width: none;
+  margin-inline-start: 0;
+  padding: 0;
+}
+.invite-field .ui-tf__box:has(> .ui-tf__affix) .ui-tf__input { flex: 1 1 0; min-width: 0; width: 0; }
+.invite-field .ui-tf__action:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html:not([data-focus-source="pointer"]) :is(.auth-card, .invite-field) .ui-tf__box:has(.ui-tf__action:focus-visible) {
+  outline: none;
+}
+@media (pointer: coarse) {
+  .invite-field .ui-tf__action:focus-visible { outline-offset: -2px; }
 }
 
 /* ── App shell ───────────────────────────────────────────────── */
