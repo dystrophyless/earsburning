@@ -35,6 +35,22 @@ TABLES = ("users", "sessions", "login_failures", "email_codes", "feeds", "setups
           "signup_email_sends")
 
 
+def close_idle_connections():
+    """The pool keeps connections per URL, and every test schema has its own URL.
+
+    Earlier modules' idle ones would otherwise use up the server's max_connections.
+    """
+    with database._pool.lock:
+        idle = [conn for conns in database._pool.idle.values() for conn in conns]
+        database._pool.idle.clear()
+    for conn in idle:
+        conn.close()
+
+
+def setUpModule():
+    close_idle_connections()
+
+
 class Mailer:
     def __init__(self):
         self.codes = {}
@@ -193,14 +209,9 @@ class PostgresCase(signup_http.ServerCase):
     """A private schema for each test."""
 
     def database_path(self):
+        close_idle_connections()  # Also covers modules that borrow this case.
         url = postgres_path(self)
-
-        def close_pooled():
-            # Every schema has its own URL; idle connections would exhaust the server.
-            for conn in database._pool.idle.pop(url, []):
-                conn.close()
-
-        self.addCleanup(close_pooled)
+        self.addCleanup(close_idle_connections)
         return url
 
 
