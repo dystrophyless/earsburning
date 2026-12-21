@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from . import db as database
+from .account_guard import hold_account
 from .db import connect
 from .model import ModelError
 
@@ -222,6 +223,7 @@ class Competitors:
     def save(self, names, *, brand):
         names = clean_names(names, brand=brand)
         with closing(connect(self.path)) as db, db:
+            hold_account(db, self.account)
             db.execute("""INSERT INTO brand_competitors(account, names) VALUES (?, ?)
                 ON CONFLICT(account) DO UPDATE SET names=excluded.names""", (self.account, json.dumps(names)))
         return names

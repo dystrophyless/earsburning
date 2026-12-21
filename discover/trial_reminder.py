@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import db
 from .access import _iso, _parse, payments_on
+from .account_guard import hold_existing
 from .billing import BillingError
 from .mailer import (
     RESEND_IDEMPOTENCY_WINDOW,
@@ -46,18 +47,26 @@ class _Reminders:
 
     def _due(self):
         now = self._now()
+        eligible = """status = 'trialing' AND cancel_at_period_end = 0
+                      AND subscription_id IS NOT NULL AND access_until > ?
+                      AND trial_end > ? AND trial_end <= ?"""
+        times = (_iso(now), _iso(now), _iso(now + LEAD_TIME))
         with self._connection() as conn:
             if not db.is_postgres(self.access.path):
+                conn.execute("BEGIN IMMEDIATE")
                 migration = Path(__file__).with_name("migrations") / "0006_paid_access.sql"
                 statements = migration.read_text(encoding="utf-8").split(";")
                 conn.execute(next(sql for sql in statements if "CREATE TABLE IF NOT EXISTS trial_reminders" in sql))
-            conn.execute("""INSERT INTO trial_reminders(subscription_id, trial_end, account, state)
-                            SELECT subscription_id, trial_end, account, 'pending' FROM billing_access
-                            WHERE status = 'trialing' AND cancel_at_period_end = 0
-                              AND subscription_id IS NOT NULL AND access_until > ?
-                              AND trial_end > ? AND trial_end <= ?
-                            ON CONFLICT (subscription_id, trial_end) DO NOTHING""",
-                         (_iso(now), _iso(now), _iso(now + LEAD_TIME)))
+            accounts = conn.execute(f"SELECT DISTINCT account FROM billing_access WHERE {eligible}", times)
+            alive = sorted(hold_existing(conn, (account for (account,) in accounts)))
+            # Keep the insert below both databases' bound-parameter limits.
+            for offset in range(0, len(alive), 500):
+                batch = alive[offset:offset + 500]
+                placeholders = ", ".join("?" for _ in batch)
+                conn.execute(f"""INSERT INTO trial_reminders(subscription_id, trial_end, account, state)
+                                 SELECT subscription_id, trial_end, account, 'pending' FROM billing_access
+                                 WHERE {eligible} AND account IN ({placeholders})
+                                 ON CONFLICT (subscription_id, trial_end) DO NOTHING""", (*times, *batch))
             return [tuple(row) for row in conn.execute(
                 """SELECT subscription_id, trial_end FROM trial_reminders
                    WHERE state IN ('pending', 'sending', 'uncertain') AND (lease_until IS NULL OR lease_until <= ?)

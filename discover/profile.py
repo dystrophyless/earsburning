@@ -13,6 +13,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 from . import db as database
+from .account_guard import hold_account
 from .db import connect
 from .facts import FactStore
 from .model import ModelError, normalize_competitors, normalize_domain
@@ -355,6 +356,7 @@ class ProfileStore:
             version = (row[3] if row else 0) + 1
             self.facts.save(self._key(version), facts)
             with closing(connect(self.path)) as db, db:
+                hold_account(db, self.account)
                 db.execute("""INSERT INTO profiles(account, product, url, description, version, confirmed)
                     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET product=excluded.product,
                     url=excluded.url, description=excluded.description, version=excluded.version,
