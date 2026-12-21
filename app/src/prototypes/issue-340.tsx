@@ -1,9 +1,20 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { applyTheme, type ThemeChoice } from "@ds/theme";
 import registryCss from "@ds/styles/affect-registry.css?raw";
-import { LoginClassicView, SignUpClassicView, VerifyCodeClassicView } from "../views/ClassicAuthViews";
+import {
+  LoginClassicView,
+  SignUpClassicView,
+  SignUpPasswordClassicView,
+  VerifyCodeClassicView,
+} from "../views/ClassicAuthViews";
 import { SettingsClassicView } from "../views/ClassicSettingsView";
-import { loginMocks, settingsBaseMock, signUpMocks, verifyMocks } from "./issue-340.mocks";
+import {
+  loginMocks,
+  settingsBaseMock,
+  signUpMocks,
+  signUpPasswordMocks,
+  verifyMocks,
+} from "./issue-340.mocks";
 import type { PrototypeModule } from "./types";
 
 const REGISTRY_STYLE_ID = "eb-classic-registry-override";
@@ -151,10 +162,20 @@ export const screens: PrototypeModule["screens"] = {
           <LoginClassicView {...loginMocks.error} />
         </ClassicHarness>
       ),
+      "forgot-link": () => (
+        <ClassicHarness theme="light">
+          <LoginClassicView {...loginMocks.forgotLink} />
+        </ClassicHarness>
+      ),
+      "forgot-link-dark": () => (
+        <ClassicHarness theme="dark">
+          <LoginClassicView {...loginMocks.forgotLink} />
+        </ClassicHarness>
+      ),
     },
   },
   S2: {
-    title: "S2 Sign up",
+    title: "S2 Sign up (email)",
     states: {
       default: () => (
         <ClassicHarness theme="light">
@@ -184,6 +205,26 @@ export const screens: PrototypeModule["screens"] = {
       "error-dark": () => (
         <ClassicHarness theme="dark">
           <SignUpClassicView {...signUpMocks.error} />
+        </ClassicHarness>
+      ),
+      pending: () => (
+        <ClassicHarness theme="light">
+          <SignUpClassicView {...signUpMocks.pending} />
+        </ClassicHarness>
+      ),
+      "pending-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpClassicView {...signUpMocks.pending} />
+        </ClassicHarness>
+      ),
+      expired: () => (
+        <ClassicHarness theme="light">
+          <SignUpClassicView {...signUpMocks.expired} />
+        </ClassicHarness>
+      ),
+      "expired-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpClassicView {...signUpMocks.expired} />
         </ClassicHarness>
       ),
     },
@@ -224,7 +265,72 @@ export const screens: PrototypeModule["screens"] = {
     },
   },
   S4: {
-    title: "S4 Settings",
+    title: "S4 Sign up (password)",
+    states: {
+      default: () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.default} />
+        </ClassicHarness>
+      ),
+      dark: () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.default} />
+        </ClassicHarness>
+      ),
+      autofill: () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.autofill} />
+        </ClassicHarness>
+      ),
+      "autofill-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.autofill} />
+        </ClassicHarness>
+      ),
+      mismatch: () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.mismatch} />
+        </ClassicHarness>
+      ),
+      "mismatch-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.mismatch} />
+        </ClassicHarness>
+      ),
+      "password-error": () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.passwordError} />
+        </ClassicHarness>
+      ),
+      "password-error-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.passwordError} />
+        </ClassicHarness>
+      ),
+      resumed: () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.resumed} />
+        </ClassicHarness>
+      ),
+      "resumed-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.resumed} />
+        </ClassicHarness>
+      ),
+      pending: () => (
+        <ClassicHarness theme="light">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.pending} />
+        </ClassicHarness>
+      ),
+      "pending-dark": () => (
+        <ClassicHarness theme="dark">
+          <SignUpPasswordClassicView {...signUpPasswordMocks.pending} />
+        </ClassicHarness>
+      ),
+    },
+  },
+  S5: {
+    title: "S5 Settings",
     states: {
       default: () => <InteractiveSettings initialTheme="light" mode="default" />,
       dark: () => <InteractiveSettings initialTheme="dark" mode="default" />,
