@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 
 from . import db as database
+from .account_guard import fact_key_account, hold_account
 from .db import connect
 
 
@@ -119,9 +120,12 @@ class FactStore:
             seen.add(identity)
             rows.append((product, kind, name, value, source, dated, saved))
 
+        account = fact_key_account(product)
         try:
             with closing(connect(self.path)) as connection, connection:
                 connection.execute("BEGIN IMMEDIATE")
+                if account is not None:
+                    hold_account(connection, account)
                 connection.executemany(
                     """
                     INSERT INTO product_facts (product, kind, name, value, source, dated, saved)

@@ -221,6 +221,50 @@ Automatic rollback uses the current `PROD_TF_VARS` with the previous image relea
 
 While `fit_check` is true, deploy or roll back only to a release that includes #225. Older releases reject `--fit-check` and fail to start. If the step 4 deploy fails and rolls back, the step 1 release runs with the fit check on. Fix forward, or switch it off and redeploy.
 
+### Per-client signup limit (#302)
+
+The Platform, SRE & Load Lead runs this procedure after separate owner approval. The app and proxy images come from the same release. Together they allow five successful signups per client in a rolling hour across all app tasks. See [ADR 0018](../adr/0018-shared-signup-limit-in-production.md).
+
+1. **Preflight.** Pin the full SHA of the merged `main` revision. Complete the reviewed administrator apply of `aws_lb_listener.https[0]` before dispatching the release. Leave `trust_proxy_client_ip` unset or `true`. Confirm that `0008_signup_slots.sql` is the only pending migration. The release plan should change only the image references in the task definitions and roll the service to the new revision. The app command and environment should match the current release, and the load balancer should be a no-op with `X-Forwarded-For` in `append` mode. Stop on an unexpected diff.
+2. **Release.** After separate owner approval, follow [Deploy and rollback](#deploy-and-rollback) with the pinned SHA. The migration task applies `0008_signup_slots.sql` before the new service revision starts. Wait for the service and smoke checks to pass, and confirm that no old service tasks remain.
+3. **Verify.** Confirm `EB_TRUST_PROXY_CLIENT_IP` is absent from the active `app` container definition. Use an approved test domain or owner mailbox with aliases of the form `rt2-${RUN}-<n>@${DOMAIN}` for `n` from 1 to 6. Set `DOMAIN` to that domain. Run the precheck before sending any signup requests.
+
+   Run the following from an initialized production Terraform checkout in a Bash session. Each invocation starts one Fargate task using the released migration task definition, network and injected database configuration. The `migrate` container already uses the `python -B` entrypoint. Wait for each task to stop and check that container's exit code and CloudWatch output before proceeding.
+
+   ```bash
+   RUN=$(python -c 'import secrets; print(secrets.token_hex(6))')
+   SINCE=$(date +%s)
+   created_entries=()
+   cleanup_task() {
+     local overrides
+     overrides=$(jq -cn --args \
+       '{containerOverrides: [{name: "migrate", command: $ARGS.positional}]}' \
+       -- -m discover.purge_accounts --domain "$DOMAIN" --run "$RUN" --since "$SINCE" "$@") || return
+     aws ecs run-task --cluster earsburning-pilot --launch-type FARGATE \
+       --task-definition "$(terraform -chdir=infra/pilot output -raw app_migration_task_arn)" \
+       --network-configuration "$(terraform -chdir=infra/pilot output -json app_task_network)" \
+       --overrides "$overrides" --output json |
+       jq -er 'select((.failures | length) == 0 and (.tasks | length) == 1) | .tasks[0].taskArn'
+   }
+   cleanup_task --precheck
+   ```
+
+   Require exit `0` and the output `users 0`. Exit `2` means invalid arguments or unavailable database configuration or driver. Exit `3` means refusal or database failure. Resolve failures before sending signup requests. The precheck requires all classified account tables, including the `collected_*` tables initialized by the Reddit collector outside the numbered migrations. Keep the same `RUN`, `SINCE` and `DOMAIN` for cleanup, which must complete within 24 hours of `SINCE`.
+
+   Use a single client address with no successful signups in the preceding hour. From that address send six sequential JSON `POST /api/auth/signup` requests to `https://earsburning.app` with the generated addresses, a temporary password of at least eight characters, and a different documentation address in the `X-Forwarded-For` header for each request (for example `192.0.2.1` through `192.0.2.6`). Expect `201`, `201`, `201`, `201`, `201`, `429`.
+
+   For each `201`, privately read the `eb_session` cookie value from that response's `Set-Cookie` header. Compute the lowercase SHA-256 hex digest of the cookie value alone. Insert that digest in `earsburning-signup-cleanup:<digest>` and compute the lowercase SHA-256 hex digest of the resulting ASCII string. Append only `EMAIL=PROOF` to the Bash array `created_entries`, using the signup address and the second digest. Keep the original signup sessions active until cleanup. If a response is uncertain or a `201` lacks the cookie, stop and reconcile before sending another request. Publish only the numbered HTTP status lines in #302. Keep cookies and proofs private.
+
+4. **Cleanup.** Use the entries recorded for confirmed `201` responses, even if the status sequence differed from the expected result. If the array is empty, skip deletion. Run the dry run below and require exit `0` with a `users` count equal to the number of entries. Then run the apply command with the same entries and verify exit `0` and the same `users` count. The tool rechecks the signup session proofs and the whole batch's eligibility in the deletion transaction. On exit `3`, stop and investigate the refusal or database failure.
+
+   ```bash
+   cleanup_task --email "${created_entries[@]}"
+   # After reviewing the completed dry run:
+   cleanup_task --email "${created_entries[@]}" --apply
+   ```
+
+5. **Rollback.** To disable the limit, set `"trust_proxy_client_ip": false` in `PROD_TF_VARS` (or `trust_proxy_client_ip = false` in the administrator's Terraform inputs) and redeploy. The app gets `EB_TRUST_PROXY_CLIENT_IP=0`. An image rollback to a release before #302 also runs with the limit off, including when automatic rollback reuses the current Terraform inputs. Keep `0008_signup_slots.sql` applied in either case.
+
 ## Production deploys from GitHub (#206)
 
 ### One-time administrator bootstrap
