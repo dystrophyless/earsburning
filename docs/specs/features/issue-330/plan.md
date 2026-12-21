@@ -23,8 +23,8 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 | `discover/migrations/0009_free_check_failed_sources.sql` | `ALTER TABLE free_checks ADD COLUMN IF NOT EXISTS failed_sources TEXT;` for PostgreSQL. |
 | `docs/specs/openapi.yaml` | Adds the optional `failed_sources` to `FreeCheck.result`. |
 | `app/src/generated/openapi.ts` | Regenerated with `npm run gen:api` in `app/`. |
-| `docs/specs/DATA_MODEL.md`, `docs/specs/ARCHITECTURE.md` | Document the new column and the partial-result rule (Dev). The criterion 5 evidence is added later by QA and the orchestrator. |
-| `docs/HANDOFF.md` | Updates the #298/#314/#330 row with the live cost and the cleared pending item (QA and orchestrator). |
+| `docs/specs/DATA_MODEL.md`, `docs/specs/ARCHITECTURE.md` | Document the new column and the partial-result rule (Dev). The live free-check cost evidence belongs to #314. |
+| `docs/HANDOFF.md` | Updates the #298/#314/#330 row: #330 is done and the live free-check cost run moves to #314 (orchestrator). |
 | New tests: `discover/test_free_check_resilience.py`, `discover/test_reddit_window_retry.py` | See Verification. |
 | `docs/adr/0013-…md` status line, `docs/adr/0020-free-check-partial-results.md` | Already saved by the orchestrator. |
 
@@ -95,7 +95,7 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 
 ## Risks and edge cases
 
-- **Run time against the 20-minute stale limit.** About 120 Reddit pages plus social runs can take minutes because of Monid polling. Retries add at most 7 s per failed page and stop at the deadline. The normal paging time is not bounded by this change. If the live run goes stale, QA reports it as a new finding and does not raise the timeout.
+- **Run time against the 20-minute stale limit.** About 120 Reddit pages plus social runs can take minutes because of Monid polling. Retries add at most 7 s per failed page and stop at the deadline. The normal paging time is not bounded by this change. If the live run in #314 goes stale, it is reported as a new finding and the timeout is not raised.
 - **Deterministic `unreadable` failures**, such as a bad token, are retried twice. The worst cost is about $0.0006 per channel. This is accepted for simplicity.
 - **Retry inside `MonidClient.run`** would settle only the final try against the budget. That is why it is avoided.
 - **Strict mode and partial mode both in `read_window`.** Tests must cover both. Partial mode must not drop `gone` handling.
@@ -105,23 +105,23 @@ The UI needs no component change. The existing "Sources" line (`app/src/free-che
 
 ## Verification per criterion
 
-- **Spec criteria 1 and 6 (page retry, at most 2 more tries, no re-reads):** `test_reddit_window_retry.py`. A fake transport fails page 2 once and then answers. The calls are `[(p, None), (p, "page2"), (p, "page2"), …]`: page 1 is never requested again, and the waits are `[2.0]`. A page that fails 3 times gives exactly 3 calls, waits `[2.0, 5.0]`, and the channel lands in `failed`. `budget` and `key` give 1 call. A deadline already reached gives 1 call.
-- **Criterion 7 (every try metered):** a resilience test with `MonidClient.run` patched to fail once (billed 300) and then succeed. The source's `calls` and `micro_usd` include both tries, and `collected_spend` matches.
-- **Criteria 8 and 9 (partial and all-failed Reddit):**
+- **Spec criteria 1 and 5 (page retry, at most 2 more tries, no re-reads):** `test_reddit_window_retry.py`. A fake transport fails page 2 once and then answers. The calls are `[(p, None), (p, "page2"), (p, "page2"), …]`: page 1 is never requested again, and the waits are `[2.0]`. A page that fails 3 times gives exactly 3 calls, waits `[2.0, 5.0]`, and the channel lands in `failed`. `budget` and `key` give 1 call. A deadline already reached gives 1 call.
+- **Criterion 6 (every try metered):** a resilience test with `MonidClient.run` patched to fail once (billed 300) and then succeed. The source's `calls` and `micro_usd` include both tries, and `collected_spend` matches.
+- **Criteria 7 and 8 (partial and all-failed Reddit):**
   - A `read_window` test with a `PageRetry`-like transport: one channel down returns the other's posts and `failed == [id]`, and all channels down raises `WindowFailed` with `transport.failed` holding every channel id.
   - A free-check test confirms that Reddit with one failed channel appears in `sources`.
-- **Criteria 2, 10 and 11 (source down, others succeed):** `test_free_check_resilience.py`. `hn` succeeds and `lemmy` raises twice. The result is `done`, `sources == ["Hacker News"]`, `failed_sources == ["Lemmy"]`, and Lemmy was called 2 times.
-- **Criteria 12 and 13 (API and event):**
+- **Criteria 2, 9 and 10 (source down, others succeed):** `test_free_check_resilience.py`. `hn` succeeds and `lemmy` raises twice. The result is `done`, `sources == ["Hacker News"]`, `failed_sources == ["Lemmy"]`, and Lemmy was called 2 times.
+- **Criteria 11 and 12 (API and event):**
   - The same tests assert `view()["result"]["failed_sources"]` and the event kwargs `failed_sources` and `failed_channels`.
   - Every Reddit channel down with `hn` succeeding: `done`, `failed_sources == ["Reddit"]`, and `failed_channels` lists every channel id.
   - Every Reddit channel down with `hn` also down: `error == "source"`, `failed_sources == ["Hacker News", "Reddit"]`, and `failed_channels` lists every channel id.
   - Run `python -m openapi_spec_validator docs/specs/openapi.yaml`, `python -B docs/specs/check_openapi.py`, and the app build with the regenerated types.
-- **Criterion 14 (quota):** after a partial success, `summary()["checks_used"] == 1`, and the rerun rules are the same as after a full success.
-- **Criteria 3 and 15 (all sources down):** every collector raises. The test asserts `error == "source"`, that the fit check was never called, that cost is in the row and the event, that `checks_used == 0`, and that an earlier successful result is still shown.
-- **Criterion 16 (scoring):** sources complete and the fit check returns too few checked items, giving `error == "scoring"` with cost logged.
-- **Criterion 17 (no regression):** the existing `test_free_check_run.py` and `test_reddit_window.py` pass unchanged. The all-success test asserts `failed_sources == []` and `failed_channels == []`.
-- **Criterion 18 (no polling writes):** the resilience tests compare the `collected_*` dump and the `feeds` before and after, reusing the `polling_rows` approach.
+- **Criterion 13 (quota):** after a partial success, `summary()["checks_used"] == 1`, and the rerun rules are the same as after a full success.
+- **Criteria 3 and 14 (all sources down):** every collector raises. The test asserts `error == "source"`, that the fit check was never called, that cost is in the row and the event, that `checks_used == 0`, and that an earlier successful result is still shown.
+- **Criterion 15 (scoring):** sources complete and the fit check returns too few checked items, giving `error == "scoring"` with cost logged.
+- **Criterion 16 (no regression):** the existing `test_free_check_run.py` and `test_reddit_window.py` pass unchanged. The all-success test asserts `failed_sources == []` and `failed_channels == []`.
+- **Criterion 17 (no polling writes):** the resilience tests compare the `collected_*` dump and the `feeds` before and after, reusing the `polling_rows` approach.
 - **Criterion 4:** covered by the test files above.
-- **Criterion 19 (ADR):** ADR 0020 is saved and ADR 0013's status line is changed.
-- **Criteria 5 and 20 (live run):** QA runs one real free check on the PR branch with `EB_PAYMENTS=1`, `--fit-check`, real Monid and OpenRouter keys, the #314 synthetic profile (r/SaaS, r/startups) and all 8 sources. It passes if `state=done`. QA records `free_check_finished` cost (Monid per source, fit) and the failed sources/channels next to the $0.10 estimate in HANDOFF and ARCHITECTURE. Spend stays within the owner's approval of about $0.10. Stop and report if the Monid daily-budget reading suggests it would go beyond that.
+- **Criterion 18 (ADR):** ADR 0020 is saved and ADR 0013's status line is changed.
+- **Live free-check cost (moved to #314):** one real free check with all 8 production sources on the #314 synthetic profile, its logged cost compared with the $0.10 estimate. It is not verified in #330, because Monid answered HTTP 402 (no balance). It runs under #314 once the scraping service is funded or replaced, before `EB_PAYMENTS` is enabled in production.
 - **Full suite:** `ruff check --isolated discover` and `python -B -m unittest discover -s discover -t .`. Migration 0009 is applied twice on PostgreSQL with no change on the second run, if an isolated database is available.

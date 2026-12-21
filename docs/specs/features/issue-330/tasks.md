@@ -16,7 +16,7 @@
   - Write nothing to any database.
 - **Files:** `discover/reddit_window.py`, `discover/test_reddit_window_retry.py`
 - **Depends:** none
-- **Criteria:** 1, 4, 6, 8, 9, 13, 17, 18
+- **Criteria:** 1, 4, 5, 7, 8, 12, 16, 17
 - **Tests:**
   - A page that fails once and then succeeds: the calls are `[(p, None), (p, "page2"), (p, "page2"), (p, "page3")…]` and the waits are `[2.0]`.
   - A page that fails 3 times gives exactly 3 calls with waits `[2.0, 5.0]`, and the channel id ends up in `failed` while the other channel's posts are returned.
@@ -58,7 +58,7 @@
   - Existing tests in `test_free_check_run.py` and `test_reddit_window.py` must pass unchanged.
 - **Files:** `discover/free_check.py`, `discover/migrations/0009_free_check_failed_sources.sql`, `discover/test_free_check_resilience.py`, `discover/test_purge_accounts.py`
 - **Depends:** window-retry
-- **Criteria:** 1, 2, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18
+- **Criteria:** 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
 - **Tests:**
   - `hn` succeeds and `lemmy` fails twice: `done`, `sources == ["Hacker News"]`, `failed_sources == ["Lemmy"]`, Lemmy called 2 times, and the event carries `failed_sources`.
   - Default Reddit collector with `MonidClient.run` patched so that one page fails once (billed 300) and then succeeds: the check completes, and Reddit's `calls`/`micro_usd` and `collected_spend` include both tries.
@@ -87,9 +87,9 @@
     Do not add live-cost evidence and do not edit the verification paragraph about #330. Use role names only.
 - **Files:** `docs/specs/openapi.yaml`, `app/src/generated/openapi.ts`, `docs/specs/DATA_MODEL.md`, `docs/specs/ARCHITECTURE.md`
 - **Depends:** none
-- **Criteria:** 11, 12, 13
+- **Criteria:** 10, 11, 12
 - **Tests:** No new tests. Run `python -m openapi_spec_validator docs/specs/openapi.yaml`, `python -B docs/specs/check_openapi.py`, and the app type check and build with the regenerated types.
 
 **Coverage notes:**
-- Criterion 19 is already done: ADR 0020 is saved and ADR 0013's status line is updated.
-- Criteria 5 and 20 (the live run and its cost evidence in HANDOFF/ARCHITECTURE) belong to QA and the orchestrator, not to Dev cards.
+- Criterion 18 is already done: ADR 0020 is saved and ADR 0013's status line is updated.
+- The live free-check cost run (formerly criteria 5 and 20) moved to #314 and is not part of any Dev card or of #330's QA.
