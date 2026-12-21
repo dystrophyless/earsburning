@@ -28,17 +28,16 @@ Turn the configured secret into the signing key once, when `Billing` is built, a
 - **A legacy raw secret that happens to start with `whsec_`:** it is now decoded. Polar's own scheme says the same, and the spec accepts it.
 - **Whitespace:** `from_env` already trims it. Inner whitespace makes `validate=True` fail → malformed. This is intended.
 - **Leak paths:** the log message is constant. Tests must assert that neither the secret nor the decoded key appears in the captured log output or in the return values.
-- **Live check (criterion 5):** the DEV build may still fail on the tracked `app/tools/openapi-gen/.gitignore` (#329). If #329 is not fixed on the branch base, the Platform, SRE & Load Lead needs the same workaround used for #314. That is a deployment step, not a code change in this Issue.
+- **Live check:** moved to #314 (see the spec's Out of scope). The normal DEV release cannot enable payments on DEV. A live delivery is not part of this Issue's verification.
 
 ## Verification per criterion
 1. Test: build a random 24-byte key `k` and set `secret = "whsec_" + b64encode(k)`. Sign `f"{id}.{ts}.{body}"` with HMAC-SHA256 using `k`, the way Standard Webhooks does, and send `webhook-signature: v1,<b64>` → 200. Test: a raw secret `"legacy-raw"`, signed with `b"legacy-raw"` → 200.
 2. Tests: `whsec_!!!notbase64`, `whsec_` and `whsec_====` each return 503 with no exception. `assertLogs("discover.billing", "ERROR")` captures exactly one record across construction plus two `webhook` calls, and the message equals the fixed string.
-3. Covered by the tests for 1, 2, 6 and 7 in `discover/test_billing_whsec.py`.
+3. Covered by the tests for 1, 2, 5 and 6 in `discover/test_billing_whsec.py`.
 4. Review of the docstring and the HANDOFF row in the diff.
-5. Manual check before merge: deploy the PR head to DEV with the real sandbox `whsec_` secret, trigger one sandbox delivery, and record its status 200 and event type in the PR body. No secret or customer data goes in the PR.
-6. Test: with a `whsec_` secret configured, a delivery signed with the whole `"whsec_…"` string as the key → 401. A delivery signed with an unrelated key → 401.
-7. Tests with a `whsec_` secret: missing `webhook-id` → 401; timestamp now−301 → 401; timestamp now+301 → 401; signature header without a matching `v1,` entry → 401.
-8. Test: for the malformed and the valid `whsec_` cases, assert that neither the secret string, its base64 part nor the decoded key bytes (or their base64 form) appear in any captured log record or in `repr(billing)`.
+5. Test: with a `whsec_` secret configured, a delivery signed with the whole `"whsec_…"` string as the key → 401. A delivery signed with an unrelated key → 401.
+6. Tests with a `whsec_` secret: missing `webhook-id` → 401; timestamp now−301 → 401; timestamp now+301 → 401; signature header without a matching `v1,` entry → 401.
+7. Test: for the malformed and the valid `whsec_` cases, assert that neither the secret string, its base64 part nor the decoded key bytes (or their base64 form) appear in any captured log record or in `repr(billing)`.
 
 Run `python -B -m unittest discover -s discover -t .` (or the project's usual discover-suite command) so the existing billing tests still pass unchanged.
 
