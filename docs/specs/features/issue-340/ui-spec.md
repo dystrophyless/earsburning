@@ -186,7 +186,7 @@ Status: Approved
 | Placeholder / Hint / Counter / Message | Text color | `var(--text-muted)` (`#6B6B6B`) | `var(--text-muted-dark)` (`#8F8F8F`) | Keeps ≥ 4.5:1 contrast |
 | Error / Danger | Edge & wash | `var(--error)` / `var(--error-tint)` | `var(--error-dark)` / `var(--error-tint-dark)` | Functional colors kept |
 | Badges | Shape & colors | Classic pill (`20 px` / `22 px`, `999 px` radius, `6 px` dot) | Classic pill | App status colors kept (`brand`, `closed`, `cooling`, `error`, `success`, `info`) |
-| Email-code boxes | Rest / active ring | Matches Classic field (`#e6e6e8` / `#b4b4bb`) | Matches Classic dark field (`#2a2a2e` / `#4e4e55`) | Error/success/resend keep ≥ 4.5:1 functional colors; shimmer, shake and Verified fold unchanged |
+| Email-code boxes | Rest / hover / filled edge / active ring | `#e6e6e8` / `#d4d4d8` / `#b4b4bb` / `#171717` (ink) | `#2a2a2e` / `#3a3a40` / `#4e4e55` / `#EDEDED` (ink) | 2 px `var(--focus)` ring only on keyboard (Tab) focus, not on screen open, click or tap; error/success/resend keep ≥ 4.5:1 functional colors; shimmer, shake and Verified fold unchanged |
 | Tooltip | Surface / text | `#171717` / `#ffffff` | `#fafafa` / `#171717` | App font |
 | Dropdown menu | Item height / row glow | `34 px` fine, `40 px` coarse / `#f4f4f5` | `34 px` fine, `40 px` coarse / `#26262a` | Danger item uses `var(--error)` / `var(--error-tint)` |
 | Profile menu | Item height / tray | `36 px` / `#f0f0f0` | `36 px` / `#161618` | App font |
@@ -360,6 +360,7 @@ export type SettingsClassicViewProps = {
 | 11 | 2026-12-22 | Owner review of S5 Invite link: remove the toast notification on successful copy; keep the `Copied` tooltip, success icon and fallback message | Removed success toast from `InviteSection` and static toast from `invite-copied` / `invite-copied-dark`; kept visually hidden polite live region (`role="status" aria-live="polite"`) announcing `Invite link copied.` and kept fallback manual-copy toast + URL selection; left `S1`–`S4` and `S6` unchanged |
 | 12 | 2026-12-22 | Owner decision: password minimum stays 8 characters; S4 hint must read `At least 8 characters.` | Updated `minPasswordLength` default in `ClassicAuthViews.tsx` and `signUpPasswordMocks` in `issue-340.mocks.ts` from `10` to `8`, updated S4 error copy to `Use at least 8 characters.`, updated S4 copy in `ui-spec.md`, kept `Status: Approved` and approval block, and re-captured S4 screenshots |
 | 13 | 2026-12-22 | Owner decision: 8-character password minimum covers Settings `New password` hint as well | Updated `hint` on Settings `New password` in `ClassicSettingsView.tsx` from `At least 10 characters.` to `At least 8 characters.`, kept `Status: Approved` and approval block, and re-captured `S5` `default`/`dark` screenshots |
+| 14 | 2026-12-22 | Owner decision during QA: the active email-code box shows the Classic ring in the theme's ink colour with no blue ring on screen open; the 2 px keyboard ring appears only on Tab focus | Corrected the `Email-code boxes` row in Classic visual values to match the approved S3 screenshots and criterion 11; kept `Status: Approved` and approval block |
 
 ## Approval
 
