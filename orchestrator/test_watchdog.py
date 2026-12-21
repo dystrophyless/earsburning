@@ -711,19 +711,28 @@ class LockFileTests(Base):
                 pass
         self.assertFalse(self.store.lock_path.exists())
 
-    def test_second_process_does_not_remove_a_fresh_lock(self):
-        with self.store.lock(NOW):
-            # It judged the previous lock stale, but the takeover checks again.
-            self.store._take_over(NOW)
-            self.assertTrue(self.store.lock_path.exists())
+    def test_lock_retaken_after_a_release_is_not_deleted(self):
+        real = watchdog.Store._lock_is_stale
+        other = json.dumps({"at": watchdog._iso(NOW), "owner": "other"})
+
+        def released_then_retaken(store, now):
+            verdict = real(store, now)  # judged while the lock is missing
+            store.lock_path.write_text(other, encoding="utf8")
+            return verdict
+
+        with mock.patch.object(watchdog.Store, "_lock_is_stale", released_then_retaken):
+            with self.assertRaises(watchdog.LockBusyError):
+                with self.store.lock(NOW):
+                    pass
+        self.assertEqual(self.store.lock_path.read_text(encoding="utf8"), other)
+
+    def test_holder_does_not_release_a_lock_taken_over(self):
         stale = self.store.lock(NOW - timedelta(hours=1))
         stale.__enter__()
-        guard = self.store.lock_path.with_suffix(".takeover")
-        guard.write_text("", encoding="utf8")  # the other process is taking over
-        with self.assertRaises(watchdog.LockBusyError):
-            with self.store.lock(NOW):
-                pass
-        self.assertTrue(self.store.lock_path.exists())
+        with self.store.lock(NOW):
+            stale.__exit__(None, None, None)
+            self.assertTrue(self.store.lock_path.exists())
+        self.assertFalse(self.store.lock_path.exists())
 
 
 class DiagnoseTests(Base):
