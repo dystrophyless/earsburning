@@ -2,6 +2,7 @@
 
     python infra/chaos/drill.py task-kill [--execute --confirm earsburning-prod]
     python infra/chaos/drill.py upstream-503 [--execute --confirm earsburning-prod]
+    python infra/chaos/drill.py full-outage [--hold 180] [--execute --confirm earsburning-prod]
 
 Dry-run is the default and prints the plan without calling AWS. Execution
 requires --confirm earsburning-prod, a healthy service at start, and always
@@ -30,6 +31,13 @@ PROBE_ALARM = "earsburning-prod-unreachable"
 PROBE_REGION = "us-east-1"
 DOWN_ALARM = "earsburning-prod-down"
 ALARM_OBJECTIVE = 120
+OUTAGE_MIN_HOLD = 180
+OUTAGE_ZERO_TIMEOUT = 300
+OUTAGE_POLL_INTERVAL = 10
+SCALABLE_TARGET = ("--service-namespace", "ecs", "--resource-id", f"service/{CLUSTER}/{SERVICE}",
+                   "--scalable-dimension", "ecs:service:DesiredCount")
+SUSPEND_SCALING = dict(DynamicScalingInSuspended=True, DynamicScalingOutSuspended=True,
+                       ScheduledScalingSuspended=True)
 OBJECTIVE_NOTE = ("objective_met covers alarm time only; the two-minute objective is proven only "
                   "after telegram_alarm_received is recorded.")
 FAULT_ENV = {"name": "EB_FAULT_UPSTREAM", "value": "503"}
@@ -52,6 +60,10 @@ class DrillError(Exception):
 
 
 class WaitTimeout(DrillError):
+    pass
+
+
+class DrillRefused(DrillError):
     pass
 
 
@@ -86,6 +98,16 @@ def ms(moment):
     return int(moment.timestamp() * 1000)
 
 
+def desired_count_command(count):
+    return ["ecs", "update-service", "--cluster", CLUSTER, "--service", SERVICE, "--desired-count", str(count)]
+
+
+def scaling_command(minimum, maximum, suspended):
+    state = ",".join(f"{field}={str(value).lower()}" for field, value in suspended.items())
+    return ["application-autoscaling", "register-scalable-target", *SCALABLE_TARGET,
+            "--min-capacity", str(minimum), "--max-capacity", str(maximum), "--suspended-state", state]
+
+
 class Drill:
     def __init__(self, aws=run_aws, sleep=time.sleep, clock=now, timeout=600, interval=10, app=None):
         self.aws, self.sleep, self.clock = aws, sleep, clock
@@ -106,8 +128,9 @@ class Drill:
         states = [d["TargetHealth"]["State"] for d in data.get("TargetHealthDescriptions", [])]
         return bool(states) and all(s == "healthy" for s in states)
 
-    def is_healthy(self):
-        svc = self.service()
+    def is_healthy(self, svc=None):
+        if svc is None:
+            svc = self.service()
         deployments = svc.get("deployments", [])
         return (svc.get("status") == "ACTIVE" and svc["runningCount"] >= svc["desiredCount"] > 0
                 and len(deployments) == 1 and self.target_healthy(svc))
@@ -185,6 +208,13 @@ class Drill:
 
     # --- drills ----------------------------------------------------------
     def plan(self, name):
+        if name == "full-outage":
+            return [f"Check {SERVICE} is healthy and {PROBE_ALARM} in {PROBE_REGION} reads earsburning/Probe.",
+                    "Snapshot desired count, scaling configuration and RUNNING tasks.",
+                    "Suspend scaling, record the scale-down to zero, and stop every snapshotted task.",
+                    f"Wait for zero running and pending tasks, then verify the outage for at least {OUTAGE_MIN_HOLD} seconds.",
+                    "Read probe alarm history during the hold; independently restore and verify desired count and scaling.",
+                    f"Write the result and record the Telegram receipt separately. {OBJECTIVE_NOTE}"]
         if name == "task-kill":
             return [f"Check {SERVICE} in {CLUSTER} is healthy (running == desired, one deployment, ALB target healthy).",
                     "Pick one RUNNING task and call `aws ecs stop-task` on it.",
@@ -202,6 +232,154 @@ class Drill:
                 "Revert and confirm the original revision is serving before reporting recovery and deregistering the fault revision.",
                 SCOPE_NOTE,
                 "Write the JSON result and print a markdown row."]
+
+    def scaling_snapshot(self):
+        data = self.aws(["application-autoscaling", "describe-scalable-targets", "--resource-ids",
+                         f"service/{CLUSTER}/{SERVICE}", "--service-namespace", "ecs",
+                         "--scalable-dimension", "ecs:service:DesiredCount"])
+        targets = data.get("ScalableTargets", [])
+        if len(targets) != 1:
+            raise DrillError("expected one scalable target for the app service")
+        target, = targets
+        suspended = target["SuspendedState"]
+        if set(suspended) != set(SUSPEND_SCALING) or any(type(value) is not bool for value in suspended.values()):
+            raise DrillError("scaling suspension state is incomplete or invalid")
+        return target["MinCapacity"], target["MaxCapacity"], suspended.copy()
+
+    def full_outage_snapshot(self):
+        service = self.service()
+        if not self.is_healthy(service):
+            raise DrillError("service is not healthy at the start of the drill")
+        data = self.aws(["cloudwatch", "describe-alarms", "--alarm-names", PROBE_ALARM, "--region", PROBE_REGION])
+        alarms = data.get("MetricAlarms", [])
+        if len(alarms) != 1 or alarms[0].get("Namespace") != "earsburning/Probe":
+            raise DrillError(f"{PROBE_ALARM} must read earsburning/Probe before this drill")
+        desired = service["desiredCount"]
+        scaling = self.scaling_snapshot()
+        tasks = self.aws(["ecs", "list-tasks", "--cluster", CLUSTER, "--service-name", SERVICE,
+                          "--desired-status", "RUNNING"]).get("taskArns", [])
+        if desired <= 0 or not tasks:
+            raise DrillError("no RUNNING tasks or positive desired count to snapshot")
+        return desired, scaling, list(tasks)
+
+    def no_app_tasks(self):
+        service = self.service()
+        return service["runningCount"] == 0 and service["pendingCount"] == 0
+
+    def wait_for_zero_tasks(self):
+        deadline = self.clock() + timedelta(seconds=OUTAGE_ZERO_TIMEOUT)
+        while True:
+            zero = self.no_app_tasks()
+            checked_at = self.clock()
+            if zero and checked_at <= deadline:
+                return checked_at
+            remaining = (deadline - checked_at).total_seconds()
+            if remaining <= 0:
+                raise WaitTimeout("timed out waiting for zero running and pending app tasks")
+            self.sleep(min(OUTAGE_POLL_INTERVAL, remaining))
+
+    def hold_full_outage(self, zero_at, hold, result):
+        deadline = zero_at + timedelta(seconds=hold)
+        checked_at = zero_at
+        while checked_at < deadline:
+            alarm_at, ok_at, _ = self.alert_times(PROBE_ALARM, result["injected"], PROBE_REGION)
+            result["alert_alarm"] = alarm_at or result["alert_alarm"]
+            result["alert_ok"] = ok_at or result["alert_ok"]
+            next_poll = min(deadline, checked_at + timedelta(seconds=OUTAGE_POLL_INTERVAL))
+            remaining = (next_poll - self.clock()).total_seconds()
+            if remaining > 0:
+                self.sleep(remaining)
+            if not self.no_app_tasks():
+                raise DrillError("running or pending app tasks reappeared during the outage hold")
+            checked_at = self.clock()
+        return checked_at
+
+    def restore_full_outage(self, desired, scaling, commands, errors):
+        for label, command in commands:
+            try:
+                self.aws(command)
+            except BaseException as error:
+                errors.append(f"{label} restore: {type(error).__name__}: {error}")
+        try:
+            actual = self.service()["desiredCount"]
+            if actual != desired:
+                errors.append(f"desired count read-back: expected {desired}, found {actual}")
+        except BaseException as error:
+            errors.append(f"desired count read-back: {type(error).__name__}: {error}")
+        try:
+            if self.scaling_snapshot() != scaling:
+                errors.append("scaling read-back does not match the snapshot")
+        except BaseException as error:
+            errors.append(f"scaling read-back: {type(error).__name__}: {error}")
+        try:
+            healthy_at = self.wait(self.is_healthy, "the restored service to be healthy")
+        except BaseException as error:
+            errors.append(f"health verification: {type(error).__name__}: {error}")
+            return None
+        return healthy_at if not errors else None
+
+    def full_outage(self, hold=OUTAGE_MIN_HOLD):
+        if hold < OUTAGE_MIN_HOLD:
+            raise DrillRefused(f"--hold must be at least {OUTAGE_MIN_HOLD} seconds for full-outage")
+        started = stamp(self.clock())
+        try:
+            desired, scaling, tasks = self.full_outage_snapshot()
+        except (DrillError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+            raise DrillRefused(str(error)) from error
+
+        commands = (("desired count", desired_count_command(desired)), ("scaling", scaling_command(*scaling)))
+        scale_down = desired_count_command(0)
+        result = dict(drill="full-outage", start=started, tasks_snapshot=tasks, tasks_stopped=[], injected=None,
+                      zero_running_at=None, hold_seconds=hold, hold_end=None, outage_complete=False,
+                      alarm=PROBE_ALARM, alert_alarm=None, alert_ok=None, restore_errors=[],
+                      telegram_alarm_received=None, objective_note=OBJECTIVE_NOTE)
+        injected = None
+        try:
+            self.aws(scaling_command(scaling[0], scaling[1], SUSPEND_SCALING))
+            injected = self.clock()
+            self.aws(scale_down)
+            result["injected"] = injected.isoformat()
+            for task in tasks:
+                status = "stopped"
+                try:
+                    stopped = self.aws(["ecs", "stop-task", "--cluster", CLUSTER, "--task", task,
+                                        "--reason", "earsburning full-outage drill #310"])
+                    if (stopped or {}).get("task", {}).get("lastStatus") == "STOPPED":
+                        status = "already stopped"
+                except DrillError as error:
+                    if "already stopped" not in str(error).lower():
+                        raise
+                    status = "already stopped"
+                result["tasks_stopped"].append(dict(task=task, status=status))
+            zero_at = self.wait_for_zero_tasks()
+            result["zero_running_at"] = zero_at.isoformat()
+            result["hold_end"] = self.hold_full_outage(zero_at, hold, result).isoformat()
+            result["outage_complete"] = True
+        except BaseException as error:
+            print(f"Drill aborted: {type(error).__name__}: {error}", file=sys.stderr)
+        finally:
+            recovered = self.restore_full_outage(desired, scaling, commands, result["restore_errors"])
+
+        result["injected"] = injected.isoformat() if injected else None
+        result["recovered"] = recovered
+        result["restored"] = recovered is not None
+        if not result["outage_complete"] or not result["restored"]:
+            for error in result["restore_errors"]:
+                print(error, file=sys.stderr)
+            print("Manual restore commands (snapshot values):", file=sys.stderr)
+            for _, command in commands:
+                print(" ".join(["aws", *command, "--region", REGION]), file=sys.stderr)
+        else:
+            try:
+                alarm_at, ok_at, _ = self.wait_alarm_ok(PROBE_ALARM, result["injected"], True, PROBE_REGION)
+                result["alert_alarm"] = alarm_at or result["alert_alarm"]
+                result["alert_ok"] = ok_at or result["alert_ok"]
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                print(f"Could not confirm post-restore alarm history: {error}", file=sys.stderr)
+        seconds = alarm_result(result["alert_alarm"], result["alert_ok"], injected)["seconds_to_alarm"]
+        result["seconds_to_alarm"] = seconds
+        result["objective_met"] = result["outage_complete"] and seconds is not None and 0 <= seconds <= ALARM_OBJECTIVE
+        return result
 
     def task_kill(self):
         self.require_healthy()
@@ -407,7 +585,7 @@ class Drill:
 
 
 def markdown_row(result):
-    outcome = "objective_met" if result["drill"] == "task-kill" else "passed"
+    outcome = "passed" if result["drill"] == "upstream-503" else "objective_met"
     cells = [result["drill"], result["start"], result.get("injected") or "-", result.get("alert_alarm") or "none",
              result.get("recovered") or "-", result.get("alert_ref") or "none", result[outcome]]
     return "| " + " | ".join(str(c) for c in cells) + " |"
@@ -415,12 +593,17 @@ def markdown_row(result):
 
 def main(argv=None, drill=None, out=None, environ=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("name", choices=("task-kill", "upstream-503"))
+    parser.add_argument("name", choices=("task-kill", "upstream-503", "full-outage"))
     parser.add_argument("--execute", action="store_true", help="run against production (default is dry-run)")
     parser.add_argument("--dry-run", action="store_true", help="print the plan only (default)")
     parser.add_argument("--confirm", default="", help=f"must be {CONFIRM} with --execute")
-    parser.add_argument("--hold", type=int, default=300, help="seconds to hold the upstream fault")
+    parser.add_argument("--hold", type=int, help="seconds to hold the fault (upstream-503: 300, full-outage: 180)")
     args = parser.parse_args(argv)
+    if args.hold is None:
+        args.hold = OUTAGE_MIN_HOLD if args.name == "full-outage" else 300
+    if args.name == "full-outage" and args.hold < OUTAGE_MIN_HOLD:
+        print(f"Refusing: --hold must be at least {OUTAGE_MIN_HOLD} seconds for full-outage", file=sys.stderr)
+        return 2
     if args.dry_run or not args.execute:
         print(f"DRY RUN: {args.name} (no AWS calls). Re-run with --execute --confirm {CONFIRM}.")
         for number, step in enumerate((drill if drill is not None else Drill()).plan(args.name), 1):
@@ -442,7 +625,15 @@ def main(argv=None, drill=None, out=None, environ=None):
                 return 2
         drill = Drill(app=app)
     try:
-        result = drill.task_kill() if args.name == "task-kill" else drill.upstream_503(args.hold)
+        if args.name == "full-outage":
+            result = drill.full_outage(args.hold)
+        elif args.name == "task-kill":
+            result = drill.task_kill()
+        else:
+            result = drill.upstream_503(args.hold)
+    except DrillRefused as error:
+        print(f"Refusing: {error}", file=sys.stderr)
+        return 2
     except DrillError as error:
         print(f"Drill aborted: {error}", file=sys.stderr)
         return 1
@@ -451,10 +642,12 @@ def main(argv=None, drill=None, out=None, environ=None):
     path = folder / f"{args.name}-{result['start'].replace(':', '')}.json"
     path.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     print(f"Result written to {path}")
-    outcome = "objective_met" if args.name == "task-kill" else "passed"
+    outcome = "passed" if args.name == "upstream-503" else "objective_met"
     print(f"| Drill | Start | Injected | Alert (ALARM) | Recovered | Alert ref | {outcome} |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
     print(markdown_row(result))
+    if args.name == "full-outage" and not (result["outage_complete"] and result["restored"]):
+        return 1
     if args.name == "upstream-503" and not result["passed"]:
         failed = ", ".join(check["name"] for check in result["checks"] if not check["passed"])
         print(f"Failed checks: {failed}", file=sys.stderr)

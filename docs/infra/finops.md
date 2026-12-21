@@ -37,6 +37,23 @@ Add the following usage to either scenario. Traffic volume and build activity we
 | CloudWatch | Log ingestion and retained GB, plus custom metrics. Pilot logs have 14-day retention. |
 | Build and storage | CodeBuild minutes, retained ECR images, and S3 storage and requests for source and state. |
 
+## Production outage detector (#310)
+
+Monthly estimates in USD for `us-east-1` assume 4,380 scheduled invocations (one every 10 minutes), arm64 at 128 MB and $0.0000133334 per GB-s, exhausted free tiers and no duplicate deliveries.
+
+| Item | Healthy (about 711 s per run) | All probes fail and log, every run at the 730 s timeout |
+| --- | ---: | ---: |
+| Lambda compute | 389,272 GB-s / $5.19 | 399,675 GB-s / $5.33 |
+| PutMetricData (72 single-attempt writes per run, $0.01 per 1,000) | 315,360 writes / $3.15 | $3.15 |
+| High-resolution alarm | $0.30 | $0.30 |
+| Custom metric | $0.30 | $0.30 |
+| Lambda requests and EventBridge scheduled rule | < $0.01 | < $0.01 |
+| Logs (up to 200 B per failed probe, retained for 14 days) | < $0.01 | about $0.03 |
+| **Total** | **about $8.95** | **about $9.12** |
+| Temporary shadow alarm (from `probe` to `switch`) | +$0.30 prorated | +$0.30 for a full month, about $9.42 total |
+
+Each duplicate EventBridge delivery can add up to about $0.0019 for compute and metric writes. Stage `retire` removes the old Route 53 health check and its charge. After the first full month, check the probe's Lambda, CloudWatch and EventBridge usage in Cost Explorer against the $10 monthly ceiling and record the actual cost in #310. See the [rollout stages](RUNBOOKS.md#external-outage-probe-rollout).
+
 ## Cost controls
 
 - Keep one on-demand task for the live baseline. The checked-in service uses `launch_type = "FARGATE"` and target tracking at 60% CPU with a range of one to three tasks. Confirm it scales in after a test. A reviewed temporary cap of one avoids up to $28.02/month in sustained scale-out compute and address costs, with less headroom. The ALB, zones and data services keep accruing their own charges.
