@@ -27,8 +27,9 @@ and an ordered `fallbacks` list of one or two models on distinct providers
 [orchestrator/policy.py](../../orchestrator/policy.py) protects the file, so
 any edit needs a reviewed change to both files.
 
-Recommended orchestrator chat session (not a child role in `.bb/roles.json`):
-`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low).
+Recommended session model order (not a child role in `.bb/roles.json`):
+`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low),
+then `claude-code/claude-sonnet-5-6` (medium).
 
 | Role | Primary | Fallback 1 | Fallback 2 |
 | --- | --- | --- | --- |
@@ -69,11 +70,21 @@ any fallback used in the PR body.
 - Any simultaneous two-provider outage continues on the remaining provider
   (`claude-code`, `codex` or `acp-antigravity`) while preserving author/reviewer
   model separation across all six roles.
-- Only when all three providers are exhausted does the orchestrator stop cleanly
-  until a quota window resets.
+- For a failed child or a Gemini reply consisting only of a quota warning, run
+  `python -B -m orchestrator watch diagnose <thread> [--resumed-at T]` and
+  follow `wait` (reset under 30 minutes), `resume` (once), or `switch` (reset
+  30 minutes or more away or unknown, or non-limit failure after 15 minutes)
+  without asking the owner.
+- When all three providers are unavailable, run
+  `python -B -m orchestrator watch outage` (one notification per outage) and
+  schedule a self-message for the printed retry time (nearest known reset, else
+  30 minutes).
+- Background orchestrators are restored the same way by the chat that started
+  them, using the recommended session model order above.
 
-Never run a role in the orchestrator session or with project defaults. When no
-allowed model is available, stop and tell the owner.
+Never run a role in the orchestrator session or with project defaults. See
+[recovery, marking and supersession](PROCESS.md#recovery-marking-and-supersession)
+and [WATCHDOG.md](WATCHDOG.md).
 
 ## Skill discovery
 
