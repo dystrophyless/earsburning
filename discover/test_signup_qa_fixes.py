@@ -38,6 +38,21 @@ class SignupQaChecks:
         self.assertEqual(second.request("POST", "/api/auth/login",
                                         {"email": "ann@example.com", "password": PASSWORD})[0], 200)
 
+    def test_completing_one_browser_ends_the_other_password_step(self):
+        port = self.serve()
+        first, second = signup_http.Browser(port), signup_http.Browser(port, client="203.0.113.9")
+        first_id = self.verified(first)
+        self.clock.t += 61
+        second_id = self.verified(second)
+        self.assertEqual(second.request("GET", "/api/auth/signup/status")[1]["stage"], "password")
+        self.assertEqual(self.complete(first, first_id)[0], 201)
+        self.assertEqual(second.request("GET", "/api/auth/signup/status")[1],
+                         {"mode": "email-first", "stage": "idle"})
+        self.assert_error(self.post(second, "verify", {"code": "000000"}, second_id), 409, "signup_used")
+        self.assert_error(self.complete(second, second_id, "another password"), 409, "signup_used")
+        self.assertEqual(second.request("POST", "/api/auth/login",
+                                        {"email": "ann@example.com", "password": PASSWORD})[0], 200)
+
     def test_unusable_enrollments_are_refused_before_hashing(self):
         port = self.serve()
         browser = signup_http.Browser(port)
