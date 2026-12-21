@@ -12,6 +12,7 @@ from threading import BoundedSemaphore, Thread
 from types import SimpleNamespace
 
 from . import db as database, events, feed, lemmy, reddit_collect, reddit_window, scoring, social, stackexchange
+from .account_guard import hold_account
 from .db import connect
 from .reddit_sources import Budget, MonidClient, MonidTransport, SourceFailure
 
@@ -184,6 +185,7 @@ class FreeChecks:
         try:
             with closing(self._connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
+                hold_account(db, account)
                 rows = self._rows(db, account)
                 now = self.clock()
                 attempt = rows[0] if rows else None
@@ -387,6 +389,7 @@ class FreeChecks:
 
     def save_draft(self, account, check_id, item, text, kind):
         with closing(self._connect()) as db, db:
+            hold_account(db, account)
             row = db.execute("SELECT items FROM free_checks WHERE id=? AND account=? AND state='done'",
                              (check_id, account)).fetchone()
             item_post = self._post(row, item)

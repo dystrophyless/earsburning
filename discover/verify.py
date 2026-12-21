@@ -6,6 +6,7 @@ import secrets
 import time
 
 from . import db as database
+from .account_guard import hold_email
 from .db import connect
 
 CODE_SECONDS, MAX_ATTEMPTS, RESEND_SECONDS = 10 * 60, 5, 60
@@ -55,6 +56,7 @@ class Verifier:
         code = f"{secrets.randbelow(10 ** 6):06d}"
         now = self.clock()
         with closing(connect(self.path)) as db, db:
+            hold_email(db, email)
             db.execute("""INSERT INTO email_codes VALUES (?, ?, ?, 0, ?) ON CONFLICT(email) DO UPDATE SET
                 hash=excluded.hash, expires=excluded.expires, attempts=0, sent=excluded.sent""",
                        (email, _code_hash(email, code), now + CODE_SECONDS, now))

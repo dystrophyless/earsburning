@@ -52,6 +52,7 @@ resource "aws_lb" "pilot" {
   name                       = local.name
   load_balancer_type         = "application"
   drop_invalid_header_fields = true
+  xff_header_processing_mode = "append"
   security_groups            = [aws_security_group.alb.id]
   subnets                    = local.subnets
 }

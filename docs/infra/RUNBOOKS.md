@@ -36,7 +36,7 @@ Record incident times in UTC, along with the last change, release and affected r
 
 ## Production SLOs and alerts
 
-Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard, the alarms below and the alert path: alarm -> SNS topic `earsburning-prod-alerts` -> Lambda `earsburning-prod-alerts` -> the team Telegram bot. Alarms also notify on recovery (`OK`). All alarms use 60-second periods, so a breach reaches the phone in under two minutes after its evaluation window.
+Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard and the regional alarms below. They use 60-second periods and send ALARM and OK through SNS topic `earsburning-prod-alerts` to Lambda `earsburning-prod-alerts` and the team Telegram bot. The external outage alarm uses 10-second periods after the switch described below.
 
 | SLO | Target | Alarm | Fires when |
 | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ aws cloudwatch set-alarm-state --region eu-central-1 --alarm-name earsburning-pr
 
 If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsburning-prod-alerts` log group for secret or Telegram errors, then the SNS subscription.
 
-**AI on-call hook.** Set the Terraform variable `oncall_hook_url` to an HTTPS endpoint of the read-only on-call responder. The Lambda POSTs `{"alarm": <CloudWatch alarm JSON>}` to it before alerting and appends the returned `summary` to the Telegram message. A failing or slow hook (20 s timeout) never blocks the alert.
+**AI on-call hook.** Keep the Terraform variable `oncall_hook_url` empty in production. The optional HTTP fallback runs only when the relay's `ONCALL_HOOK_URL` is set and can delay Telegram delivery. Production uses the direct Lambda invocation described below.
 
 **Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
 
@@ -84,9 +84,33 @@ aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall 
 
 Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
 
+### External outage probe rollout
+
+Once switched, `earsburning-prod-unreachable` in `us-east-1` uses the [external 10-second probe](chaos-drills.md#external-outage-detector). **ALARM** means the app host is unreachable or unmonitored because the probe stopped reporting. Check the public health endpoint and ECS/ALB health, then check `AppHealthz` coverage and the probe Lambda's errors, throttles and logs. **OK** means probes succeed. Both states go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay. The alarm description labels the possible states, so the recovery message describes success without claiming an active outage.
+
+After merge, the Platform, SRE & Load Lead sets `outage_probe_stage` in the production tfvars used by the production deploy workflow. Keep the active value in those inputs, including `retire` after rollout. Use a reviewed administrator plan and apply for each stage. Routine production deploys target app resources and do not advance these stages. Review the saved plan for the expected changes below and investigate any other resource change before applying.
+
+| Stage | Gate and expected plan | Verify after apply |
+| --- | --- | --- |
+| `probe` (default) | Plan only creations for the probe Lambda, schedule, permissions, log group and `earsburning-prod-unreachable-shadow`. The shadow has the final settings with no actions. The live alarm and Route 53 health check remain in place. | Wait at least 60 minutes before gating `switch`. |
+| `switch` | Run `python infra/chaos/probe_ready.py --before switch` and apply within 10 minutes of a pass. The plan updates `aws_cloudwatch_metric_alarm.unreachable` in place, repoints the dashboard widget, removes the shadow alarm and keeps the Route 53 health check. | Confirm the live alarm uses the probe metric and is OK. Allow at least 30 minutes on the new configuration before gating `retire`. |
+| `retire` | Run `python infra/chaos/probe_ready.py --before retire` and apply within 10 minutes of a pass. The plan removes `aws_route53_health_check.app` and keeps the live alarm on the probe. | Confirm the retired check is absent from `aws route53 list-health-checks` and the live alarm is OK. |
+
+Run the gate from the repository root with an authorized read-only AWS CLI session. It uses the real current time. The optional `--window MIN` can extend the default window of 60 minutes for `switch` (shadow alarm) or 30 minutes for `retire` (live alarm). The gated alarm's configuration must have been in place for that whole window and must match the new probe settings. The gate requires uninterrupted OK for the whole window. It checks that the alarm is currently OK and rejects any state transition in the window. It also requires every 10 s bucket to have `Maximum=1` with the newest bucket at most 30 s old, zero probe Lambda errors or throttles, and the relay's `ONCALL_HOOK_URL` to be empty. Keep each passing gate verdict with the rollout record in #310.
+
+For rollback, set the production tfvars to the previous stage, review and apply the reverse plan, then verify that the live alarm is OK and uses the expected metric. From `retire`, return to `switch` to recreate the Route 53 check while the live alarm still uses the probe. Verify that the recreated check is healthy before returning to `probe` if needed.
+
+After `switch`, record the start and completion times in UTC for one normal rolling release. Inspect the live alarm's state history across that interval, then record the release SHA, the UTC window and whether there were any ALARM transitions in #310. Run the release and full-outage drills in separate windows so the alarm history can be attributed to each event.
+
+```sh
+aws cloudwatch describe-alarm-history --region us-east-1 \
+  --alarm-name earsburning-prod-unreachable --history-item-type StateUpdate \
+  --start-date '<release-start-UTC>' --end-date '<release-completion-UTC>'
+```
+
 ## Chaos drills
 
-Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
+See procedures, rollback and results for the task-kill, upstream-503 and full-outage drills. [Chaos drills](chaos-drills.md)
 
 ## X, Threads, LinkedIn and G2 through Monid
 
