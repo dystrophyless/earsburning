@@ -5,6 +5,7 @@ import type {
   VerifyCodeClassicViewProps,
 } from "../views/ClassicAuthViews";
 import type { SettingsClassicViewProps } from "../views/ClassicSettingsView";
+import type { FeedPreferencesClassicViewProps } from "../views/FeedPreferencesClassicView";
 
 export const loginMocks = {
   default: {
@@ -153,4 +154,51 @@ export const settingsBaseMock: Omit<SettingsClassicViewProps, "mode" | "theme"> 
   replyLimit: 500,
   factKind: "supported",
   periodTab: "all",
+};
+
+const prefSources = ["Reddit", "Hacker News", "Threads", "Bluesky", "X"];
+
+const prefSamplePosts = [
+  { source: "Reddit", score: 92 },
+  { source: "Reddit", score: 78 },
+  { source: "Reddit", score: 45 },
+  { source: "Hacker News", score: 86 },
+  { source: "Hacker News", score: 62 },
+  { source: "Threads", score: 81 },
+  { source: "Threads", score: 54 },
+  { source: "Bluesky", score: 74 },
+  { source: "X", score: 88 },
+];
+
+export const feedPreferencesMocks = {
+  default: {
+    productName: "ClearDesk",
+    sources: prefSources,
+    selectedSources: prefSources,
+    minimumScore: "70",
+    samplePosts: prefSamplePosts,
+  } satisfies FeedPreferencesClassicViewProps,
+  mixed: {
+    productName: "ClearDesk",
+    sources: prefSources,
+    selectedSources: ["Reddit", "Hacker News", "X"],
+    minimumScore: "70",
+    samplePosts: prefSamplePosts,
+  } satisfies FeedPreferencesClassicViewProps,
+  keyboardFocus: {
+    productName: "ClearDesk",
+    sources: prefSources,
+    selectedSources: ["Reddit", "Hacker News", "X"],
+    minimumScore: "70",
+    samplePosts: prefSamplePosts,
+    focusedSource: "Reddit",
+    scorePreviewState: "keyboard-focus",
+  } satisfies FeedPreferencesClassicViewProps,
+  invalidScore: {
+    productName: "ClearDesk",
+    sources: prefSources,
+    selectedSources: ["Reddit", "Hacker News", "X"],
+    minimumScore: "125",
+    samplePosts: prefSamplePosts,
+  } satisfies FeedPreferencesClassicViewProps,
 };

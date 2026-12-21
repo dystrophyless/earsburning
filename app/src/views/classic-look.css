@@ -188,10 +188,14 @@ html.eb-classic[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigge
   --ui-otp-focus: var(--focus);
 }
 
-/* Keep read-only and disabled fields immune to focus edge and keyboard ring. */
-.eb-classic :is(.ui-tf, .ui-ta):is([data-readonly], [data-disabled]) :is(.ui-tf__box, .ui-ta__box):has(:focus-visible),
-.eb-classic :is(.ui-tf, .ui-ta):is([data-readonly], [data-disabled]) :is(.ui-tf__box, .ui-ta__box):focus-within {
+/* Keep disabled fields immune to focus edge and ring; keep read-only fill and rest edge. */
+.eb-classic :is(.ui-tf, .ui-ta)[data-disabled] :is(.ui-tf__box, .ui-ta__box):has(:focus-visible),
+.eb-classic :is(.ui-tf, .ui-ta)[data-disabled] :is(.ui-tf__box, .ui-ta__box):focus-within {
   outline: none;
+  box-shadow: 0 0 0 1px var(--ui-tf-line, var(--ui-ta-line));
+}
+.eb-classic :is(.ui-tf, .ui-ta)[data-readonly] :is(.ui-tf__box, .ui-ta__box):has(:focus-visible),
+.eb-classic :is(.ui-tf, .ui-ta)[data-readonly] :is(.ui-tf__box, .ui-ta__box):focus-within {
   box-shadow: 0 0 0 1px var(--ui-tf-line, var(--ui-ta-line));
 }
 .eb-classic .ui-tf:is([data-readonly], [data-disabled]) .ui-tf__box {
@@ -423,4 +427,146 @@ html.eb-classic[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigge
   transform: none;
   width: 100%;
   z-index: 1;
+}
+
+/* Feed preferences (S6): Classic native checkbox and numeric text field with percent suffix. */
+.eb-classic .classic-pref-wrap {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--subtle);
+}
+.eb-classic .classic-pref-dialog {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+@media (min-width: 520px) {
+  .eb-classic .classic-pref-dialog {
+    width: calc(var(--list) + var(--space-3xl) + var(--space-2xl));
+    max-width: 100%;
+  }
+}
+.eb-classic .classic-pref-dialog .source-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--eb-otp-card, var(--surface));
+  box-shadow: 0 0 0 1px var(--eb-otp-line, var(--border)), var(--shadow-card);
+  color: var(--ink);
+  font-size: var(--type-meta-size);
+  cursor: pointer;
+}
+.eb-classic .classic-pref-dialog .source-options label:hover {
+  box-shadow: 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options label:has(:checked) {
+  background: var(--selected-row);
+  box-shadow: 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  order: 1;
+  flex: none;
+  margin: 0 0 0 auto;
+  width: var(--space-lg);
+  height: var(--space-lg);
+  border: 0;
+  border-radius: calc(var(--radius-xs) - var(--space-2xs) / 2);
+  background: var(--eb-otp-card, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+  cursor: pointer;
+  transition: background-color var(--dur-control) var(--ease-out), box-shadow var(--dur-control) var(--ease-out);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:hover:not(:checked) {
+  box-shadow: inset 0 0 0 1px var(--eb-otp-line-strong, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:checked {
+  background: var(--primary);
+  box-shadow: none;
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 5px;
+  height: 9px;
+  border-right: 1.75px solid var(--on-primary);
+  border-bottom: 1.75px solid var(--on-primary);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:focus-visible,
+.eb-classic [data-preview-state="checkbox-focus"] input[type="checkbox"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.eb-classic .classic-score-tf {
+  width: calc(var(--space-3xl) + var(--space-3xl));
+  max-width: 100%;
+}
+.eb-classic .classic-score-tf .ui-tf__input {
+  font-variant-numeric: tabular-nums;
+}
+.eb-classic .classic-score-tf .ui-tf__affix[data-side="end"] {
+  margin-inline-start: 0;
+  padding-inline-end: var(--space-xs);
+}
+.eb-classic .classic-score-tf .ui-tf__box:has(> .ui-tf__affix) .ui-tf__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
+.eb-classic .classic-pref-dialog .score-row {
+  align-items: start;
+}
+.eb-classic .classic-pref-dialog .score-presets {
+  align-self: start;
+  box-sizing: border-box;
+  height: var(--control-input);
+}
+@media (pointer: coarse) {
+  .eb-classic .classic-pref-dialog .score-presets {
+    height: var(--control-md);
+  }
+}
+.eb-classic .classic-invite-selected .ui-tf__input::selection {
+  background: var(--selection);
+  color: var(--ink);
+}
+.eb-classic .classic-invite-selected .ui-tf__box {
+  background: var(--ui-tf-readonly);
+  box-shadow: 0 0 0 1px var(--ui-tf-line);
+}
+.eb-classic .classic-invite-field .ui-tf__affix[data-side="end"] {
+  overflow: visible;
+  max-width: none;
+  margin-inline-start: 0;
+  padding: 0;
+}
+.eb-classic .classic-invite-field .ui-tf__box:has(> .ui-tf__affix) .ui-tf__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
+.eb-classic .classic-invite-field .ui-tf__action:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html.eb-classic:not([data-focus-source="pointer"]) .classic-invite-field .ui-tf__box:has(.ui-tf__action:focus-visible) {
+  outline: none;
+}
+@media (pointer: coarse) {
+  .eb-classic .classic-invite-field .ui-tf__action:focus-visible {
+    outline-offset: -2px;
+  }
 }

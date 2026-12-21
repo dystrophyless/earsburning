@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
 import {
   ActivityBadge,
   AppShell,
@@ -18,6 +19,7 @@ import {
   TextAreaField,
   TextField,
   ThemeSwitch,
+  useFeedback,
   type ThemeChoice,
 } from "@ds";
 import { SelectField } from "@ds/ui/ChoiceMenu";
@@ -30,7 +32,15 @@ import { ProfileMenuButton } from "@ds/app/Menu";
 import type { FieldPreviewState } from "./ClassicAuthViews";
 import "./classic-look.css";
 
-export type SettingsClassicMode = "default" | "field-states" | "menus-tooltip" | "empty-skeleton";
+export type SettingsClassicMode =
+  | "default"
+  | "field-states"
+  | "menus-tooltip"
+  | "empty-skeleton"
+  | "invite"
+  | "invite-focused"
+  | "invite-copy-focus"
+  | "invite-copied";
 
 export type SettingsClassicViewProps = {
   mode: SettingsClassicMode;
@@ -226,17 +236,7 @@ export function SettingsClassicView({
                   </div>
                 </SettingsSection>
 
-                <SettingsSection title="Invite a friend" description="Share this link to invite someone to earsburning.">
-                  <TextField
-                    label="Invite link"
-                    readOnly
-                    value={inviteLink}
-                    data-testid="settings-invite-link"
-                  />
-                  <div className="form-actions">
-                    <Button variant="secondary">Copy invite link</Button>
-                  </div>
-                </SettingsSection>
+                <InviteSection inviteLink={inviteLink} />
 
                 <SettingsSection title="Sign out" description="Ends the session in this browser. Your product and decisions stay saved.">
                   <div className="form-actions">
@@ -402,6 +402,15 @@ export function SettingsClassicView({
               </>
             )}
 
+            {(mode === "invite" || mode === "invite-focused" || mode === "invite-copy-focus" || mode === "invite-copied") && (
+              <InviteSection
+                inviteLink={inviteLink}
+                focusField={mode === "invite-focused"}
+                focusCopyButton={mode === "invite-copy-focus"}
+                initialCopied={mode === "invite-copied"}
+              />
+            )}
+
             {mode === "empty-skeleton" && (
               <>
                 <SettingsSection title="Badges" description="Classic shape, size, padding, radius and dot with app status colors.">
@@ -480,4 +489,92 @@ export function SettingsClassicView({
 
 function StateCard({ state, children }: { state: FieldPreviewState; children: ReactNode }) {
   return <div data-preview-state={state}>{children}</div>;
+}
+
+function InviteSection({
+  inviteLink,
+  focusField = false,
+  focusCopyButton = false,
+  initialCopied = false,
+}: {
+  inviteLink: string;
+  focusField?: boolean;
+  focusCopyButton?: boolean;
+  initialCopied?: boolean;
+}) {
+  const { toast } = useFeedback();
+  const inviteRef = useRef<HTMLInputElement>(null);
+  const copyBtnRef = useRef<HTMLButtonElement>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const [copied, setCopied] = useState(initialCopied);
+  const [copyTipOpen, setCopyTipOpen] = useState(focusCopyButton || initialCopied);
+
+  useEffect(() => {
+    if (focusField && inviteRef.current) {
+      inviteRef.current.select();
+    } else if (focusCopyButton && copyBtnRef.current) {
+      copyBtnRef.current.focus({ preventScroll: true });
+    }
+  }, [focusField, focusCopyButton]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+      setCopyTipOpen(true);
+      if (copyTimer.current !== undefined) window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      inviteRef.current?.select();
+      toast({ text: "Select the link above and copy it manually." });
+    }
+  };
+
+  return (
+    <SettingsSection title="Invite a friend" description="Share this link to invite someone to earsburning.">
+      <div className={["classic-invite-field", focusField ? "classic-invite-selected" : ""].filter(Boolean).join(" ")}>
+        <TextField
+          ref={inviteRef}
+          label="Invite link"
+          readOnly
+          value={inviteLink}
+          onFocus={(e) => e.currentTarget.select()}
+          data-testid="settings-invite-link"
+          trailing={
+            <Tooltip
+              content={copied ? "Copied" : "Copy invite link"}
+              side="top"
+              align="end"
+              offset={8}
+              open={copyTipOpen}
+              onOpenChange={setCopyTipOpen}
+            >
+              <button
+                ref={copyBtnRef}
+                type="button"
+                className="ui-tf__action"
+                data-copied={copied || undefined}
+                aria-label="Copy invite link"
+                onClick={handleCopy}
+                data-testid="settings-copy-invite"
+              >
+                <span className="ui-tf__swap" key={copied ? "done" : "copy"}>
+                  {copied ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
+                </span>
+              </button>
+            </Tooltip>
+          }
+        />
+      </div>
+      <span className="ui-tf__sr" role="status" aria-live="polite">
+        {copied ? "Invite link copied." : ""}
+      </span>
+    </SettingsSection>
+  );
 }
