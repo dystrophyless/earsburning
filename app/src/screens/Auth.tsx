@@ -31,7 +31,7 @@ function verifiedFold() {
   return new Promise<void>((resolve) => window.setTimeout(resolve, 900));
 }
 
-/* Set while this tab shows the password step, so a reload that finds no enrollment can say why. */
+/* Set while this tab shows the password step, so a reload that finds no enrollment can say it ended. */
 const PASSWORD_STEP = "eb.signup-password-step";
 
 function passwordStep(next?: boolean): boolean {
@@ -48,9 +48,9 @@ function passwordStep(next?: boolean): boolean {
 /* Carried from signup to the Login screen it redirects to. */
 let loginNotice: FormFailure | undefined;
 
-function endSignup(title: string) {
+function endUsedSignup() {
   passwordStep(false);
-  loginNotice = { title, text: "Sign in to continue." };
+  loginNotice = { title: "This signup was already completed.", text: "Sign in to continue." };
   navigate("/login", { replace: true });
 }
 
@@ -89,6 +89,7 @@ export function SignUp() {
   const [action, setAction] = useState<"submit" | "resend" | "cancel">();
   const [success, setSuccess] = useState(false);
   const [resumed, setResumed] = useState(false);
+  const [ended, setEnded] = useState(false);
   const busy = useRef(false);
   const lookupId = useRef(0);
 
@@ -102,8 +103,8 @@ export function SignUp() {
       }
       if (id !== lookupId.current) return;
       if (current.mode === "email-first" && current.stage !== "password") {
-        if (current.stage === "idle" && passwordStep()) return endSignup("This signup has ended.");
-        passwordStep(false);
+        // Idle also follows a cancellation or a pruned window, so it does not prove an account exists.
+        if (passwordStep(false) && current.stage === "idle") setEnded(true);
       }
       setResumed(current.mode === "email-first" && current.stage === "password");
       setStatus(current);
@@ -142,6 +143,7 @@ export function SignUp() {
   }, [action, expiresAt, reconcile]);
 
   useEffect(() => {
+    if (stage && stage !== "idle") setEnded(false);
     if (stage === "password") passwordStep(true);
   }, [stage]);
 
@@ -162,7 +164,7 @@ export function SignUp() {
   async function recoverEnrollment(e: unknown) {
     if (!signupError(e, "signup_enrollment_changed", "signup_enrollment_missing", "signup_expired", "signup_used", "signup_not_verified")) return false;
     if (e.code !== "signup_used") await reconcile();
-    else if ((await refresh()).status === "signed-out") endSignup("This signup was already completed.");
+    else if ((await refresh()).status === "signed-out") endUsedSignup();
     return true;
   }
 
@@ -185,6 +187,9 @@ export function SignUp() {
         notice={status.stage === "expired" ? {
           title: "Your email verification expired.",
           text: "Enter your email to request a new code.",
+        } : ended ? {
+          title: "This signup has ended.",
+          text: "Enter your email to start again, or sign in if you already finished.",
         } : undefined}
         onSubmit={({ email }) => void run("submit", async () => {
           try {
