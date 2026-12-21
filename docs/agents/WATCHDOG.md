@@ -121,7 +121,8 @@ Use temporary threads only. Leave active work untouched.
 4. Send a message to the old chat and expect it to reply with the replacement
    pointer and make no changes.
 5. Repeat up to the 3-handover cap so the fourth handover stops and notifies
-   once.
+   once. Before each repeat, wait for the replacement to become idle:
+   `--treat-as-failed` does nothing while the chat is active or starting.
 6. Run `python -B -m orchestrator watch done` to close the record and archive
    the temporary threads.
 
