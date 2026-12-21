@@ -96,6 +96,7 @@ export function OtpInput({
   const code = clean(value ?? inner);
   const [idx, setIdx] = useState(Math.min(code.length, length - 1));
   const [focused, setFocused] = useState(false);
+  const [tabFocus, setTabFocus] = useState(false); // Tab brought the focus here, not autofocus or a pointer
   const [errorShown, setErrorShown] = useState(false);
   const [clearing, setClearing] = useState(false); // the wrong code fades out
   const [locked, setLocked] = useState(false); // no typing between the shake and the clearing
@@ -373,11 +374,18 @@ export function OtpInput({
             onChange={(e) => onInput(e.currentTarget)}
             onPaste={onPaste}
             onKeyDown={onKeyDown}
+            // Tab goes down on the element being left and comes up on the one that received focus
+            onKeyUp={(e) => { if (e.key === "Tab") setTabFocus(true); }}
+            onPointerDown={() => setTabFocus(false)}
+            data-tab-focus={tabFocus || undefined}
             onFocus={() => {
               setFocused(true);
               requestAnimationFrame(syncSelection);
             }}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false);
+              setTabFocus(false);
+            }}
             onPointerUp={(e) => pick(e.clientX)}
             onSelect={(e) => {
               // A native caret move (long press, mouse drag) snaps back to a single box
