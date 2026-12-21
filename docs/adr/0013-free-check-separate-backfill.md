@@ -1,6 +1,6 @@
 # ADR 0013. The free check is a one-time 30-day backfill stored apart from the polled feed
 
-Status: Proposed. Issue #298.
+Status: Proposed. Issue #298. Failure handling superseded by 0020 (#330).
 
 ## Context
 Accounts without a plan get one free check, plus one rerun after the description or phrases change. The check covers the last 30 days across every source the paid plan watches, including Reddit competitor searches and G2 competitor reviews. It shows up to 20 scored posts, allows 3 AI drafts and starts no polling.

@@ -2101,6 +2101,12 @@ components:
                 type: array
                 items:
                   type: string
+                description: Source labels that completed in this check.
+              failed_sources:
+                type: array
+                items:
+                  type: string
+                description: "Source labels that failed in this check. Empty when every source completed. `sources` lists only completed sources."
               terms:
                 type: array
                 items:
