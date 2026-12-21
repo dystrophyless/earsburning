@@ -342,7 +342,7 @@ Icon-only buttons are square and carry a tooltip.
 
 **Password fields:** on Login and the signup password step each input shows `••••••••` when empty and has one Classic eye button (Show password / Hide password). Settings and other screens keep their Show/Hide presentation. The minimum length is 8 characters.
 
-**Email code:** affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`). Their rings match the text field's rest, hover and focus edges in both themes. They keep gliding focus, the shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed") and the fold into a Verified state.
+**Email code:** affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`). Box edges match the text field palette: rest `#e6e6e8` / `#2a2a2e`, hover `#d4d4d8` / `#3a3a40` and filled box `#b4b4bb` / `#4e4e55` (light / dark). The active box ring uses the theme ink (`#171717` light, `#EDEDED` dark), including when the screen opens or a box is clicked or tapped, with no blue ring. The 2 px keyboard ring is added only on Tab focus. They keep gliding focus, the shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed") and the fold into a Verified state.
 
 **Signup:** email only, then the email code, then Password and Confirm password. The account is created when a valid password is saved ([ADR 0022](docs/adr/0022-email-first-signup.md)). A server without email verification keeps the one-step Email and Password form.
 
@@ -489,4 +489,5 @@ Don't:
 | 2026-12-21 | The Classic skeleton sweeps and is hidden under reduced motion; the no-pulse rule covers the Warm live dot (#340) | The owner chose the registry Classic loading look; the dislike was of the pulsing dot |
 | 2026-12-21 | Status badges take the Classic pill shape and keep app status colours (#340) | The owner chose registry Classic; colour meaning stays unchanged |
 | 2026-12-22 | Signup asks for email, then the code, then the password; auth headings are 22/28 and password fields use the Classic eye (#340) | Owner decision: abandoned signups create no account, and Login, Signup and Email code share one Classic layout |
+| 2026-12-22 | The active email-code box ring uses the theme ink; the 2 px keyboard ring appears only after Tab focus (#340) | Owner decision during QA: match the approved S3 screens. Rest, hover and filled-box edges keep the Classic field palette |
 | 2026-12-22 | Invite link and Minimum match score are Classic text fields; feed source checkboxes are native with a Classic look (#340) | The owner added these controls to the Classic restoration; vendoring a checkbox would change the pinned list and lock |
