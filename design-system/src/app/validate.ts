@@ -46,6 +46,25 @@ export function validateSignUp(v: { email: string; password: string }, min = PAS
   return clean({ email: emailError(v.email), password: passwordError(v.password, min) });
 }
 
+export type SignUpEmailField = "email";
+export function validateSignUpEmail(v: { email: string }): Errors<SignUpEmailField> {
+  return clean({ email: emailError(v.email) && "Enter a valid email address." });
+}
+
+export type SignUpPasswordField = "password" | "confirmPassword";
+export function validateSignUpPassword(
+  v: { password: string; confirmPassword: string },
+  min = PASSWORD_MIN,
+): Errors<SignUpPasswordField> {
+  const password = passwordError(v.password, min);
+  const confirmPassword = !v.confirmPassword
+    ? "Confirm your password."
+    : v.password !== v.confirmPassword
+      ? "Passwords don't match."
+      : undefined;
+  return clean({ password, confirmPassword });
+}
+
 export type PasswordChangeField = "current" | "next";
 export function validatePasswordChange(v: { current: string; next: string }, min = PASSWORD_MIN): Errors<PasswordChangeField> {
   const next = passwordError(v.next, min) ?? (v.next && v.next === v.current ? "Choose a password different from the current one." : undefined);
