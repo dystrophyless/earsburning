@@ -18,7 +18,7 @@
   Add `import binascii` and `import logging` as needed. Never put real secrets in code or tests. Generate test keys with `os.urandom`/`secrets`.
 - Files: `discover/billing.py`, `discover/test_billing_whsec.py`, `discover/test_paid_access_http.py`
 - Depends: none
-- Criteria: 1, 2, 3, 4, 6, 7, 8
+- Criteria: 1, 2, 3, 4, 5, 6, 7
 - Tests:
   - `whsec_` secret from 24 random bytes. The delivery is signed with the decoded bytes over `f"{id}.{ts}.".encode() + body` and the header `webhook-signature: v1,<b64>` → 200.
   - Legacy raw secret `"legacy-raw"` signed with `b"legacy-raw"` → 200.
@@ -37,10 +37,10 @@
 ### handoff-whsec-note
 - Goal: Update the V1 app row in `docs/HANDOFF.md` for #328. Only the #328-related sentences change. Leave the rest of the row, the other pending items and the other rows as they are.
   - State that `POLAR_WEBHOOK_SECRET` accepts Standard Webhooks `whsec_<base64>` secrets (decoded bytes after the prefix are the key) and legacy raw secrets, and that a malformed `whsec_` value makes `/api/billing/webhook` answer 503 and logs a configuration error once.
-  - Replace "For #298, after #328 merges, the Platform, SRE & Load Lead repeats one sandbox delivery on a deployment of the fixed revision." with this: before merge, one real sandbox delivery to a DEV deployment of the #328 PR branch head must be answered 200, with the result (status and event type only, no secrets or customer data) recorded in the PR.
-  - In the "Still pending" sentence, keep #328 listed as pending its live check. Do not claim it passed.
+  - Replace the #328 live-check sentence with: the live check with one real sandbox delivery answered 200 is tracked in #314 and must pass before `EB_PAYMENTS` is turned on in production; #328 itself is verified by unit tests.
+  - In the "Still pending" sentence, replace the #328 entry with the live `whsec_` webhook check in #314. Do not claim it passed.
   - Use role names only.
 - Files: `docs/HANDOFF.md`
 - Depends: none
-- Criteria: 4, 5
-- Tests: none (documentation only; checked by reviewing the diff). Criterion 5's actual delivery is the manual DEV check before merge, done in the delivery step and recorded in the PR body.
+- Criteria: 4
+- Tests: none (documentation only; checked by reviewing the diff).
