@@ -1,8 +1,6 @@
 # UI spec for #340: affectUI Classic registry look
 
-Status: Draft
-
-- Auth screens S1–S4 approved by the owner on 2026-12-22. The remaining Settings and Feed preferences controls are pending.
+Status: Approved
 
 ## Screens
 
@@ -12,7 +10,8 @@ Status: Draft
 | S2 | `/signup` | `AuthLayout` centered card | Email-first signup step 1 with Email field and Continue action, plus expired-verification banner | `S2` |
 | S3 | `/verify` | `AuthLayout` centered card | Six-box email-code step using Classic field-matching ring colors, verifying shimmer, rejected-code state and Verified fold | `S3` |
 | S4 | `/signup` | `AuthLayout` centered card | Final signup step with Password and Confirm password, independent eye buttons, requirement hint, mismatch error and resumed state | `S4` |
-| S5 | `/settings` | `AppShell` narrow page with `SettingsSection` trays | Settings controls (fields, text area, select, segmented control, toggle group, badges) plus dropdown menu, profile menu, tooltip, skeleton, empty state and kept hand-built controls | `S5` |
+| S5 | `/settings` | `AppShell` narrow page with `SettingsSection` trays | Settings controls (fields, text area, select, segmented control, toggle group, badges), Classic read-only Invite link states, plus dropdown menu, profile menu, tooltip, skeleton, empty state and kept hand-built controls | `S5` |
+| S6 | `/feed` (Feed preferences dialog) | Modal dialog (`project-settings`) | Feed preferences dialog with Classic-styled native source checkboxes and Classic `TextField` Minimum match score with percent suffix | `S6` |
 
 ## Layout regions
 
@@ -49,10 +48,20 @@ Status: Draft
 | Password | `SettingsSection`, `PasswordField`, `Button` | Current password, new password with hint, primary Change password button |
 | Appearance | `SettingsSection`, `ThemeSwitch`, `SegmentedControl` | Light/Dark/System toggle group and Density segmented control |
 | Preferences | `SettingsSection`, `Tabs`, `TextField`, `SelectField`, `TextAreaField`, `ToggleGroup`, `Chip`, `SuggestionChip` | Period tabs (underline segmented control), product name, fact kind select, reply note text area with counter, source button toggle group, kept chips |
-| Invite & Sign out | `SettingsSection`, `TextField`, `Button` | Read-only invite link field, Copy invite link secondary button, Sign out button |
+| Invite & Sign out | `SettingsSection`, `TextField` (`trailing`), `Tooltip`, `Button` | Read-only `Invite link` field with trailing copy icon button (accessible name `Copy invite link`, tooltip `Copy invite link` / `Copied`), Sign out button |
 | Field states state | `SettingsSection`, `TextField`, `TextAreaField`, `SelectField` | Rest, hover, mouse focus, keyboard focus, error with mouse focus, error with keyboard focus, disabled, read-only and autofill states |
 | Menus & tooltip state | `SettingsSection`, `DropdownMenu`, `ProfileMenuButton`, `Tooltip` | Interactive product switcher menu (radio check, separator, danger item), account profile menu, tooltip with shortcut chip |
 | Empty & skeleton state | `SettingsSection`, `Badge`, `ActivityBadge`, `Skeleton`, `EmptyState`, `Button`, `Chip`, `SuggestionChip`, `Notice`, toast | All badge tones, Classic skeleton lines with sheen, empty state card, kept hand-built components |
+| Invite states | `SettingsSection`, `TextField` (`readOnly`, `trailing`), `Tooltip` | Read-only `Invite link` field with full-URL select on focus, trailing copy icon button (`Copy invite link`) with tooltip, and polite live-region copy announcement |
+
+### S6 Feed preferences
+
+| Region | Components | Content |
+| --- | --- | --- |
+| Dialog header | `project-settings`, `IconButton` | `Feed preferences` heading, product name, close icon button |
+| Sources | `fieldset.source-set`, native `<input type="checkbox">` (Classic-styled), `PlatformLogo` | `Sources` legend, `Select all` / `All selected` button, 2-column grid of source checkboxes (`Reddit`, `Hacker News`, `Threads`, `Bluesky`, `X`), sample note |
+| Minimum match score | `fieldset.score-set`, affectUI `TextField` (`inputMode="numeric"`, `suffix="%"`), preset buttons, match badge | `Minimum match score` legend, live match count, Classic numeric text field with `%` suffix, `Any` / `50%` / `70%` / `85%` / `95%` presets, status/error message |
+| Actions | `Button` | `Reset` (ghost), `Cancel` (ghost), `Save changes` (primary, disabled when invalid or no source selected) |
 
 ## Copy
 
@@ -93,6 +102,11 @@ Status: Draft
 | S5 | Menu items | `Products`, `ClearDesk`, `NoteDesk`, `Add product`, `Remove product`, `Billing`, `Settings`, `Sign out` |
 | S5 | Tooltip | `Copy invite link` + `C` |
 | S5 | Empty state | `No posts matched in the last 30 days.` / `Try adding another phrase a buyer would write.` / `Edit search phrases` |
+| S5 | Invite a friend | `Invite a friend` / `Share this link to invite someone to earsburning.` / `Invite link` / `Copy invite link` (trailing icon button + tooltip) / `Copied` / `Invite link copied.` / `Select the link above and copy it manually.` |
+| S6 | Header | `Feed preferences` / `ClearDesk` / `Close preferences` |
+| S6 | Sources | `Sources` / `Select all` / `All selected` / `Reddit`, `Hacker News`, `Threads`, `Bluesky`, `X` / `Sample posts only. Threads, Bluesky and X are planned.` |
+| S6 | Minimum match score | `Minimum match score` / `Any`, `50%`, `70%`, `85%`, `95%` / `Use whole numbers, 0 to 100.` / `Select a source.` / `Good match` / `Any match` |
+| S6 | Actions | `Reset`, `Cancel`, `Save changes` |
 
 ## States
 
@@ -146,6 +160,19 @@ Status: Draft
 | S5 | `menus-tooltip-dark` | Dark theme menus and inverted light tooltip pill (`#fafafa` bg, `#171717` ink) | Same overlays in dark theme |
 | S5 | `empty-skeleton` | Light theme badge tones, Classic skeleton with sheen, empty state and kept hand-built components | Loading, empty and status views |
 | S5 | `empty-skeleton-dark` | Dark theme badge tones, Classic skeleton with sheen (`#242428`), empty state and kept hand-built components | Loading, empty and status views in dark theme |
+| S5 | `invite-default` | Light theme `Invite a friend` card with Classic read-only `Invite link` field (`#fafafa` fill, `#e6e6e8` edge) and trailing copy icon button inside the field (no separate button below) | Open `/settings` with invite link loaded |
+| S5 | `invite-focused` | Light theme `Invite link` focused with full URL selected, keeping Classic read-only fill and edge plus 2 px keyboard ring | Tab or click `Invite link` |
+| S5 | `invite-copy-focus` | Light theme with 2 px keyboard ring on the trailing `Copy invite link` icon button and tooltip open | Tab from `Invite link` to the copy icon button |
+| S5 | `invite-copy-focus-dark` | Dark theme with 2 px keyboard ring on the trailing `Copy invite link` icon button and inverted tooltip open | Tab to the copy icon button in dark theme |
+| S5 | `invite-copied` | Light theme with success check icon, `Copied` tooltip and no visible toast (visually hidden polite live region announces `Invite link copied.`) | Click or activate the copy icon button |
+| S5 | `invite-copied-dark` | Dark theme with success check icon, `Copied` tooltip and no visible toast (visually hidden polite live region announces `Invite link copied.`) | Click or activate the copy icon button in dark theme |
+| S5 | `invite-dark` | Dark theme `Invite a friend` card with Classic read-only dark field (`#151517` fill, `#2a2a2e` edge) and trailing copy icon button | Open `/settings` in dark theme |
+| S6 | `default` | Light theme Feed preferences with all 5 sources checked and `70` `%` Classic numeric field | Open Feed preferences on `/feed` |
+| S6 | `mixed` | Light theme with checked/unchecked source mix (`Reddit`, `Hacker News`, `X` checked) and `Select all` active | Uncheck one or more sources |
+| S6 | `keyboard-focus` | Light theme with 2 px `var(--focus)` ring on `Reddit` checkbox and `Minimum match score` field | Tab through checkbox and score field |
+| S6 | `invalid-score` | Light theme with invalid score `125`, error message and `Save changes` disabled | Enter value outside 0–100 or non-integer |
+| S6 | `dark` | Dark theme Feed preferences with mixed sources and `70` `%` Classic field | Open Feed preferences in dark theme |
+| S6 | `dark-invalid` | Dark theme Feed preferences with invalid score `125` and `Save changes` disabled | Enter invalid score in dark theme |
 
 ## Classic visual values
 
@@ -193,7 +220,8 @@ Status: Draft
 | S2 | `Email` textbox, `Continue` button | `signup-email`, `signup-submit` |
 | S3 | `Email code` numeric textbox | — |
 | S4 | `Password` textbox, `Confirm password` textbox, `Create account` button | `signup-password`, `signup-confirm-password`, `signup-create-account` |
-| S5 | `Current password`, `New password`, `Change password`, `Product name`, `Invite link`, `Fact kind` | `settings-current-password`, `settings-new-password`, `settings-change-password`, `settings-product-name`, `settings-invite-link` |
+| S5 | `Current password`, `New password`, `Change password`, `Product name`, `Invite link`, `Copy invite link`, `Fact kind` | `settings-current-password`, `settings-new-password`, `settings-change-password`, `settings-product-name`, `settings-invite-link`, `settings-copy-invite` |
+| S6 | `Sources` checkboxes, `Minimum match score` textbox, `Save changes` button | `pref-min-score`, `pref-save` |
 
 ## Components
 
@@ -267,7 +295,32 @@ export type VerifyCodeClassicViewProps = {
   onResend?: () => void;
 };
 
-export type SettingsClassicMode = "default" | "field-states" | "menus-tooltip" | "empty-skeleton";
+export type SettingsClassicMode =
+  | "default"
+  | "field-states"
+  | "menus-tooltip"
+  | "empty-skeleton"
+  | "invite"
+  | "invite-focused"
+  | "invite-copy-focus"
+  | "invite-copied";
+
+export type FeedPreferencesSamplePost = {
+  source: string;
+  score: number;
+};
+
+export type FeedPreferencesClassicViewProps = {
+  productName: string;
+  sources: string[];
+  selectedSources: string[];
+  minimumScore: string;
+  samplePosts: FeedPreferencesSamplePost[];
+  focusedSource?: string;
+  scorePreviewState?: FieldPreviewState;
+  onSave?: (next: { minimum: number; sources: string[] }) => void;
+  onClose?: () => void;
+};
 
 export type SettingsClassicViewProps = {
   mode: SettingsClassicMode;
@@ -300,8 +353,13 @@ export type SettingsClassicViewProps = {
 | 4 | 2026-12-21 | Owner review of S1 Login: title/description, generous header-to-field and field-to-button spacing across S1/S2/S3, email/password placeholders, eye-icon reveal button, footer text, and separate `forgot-link` state | Updated S1/S2/S3 auth copy and shared spacing (`h1` title, `4 px` title→description, `32 px` header→first field, `16 px` field→field, `24 px` last field→primary button); switched S1/S2 password field to vendored affectUI `TextField` `type="password"` eye icon with `••••••••` placeholder and `you@example.com` email placeholder; added S1 `forgot-link` and `forgot-link-dark` states (hidden by default) |
 | 5 | 2026-12-22 | Owner review of S2 Signup: split signup into email-only step (`S2`), existing code step (`S3`), and final two-password step (`S4`) with confirm password, independent eye buttons, hint, mismatch/rule errors, resumed and expired states | Split `S2` to Email + Continue (added `pending`, `expired` states); added `SignUpPasswordClassicView` as `S4` (`default`, `autofill`, `mismatch`, `password-error`, `resumed`, `pending` in light/dark); moved Settings prototype key to `S5` unchanged; left `S1` and `S3` unchanged |
 | 6 | 2026-12-22 | Owner review: auth headings (`Welcome back`, `Create your account`, `Check your email`, `Set your password`) too large; set to 22 px | Scoped `.eb-classic .classic-auth .auth-title` in `app/src/views/classic-look.css` to `font-size: 22px; line-height: 28px; font-weight: 500;` keeping semantic `h1`, letter-spacing, colour, description, labels and all spacings unchanged |
+| 7 | 2026-12-22 | Owner scope addition: Settings `Invite link` as Classic read-only text field, Feed preferences source checkboxes with Classic look (native checkbox), and `Minimum match score` as Classic text field with `%` suffix; `S1`–`S4` approved and unchanged | Added `S5` `invite-default`, `invite-focused`, `invite-dark` states with full-URL select-on-focus; added `FeedPreferencesClassicView` as `S6` (`default`, `mixed`, `keyboard-focus`, `invalid-score`, `dark`, `dark-invalid`) with Classic-styled native checkboxes and affectUI `TextField` `%` suffix; left `S1`–`S4` unchanged |
+| 8 | 2026-12-22 | Design Critic round 3 (S5/S6): missing 2 px keyboard ring on read-only Invite link, static match count preview on S6, missing `aria-describedby` on invalid score textbox | Restored keyboard-only 2 px focus ring on `[data-readonly]` while keeping read-only fill, rest edge and no-ring-on-click; computed S6 match count from `samplePosts`, `selectedSources` and `minimumScore`; linked S6 invalid score message via `aria-describedby`; left `S1`–`S4` unchanged |
+| 9 | 2026-12-22 | Owner review of S6 Feed preferences: make score preset options (`Any`, `50%`, `70%`, `85%`, `95%`) the same height as the Minimum match score input | Set `.score-presets` in `app/src/views/classic-look.css` to `box-sizing: border-box; height: var(--control-input);` (36 px fine pointer) and `height: var(--control-md);` (40 px coarse pointer) to match `.ui-tf__box`; left `S1`–`S5` unchanged |
+| 10 | 2026-12-22 | Owner review of S5 Invite link: move the Copy link button inside the text field with a copy icon; S6 approved and unchanged | Placed `.ui-tf__action` copy icon button (`aria-label="Copy invite link"`, `Tooltip`, `Copy`/`Check` icons, clipboard copy with success/fallback toasts) in `TextField`'s `trailing` slot via shared `InviteSection`; removed the separate button below; added `invite-copy-focus`, `invite-copy-focus-dark`, `invite-copied`, `invite-copied-dark` states; left `S1`–`S4` and `S6` unchanged |
+| 11 | 2026-12-22 | Owner review of S5 Invite link: remove the toast notification on successful copy; keep the `Copied` tooltip, success icon and fallback message | Removed success toast from `InviteSection` and static toast from `invite-copied` / `invite-copied-dark`; kept visually hidden polite live region (`role="status" aria-live="polite"`) announcing `Invite link copied.` and kept fallback manual-copy toast + URL selection; left `S1`–`S4` and `S6` unchanged |
 
 ## Approval
 
-- Approved on: pending (owner reopened the auth screens on 2026-12-21)
+- Approved on: 2026-12-22
 - Screenshots: `docs/specs/features/issue-340/design/screens/`

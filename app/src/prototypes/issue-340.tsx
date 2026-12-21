@@ -7,8 +7,10 @@ import {
   SignUpPasswordClassicView,
   VerifyCodeClassicView,
 } from "../views/ClassicAuthViews";
-import { SettingsClassicView } from "../views/ClassicSettingsView";
+import { SettingsClassicView, type SettingsClassicMode } from "../views/ClassicSettingsView";
+import { FeedPreferencesClassicView } from "../views/FeedPreferencesClassicView";
 import {
+  feedPreferencesMocks,
   loginMocks,
   settingsBaseMock,
   signUpMocks,
@@ -33,6 +35,7 @@ function syncOtpClassicTokens() {
   root.setProperty("--eb-otp-bg", computed.getPropertyValue("--ui-tf-readonly").trim());
   root.setProperty("--eb-otp-card", computed.getPropertyValue("--ui-tf-surface").trim());
   root.setProperty("--eb-otp-line", computed.getPropertyValue("--ui-tf-line").trim());
+  root.setProperty("--eb-classic-edge", computed.getPropertyValue("--ui-tf-edge").trim());
   root.setProperty("--eb-otp-line-strong", computed.getPropertyValue("--ui-tf-edge-focus").trim());
 
   probe.remove();
@@ -60,6 +63,7 @@ function ClassicHarness({ theme, children }: { theme: ThemeChoice; children: Rea
       html.style.removeProperty("--eb-otp-bg");
       html.style.removeProperty("--eb-otp-card");
       html.style.removeProperty("--eb-otp-line");
+      html.style.removeProperty("--eb-classic-edge");
       html.style.removeProperty("--eb-otp-line-strong");
       applyTheme("light");
     };
@@ -68,7 +72,7 @@ function ClassicHarness({ theme, children }: { theme: ThemeChoice; children: Rea
   return <>{children}</>;
 }
 
-function InteractiveSettings({ initialTheme, mode }: { initialTheme: ThemeChoice; mode: "default" | "field-states" | "menus-tooltip" | "empty-skeleton" }) {
+function InteractiveSettings({ initialTheme, mode }: { initialTheme: ThemeChoice; mode: SettingsClassicMode }) {
   const [theme, setTheme] = useState<ThemeChoice>(initialTheme);
   return (
     <ClassicHarness theme={theme}>
@@ -340,6 +344,48 @@ export const screens: PrototypeModule["screens"] = {
       "menus-tooltip-dark": () => <InteractiveSettings initialTheme="dark" mode="menus-tooltip" />,
       "empty-skeleton": () => <InteractiveSettings initialTheme="light" mode="empty-skeleton" />,
       "empty-skeleton-dark": () => <InteractiveSettings initialTheme="dark" mode="empty-skeleton" />,
+      "invite-default": () => <InteractiveSettings initialTheme="light" mode="invite" />,
+      "invite-focused": () => <InteractiveSettings initialTheme="light" mode="invite-focused" />,
+      "invite-copy-focus": () => <InteractiveSettings initialTheme="light" mode="invite-copy-focus" />,
+      "invite-copy-focus-dark": () => <InteractiveSettings initialTheme="dark" mode="invite-copy-focus" />,
+      "invite-copied": () => <InteractiveSettings initialTheme="light" mode="invite-copied" />,
+      "invite-copied-dark": () => <InteractiveSettings initialTheme="dark" mode="invite-copied" />,
+      "invite-dark": () => <InteractiveSettings initialTheme="dark" mode="invite" />,
+    },
+  },
+  S6: {
+    title: "S6 Feed preferences",
+    states: {
+      default: () => (
+        <ClassicHarness theme="light">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.default} />
+        </ClassicHarness>
+      ),
+      mixed: () => (
+        <ClassicHarness theme="light">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.mixed} />
+        </ClassicHarness>
+      ),
+      "keyboard-focus": () => (
+        <ClassicHarness theme="light">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.keyboardFocus} />
+        </ClassicHarness>
+      ),
+      "invalid-score": () => (
+        <ClassicHarness theme="light">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.invalidScore} />
+        </ClassicHarness>
+      ),
+      dark: () => (
+        <ClassicHarness theme="dark">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.mixed} />
+        </ClassicHarness>
+      ),
+      "dark-invalid": () => (
+        <ClassicHarness theme="dark">
+          <FeedPreferencesClassicView {...feedPreferencesMocks.invalidScore} />
+        </ClassicHarness>
+      ),
     },
   },
 };
