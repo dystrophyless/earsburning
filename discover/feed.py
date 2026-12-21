@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from . import db as database, events, fit_cache, status
+from .account_guard import hold_account
 from .db import connect
 
 
@@ -182,6 +183,7 @@ class Store:
         if not product.strip() or not 1 <= len(terms) <= 8 or any(len(q) > 80 for q in terms):
             raise ValueError("Supply a product and 1 to 8 short search phrases")
         with closing(connect(self.path)) as db, db:
+            hold_account(db, self.account)
             db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                 ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                 items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
@@ -212,13 +214,15 @@ class Store:
             raise ValueError("Each search phrase must have 1 to 100 characters")
         product, terms = product.strip(), list(dict.fromkeys(terms))
         with closing(connect(self.path)) as db, db:
+            if not reset:
+                db.execute("BEGIN IMMEDIATE")
+            hold_account(db, self.account)
             if reset:
                 db.execute("""INSERT INTO feeds(account, product, terms) VALUES (?, ?, ?)
                     ON CONFLICT(account, product) DO UPDATE SET terms=excluded.terms, state='pending',
                     items='[]', checked=NULL, success=NULL WHERE feeds.terms != excluded.terms""",
                            (self.account, product, json.dumps(terms)))
             else:
-                db.execute("BEGIN IMMEDIATE")
                 self._save_without_reset(db, product, json.dumps(terms))
             db.execute("""INSERT INTO setups(account, product) VALUES (?, ?)
                 ON CONFLICT(account) DO UPDATE SET product=excluded.product""", (self.account, product))
@@ -268,6 +272,7 @@ class Store:
         try:
             db.execute("BEGIN IMMEDIATE")
             try:
+                hold_account(db, self.account)
                 row = db.execute("SELECT items FROM feeds WHERE account=? AND product=?",
                                  (self.account, product)).fetchone()
                 if row is None:

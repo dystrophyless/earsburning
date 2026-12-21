@@ -31,6 +31,7 @@ landing/dist-ssr/
 design-system/node_modules/
 design-system/dist/
 app/node_modules/
+app/tools/openapi-gen/node_modules/
 app/dist/
 app/dist-prototype/
 /infra/chaos/results/

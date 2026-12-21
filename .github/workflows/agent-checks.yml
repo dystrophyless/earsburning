@@ -18,8 +18,17 @@ jobs:
       - run: python3.12 -B -m unittest discover -s orchestrator -t .
       - run: python3.12 -B -m unittest discover -s discover -p "test_*.py"
       - run: python3.12 -B -m unittest landing.test_server
-      - run: python3.12 -B -m unittest infra/pilot/test_alert_lambda.py infra/pilot/test_oncall_lambda.py
-      - run: python3.12 -B -m unittest infra/chaos/test_drill.py
+      - run: >-
+          python3.12 -B -m unittest
+          infra/pilot/test_alert_lambda.py
+          infra/pilot/test_oncall_lambda.py
+          infra/pilot/test_probe_lambda.py
+      - run: >-
+          python3.12 -B -m unittest
+          infra/chaos/test_drill.py
+          infra/chaos/test_fast_probe_tf.py
+          infra/chaos/test_probe_ready.py
+          infra/chaos/test_drill_full_outage.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: node --test .github/scripts/deploy-tf-vars.test.mjs
       - run: python3.12 -B scripts/bootstrap.py --offline
@@ -35,6 +44,52 @@ jobs:
           print(results)
           sys.exit(any(c["exit_code"] for c in results))
           PY
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_DB: earsburning_test
+          POSTGRES_PASSWORD: test
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d earsburning_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      EB_TEST_DATABASE_URL: postgresql://postgres:test@postgres:5432/earsburning_test
+      EB_REQUIRE_INTEGRATION: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned PostgreSQL driver
+        run: python -m pip install --require-hashes -r discover/requirements-postgres.txt
+      - name: Run PostgreSQL and production configuration tests
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          python -B -m unittest -v \
+            discover.test_account_guard \
+            discover.test_signup_slots \
+            discover.test_auth_guard \
+            discover.test_guard_request_writers \
+            discover.test_guard_worker_writers \
+            discover.test_guard_billing_writers \
+            discover.test_purge_accounts \
+            discover.test_postgres \
+            infra/app/test_proxy_conf.py \
+            infra/app/test_app_image.py 2>&1 | tee "$log"
+          if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then
+            echo "::error::An integration test was skipped."
+            exit 1
+          fi
 
   contract:
     name: Discover contract and app

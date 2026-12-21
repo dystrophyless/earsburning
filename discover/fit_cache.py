@@ -10,6 +10,7 @@ from threading import Lock
 
 from . import db as database
 from . import fit, scoring
+from .account_guard import AccountGone, hold_account
 from .db import connect
 from .fit_openrouter import OpenRouterClient
 from .profile import LISTS, ProfileStore
@@ -46,12 +47,19 @@ def _lookup(db, key):
 
 
 def _save(path, key, summary):
-    with closing(connect(path)) as db, db:
-        db.execute("""INSERT INTO fit_matches
-            (account, product, post, post_digest, facts_digest, model, evaluator, summary)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
-            DO NOTHING""", (*key, json.dumps(summary)))
+    """Save a summary and return False if the account has been deleted."""
+    try:
+        with closing(connect(path)) as db, db:
+            hold_account(db, key[0])
+            db.execute("""INSERT INTO fit_matches
+                (account, product, post, post_digest, facts_digest, model, evaluator, summary)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account, product, post, post_digest, facts_digest, model, evaluator)
+                DO NOTHING""", (*key, json.dumps(summary)))
+    except AccountGone:
+        LOG.info("Fit check cache write skipped because the account was deleted")
+        return False
+    return True
 
 
 class FitCheck:
@@ -137,7 +145,8 @@ class FitCheck:
                 item["match"] = summary
                 if summary["state"] in ("checked", "no_requirements"):
                     try:
-                        _save(store.path, key, summary)
+                        if not _save(store.path, key, summary):
+                            return usage
                     except database.Error:
                         LOG.warning("Fit check cache write failed")
                     break
@@ -166,14 +175,19 @@ class FitCheck:
                     LOG.warning("Fit check cache read failed")
             # Never-attempted work comes first. Among retries, give the oldest failures a turn.
             pending.sort(key=lambda candidate: candidate[0])
+            deleted_accounts = set()
             for _, scope, key, item, facts, profile in pending[:MAX_CHECKS]:
+                account_scope = (scope[0], scope[1])
+                if account_scope in deleted_accounts:
+                    continue
                 failures = self._failures[scope]
                 summary = fit.evaluate(item, facts, self.client.check, scoring.hard_rule_finding(profile, item))
                 if summary["state"] not in ("checked", "no_requirements"):
                     failures[key] = self._generation
                     continue
                 try:
-                    _save(scope[0], key, summary)
+                    if not _save(scope[0], key, summary):
+                        deleted_accounts.add(account_scope)
                 except database.Error:
                     LOG.warning("Fit check cache write failed")
                     failures[key] = self._generation
