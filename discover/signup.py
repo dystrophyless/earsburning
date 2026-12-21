@@ -271,7 +271,9 @@ class SignupStore:
         now = self.clock()
         with closing(connect(self.path)) as db:
             row = self._load_for_cookie(db, cookie_token)
-        if row is None or now >= row[16] or row[3] in ("consumed", "revoked"):
+            # Another enrollment may have created the account, which ends this one's password step.
+            ended = row is not None and row[3] == "password" and self._account_kind(db, row[1])[0] == "existing"
+        if row is None or ended or now >= row[16] or row[3] in ("consumed", "revoked"):
             return StatusResult(stage="idle")
         enrollment_id, email, _, stage, _, code_expires, _, resend_at, _, password_expires = row[:10]
         if stage == "code":
@@ -429,6 +431,8 @@ class SignupStore:
             if stage == "revoked":
                 raise EnrollmentMissing("No active signup enrollment")
             if stage == "password":
+                if self._account_kind(db, email)[0] == "existing":
+                    raise EnrollmentUsed("Signup enrollment already used")
                 if password_expires is None or now >= password_expires:
                     raise EnrollmentExpired("Email verification expired")
                 return VerifyResult(

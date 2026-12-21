@@ -31,10 +31,35 @@ function verifiedFold() {
   return new Promise<void>((resolve) => window.setTimeout(resolve, 900));
 }
 
+/* Set while this tab shows the password step, so a reload that finds no enrollment can say why. */
+const PASSWORD_STEP = "eb.signup-password-step";
+
+function passwordStep(next?: boolean): boolean {
+  try {
+    const seen = sessionStorage.getItem(PASSWORD_STEP) !== null;
+    if (next === true) sessionStorage.setItem(PASSWORD_STEP, "1");
+    if (next === false) sessionStorage.removeItem(PASSWORD_STEP);
+    return seen;
+  } catch {
+    return false;  // Storage is blocked: the signup form still works.
+  }
+}
+
+/* Carried from signup to the Login screen it redirects to. */
+let loginNotice: FormFailure | undefined;
+
+function endSignup(title: string) {
+  passwordStep(false);
+  loginNotice = { title, text: "Sign in to continue." };
+  navigate("/login", { replace: true });
+}
+
 export function SignIn({ notice }: { notice?: string }) {
   const { signedIn } = useSession();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<FormFailure | undefined>(notice ? { title: notice } : undefined);
+  const [error, setError] = useState<FormFailure | undefined>(
+    () => loginNotice ?? (notice ? { title: notice } : undefined));
+  useEffect(() => { loginNotice = undefined; }, []);
   return (
     <SignInForm pending={pending} error={error} signUpHref="/signup" onSubmit={async ({ email, password }) => {
       setPending(true);
@@ -76,6 +101,10 @@ export function SignUp() {
         throw new Error("The server did not report a signup mode.");
       }
       if (id !== lookupId.current) return;
+      if (current.mode === "email-first" && current.stage !== "password") {
+        if (current.stage === "idle" && passwordStep()) return endSignup("This signup has ended.");
+        passwordStep(false);
+      }
       setResumed(current.mode === "email-first" && current.stage === "password");
       setStatus(current);
     } catch (e) {
@@ -112,6 +141,10 @@ export function SignUp() {
     return () => window.clearTimeout(timer);
   }, [action, expiresAt, reconcile]);
 
+  useEffect(() => {
+    if (stage === "password") passwordStep(true);
+  }, [stage]);
+
   async function run(kind: NonNullable<typeof action>, submit: () => Promise<void>) {
     if (busy.current) return;
     busy.current = true;
@@ -128,8 +161,8 @@ export function SignUp() {
 
   async function recoverEnrollment(e: unknown) {
     if (!signupError(e, "signup_enrollment_changed", "signup_enrollment_missing", "signup_expired", "signup_used", "signup_not_verified")) return false;
-    await reconcile();
-    if (e.code === "signup_used") setError({ title: "This signup was already completed.", text: "Sign in to continue." });
+    if (e.code !== "signup_used") await reconcile();
+    else if ((await refresh()).status === "signed-out") endSignup("This signup was already completed.");
     return true;
   }
 
@@ -171,6 +204,7 @@ export function SignUp() {
   const changeEmail = () => void run("cancel", async () => {
     try {
       await api.signupCancel(enrollmentId);
+      passwordStep(false);
       await reconcile();
     } catch (e) {
       if (!await recoverEnrollment(e)) setError(signupFailure(e, "Couldn't change your email."));
@@ -223,7 +257,9 @@ export function SignUp() {
       resumedNotice={resumed ? "Verification is active for this browser. Choose a password to finish." : undefined}
       onSubmit={({ password }) => void run("submit", async () => {
         try {
-          signedIn(await api.signupComplete(enrollmentId, password));
+          const me = await api.signupComplete(enrollmentId, password);
+          passwordStep(false);
+          signedIn(me);
         } catch (e) {
           if (await recoverEnrollment(e)) return;
           if (signupError(e, "signup_invalid_password")) {
