@@ -352,7 +352,11 @@ class SQLitePurgeTests(PurgeChecks, unittest.TestCase):
     def create_schema(self):
         with closing(database.connect(self.path)) as db:
             for _, file in migrate.migrations():
-                if file.name not in {"0007_checkout_lost_at.sql", "0008_signup_slots.sql"}:
+                if file.name not in {
+                    "0007_checkout_lost_at.sql",
+                    "0008_signup_slots.sql",
+                    "0009_free_check_failed_sources.sql",
+                }:
                     db.executescript(file.read_text(encoding="utf-8"))
         # Use the SQLite store schemas for changes with PostgreSQL-specific migrations.
         Access(self.path, None, {})

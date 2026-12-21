@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import sqlite3
 import time
 from contextlib import closing
 from copy import deepcopy
@@ -20,16 +21,36 @@ from .reddit_sources import Budget, MonidClient, MonidTransport, SourceFailure
 LOG = logging.getLogger(__name__)
 WINDOW = 30 * 86400
 STALE_AFTER = 20 * 60
+RETRY_MARGIN = 180
 SOURCE_LABELS = {
     "hn": "Hacker News", "stackexchange": "Stack Exchange", "lemmy": "Lemmy",
     "reddit": "Reddit", **social.LABELS,
 }
+MONID_SOURCES = frozenset({"reddit", *social.PLATFORMS})
 
 
 class FreeCheckRefused(ValueError):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+class NoSourceCompleted(RuntimeError):
+    """Every configured source failed for a free check attempt."""
+
+
+class SourceFailed(RuntimeError):
+    """A source failed after its retries, carrying any failed Reddit channel ids."""
+
+    def __init__(self, failed_channels):
+        super().__init__("source failed")
+        self.failed_channels = list(failed_channels)
+
+
+@dataclass
+class Collected:
+    posts: list
+    failed_channels: list
 
 
 @dataclass(frozen=True)
@@ -83,9 +104,16 @@ def _schema(db):
         id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, seq INTEGER NOT NULL CHECK (seq IN (1, 2)),
         product TEXT NOT NULL, digest TEXT NOT NULL, state TEXT NOT NULL, error TEXT,
         started TEXT NOT NULL, finished TEXT, window_start TEXT, window_end TEXT,
-        sources TEXT, terms TEXT, items TEXT, qualifying INTEGER, unscored INTEGER,
+        sources TEXT, failed_sources TEXT, terms TEXT, items TEXT, qualifying INTEGER, unscored INTEGER,
         outcome TEXT, drafts_used INTEGER NOT NULL DEFAULT 0, cost TEXT, UNIQUE(account, seq)
     )""")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(free_checks)")}
+    if "failed_sources" not in columns:
+        try:
+            db.execute("ALTER TABLE free_checks ADD COLUMN failed_sources TEXT")
+        except sqlite3.OperationalError as error:
+            if "duplicate column name" not in str(error):
+                raise
     db.execute("""CREATE TABLE IF NOT EXISTS free_check_drafts (
         account TEXT NOT NULL, check_id BIGINT NOT NULL, item TEXT NOT NULL, post TEXT NOT NULL,
         text TEXT NOT NULL, kind TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(account, check_id, item)
@@ -111,8 +139,9 @@ class _MeteredMonid(MonidClient):
         return output, billed
 
 
-def default_collectors(path, source_names, *, se_source=None, lemmy_source=None):
-    """Build strict one-shot readers for the configured source names."""
+def default_collectors(path, source_names, *, se_source=None, lemmy_source=None,
+                       sleep=time.sleep, clock=time.time):
+    """Build readers with bounded page/term retries for the configured source names."""
     def plain(reader):
         def collect(product, settings, since, now, usage):
             return reader(product, settings["terms"])
@@ -120,19 +149,34 @@ def default_collectors(path, source_names, *, se_source=None, lemmy_source=None)
 
     def reddit(product, settings, since, now, usage):
         profile = dict(settings, phrases=[{"text": term} for term in settings["terms"]])
+        deadline = now + STALE_AFTER - RETRY_MARGIN
         with closing(connect(path)) as db:
             budget = Budget(db)
             with db:
                 budget.setup()
-            transport = MonidTransport(client=_MeteredMonid(usage), budget=budget)
-            return reddit_window.read_window(transport, reddit_collect.channels(profile), since, now)
+            transport = reddit_window.PageRetry(
+                MonidTransport(client=_MeteredMonid(usage), budget=budget),
+                sleep=sleep, clock=clock, deadline=deadline,
+            )
+            try:
+                posts = reddit_window.read_window(transport, reddit_collect.channels(profile), since, now)
+            except Exception as failure:
+                raise SourceFailed(transport.failed) from failure
+            return Collected(posts, list(transport.failed))
 
     def social_source(platform):
         def collect(product, settings, since, now, usage):
             terms = ([entry["text"] for entry in settings["competitors"]]
                      if platform == "g2" else settings["terms"])
+            deadline = now + STALE_AFTER - RETRY_MARGIN
             lookup = social.MonidSearch(path, client=_MeteredMonid(usage))
-            hits = [(term, post) for term in terms for post in social.matches(platform, term, lookup(platform, term))]
+            hits = []
+            for term in terms:
+                found = reddit_window.retry_page(
+                    lambda t=term: lookup(platform, t),
+                    sleep=sleep, clock=clock, deadline=deadline,
+                )
+                hits.extend((term, post) for post in social.matches(platform, term, found))
             return social.merge(platform, product, hits)
         return collect
 
@@ -209,7 +253,7 @@ class FreeChecks:
                     ON CONFLICT(account, seq) DO UPDATE SET product=excluded.product, digest=excluded.digest,
                     state='running', error=NULL, started=excluded.started, finished=NULL, cost=NULL,
                     window_start=excluded.window_start, window_end=excluded.window_end,
-                    sources=excluded.sources, terms=excluded.terms RETURNING id
+                    sources=excluded.sources, failed_sources=NULL, terms=excluded.terms RETURNING id
                     """, (account, seq, product, version, started, _iso(now - WINDOW), started,
                           json.dumps([SOURCE_LABELS.get(name, name) for name in self.collectors]),
                           json.dumps(settings))).fetchone()
@@ -249,37 +293,58 @@ class FreeChecks:
             self._finish(check_id, started, "scoring", {})
             return
         cost = {"monid": {}, "fit": {}}
+        report = dict(completed=[], failed=[], failed_channels=[])
         error = "source"
         result = None
         try:
             settings = json.loads(row["terms"])
-            items = self._collect(row, settings, cost["monid"])
+            items = self._collect(row, settings, cost["monid"], report)
             error = "scoring"
             result = self._score(row, settings, items, cost)
             if result is not None:
                 error = None
         except Exception as failure:
             LOG.warning("Free check %s failed during %s (%s)", check_id, error, type(failure).__name__)
-        self._finish(check_id, started, error, cost, result)
+        self._finish(check_id, started, error, cost, result, report)
 
-    def _collect(self, row, settings, usage):
+    def _collect(self, row, settings, usage, report):
         since, now = _epoch(row["window_start"]), _epoch(row["window_end"])
         posts = {}
         for name, collect in self.collectors.items():
             cost = usage[name] = dict(calls=0, micro_usd=0)
-            for attempt in range(2):
+            label = SOURCE_LABELS.get(name, name)
+            tries = 1 if name in MONID_SOURCES else 2
+            batch = None
+            failure = None
+            for attempt in range(tries):
                 try:
+                    collected = collect(row["product"], settings, since, now, cost)
+                    if isinstance(collected, Collected):
+                        rows, failed_channels = collected.posts, collected.failed_channels
+                    else:
+                        rows, failed_channels = collected, ()
                     batch = {}
-                    for post in collect(row["product"], settings, since, now, cost):
+                    for post in rows:
                         posted = _epoch(post["posted"])
                         if since <= posted <= now:
                             batch[post["id"]] = dict(post, productId=row["product"],
                                                      decision=None, decided=None, reason=None)
+                    report["completed"].append(label)
+                    report["failed_channels"].extend(failed_channels)
+                    failure = None
                     break
-                except Exception:
-                    if attempt == 1:
-                        raise
+                except Exception as error:
+                    failure = error
+                    if attempt + 1 < tries:
+                        continue
+            if failure is not None:
+                report["failed"].append(label)
+                report["failed_channels"].extend(getattr(failure, "failed_channels", ()))
+                LOG.warning("Free check %s source %s failed (%s)", row["id"], name, type(failure).__name__)
+                continue
             posts.update(batch)
+        if self.collectors and not report["completed"]:
+            raise NoSourceCompleted("no source completed")
         return list(posts.values())
 
     def _score(self, row, settings, items, cost):
@@ -307,22 +372,30 @@ class FreeChecks:
         return dict(items=checked[:20], terms=settings["terms"], qualifying=qualifying,
                     unscored=len(candidates) - len(checked), outcome="offer" if qualifying >= 3 else "quiet")
 
-    def _finish(self, check_id, started, error, cost, result=None):
+    def _finish(self, check_id, started, error, cost, result=None, report=None):
         now = self.clock()
         if now > _epoch(started) + STALE_AFTER:
             error, result = "source", None
         state = "failed" if error else "done"
         values = result or {}
+        completed = report["completed"] if report is not None else []
+        failed = report["failed"] if report is not None else []
+        failed_channels = report["failed_channels"] if report is not None else []
+        sources_json = json.dumps(completed) if state == "done" and report is not None else None
+        failed_json = json.dumps(failed) if report is not None else None
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("""UPDATE free_checks SET state=?, error=?, finished=?, cost=?,
+                sources=COALESCE(?, sources), failed_sources=COALESCE(?, failed_sources),
                 terms=COALESCE(?, terms), items=?, qualifying=?, unscored=?, outcome=?
                 WHERE id=? AND state='running' AND started=? RETURNING id""",
-                (state, error, _iso(now), json.dumps(cost), json.dumps(values["terms"]) if result else None,
+                (state, error, _iso(now), json.dumps(cost), sources_json, failed_json,
+                 json.dumps(values["terms"]) if result else None,
                  json.dumps(values["items"]) if result else None, values.get("qualifying"),
                  values.get("unscored"), values.get("outcome"), check_id, started)).fetchone()
         events.emit("free_check_finished", check_id=check_id, state=state, error=error,
-                    applied=changed is not None, cost=cost)
+                    applied=changed is not None, cost=cost,
+                    failed_sources=list(failed), failed_channels=list(failed_channels))
 
     def view(self, account):
         with closing(self._connect()) as db:
@@ -337,7 +410,9 @@ class FreeChecks:
         if (row := self._result(rows)) is not None:
             view["result"] = dict(check_id=row["id"], seq=row["seq"], finished=row["finished"],
                                   window=dict(start=row["window_start"], end=row["window_end"]),
-                                  sources=json.loads(row["sources"]), terms=json.loads(row["terms"]),
+                                  sources=json.loads(row["sources"]),
+                                  failed_sources=json.loads(row["failed_sources"] or "[]"),
+                                  terms=json.loads(row["terms"]),
                                   items=json.loads(row["items"]), qualifying=row["qualifying"],
                                   unscored=row["unscored"], outcome=row["outcome"], drafts_used=row["drafts_used"])
         return view
