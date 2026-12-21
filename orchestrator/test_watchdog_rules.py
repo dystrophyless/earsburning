@@ -32,6 +32,17 @@ class WatchdogRulesDocsTests(unittest.TestCase):
                 f"{path.relative_to(ROOT)} lists models out of order",
             )
 
+    def test_switch_archives_old_thread_before_starting_fallback(self):
+        text = PROCESS_MD.read_text(encoding="utf8")
+        switch = text[text.index("- **switch**") : text.index("- **All providers unavailable:**")]
+        order = [switch.index(step) for step in (
+            "bb provider-retry cancel", "bb thread stop", "bb thread queue delete",
+            "partial Dev or Designer edits", "to the chat doing the recovery",
+            "Archive the old thread", "Start the next usable fallback",
+            "children from step 5",
+        )]
+        self.assertEqual(order, sorted(order))
+
     def test_watch_commands_in_process_skill_and_agents(self):
         for path in (PROCESS_MD, SKILL_MD, AGENTS_MD):
             text = path.read_text(encoding="utf8")

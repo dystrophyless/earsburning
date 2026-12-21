@@ -176,7 +176,7 @@ def _classify_gemini_idle(thread: dict, events: list[dict]) -> Failure | None:
     for idx, event in enumerate(events):
         if event.get("type") == "turn/completed":
             last_tc_idx = idx
-    if last_tc_idx < 0:
+    if last_tc_idx < 0 or any(_is_manual_stop(event) for event in events[last_tc_idx + 1 :]):
         return None
 
     last_tc = events[last_tc_idx]
