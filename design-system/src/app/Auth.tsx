@@ -130,7 +130,7 @@ export function SignUpEmailForm({
   pending?: boolean;
   /** Server failure, e.g. rate limit or delivery error. */
   error?: FormFailure;
-  /** Info notice, e.g. expired email verification. */
+  /** Alert above the field, e.g. expired email verification. */
   notice?: FormFailure;
   defaultEmail?: string;
   signInHref?: string;
@@ -157,7 +157,7 @@ export function SignUpEmailForm({
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
         {notice && (
-          <Notice tone="info" role="status" title={notice.title}>
+          <Notice tone="error" role="alert" title={notice.title}>
             {notice.text}
           </Notice>
         )}

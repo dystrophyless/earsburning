@@ -40,6 +40,8 @@ CLASSIC = {
     "light": {"line": "#e6e6e8", "edge": "#d4d4d8", "focus": "#b4b4bb", "fill": "#ffffff", "readonly": "#fafafa"},
     "dark": {"line": "#2a2a2e", "edge": "#3a3a40", "focus": "#4e4e55", "fill": "#19191b", "readonly": "#151517"},
 }
+# The email-code active box keeps the dark ring of the approved S3 design, not the field focus grey.
+OTP_ACTIVE_RING = {"light": "#171717", "dark": "#ededed"}
 BOX_HEIGHT = {False: {"sm": 32, "md": 36, "lg": 40}, True: {"sm": 36, "md": 40, "lg": 44}}
 FIELD_FONT = {"sm": "13px", "md": "13.5px", "lg": "14px"}
 # Existing tests this issue is allowed to update.
@@ -1100,8 +1102,27 @@ def classic_otp(page, base, label, theme):
     rect = box.bounding_box()
     page.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
     edge(box, values["edge"], "hover")
-    page.get_by_label("Email code, 6 digits").focus()
-    edge(page.locator(".ui-otp__ring"), values["focus"], "focus")
+    code = page.get_by_label("Email code, 6 digits")
+    active = page.locator(".ui-otp__ring")
+
+    def keyboard_ring():
+        return active.evaluate("""el => {
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--focus)';
+          el.after(probe);
+          const blue = getComputedStyle(probe).color;
+          probe.remove();
+          return getComputedStyle(el).boxShadow.includes(blue + ' 0px 0px 0px 6px');
+        }""")
+
+    code.focus()
+    edge(active, OTP_ACTIVE_RING[theme], "focus")
+    check(not keyboard_ring(), f"{label}, criterion 15: email-code focus without Tab has no keyboard ring")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    check(focused(code), f"{label}: Tab returns to the email code")
+    edge(active, OTP_ACTIVE_RING[theme], "keyboard focus")
+    check(keyboard_ring(), f"{label}, criterion 15: email-code Tab focus shows the 2 px keyboard ring")
 
 
 def feed_preferences(page, base, label, theme):

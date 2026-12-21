@@ -48,6 +48,8 @@
 .auth-email { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 .auth-footer { text-align: center; color: var(--text-muted); }
 .auth-footer .link, .auth-footer .link-button { color: var(--ink); }
+.auth-footer .link-button { text-decoration-color: var(--text-muted); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.auth-footer .link-button:hover { text-decoration-color: var(--ink); }
 @media (max-width: 479.98px) {
   .auth-main { align-content: start; padding-top: var(--space-2xl); }
   .auth-card { padding: var(--space-xl) var(--space-lg); }
