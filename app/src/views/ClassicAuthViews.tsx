@@ -313,7 +313,7 @@ export function SignUpPasswordClassicView({
   formError,
   passwordError,
   confirmError,
-  minPasswordLength = 10,
+  minPasswordLength = 8,
   pending = false,
   onPasswordChange,
   onConfirmChange,

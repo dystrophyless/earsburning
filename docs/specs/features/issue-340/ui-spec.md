@@ -90,9 +90,9 @@ Status: Approved
 | S4 | Title | `Set your password` |
 | S4 | Description | `Email confirmed for founder@example.com` |
 | S4 | Fields | `Password` (`••••••••`), `Confirm password` (`••••••••`), each with eye icon button (`Show password` / `Hide password`) |
-| S4 | Password hint | `At least 10 characters.` |
+| S4 | Password hint | `At least 8 characters.` |
 | S4 | Resumed notice | `Verification is active for this browser. Choose a password to finish.` |
-| S4 | Field errors | `Use at least 10 characters.`, `Passwords don't match.` |
+| S4 | Field errors | `Use at least 8 characters.`, `Passwords don't match.` |
 | S4 | Primary button | `Create account` (`Creating account…` while pending) |
 | S4 | Footer | `Wrong email? Use another email` |
 | S5 | Title | `Settings` |
@@ -358,6 +358,8 @@ export type SettingsClassicViewProps = {
 | 9 | 2026-12-22 | Owner review of S6 Feed preferences: make score preset options (`Any`, `50%`, `70%`, `85%`, `95%`) the same height as the Minimum match score input | Set `.score-presets` in `app/src/views/classic-look.css` to `box-sizing: border-box; height: var(--control-input);` (36 px fine pointer) and `height: var(--control-md);` (40 px coarse pointer) to match `.ui-tf__box`; left `S1`–`S5` unchanged |
 | 10 | 2026-12-22 | Owner review of S5 Invite link: move the Copy link button inside the text field with a copy icon; S6 approved and unchanged | Placed `.ui-tf__action` copy icon button (`aria-label="Copy invite link"`, `Tooltip`, `Copy`/`Check` icons, clipboard copy with success/fallback toasts) in `TextField`'s `trailing` slot via shared `InviteSection`; removed the separate button below; added `invite-copy-focus`, `invite-copy-focus-dark`, `invite-copied`, `invite-copied-dark` states; left `S1`–`S4` and `S6` unchanged |
 | 11 | 2026-12-22 | Owner review of S5 Invite link: remove the toast notification on successful copy; keep the `Copied` tooltip, success icon and fallback message | Removed success toast from `InviteSection` and static toast from `invite-copied` / `invite-copied-dark`; kept visually hidden polite live region (`role="status" aria-live="polite"`) announcing `Invite link copied.` and kept fallback manual-copy toast + URL selection; left `S1`–`S4` and `S6` unchanged |
+| 12 | 2026-12-22 | Owner decision: password minimum stays 8 characters; S4 hint must read `At least 8 characters.` | Updated `minPasswordLength` default in `ClassicAuthViews.tsx` and `signUpPasswordMocks` in `issue-340.mocks.ts` from `10` to `8`, updated S4 error copy to `Use at least 8 characters.`, updated S4 copy in `ui-spec.md`, kept `Status: Approved` and approval block, and re-captured S4 screenshots |
+| 13 | 2026-12-22 | Owner decision: 8-character password minimum covers Settings `New password` hint as well | Updated `hint` on Settings `New password` in `ClassicSettingsView.tsx` from `At least 10 characters.` to `At least 8 characters.`, kept `Status: Approved` and approval block, and re-captured `S5` `default`/`dark` screenshots |
 
 ## Approval
 
