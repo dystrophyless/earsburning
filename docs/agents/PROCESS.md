@@ -55,7 +55,33 @@ bb thread spawn --project "$BB_PROJECT_ID" --parent-self \
 
 The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. Wait with `bb thread wait <id> --timeout 60m` and read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 
-If the primary provider is unavailable, walk the role's ordered `fallbacks` list in `.bb/roles.json` from first to last and use nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across primary and every fallback route. When no allowed model is available (for example if all three providers are exhausted at once), stop and tell the owner with the quota reset time from `bb pool status`. Record any fallback in the PR body. Recommended orchestrator session model: `acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low).
+If the primary provider is unavailable, walk the role's ordered `fallbacks` list in `.bb/roles.json` from first to last and use nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across primary and every fallback route. When no allowed model is available (for example if all three providers are exhausted at once), follow [Recovery, marking and supersession](#recovery-marking-and-supersession). Record any fallback in the PR body. Recommended session model order: `acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low), then `claude-code/claude-sonnet-5-6` (medium).
+
+### Recovery, marking and supersession
+
+Main chats and child failures use the local recovery tool documented in [WATCHDOG.md](WATCHDOG.md) and [ADR 0021](../adr/0021-orchestrator-watchdog.md):
+
+```sh
+python -B -m orchestrator watch mark [--issue N]
+python -B -m orchestrator watch check
+python -B -m orchestrator watch done [--issue N]
+python -B -m orchestrator watch diagnose <thread> [--resumed-at T]
+python -B -m orchestrator watch outage
+python -B -m orchestrator watch status
+python -B -m orchestrator watch tick [--work ID] [--treat-as-failed] [--dry-run]
+```
+
+Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link) or `4` (unmarked). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record).
+
+- **Mark managed work.** A main chat runs `watch mark` when taking on managed work, `watch mark --issue N` after creating the Issue, and `watch done` at delivery or cancellation (`watch done --issue N` removes a single Issue).
+- **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change, replies with the replacement `@thread:` link and stops.
+- **Diagnose failed children.** Run `watch diagnose <thread> [--resumed-at T]` for a failed child thread, or for an `acp-antigravity` (Gemini) child whose final reply consists only of a quota warning. A reply that merely discusses, quotes or reports on limits alongside other content is normal and does not trigger recovery.
+- **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, plus a self-message 15 minutes later to check the outcome.
+- **resume:** retry once. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
+- **switch** (reset 30 minutes or more away or unknown, or a non-limit failure unresolved after 15 minutes): without asking the owner, cancel the provider retry (`bb provider-retry cancel`) and stop the old thread (`bb thread stop`). Check partial Dev or Designer edits against the thread's allowed files. Hand allowed edits to the fallback for review and completion. Report unexpected edits to the owner, and neither discard nor commit them. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different, move any children of the old thread to it (`bb thread update <child> --parent-thread <new>`), then archive the old thread.
+- **All providers unavailable:** run `watch outage` (sends one notification per outage) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes). This replaces "stop and tell the owner".
+- **Background orchestrators:** the chat that started them restores them the same way, using the main session model order: `acp-antigravity/gemini-helium` (medium), `codex/gpt-6.2-sol` (low), `claude-code/claude-sonnet-5-6` (medium).
+- **Main checkout updates:** after each merge, and before creating the watchdog automation, run `git pull --ff-only` in the main checkout so the automation runs current code.
 
 ## Lifecycle
 
@@ -99,7 +125,7 @@ Send the planner **one step per message** and wait for its reply before the next
 
 1. **Questions.** Start the planner in the main checkout with the owner's intent verbatim. Ask only for clarifying questions. Relay them to the owner in plain language with the planner's options and recommendation. Send the answers back to the same planner thread. Stop after three rounds and ask the owner how to proceed. Skip only when the planner replies `NO QUESTIONS`.
 2. **Specification.** Ask the same planner thread for the specification, including the proposed track (`Track: fast`, `Track: standard` or `Track: full`) and [UI class](#ui-classes) in Constraints. Show it to the owner and wait for approval, which confirms both the track and the UI class. Send requested changes back to the planner.
-3. **Issue.** After approval, create the Issue. Use the owner's intent and answers as `Description` and the specification sections as the remaining headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md` and commit it.
+3. **Issue.** After approval, create the Issue. Use the owner's intent and answers as `Description` and the specification sections as the remaining headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Run `python -B -m orchestrator watch mark --issue N`. Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md` and commit it.
    - **3a. Fast Track (`Track: fast`).** Skip steps 4–6 (`plan.md`, `tasks.md` and `Review`). Go straight to step 7 with a single Dev thread reading `spec.md`, then step 8 (`Fresh QA`). If Dev reports `BLOCKED` because the change exceeds 3 files or touches restricted areas or visual UI, escalate to step 3b/4.
    - **3b. Design (`UI: required`).** Run the [design step](#design-step) in the Issue worktree. The orchestrator commits the owner-approved design to the Issue branch before asking for a plan.
 4. **Plan.** Ask the planner for the implementation plan using the [planner message](#planner-messages). For `UI: required`, the planner stops without producing a plan or task cards if the absolute worktree path is missing or its `ui-spec.md` lacks `Status: Approved`. Save the plan as `plan.md`. Save each ADR draft under `docs/adr/` with the next free number. See [ADR rules](../adr/README.md).
@@ -107,7 +133,7 @@ Send the planner **one step per message** and wait for its reply before the next
 6. **Review.** Start a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the approved UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then start a new reviewer. A second `BLOCK` goes to the owner. Commit the planning documents.
 7. **Dev.** On Track `M`/`L`, start one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), passing the Issue number, its task card and the paths of `spec.md` and `plan.md`. On Track `S` (Fast Track), start a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave check that every Dev changed only allowed files. Then commit the wave.
 8. **QA.** Start a **fresh** QA thread in the Issue worktree after all tasks are done. Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL`, send each finding to the Dev thread that owns the failed criterion, commit the fix and start a new QA thread. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. Stop after three QA rounds and tell the owner.
-9. **Delivery.** On `PASS`, update the matching row in [the handoff](../HANDOFF.md) with the Issue, PR and next action, and commit it. Then push the Issue branch and open one PR with `Closes #N`. Summarize the QA result, the commands run and any fallback in the PR body. Tell the owner. Never merge without the owner's approval and never promote to production.
+9. **Delivery.** On `PASS`, update the matching row in [the handoff](../HANDOFF.md) with the Issue, PR and next action, and commit it. Then push the Issue branch and open one PR with `Closes #N`. Summarize the QA result, the commands run and any fallback in the PR body. Tell the owner. Run `python -B -m orchestrator watch done` once delivered or cancelled. Never merge without the owner's approval and never promote to production.
 
 Keep every role's reply short in the chat with the owner. Link the child threads instead of pasting their full output. Write files only through the worktree for the Issue. Keep private conversation text, credentials and raw logs out of Issues, commits and PRs.
 
