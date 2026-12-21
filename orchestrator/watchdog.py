@@ -14,6 +14,11 @@ import tempfile
 import time
 from typing import Callable, Iterator
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 from . import policy
 from .watch_detect import Failure, classify, decide, usable_at
 
@@ -153,6 +158,32 @@ def _unlink(path: Path) -> None:
             time.sleep(0.1)
 
 
+@contextmanager
+def _exclusive(path: Path) -> Iterator[None]:
+    """An operating system lock, which a crashed process releases by itself."""
+    handle = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                if os.name == "nt":
+                    msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise LockBusyError("Watchdog state lock is busy") from None
+                time.sleep(0.01)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.close(handle)
+
+
 class Store:
     """JSON state with atomic writes and one stale-aware lock file."""
 
@@ -162,65 +193,53 @@ class Store:
         self.providers_path = self.root / "providers.json"
         self.meta_path = self.root / "meta.json"
         self.lock_path = self.root / "watchdog.lock"
+        # Never deleted. Held while the lock file is judged, created or deleted.
+        self.guard_path = self.root / "watchdog.guard"
 
     def _lock_is_stale(self, now: datetime) -> bool:
         at = _parse_iso(_read_dict(self.lock_path).get("at"))
         if at is None:
             try:
                 at = datetime.fromtimestamp(self.lock_path.stat().st_mtime, tz=timezone.utc)
-            except FileNotFoundError:
-                return True
             except OSError:
-                return False
+                return False  # a missing lock is free to create, never to delete
         return now - at >= LOCK_STALE
-
-    def _take_over(self, now: datetime) -> None:
-        """Remove a stale lock. A guard file lets only one process do so at a time."""
-        guard = self.lock_path.with_suffix(".takeover")
-        try:
-            os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        except FileExistsError:
-            try:
-                abandoned = time.time() - guard.stat().st_mtime > 60
-            except OSError:
-                return
-            if abandoned:
-                _unlink(guard)
-            return
-        except PermissionError:
-            return
-        try:
-            if self._lock_is_stale(now):  # another process may have replaced it
-                _unlink(self.lock_path)
-        finally:
-            _unlink(guard)
 
     @contextmanager
     def lock(self, now: datetime | None = None, wait: float = 0) -> Iterator[None]:
         current = now or _utc_now()
+        owner = secrets.token_hex(8)
         self.root.mkdir(parents=True, exist_ok=True)
         deadline = time.monotonic() + wait
-        while True:
-            try:
-                handle = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                break
-            except (FileExistsError, PermissionError):
-                # Windows reports a file that is being deleted as a permission error.
-                if self._lock_is_stale(current):
-                    self._take_over(current)
-                    if not self.lock_path.exists():
-                        continue
-                if time.monotonic() >= deadline:
-                    raise LockBusyError("Watchdog state lock is busy") from None
-                time.sleep(0.5)
-        try:
-            os.write(handle, json.dumps({"at": _iso(current)}).encode("utf8"))
-        finally:
-            os.close(handle)
+        while not self._acquire(current, owner):
+            if time.monotonic() >= deadline:
+                raise LockBusyError("Watchdog state lock is busy")
+            time.sleep(0.5)
         try:
             yield
         finally:
-            _unlink(self.lock_path)
+            self._release(owner)
+
+    def _acquire(self, now: datetime, owner: str) -> bool:
+        with _exclusive(self.guard_path):
+            if self._lock_is_stale(now):
+                _unlink(self.lock_path)
+            try:
+                handle = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except (FileExistsError, PermissionError):
+                # Windows reports a file that is being deleted as a permission error.
+                return False
+            try:
+                os.write(handle, json.dumps({"at": _iso(now), "owner": owner}).encode("utf8"))
+            finally:
+                os.close(handle)
+            return True
+
+    def _release(self, owner: str) -> None:
+        """Delete the lock only if nobody has taken it over."""
+        with _exclusive(self.guard_path):
+            if _read_dict(self.lock_path).get("owner") == owner:
+                _unlink(self.lock_path)
 
     def load_records(self) -> list[dict]:
         records = []
