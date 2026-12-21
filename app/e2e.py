@@ -429,6 +429,67 @@ def stale_tabs_signup(page, base, invite, db, auth, mailer):
             tab.close()
 
 
+def ended_signups(browser, base, mailer, clock):
+    """A password step that is gone: only an explicit signup_used sends the person to Login."""
+    def verified(page, email):
+        page.goto(base + "/signup")
+        enrollment = start_signup(page, email)["enrollmentId"]
+        verify_signup(page, mailer, email, enrollment)
+        return enrollment
+
+    def ended_on_email_step(page):
+        heading(page, "Create your account")
+        expect(page).to_have_url(base + "/signup")
+        alert = page.get_by_role("alert")
+        expect(alert).to_contain_text("This signup has ended.")
+        expect(alert).to_contain_text("Enter your email to start again, or sign in if you already finished.")
+
+    contexts = []
+
+    def tab():
+        contexts.append(browser.new_context())
+        return contexts[-1].new_page()
+
+    try:
+        late = tab()
+        verified(late, "late@example.com")
+        late.goto("about:blank")
+        clock.offset += 80 * 60  # Past the password window and its grace hour.
+        late.goto(base + "/signup")
+        ended_on_email_step(late)
+        start_signup(late, "late@example.com")
+
+        cancelled = tab()
+        verified(cancelled, "cancelled@example.com")
+        other = cancelled.context.new_page()
+        other.goto(base + "/signup")
+        heading(other, "Set your password")
+        other.get_by_role("button", name="Use another email").click()
+        heading(other, "Create your account")
+        cancelled.reload()
+        ended_on_email_step(cancelled)
+
+        first, second = tab(), tab()
+        first.goto(base + "/signup")
+        enrollment = start_signup(first, "twice@example.com")["enrollmentId"]
+        code = emailed_code(mailer, "twice@example.com")
+        clock.offset += 61
+        verified(second, "twice@example.com")
+        code_field(first).fill(code)
+        heading(first, "Set your password")
+        finish_signup(first, base, "twice@example.com", enrollment)
+        fill_passwords(second, NEW_PASSWORD)
+        response = auth_response(second, SIGNUP_API + "/complete",
+                                 second.get_by_role("button", name="Create account").click)
+        assert (response.status, response.json()["code"]) == (409, "signup_used")
+        expect(second).to_have_url(base + "/login")
+        expect(second.get_by_role("alert")).to_contain_text("This signup was already completed.")
+        expect(second.get_by_role("alert")).to_contain_text("Sign in to continue.")
+    finally:
+        for context in contexts:
+            context.close()
+
+
 def private_guidance(page, base, mailer):
     page.goto(base + "/signup")
     before = len(mailer.messages)
@@ -1054,6 +1115,9 @@ def main():
                     page.get_by_role("menu", name="Account menu").get_by_role("menuitem", name="Sign out").click()
                     expect(page).to_have_url(base + "/login")
                 step("confirming onboarding with empty competitors saves [] and opens the feed", empty_competitors_confirm)
+
+                step("an ended password step offers a new start, and a completed one leads to sign in",
+                     lambda: ended_signups(browser, base, mailer, clock))
 
                 step("no console errors", lambda: (_ for _ in ()).throw(AssertionError(errors)) if errors else None)
             except Exception:
