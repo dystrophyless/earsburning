@@ -7,15 +7,15 @@ Turn the configured secret into the signing key once, when `Billing` is built, a
   - `""` → `b""`. This is the existing "missing secret" state, so the route still answers 503.
   - Starts with `whsec_` → `base64.b64decode(secret[6:], validate=True)`. `validate=True` rejects characters outside the standard base64 alphabet instead of silently dropping them. If decoding raises `binascii.Error`/`ValueError`, or the result is `b""`, return `None`, which means malformed.
   - Anything else → `secret.encode()`. This is today's raw-string behaviour, byte for byte.
-- `self._secret` holds the key bytes. A malformed secret is stored as `b""` plus a flag `self._secret_invalid = True`. `_webhook_customer` keeps `if not self._secret: return 503, None` as its first line, so missing and malformed secrets take the same path. No traceback is possible because nothing is decoded per request.
+- `self._secret` holds the key bytes. A malformed secret is stored as `b""`. `_webhook_customer` keeps `if not self._secret: return 503, None` as its first line, so missing and malformed secrets take the same path. No traceback is possible because nothing is decoded per request.
 - Logging: when `_signing_key` returns `None`, `__init__` logs one fixed message, `logging.getLogger(__name__).error("Polar webhook secret configuration error (invalid_whsec)")`. It has no arguments, no `exc_info` and no part of the secret. This matches the existing fixed-message style (`Fit check configuration error (invalid_route_config)` in `discover/__main__.py`). Production builds `Billing.from_env` once per process (`discover/__main__.py:963`), so this logs once per process and never once per delivery.
 - The HMAC, timestamp window, `webhook-id` check, `v1,` signature parsing and constant-time compare in `_webhook_customer` stay unchanged. Only the key fed to `hmac.digest` changes.
 - Update the module docstring line for `POLAR_WEBHOOK_SECRET` to: Standard Webhooks `whsec_<base64>` (key = decoded bytes after the prefix) or a legacy raw string (key = the string itself); a malformed `whsec_` value is treated as missing (503) and logged once.
 
 ## Files to change
-- `discover/billing.py`: add `_signing_key`, change `Billing.__init__`, add the one-time log and update the docstring note (criteria 1, 2, 4, 6–8).
-- `discover/test_billing_whsec.py` (new): unit tests (criteria 1–3, 6–8).
-- `docs/HANDOFF.md`, V1 app row: say that `POLAR_WEBHOOK_SECRET` accepts `whsec_<base64>` and legacy raw secrets, and that a malformed `whsec_` value answers 503. Replace "after #328 merges, the Platform, SRE & Load Lead repeats one sandbox delivery on a deployment of the fixed revision" with the pre-merge DEV check result recorded in the PR (criteria 4, 5). Leave the other pending items unchanged.
+- `discover/billing.py`: add `_signing_key`, change `Billing.__init__`, add the one-time log and update the docstring note (criteria 1, 2, 4, 5–7).
+- `discover/test_billing_whsec.py` (new): unit tests (criteria 1–3, 5–7).
+- `docs/HANDOFF.md`, V1 app row: say that `POLAR_WEBHOOK_SECRET` accepts `whsec_<base64>` and legacy raw secrets, and that a malformed `whsec_` value answers 503. Replace the #328 live-check sentence so the live check with one real sandbox delivery answered 200 is tracked in #314 before `EB_PAYMENTS` is turned on in production, and #328 itself is verified by unit tests (criterion 4). Leave the other pending items unchanged.
 
 ## Shared interfaces
 - `discover.billing._signing_key(secret: str) -> bytes | None` is private and never raises. `None` means a malformed `whsec_` secret.
