@@ -1,6 +1,7 @@
 """Offline checks of the production outage probe configuration."""
 
 import re
+import runpy
 import unittest
 from pathlib import Path
 
@@ -8,14 +9,14 @@ from pathlib import Path
 PILOT = Path(__file__).resolve().parents[1] / "pilot"
 ALIAS = "aws.us_east_1"
 TOPIC_ARN = "aws_sns_topic.alerts_us_east_1[0].arn"
-HEALTH_CHECK_ID = "aws_route53_health_check.app[0].id"
 MOCK = 'mock_provider "aws" { alias = "us_east_1" }'
 
 
-class OutageProbeTerraformTests(unittest.TestCase):
+class FastProbeTerraformTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source = (PILOT / "observability.tf").read_text(encoding="utf-8")
+        cls.probe_source = (PILOT / "probe.tf").read_text(encoding="utf-8")
 
     def block(self, declaration):
         # Terraform fmt leaves top-level block boundaries at column zero.
@@ -32,39 +33,67 @@ class OutageProbeTerraformTests(unittest.TestCase):
             with self.subTest(attribute=name):
                 self.assertEqual(attributes.get(name), value)
 
-    def test_health_check(self):
-        health_check = self.resource("aws_route53_health_check", "app")
-        self.assertNotIn("provider", health_check)
-        self.assert_attributes(health_check, {
-            "type": '"HTTPS"',
-            "fqdn": "local.hosts.app",
-            "port": "443",
-            "resource_path": '"/healthz"',
-            "request_interval": "10",
-            "failure_threshold": "3",
-            "enable_sni": "true",
-            "measure_latency": "false",
-            "tags": 'merge(local.obs_tags, { Name = "earsburning-prod-app-healthz" })',
-        })
+    def probe_description(self):
+        match = re.search(r'^  probe_description\s*= "(.+)"$', self.probe_source, re.M)
+        self.assertIsNotNone(match)
+        return match[1]
 
-    def test_probe_alarm(self):
-        self.assert_attributes(self.resource("aws_cloudwatch_metric_alarm", "unreachable"), {
-            "provider": ALIAS,
-            "alarm_name": '"earsburning-prod-unreachable"',
-            "namespace": '"AWS/Route53"',
-            "metric_name": '"HealthCheckStatus"',
-            "dimensions": f"{{ HealthCheckId = {HEALTH_CHECK_ID} }}",
-            "statistic": '"Minimum"',
-            "period": "60",
-            "evaluation_periods": "1",
-            "datapoints_to_alarm": "1",
-            "threshold": "1",
-            "comparison_operator": '"LessThanThreshold"',
-            "treat_missing_data": '"breaching"',
-            "alarm_actions": f"[{TOPIC_ARN}]",
-            "ok_actions": f"[{TOPIC_ARN}]",
-            "tags": "local.obs_tags",
-        })
+    def test_probe_description_explains_alarm_and_ok(self):
+        description = self.probe_description()
+        self.assertIn(
+            "ALARM: every probe failed in 3 consecutive 10 s slots or the probe stopped reporting; "
+            "the app host is unreachable or unmonitored.",
+            description,
+        )
+        self.assertIn("OK: probes succeed.", description)
+
+    def test_relay_formats_the_probe_alarm_in_both_states(self):
+        format_alarm = runpy.run_path(str(PILOT / "alert_lambda" / "handler.py"))["format_alarm"]
+        name = "earsburning-prod-unreachable"
+        description = self.probe_description()
+        alarm = {"AlarmName": name, "AlarmDescription": description, "Region": "US East (N. Virginia)"}
+        runbook = "Runbook: docs/infra/RUNBOOKS.md#production-slos-and-alerts"
+
+        alarm_message = format_alarm(
+            {**alarm, "NewStateValue": "ALARM", "NewStateReason": "Three slots fell below 1."},
+            "Check the ALB targets.",
+        )
+        self.assertEqual(
+            alarm_message.splitlines(),
+            [f"[ALARM] {name}", description, "Reason: Three slots fell below 1.", runbook,
+             "Region: US East (N. Virginia)", "", "On-call summary:", "Check the ALB targets."],
+        )
+        self.assertIn("unreachable", alarm_message)
+
+        ok_message = format_alarm(
+            {**alarm, "NewStateValue": "OK", "NewStateReason": "A slot reached 1."},
+        )
+        self.assertEqual(
+            ok_message.splitlines(),
+            [f"[OK] {name}", description, "Reason: A slot reached 1.", runbook,
+             "Region: US East (N. Virginia)"],
+        )
+        # The shared description explains ALARM conditionally, even on OK.
+        self.assertIn(" OK: probes succeed.", ok_message)
+        self.assertNotIn("failed 3 times", ok_message)
+
+    def test_new_probe_resources_use_the_external_region(self):
+        for resource_type, name in (
+            ("aws_cloudwatch_log_group", "app_probe"),
+            ("aws_iam_role", "app_probe"),
+            ("aws_iam_role_policy", "app_probe"),
+            ("aws_lambda_function", "app_probe"),
+            ("aws_lambda_function_event_invoke_config", "app_probe"),
+            ("aws_cloudwatch_event_rule", "app_probe"),
+            ("aws_lambda_permission", "app_probe"),
+            ("aws_cloudwatch_event_target", "app_probe"),
+            ("aws_cloudwatch_metric_alarm", "unreachable_shadow"),
+        ):
+            with self.subTest(resource=resource_type):
+                self.assertRegex(
+                    self.probe_source,
+                    rf'(?m)^resource "{resource_type}" "{name}" \{{\n  provider\s*= aws\.us_east_1$',
+                )
 
     def test_cross_region_relay(self):
         provider = self.block('provider "aws"')
@@ -93,7 +122,6 @@ class OutageProbeTerraformTests(unittest.TestCase):
 
     def test_probe_resources_follow_app_gating(self):
         for resource_type, name in (
-            ("aws_route53_health_check", "app"),
             ("aws_cloudwatch_metric_alarm", "unreachable"),
             ("aws_sns_topic", "alerts_us_east_1"),
             ("aws_lambda_permission", "alerts_us_east_1"),
