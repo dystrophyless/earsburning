@@ -89,11 +89,10 @@ class EmailCodeHttpTests(unittest.TestCase):
             conn.close()
 
     def signup(self, email="Ann@Example.com"):
-        status, data, cookie = self.request("POST", "/api/auth/signup",
-                                            {"email": email, "password": "correct horse"})
-        self.assertEqual(status, 201)
-        self.assertEqual(data, {"email": email.lower(), "verified": False})
-        return cookie.split(";")[0].split("=", 1)[1]
+        """Seed an account left unverified by the previous signup flow and return its session."""
+        email, token = self.auth.signup(email, "correct horse")
+        self.verifier.start(email)
+        return token
 
     def test_code_is_sent_to_the_signup_address_and_unlocks_the_account(self):
         token = self.signup()
