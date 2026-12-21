@@ -73,7 +73,7 @@ Status: Approved
 | S1 | Optional link (`forgot-link` states only) | `Forgot password?` |
 | S1 | Primary button | `Sign in` (`Signing in…` while pending) |
 | S1 | Server error | `Wrong email or password.` |
-| S1 | Field errors | `Check the email address.`, `Check the password.` |
+| S1 | Field errors | Email: `Enter your email.` (empty), `Enter an email like name@example.com.` (malformed); Password: `Enter your password.` (the `S1--error-focus` screenshots show the error edge and focus treatment; their message text is superseded by this row) |
 | S1 | Footer | `Don't have an account? Sign up` |
 | S2 | Title | `Create your account` |
 | S2 | Description | `We send a 6-digit code to confirm your email` |
@@ -81,6 +81,8 @@ Status: Approved
 | S2 | Primary button | `Continue` (`Sending the code…` while pending) |
 | S2 | Field error | `Enter a valid email address.` |
 | S2 | Expired banner | `Your email verification expired.` / `Enter your email to request a new code.` |
+| S2 | Ended-signup alert | `This signup has ended.` / `Enter your email to start again, or sign in if you already finished.` |
+| S2 | Completed-signup notice (shown on `/login`) | `This signup was already completed.` / `Sign in to continue.` |
 | S2 | Footer | `Already have an account? Sign in` |
 | S3 | Title | `Check your email` |
 | S3 | Description | `Enter the 6-digit code sent to founder@example.com` |
@@ -134,6 +136,8 @@ Status: Approved
 | S2 | `pending-dark` | Dark theme, pending state | Email request in flight in dark theme |
 | S2 | `expired` | Light theme, expired-verification alert banner above Email | Return after 15-minute window expires |
 | S2 | `expired-dark` | Dark theme, expired-verification alert banner | Expired window in dark theme |
+| S2 | — (no prototype state) | Email-only step with the `This signup has ended.` alert above Email | Reload the password step after the enrollment ended |
+| S2 | — (no prototype state) | Redirect to `/login` with the `This signup was already completed.` notice | Continue a signup that was already completed, while signed out |
 | S3 | `default` | Light theme, 3 digits entered, gliding focus on box 4, Classic field-matching ring colors | Open `/verify` and type 3 digits |
 | S3 | `dark` | Dark theme, 3 digits entered, Classic dark ring colors | Open `/verify` in dark theme |
 | S3 | `rejected` | Light theme, rejected code rings in error rose, alert icon and message | Submit invalid 6-digit code |
@@ -361,6 +365,7 @@ export type SettingsClassicViewProps = {
 | 12 | 2026-12-22 | Owner decision: password minimum stays 8 characters; S4 hint must read `At least 8 characters.` | Updated `minPasswordLength` default in `ClassicAuthViews.tsx` and `signUpPasswordMocks` in `issue-340.mocks.ts` from `10` to `8`, updated S4 error copy to `Use at least 8 characters.`, updated S4 copy in `ui-spec.md`, kept `Status: Approved` and approval block, and re-captured S4 screenshots |
 | 13 | 2026-12-22 | Owner decision: 8-character password minimum covers Settings `New password` hint as well | Updated `hint` on Settings `New password` in `ClassicSettingsView.tsx` from `At least 10 characters.` to `At least 8 characters.`, kept `Status: Approved` and approval block, and re-captured `S5` `default`/`dark` screenshots |
 | 14 | 2026-12-22 | Owner decision during QA: the active email-code box shows the Classic ring in the theme's ink colour with no blue ring on screen open; the 2 px keyboard ring appears only on Tab focus | Corrected the `Email-code boxes` row in Classic visual values to match the approved S3 screenshots and criterion 11; kept `Status: Approved` and approval block |
+| 15 | 2026-12-22 | QA round 4: S1 field error copy and signup messages | Replaced the S1 field error copy with the existing Login messages and added the ended-signup and completed-signup messages to the S2 copy and state tables; kept `Status: Approved` and approval block |
 
 ## Approval
 
