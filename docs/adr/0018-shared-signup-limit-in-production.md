@@ -2,6 +2,8 @@
 
 Status: Proposed. Issue #302. Supersedes ADR 0007.
 
+Note (#340): [ADR 0022](0022-email-first-signup.md) adds email-first enrollment. The account is created at password completion, which keeps the completed-signup admission below; signup starts and email sends have their own limits.
+
 ## Context
 
 ADR 0007 added a per-client signup limit (5 per rolling hour) for red-team finding RT-2. It is keyed on `X-Real-IP` from a trusted proxy, enabled with `--trust-proxy-client-ip`, kept in each process's memory, and turned on for DEV only.
