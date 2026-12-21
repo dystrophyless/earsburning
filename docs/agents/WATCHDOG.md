@@ -21,6 +21,15 @@ For the design decision, see [ADR 0021](../adr/0021-orchestrator-watchdog.md).
 - At most 3 handovers per piece of work in 24 hours, with one notification per
   handover, cap stop or full three-provider outage.
 
+During a full outage the watchdog retries the existing chat (at the nearest
+known reset, else every 30 minutes) without counting a handover. The outage
+ends for notification purposes once a turn succeeds.
+
+A replacement gets the old chat's permission mode, or the widest mode its
+provider supports below it, never a wider one. If a start fails, the next check
+after 10 minutes tries the next usable provider, and the owner is notified once
+when all of them have been tried.
+
 ## What is not covered
 
 - Unmarked chats, ordinary chats, role threads and background orchestrators.
@@ -40,11 +49,11 @@ All commands live under `python -B -m orchestrator watch`:
 
 | Command | Purpose | Exit code |
 | --- | --- | --- |
-| `mark [--issue N]` | Mark the current main chat or attach an Issue | `0`, or `5` if refused |
-| `check` | Verify whether this chat may act and print the replacement link if not | `0` owner, `3` replaced, `4` unmarked |
-| `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0` |
-| `diagnose <thread> [--resumed-at T]` | Print JSON decision for a child thread | `0` |
-| `outage` | Notify once when all three providers are unavailable and print next try time | `0` |
+| `mark [--issue N]` | Mark the current main chat or attach an Issue | `0`, `5` if refused, `1` on error |
+| `check` | Verify whether this chat may act and print the replacement link if not (no link while the replacement is still starting) | `0` owner, `3` replaced, `4` unmarked, `1` on error |
+| `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0`, `3` if this chat is being replaced, `1` on error |
+| `diagnose <thread> [--resumed-at T]` | Print JSON decision for a child thread | `0`, or `1` on error |
+| `outage` | Notify once when all three providers are unavailable and print next try time | `0`, or `1` on error |
 | `status` | Show records, last actions, checkout commit and drift from `origin/main` | `0` |
 | `tick [--work ID] [--treat-as-failed] [--dry-run]` | Run one watchdog check (silent when idle) | `0`, or `1` on failed call |
 

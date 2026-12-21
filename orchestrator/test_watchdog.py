@@ -50,6 +50,7 @@ class FakeBB:
         self.prompts: list[str] = []
         self.fail: set[tuple] = set()
         self.spawned = 0
+        self.mode = "full"
 
     def add(self, thread_id: str, **fields) -> dict:
         thread = {
@@ -87,7 +88,7 @@ class FakeBB:
                 raise RuntimeError("bb thread show failed")
             return {
                 "thread": dict(self.threads[args[2]]),
-                "executionOptions": {"permissionMode": "full"},
+                "executionOptions": {"permissionMode": self.mode},
             }
         if args[:2] == ("thread", "log"):
             return self.logs.get(args[2], [])
@@ -114,6 +115,16 @@ class FakeBB:
             return {}
         if args[:3] == ("thread", "queue", "list"):
             return self.queue.get(args[3], [])
+        if args[:2] == ("provider", "list"):
+            full = ["accept-edits", "auto", "full"]
+            return [
+                {"id": name, "capabilities": {"permissionModes": modes}}
+                for name, modes in (
+                    ("acp-antigravity", ["accept-edits", "full"]),
+                    ("codex", full),
+                    ("claude-code", full),
+                )
+            ]
         if args[:2] == ("pool", "status"):
             return self.pool
         if args[:2] == ("push-notifications", "send"):
@@ -492,7 +503,178 @@ class OutageTests(Base):
         self.assertEqual(len(self.bb.notifications), 1)
         self.bb.pool = {"accounts": [account("codex"), account("claude")]}
         self.tick(10)
+        # Usable pool data alone does not end the outage; a successful turn does.
+        self.assertTrue(self.store.load_providers()["outage_notified"])
+        self.bb.threads["thr_main"].update(status="idle", failedTurn=None)
+        self.bb.logs["thr_main"] += [
+            {"seq": 2, "type": "turn/started", "createdAt": ms(self.now), "data": {}},
+            {"seq": 3, "type": "turn/completed", "createdAt": ms(self.now),
+             "data": {"status": "completed"}},
+        ]
+        self.tick(15)
         self.assertFalse(self.store.load_providers()["outage_notified"])
+
+
+class PermissionAndStartTests(Base):
+    def modes(self) -> list[tuple[str, str]]:
+        return [
+            (c[c.index("--provider") + 1], c[c.index("--permission-mode") + 1])
+            for c in self.bb.did("thread", "spawn")
+        ]
+
+    def test_mode_is_never_widened(self):
+        for old, supported, expected in (
+            ("auto", ["accept-edits", "full"], "accept-edits"),
+            ("auto", ["accept-edits", "auto", "full"], "auto"),
+            ("full", ["accept-edits", "full"], "full"),
+            (None, ["accept-edits", "full"], "accept-edits"),
+            ("accept-edits", ["full"], None),
+        ):
+            self.assertEqual(watchdog._permission(old, supported), expected)
+        self.mark()
+        self.bb.mode = "auto"
+        self.bb.error("thr_main")
+        self.tick()
+        self.assertEqual(self.modes(), [("acp-antigravity", "accept-edits")])
+
+    def test_rejected_start_moves_to_next_provider_and_notifies_once(self):
+        self.mark()
+        self.bb.error("thr_main")
+        self.bb.fail = {("thread", "spawn")}
+        providers = []
+        for minute in range(0, 70, 10):
+            with self.assertRaisesRegex(watchdog.TickError, "spawn failed for ") as caught:
+                self.tick(minute)
+            providers.append(str(caught.exception).rsplit(" ", 1)[1])
+        self.assertEqual(
+            providers[:4], ["acp-antigravity", "claude-code", "codex", "acp-antigravity"]
+        )
+        self.assertEqual(len(self.bb.notifications), 1)
+
+    def test_pending_record_without_tried_providers_loads(self):
+        work = self.mark()
+        record = self.record()
+        record["pending"] = {
+            "token": f"eb-{work}-31e5db14", "from": "thr_main", "at": watchdog._iso(NOW),
+            "reason": "error", "provider": "claude-code",
+        }
+        del record["episode"]["retry_at"]
+        self.store.save_record(record)
+        self.bb.mode = "auto"
+        self.tick(10)
+        self.assertEqual(self.modes(), [("acp-antigravity", "accept-edits")])
+        self.assertIn("31e5db14", self.bb.threads["thr_new1"]["title"])
+
+    def test_late_duplicate_cannot_mark_itself(self):
+        work = self.mark()
+        self.bb.add("thr_dup", title=f"#344 orchestrator [eb-{work}-aaaa]")
+        self.assertEqual(self.run_cli("mark", thread="thr_dup"), 5)
+        self.assertEqual(len(self.store.load_records()), 1)
+
+
+class LongOutageTests(Base):
+    def warn(self, at: datetime):
+        log = self.bb.logs.setdefault("thr_main", [])
+        seq = len(log)
+        log += [
+            {"seq": seq, "type": "turn/started", "createdAt": ms(at), "data": {}},
+            {"seq": seq + 1, "type": "item/completed", "createdAt": ms(at),
+             "data": {"item": {"type": "agentMessage", "text": "⚠ Quota reached."}}},
+            {"seq": seq + 2, "type": "turn/completed", "createdAt": ms(at),
+             "data": {"status": "completed"}},
+        ]
+        self.bb.threads["thr_main"]["updatedAt"] = ms(at)
+
+    def test_gemini_chat_is_retried_without_handovers(self):
+        self.mark(providerId="acp-antigravity")
+        self.bb.pool = {"accounts": [
+            account("codex", NOW + timedelta(hours=8)),
+            account("claude", NOW + timedelta(hours=8)),
+        ]}
+        self.warn(NOW)
+        told = 0
+        for minute in range(0, 181, 5):
+            self.tick(minute)
+            if len(self.bb.did("thread", "tell")) > told:
+                told += 1
+                self.warn(self.now)
+        self.assertEqual(self.bb.spawned, 0)
+        self.assertEqual(told, 6)
+        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertTrue(self.store.load_providers()["outage_notified"])
+        # A turn that succeeds ends the outage.
+        self.bb.logs["thr_main"] += [
+            {"seq": 900, "type": "turn/started", "createdAt": ms(self.now), "data": {}},
+            {"seq": 901, "type": "turn/completed", "createdAt": ms(self.now),
+             "data": {"status": "completed"}},
+        ]
+        self.bb.threads["thr_main"]["updatedAt"] = ms(self.now)
+        self.tick(185)
+        self.assertFalse(self.store.load_providers()["outage_notified"])
+
+    def test_limit_with_unknown_reset_is_retried(self):
+        for provider in ("codex", "claude-code"):
+            with self.subTest(provider=provider):
+                self.bb = FakeBB()
+                self.store = watchdog.Store(self.root / provider)
+                self.bb.add("thr_main", providerId=provider)
+                self.store.save_record(watchdog._new_record(
+                    work="w-1", project="proj_1", thread="thr_main"
+                ))
+                self.store.save_providers({
+                    **self.store.load_providers(),
+                    "gemini_until": watchdog._iso(NOW + timedelta(hours=8)),
+                })
+                self.bb.pool = {"accounts": []}
+                self.bb.error("thr_main", limit=True, age=0)
+                for minute in range(0, 61, 5):
+                    self.tick(minute)
+                self.assertEqual(len(self.bb.did("thread", "retry")), 2)
+                self.assertEqual(self.bb.spawned, 0)
+                self.assertEqual(len(self.bb.notifications), 1)
+                self.assertEqual(self.record()["handovers"], [])
+
+
+class PoolFailureTests(Base):
+    def test_gemini_is_still_used_when_the_pool_cannot_be_read(self):
+        self.mark()
+        self.bb.error("thr_main")
+        self.bb.fail = {("pool", "status")}
+        with self.assertRaises(watchdog.TickError):
+            self.tick()
+        self.assertIn("gemini-helium", self.bb.did("thread", "spawn")[0])
+        self.assertEqual(self.run_cli("diagnose", "thr_main"), 0)
+        self.assertEqual(json.loads(self.output)["providers"]["codex"], "unknown")
+
+
+class LockFileTests(Base):
+    def test_release_retries_a_held_file(self):
+        real = Path.unlink
+        failures = [PermissionError(), PermissionError()]
+
+        def held(path, *args, **kwargs):
+            if path.name == "watchdog.lock" and failures:
+                raise failures.pop()
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", held):
+            with self.store.lock(NOW):
+                pass
+        self.assertFalse(self.store.lock_path.exists())
+
+    def test_second_process_does_not_remove_a_fresh_lock(self):
+        with self.store.lock(NOW):
+            # It judged the previous lock stale, but the takeover checks again.
+            self.store._take_over(NOW)
+            self.assertTrue(self.store.lock_path.exists())
+        stale = self.store.lock(NOW - timedelta(hours=1))
+        stale.__enter__()
+        guard = self.store.lock_path.with_suffix(".takeover")
+        guard.write_text("", encoding="utf8")  # the other process is taking over
+        with self.assertRaises(watchdog.LockBusyError):
+            with self.store.lock(NOW):
+                pass
+        self.assertTrue(self.store.lock_path.exists())
 
 
 class DiagnoseTests(Base):

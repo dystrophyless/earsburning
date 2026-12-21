@@ -333,6 +333,19 @@ class ClassifyTests(unittest.TestCase):
         ]
         self.assertIsNone(classify(thread, later_normal))
 
+    def test_gemini_manual_stop_after_warning_is_left_alone(self):
+        thread = {"status": "idle", "providerId": "acp-antigravity"}
+        events = [
+            {"seq": 1, "type": "item/completed", "createdAt": _ms(NOW),
+             "data": {"item": {"type": "agentMessage", "text": "⚠ Quota reached."}}},
+            {"seq": 2, "type": "turn/completed", "createdAt": _ms(NOW),
+             "data": {"status": "completed"}},
+        ]
+        self.assertIsNotNone(classify(thread, events))
+        stop = {"seq": 3, "type": "system/thread/interrupted", "createdAt": _ms(NOW),
+                "data": {"reason": "manual-stop"}}
+        self.assertIsNone(classify(thread, [*events, stop]))
+
     def test_gemini_idle_interrupted_turn_or_mismatched_turn_id(self):
         thread = {"status": "idle", "providerId": "acp-antigravity", "updatedAt": _ms(NOW)}
         interrupted = [

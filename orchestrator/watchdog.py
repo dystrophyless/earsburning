@@ -35,6 +35,8 @@ SLOW_CALL_TIMEOUT = 120
 PAGE_SIZE = 200
 HISTORY = 50
 BUSY = ("active", "starting")
+PERMISSION_MODES = ("accept-edits", "auto", "full")  # narrowest first
+EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
 CALL_ERRORS = (RuntimeError, ValueError, OSError, subprocess.SubprocessError)
 RESUME_MESSAGE = (
     "The provider limit has reset. Run `python -B -m orchestrator watch check`, "
@@ -129,12 +131,24 @@ def _new_record(**values: object) -> dict:
         "issues": [],
         "superseded": [],  # {"thread", "at"} plus "token" and "provider" for the notification
         "handovers": [],  # ISO times
-        "episode": {"key": None, "resumed_at": None},
-        "pending": None,  # {"token", "from", "at", "reason", "provider"}
+        "episode": {"key": None, "resumed_at": None, "retry_at": None},
+        "pending": None,  # {"token", "from", "at", "reason", "provider", "tried"}
         "stopped": False,
         "closed": False,
         **values,
     }
+
+
+def _unlink(path: Path) -> None:
+    """Delete a file, waiting out a Windows reader that briefly holds it open."""
+    for attempt in range(50):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.1)
 
 
 class Store:
@@ -152,9 +166,32 @@ class Store:
         if at is None:
             try:
                 at = datetime.fromtimestamp(self.lock_path.stat().st_mtime, tz=timezone.utc)
-            except OSError:
+            except FileNotFoundError:
                 return True
+            except OSError:
+                return False
         return now - at >= LOCK_STALE
+
+    def _take_over(self, now: datetime) -> None:
+        """Remove a stale lock. A guard file lets only one process do so at a time."""
+        guard = self.lock_path.with_suffix(".takeover")
+        try:
+            os.close(os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        except FileExistsError:
+            try:
+                abandoned = time.time() - guard.stat().st_mtime > 60
+            except OSError:
+                return
+            if abandoned:
+                _unlink(guard)
+            return
+        except PermissionError:
+            return
+        try:
+            if self._lock_is_stale(now):  # another process may have replaced it
+                _unlink(self.lock_path)
+        finally:
+            _unlink(guard)
 
     @contextmanager
     def lock(self, now: datetime | None = None, wait: float = 0) -> Iterator[None]:
@@ -165,13 +202,15 @@ class Store:
             try:
                 handle = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
                 break
-            except FileExistsError:
+            except (FileExistsError, PermissionError):
+                # Windows reports a file that is being deleted as a permission error.
                 if self._lock_is_stale(current):
-                    self.lock_path.unlink(missing_ok=True)
-                elif time.monotonic() >= deadline:
+                    self._take_over(current)
+                    if not self.lock_path.exists():
+                        continue
+                if time.monotonic() >= deadline:
                     raise LockBusyError("Watchdog state lock is busy") from None
-                else:
-                    time.sleep(0.5)
+                time.sleep(0.5)
         try:
             os.write(handle, json.dumps({"at": _iso(current)}).encode("utf8"))
         finally:
@@ -179,7 +218,7 @@ class Store:
         try:
             yield
         finally:
-            self.lock_path.unlink(missing_ok=True)
+            _unlink(self.lock_path)
 
     def load_records(self) -> list[dict]:
         records = []
@@ -195,7 +234,13 @@ class Store:
         _write_json(self.records_dir / f"{record['work']}.json", record)
 
     def load_providers(self) -> dict:
-        return {"gemini_until": None, "outage_notified": False, **_read_dict(self.providers_path)}
+        return {
+            "gemini_until": None,
+            "gemini_guess": False,  # the warning gave no reset time
+            "outage_notified": False,
+            "outage_at": None,
+            **_read_dict(self.providers_path),
+        }
 
     def save_providers(self, providers: dict) -> None:
         _write_json(self.providers_path, providers)
@@ -269,8 +314,35 @@ def _note_gemini(providers: dict, failure: Failure | None) -> bool:
     known = _parse_iso(providers.get("gemini_until"))
     if known is not None and known >= until:
         return False
-    providers["gemini_until"] = _iso(until)
+    providers.update(gemini_until=_iso(until), gemini_guess=failure.reset_hint is None)
     return True
+
+
+def _pool(bb: Callable) -> object:
+    """Pool status, or None so that Codex and Claude count as unknown."""
+    try:
+        return bb("pool", "status")
+    except CALL_ERRORS:
+        return None
+
+
+def _modes(bb: Callable) -> dict[str, list]:
+    rows = _try(bb, "provider", "list")
+    return {
+        row["id"]: (row.get("capabilities") or {}).get("permissionModes")
+        or row.get("permissionModes")
+        for row in (rows if isinstance(rows, list) else [])
+    }
+
+
+def _permission(old: str | None, supported: list | None) -> str | None:
+    """The old mode, else the widest supported one below it. Never widens."""
+    if old not in PERMISSION_MODES:
+        old = PERMISSION_MODES[0]
+    if not supported:
+        return old
+    allowed = [m for m in PERMISSION_MODES[: PERMISSION_MODES.index(old) + 1] if m in supported]
+    return allowed[-1] if allowed else None
 
 
 def _available(pool: object, providers: dict, now: datetime) -> dict[str, datetime | None]:
@@ -303,15 +375,10 @@ def _outage(
     now: datetime,
     thread_id: str | None = None,
 ) -> bool:
-    """Set or clear the outage flag. Return True if this call notified."""
-    if _usable(available, now):
-        if providers["outage_notified"]:
-            providers["outage_notified"] = False
-            store.save_providers(providers)
-        return False
+    """Flag an outage and notify once. Return True if this call notified."""
     if providers["outage_notified"]:
         return False
-    providers["outage_notified"] = True
+    providers.update(outage_notified=True, outage_at=_iso(now))
     store.save_providers(providers)
     _notify(
         bb,
@@ -322,6 +389,18 @@ def _outage(
     return True
 
 
+def _confirmed_usable(providers: dict, available: dict, now: datetime) -> bool:
+    """A usable provider that is more than an expired Gemini guess."""
+    return any(
+        spec[0] != GEMINI or not providers["gemini_guess"] for spec in _usable(available, now)
+    )
+
+
+def _clear_outage(store: Store, providers: dict) -> None:
+    providers.update(outage_notified=False, outage_at=None)
+    store.save_providers(providers)
+
+
 # --- tick ------------------------------------------------------------------
 
 
@@ -329,13 +408,17 @@ def _label(record: dict) -> str:
     return f"#{record['issues'][0]}" if record["issues"] else record["work"]
 
 
-def _succeeded_since(thread: dict, events: list[dict], since: datetime) -> bool:
-    """True if a turn without errors completed after `since`."""
+def _succeeded_since(
+    thread: dict, events: list[dict], since: datetime, *, started: bool = False
+) -> bool:
+    """True if a turn without errors completed (or also started) after `since`."""
     errored = False
+    began = 0
     for index, event in enumerate(events):
         kind = event.get("type")
         if kind == "turn/started":
             errored = False
+            began = event.get("createdAt") or 0
         elif kind in ("provider/error", "system/error"):
             errored = True
         elif kind == "turn/completed":
@@ -345,7 +428,7 @@ def _succeeded_since(thread: dict, events: list[dict], since: datetime) -> bool:
                 not errored
                 and data.get("status") == "completed"
                 and isinstance(at, (int, float))
-                and at / 1000 > since.timestamp()
+                and (began if started else at) / 1000 > since.timestamp()
                 # For Gemini a completed turn may itself be only a quota warning.
                 and classify({**thread, "status": "idle"}, events[: index + 1]) is None
             ):
@@ -386,10 +469,13 @@ class _Run:
         self.lines: list[str] = []
         self.errors: list[str] = []
         self._pool: object = None
+        self._pool_read = False
 
     def available(self) -> dict[str, datetime | None]:
-        if self._pool is None:
-            self._pool = self.bb("pool", "status")
+        if not self._pool_read:
+            self._pool, self._pool_read = _pool(self.bb), True
+            if self._pool is None:
+                self.errors.append("bb pool status failed")
         return _available(self._pool, self.providers, self.now)
 
     def close(self, record: dict) -> None:
@@ -457,7 +543,7 @@ class _Run:
             _try(self.bb, "thread", "stop", extra["id"])
             record["superseded"].append({"thread": extra["id"], "at": at})
         record["handovers"].append(at)
-        record.update(thread=new, pending=None, episode={"key": None, "resumed_at": None})
+        record.update(thread=new, pending=None, episode=_new_record()["episode"])
         self.store.save_record(record)
 
         title = old_thread.get("title") or record["work"]
@@ -479,29 +565,54 @@ class _Run:
 
         available = self.available()
         usable = _usable(available, self.now)
+        pending = record["pending"] or {}
+        # During an outage, an expired Gemini guess is tested by retrying the Gemini chat,
+        # not by replacing it with another one.
+        if (
+            not pending
+            and failed == GEMINI
+            and self.providers["outage_notified"]
+            and self.providers["gemini_guess"]
+        ):
+            usable = [spec for spec in usable if spec[0] != GEMINI]
         if not usable:
-            next_try = _iso(_next_try(available, self.now))
-            line = f"{work}: outage, next try {next_try}"
-            if self.dry_run:
-                self.lines.append(line)
-            elif _outage(self.bb, self.store, self.providers, available, self.now, old):
-                self.store.log_action(self.now, "outage", work, old)
-                self.lines.append(line)
+            self.wait_out_outage(record, show["thread"], available)
             return
         if reason != "limit":
             usable.sort(key=lambda spec: spec[0] == failed)  # stable: keeps ORDER otherwise
-        provider, model, reasoning = usable[0]
+
+        old_mode = (show.get("executionOptions") or {}).get("permissionMode")
+        modes = _modes(self.bb)
+        choices = [
+            (spec, mode) for spec in usable
+            if (mode := _permission(old_mode, modes.get(spec[0])))
+        ]
+        if not choices:
+            raise RuntimeError("No usable provider supports the old chat's permission mode")
+        tried = list(pending.get("tried") or [])
+        fresh = [choice for choice in choices if choice[0][0] not in tried]
+        exhausted = not fresh
+        if exhausted:
+            tried, fresh = [], choices
+        (provider, model, reasoning), mode = fresh[0]
         if self.dry_run:
             self.lines.append(f"{work}: would switch {old} -> {provider}/{model} ({reasoning})")
             return
 
         # A retried start keeps the token, so a late first thread is still recognized.
-        token = (record["pending"] or {}).get("token") or f"eb-{work}-{secrets.token_hex(4)}"
+        token = pending.get("token") or f"eb-{work}-{secrets.token_hex(4)}"
         record["pending"] = {
             "token": token, "from": old, "at": _iso(self.now),
-            "reason": reason, "provider": failed,
+            "reason": reason, "provider": failed, "tried": [*tried, provider],
         }
         self.store.save_record(record)
+        if exhausted:
+            self.notify_once(
+                f"tried:{token}",
+                f"Replacement not starting for {_label(record)}",
+                f"Every usable provider was tried. Still retrying for {old}.",
+                old,
+            )
 
         _try(self.bb, "provider-retry", "cancel", old)
         _try(self.bb, "thread", "stop", old)
@@ -518,19 +629,63 @@ class _Run:
             "--model", model,
             "--reasoning-level", reasoning,
             "--title", f"{_label(record)} orchestrator [{token}]",
+            "--permission-mode", mode,
             "--prompt-file", "-",
         ]
         if thread.get("environmentId"):
             args += ["--environment", thread["environmentId"]]
-        permission = (show.get("executionOptions") or {}).get("permissionMode")
-        if permission:
-            args += ["--permission-mode", permission]
-        spawned = self.bb(
-            *args, prompt=_replacement_message(record, reason), timeout=SLOW_CALL_TIMEOUT
-        )
+        try:
+            spawned = self.bb(
+                *args, prompt=_replacement_message(record, reason), timeout=SLOW_CALL_TIMEOUT
+            )
+        except CALL_ERRORS:
+            raise RuntimeError(f"bb thread spawn failed for {provider}") from None
         if not isinstance(spawned, dict) or not spawned.get("id"):
-            raise RuntimeError("bb thread spawn returned no id")
+            raise RuntimeError(f"bb thread spawn returned no id for {provider}")
         self.adopt(record, thread, [{"id": spawned["id"], "providerId": provider}])
+
+    def wait_out_outage(self, record: dict, thread: dict, available: dict) -> None:
+        """Notify once, then retry the existing chat until a provider is usable."""
+        work, thread_id = record["work"], record["thread"]
+        next_try = _next_try(available, self.now)
+        line = f"{work}: outage, next try {_iso(next_try)}"
+        if self.dry_run:
+            self.lines.append(line)
+            return
+        if _outage(self.bb, self.store, self.providers, available, self.now, thread_id):
+            self.store.log_action(self.now, "outage", work, thread_id)
+            self.lines.append(line)
+        if record["pending"]:
+            return  # the old chat is already superseded; a later check starts its replacement
+        retry_at = _parse_iso(record["episode"].get("retry_at"))
+        if retry_at is not None and self.now < retry_at:
+            return
+        # A provider without a known reset may return at any time.
+        if self.providers["gemini_guess"] or None in available.values():
+            next_try = min(next_try, self.now + RETRY_UNKNOWN)
+        record["episode"]["retry_at"] = _iso(next_try)
+        self.store.save_record(record)
+        if retry_at is None:
+            return
+        self.lines.append(f"{work}: retry {thread_id} during outage")
+        self.store.log_action(self.now, "retry", work, thread_id)
+        self.send_retry(thread, thread_id)
+
+    def notify_once(self, key: str, title: str, body: str, thread_id: str) -> None:
+        meta = self.store.load_meta()
+        if key not in meta["notified"]:
+            meta["notified"].append(key)
+            self.store.save_meta(meta)
+            _notify(self.bb, title, body, thread_id)
+
+    def send_retry(self, thread: dict, thread_id: str) -> None:
+        failed_turn = thread.get("failedTurn")
+        if failed_turn and failed_turn.get("retryQueued"):
+            self.bb("provider-retry", "retry", thread_id)
+        elif failed_turn:
+            self.bb("thread", "retry", thread_id)
+        else:
+            self.bb("thread", "tell", thread_id, "--message-file", "-", prompt=RESUME_MESSAGE)
 
     def stop_at_cap(self, record: dict) -> None:
         work, old = record["work"], record["thread"]
@@ -540,17 +695,12 @@ class _Run:
         record.update(stopped=True, pending=None)
         self.store.save_record(record)
         # Keyed on the last handover, so marking again does not notify twice.
-        key = f"cap:{work}:{record['handovers'][-1]}"
-        meta = self.store.load_meta()
-        if key not in meta["notified"]:
-            meta["notified"].append(key)
-            self.store.save_meta(meta)
-            _notify(
-                self.bb,
-                f"Handover cap reached for {_label(record)}",
-                f"Automatic handover stopped for {old}.",
-                old,
-            )
+        self.notify_once(
+            f"cap:{work}:{record['handovers'][-1]}",
+            f"Handover cap reached for {_label(record)}",
+            f"Automatic handover stopped for {old}.",
+            old,
+        )
         self.store.log_action(self.now, "stopped", work, old)
 
     def resume(self, record: dict, thread: dict, failure: Failure) -> None:
@@ -558,19 +708,14 @@ class _Run:
         self.lines.append(f"{work}: resume {thread_id} ({failure.provider})")
         if self.dry_run:
             return
-        record["episode"] = {"key": failure.key, "resumed_at": _iso(self.now)}
+        record["episode"] = {"key": failure.key, "resumed_at": _iso(self.now), "retry_at": None}
         self.store.save_record(record)
         self.store.log_action(self.now, "resume", work, thread_id)
-        failed_turn = thread.get("failedTurn")
-        if failed_turn and failed_turn.get("retryQueued"):
-            self.bb("provider-retry", "retry", thread_id)
-        elif failed_turn:
-            self.bb("thread", "retry", thread_id)
-        else:
-            self.bb("thread", "tell", thread_id, "--message-file", "-", prompt=RESUME_MESSAGE)
+        self.send_retry(thread, thread_id)
 
     def set_episode(self, record: dict, key: str | None, resumed_at: str | None) -> None:
-        episode = {"key": key, "resumed_at": resumed_at}
+        retry_at = record["episode"].get("retry_at") if key is not None else None
+        episode = {"key": key, "resumed_at": resumed_at, "retry_at": retry_at}
         if record["episode"] != episode:
             record["episode"] = episode
             if not self.dry_run:
@@ -621,16 +766,26 @@ class _Run:
                 self.now - timedelta(minutes=15),
             )
         else:
+            outage = self.providers["outage_notified"]
             if status == "error" or (
                 status == "idle"
-                and thread.get("providerId") == GEMINI
                 and (
-                    record["episode"]["key"] is not None
-                    or meta["seen"].get(thread_id) != thread.get("updatedAt")
+                    outage
+                    or thread.get("providerId") == GEMINI
+                    and (
+                        record["episode"]["key"] is not None
+                        or meta["seen"].get(thread_id) != thread.get("updatedAt")
+                    )
                 )
             ):
                 events = _log(self.bb, thread_id)
             failure = classify(thread, events)
+            # A turn begun after the outage was flagged shows that it is over.
+            since = _parse_iso(self.providers["outage_at"]) or EPOCH
+            if outage and not self.dry_run and _succeeded_since(
+                thread, events, since, started=True
+            ):
+                _clear_outage(self.store, self.providers)
 
         if failure is None:
             if resumed_at is not None and status in BUSY:
@@ -694,10 +849,14 @@ def _tick(
             # One broken record must not leave the others unwatched.
             detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
             run.errors.append(f"{record['work']}: {detail}")
-    if run.providers["outage_notified"] and not dry_run:
-        available = run.available()
-        if _usable(available, now):
-            _outage(bb, store, run.providers, available, now)
+    # With no open chat there is no turn to wait for.
+    if (
+        run.providers["outage_notified"]
+        and not dry_run
+        and all(record["closed"] for record in store.load_records())
+        and _confirmed_usable(run.providers, run.available(), now)
+    ):
+        _clear_outage(store, run.providers)
     if run.errors:
         raise TickError("; ".join(run.errors), run.lines)
     return run.lines
@@ -735,7 +894,8 @@ def _cmd_mark(bb: Callable, store: Store, args: argparse.Namespace) -> int:
     if not thread_id or not project_id:
         print("mark requires BB_THREAD_ID and BB_PROJECT_ID", file=sys.stderr)
         return 5
-    if _show(bb, thread_id)[1].get("parentThreadId"):
+    thread = _show(bb, thread_id)[1]
+    if thread.get("parentThreadId"):
         print("refused: thread has a parent", file=sys.stderr)
         return 5
 
@@ -748,6 +908,12 @@ def _cmd_mark(bb: Callable, store: Store, args: argparse.Namespace) -> int:
                 print("refused: thread is superseded", file=sys.stderr)
                 return 5
         record = _own_record(bb, records, thread_id)
+        title = thread.get("title") or ""
+        for other in records:
+            mine = record is not None and other["work"] == record["work"]
+            if not other["closed"] and not mine and f"[eb-{other['work']}-" in title:
+                print(f"refused: this chat was started for {other['work']}", file=sys.stderr)
+                return 5
         if args.issue is not None:
             for other in records:
                 held = not other["closed"] and args.issue in other["issues"]
@@ -840,7 +1006,7 @@ def _cmd_diagnose(bb: Callable, store: Store, args: argparse.Namespace) -> int:
             providers = store.load_providers()
             if _note_gemini(providers, failure):
                 store.save_providers(providers)
-    available = _available(bb("pool", "status"), providers, now)
+    available = _available(_pool(bb), providers, now)
 
     output = {
         "state": "ok",
@@ -882,11 +1048,14 @@ def _cmd_diagnose(bb: Callable, store: Store, args: argparse.Namespace) -> int:
 
 def _cmd_outage(bb: Callable, store: Store) -> int:
     now = _utc_now()
-    pool = bb("pool", "status")
+    pool = _pool(bb)
     with store.lock(now, LOCK_WAIT_SECONDS):
         providers = store.load_providers()
         available = _available(pool, providers, now)
-        _outage(bb, store, providers, available, now)
+        if not _usable(available, now):
+            _outage(bb, store, providers, available, now)
+        elif providers["outage_notified"] and _confirmed_usable(providers, available, now):
+            _clear_outage(store, providers)
     usable = _usable(available, now)
     if usable:
         print(f"usable: {', '.join(spec[0] for spec in usable)}")

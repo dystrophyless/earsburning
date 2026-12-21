@@ -71,14 +71,22 @@ python -B -m orchestrator watch status
 python -B -m orchestrator watch tick [--work ID] [--treat-as-failed] [--dry-run]
 ```
 
-Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link) or `4` (unmarked). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record).
+Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting) or `4` (unmarked). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record).
 
 - **Mark managed work.** A main chat runs `watch mark` when taking on managed work, `watch mark --issue N` after creating the Issue, and `watch done` at delivery or cancellation (`watch done --issue N` removes a single Issue).
 - **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change, replies with the replacement `@thread:` link and stops.
 - **Diagnose failed children.** Run `watch diagnose <thread> [--resumed-at T]` for a failed child thread, or for an `acp-antigravity` (Gemini) child whose final reply consists only of a quota warning. A reply that merely discusses, quotes or reports on limits alongside other content is normal and does not trigger recovery.
 - **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, plus a self-message 15 minutes later to check the outcome.
 - **resume:** retry once. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
-- **switch** (reset 30 minutes or more away or unknown, or a non-limit failure unresolved after 15 minutes): without asking the owner, cancel the provider retry (`bb provider-retry cancel`) and stop the old thread (`bb thread stop`). Check partial Dev or Designer edits against the thread's allowed files. Hand allowed edits to the fallback for review and completion. Report unexpected edits to the owner, and neither discard nor commit them. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different, move any children of the old thread to it (`bb thread update <child> --parent-thread <new>`), then archive the old thread.
+- **switch** (reset 30 minutes or more away or unknown, or a non-limit failure unresolved after 15 minutes): without asking the owner, follow this order. Archiving a thread also archives its children, and a queued message can wake an old thread, so do not reorder the steps.
+  1. Cancel the provider retry (`bb provider-retry cancel <thread>`).
+  2. Stop the old thread (`bb thread stop <thread>`).
+  3. Delete its queued messages, including scheduled retries (`bb thread queue list <thread>`, then `bb thread queue delete <thread> <message>`).
+  4. Check partial Dev or Designer edits against the thread's allowed files. Report unexpected edits to the owner, and neither discard nor commit them.
+  5. Move any children of the old thread to the chat doing the recovery (`bb thread update <child> --parent-thread <own id>`).
+  6. Archive the old thread.
+  7. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different. Hand it the allowed edits for review and completion.
+  8. Move the children from step 5 to the fallback (`bb thread update <child> --parent-thread <new>`).
 - **All providers unavailable:** run `watch outage` (sends one notification per outage) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes). This replaces "stop and tell the owner".
 - **Background orchestrators:** the chat that started them restores them the same way, using the main session model order: `acp-antigravity/gemini-helium` (medium), `codex/gpt-6.2-sol` (low), `claude-code/claude-sonnet-5-6` (medium).
 - **Main checkout updates:** after each merge, and before creating the watchdog automation, run `git pull --ff-only` in the main checkout so the automation runs current code.
