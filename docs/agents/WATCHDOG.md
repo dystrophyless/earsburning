@@ -25,8 +25,11 @@ During a full outage the watchdog retries the existing chat (at the nearest
 known reset, else every 30 minutes) without counting a handover. The outage
 ends for notification purposes once a turn succeeds.
 
-A replacement gets the old chat's permission mode, or the widest mode its
-provider supports below it, never a wider one. If a start fails, the next check
+A replacement gets the first chat's permission mode, or the widest mode its
+provider supports below it, never a wider one. If you narrow the current chat's
+mode by hand, later replacements keep the narrower mode. Unattended recovery
+needs a main chat running in `full`: in narrower modes a replacement can stop
+and wait for command approval, and Gemini does not support `auto`. If a start fails, the next check
 after 10 minutes tries the next usable provider, and the owner is notified once
 when all of them have been tried.
 

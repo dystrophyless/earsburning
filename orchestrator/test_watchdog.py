@@ -88,7 +88,9 @@ class FakeBB:
                 raise RuntimeError("bb thread show failed")
             return {
                 "thread": dict(self.threads[args[2]]),
-                "executionOptions": {"permissionMode": self.mode},
+                "executionOptions": {
+                    "permissionMode": self.threads[args[2]].get("mode", self.mode)
+                },
             }
         if args[:2] == ("thread", "log"):
             return self.logs.get(args[2], [])
@@ -103,7 +105,7 @@ class FakeBB:
             self.spawned += 1
             new_id = f"thr_new{self.spawned}"
             self.add(new_id, status="starting", title=option("--title"),
-                     providerId=option("--provider"))
+                     providerId=option("--provider"), mode=option("--permission-mode"))
             self.prompts.append(prompt)
             return {"id": new_id}
         if args[:2] == ("thread", "update"):
@@ -537,6 +539,53 @@ class PermissionAndStartTests(Base):
         self.tick()
         self.assertEqual(self.modes(), [("acp-antigravity", "accept-edits")])
 
+    def replace_current(self, minute: int):
+        self.bb.error(self.record()["thread"], key=f"req{minute}")
+        self.tick(minute)
+
+    def test_ceiling_returns_after_a_gemini_narrowing(self):
+        self.mark()
+        self.bb.mode = "auto"
+        self.replace_current(0)
+        self.replace_current(1)
+        self.assertEqual(
+            self.modes(), [("acp-antigravity", "accept-edits"), ("codex", "auto")]
+        )
+
+    def test_auto_to_gemini_to_claude(self):
+        self.mark()
+        self.bb.mode = "auto"
+        self.replace_current(0)
+        self.bb.pool = {"accounts": [account("claude")]}
+        self.replace_current(1)
+        self.assertEqual(self.modes()[1], ("claude-code", "auto"))
+
+    def test_manual_narrowing_is_kept(self):
+        self.mark()
+        self.bb.mode = "full"
+        self.replace_current(0)
+        self.replace_current(1)
+        self.bb.threads[self.record()["thread"]]["mode"] = "accept-edits"
+        self.replace_current(2)
+        self.assertEqual([mode for _, mode in self.modes()], ["full", "full", "accept-edits"])
+        self.assertEqual(self.record()["permission"]["ceiling"], "accept-edits")
+
+    def test_late_first_start_is_not_taken_for_a_manual_narrowing(self):
+        self.mark()
+        self.bb.mode = "auto"
+        self.bb.error("thr_main")
+        self.bb.fail = {("thread", "spawn")}
+        for minute in (0, 10):
+            with self.assertRaises(watchdog.TickError):
+                self.tick(minute)
+        self.bb.fail = set()
+        token = self.record()["pending"]["token"]
+        self.bb.add("thr_late", providerId="acp-antigravity", mode="accept-edits",
+                    title=f"#344 orchestrator [{token}]")
+        self.tick(11)
+        self.assertEqual(self.record()["permission"],
+                         {"ceiling": "auto", "assigned": "accept-edits"})
+
     def test_rejected_start_moves_to_next_provider_and_notifies_once(self):
         self.mark()
         self.bb.error("thr_main")
@@ -558,7 +607,7 @@ class PermissionAndStartTests(Base):
             "token": f"eb-{work}-31e5db14", "from": "thr_main", "at": watchdog._iso(NOW),
             "reason": "error", "provider": "claude-code",
         }
-        del record["episode"]["retry_at"]
+        del record["episode"]["retry_at"], record["permission"]
         self.store.save_record(record)
         self.bb.mode = "auto"
         self.tick(10)

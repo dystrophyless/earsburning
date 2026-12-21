@@ -132,7 +132,9 @@ def _new_record(**values: object) -> dict:
         "superseded": [],  # {"thread", "at"} plus "token" and "provider" for the notification
         "handovers": [],  # ISO times
         "episode": {"key": None, "resumed_at": None, "retry_at": None},
-        "pending": None,  # {"token", "from", "at", "reason", "provider", "tried"}
+        "pending": None,  # {"token", "from", "at", "reason", "provider", "tried", "modes"}
+        # The first chat's mode, and the one the watchdog gave the current chat.
+        "permission": {"ceiling": None, "assigned": None},
         "stopped": False,
         "closed": False,
         **values,
@@ -345,6 +347,18 @@ def _permission(old: str | None, supported: list | None) -> str | None:
     return allowed[-1] if allowed else None
 
 
+def _wanted_mode(permission: dict, current: str | None) -> str | None:
+    """The first chat's mode again, unless the owner has narrowed the current chat."""
+    ceiling, assigned = permission.get("ceiling"), permission.get("assigned")
+    rank = {mode: index for index, mode in enumerate(PERMISSION_MODES)}
+    if current not in rank or ceiling not in rank:
+        return current
+    if assigned not in rank:
+        return min(ceiling, current, key=rank.__getitem__)
+    # Narrower than what the watchdog gave this chat means the owner changed it.
+    return ceiling if rank[current] >= rank[assigned] else current
+
+
 def _available(pool: object, providers: dict, now: datetime) -> dict[str, datetime | None]:
     until = _parse_iso(providers.get("gemini_until"))
     result: dict[str, datetime | None] = {GEMINI: until if until and until > now else now}
@@ -543,6 +557,9 @@ class _Run:
             _try(self.bb, "thread", "stop", extra["id"])
             record["superseded"].append({"thread": extra["id"], "at": at})
         record["handovers"].append(at)
+        record["permission"]["assigned"] = (pending.get("modes") or {}).get(
+            rows[0].get("providerId")
+        )
         record.update(thread=new, pending=None, episode=_new_record()["episode"])
         self.store.save_record(record)
 
@@ -581,11 +598,12 @@ class _Run:
         if reason != "limit":
             usable.sort(key=lambda spec: spec[0] == failed)  # stable: keeps ORDER otherwise
 
-        old_mode = (show.get("executionOptions") or {}).get("permissionMode")
+        current = (show.get("executionOptions") or {}).get("permissionMode")
+        wanted = _wanted_mode(record["permission"], current)
         modes = _modes(self.bb)
         choices = [
             (spec, mode) for spec in usable
-            if (mode := _permission(old_mode, modes.get(spec[0])))
+            if (mode := _permission(wanted, modes.get(spec[0])))
         ]
         if not choices:
             raise RuntimeError("No usable provider supports the old chat's permission mode")
@@ -604,7 +622,11 @@ class _Run:
         record["pending"] = {
             "token": token, "from": old, "at": _iso(self.now),
             "reason": reason, "provider": failed, "tried": [*tried, provider],
+            # Per provider, because a late first start may be the one that is adopted.
+            "modes": {**(pending.get("modes") or {}), provider: mode},
         }
+        if wanted in PERMISSION_MODES:
+            record["permission"]["ceiling"] = wanted
         self.store.save_record(record)
         if exhausted:
             self.notify_once(
