@@ -1,15 +1,19 @@
-"""Standalone role-policy CLI for earsburning."""
+"""Standalone role-policy and watchdog CLI for earsburning."""
 import argparse
+import sys
 
-from . import policy
+from . import policy, watchdog
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if raw and raw[0] == "watch":
+        return watchdog.main(raw[1:])
     parser = argparse.ArgumentParser(prog="python -m orchestrator", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
     commands.add_parser("bb-check", help="Verify the role catalog in this bb environment")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
     if args.command == "roles":
         return policy.cli_roles()
     return policy.cli_bb_check()
