@@ -20,6 +20,13 @@ type JsonBody<P extends keyof paths, M extends keyof paths[P]> =
     : never;
 
 export type Me = S["Identity"];
+export type SignupStatus = S["SignupStatus"];
+export type SignupChallenge = S["SignupChallengeResponse"];
+export type SignupVerified = S["SignupVerifiedResponse"];
+export type SignupStartRequest = S["SignupStartInput"];
+export type SignupAttribution = Omit<SignupStartRequest, "email">;
+export type SignupErrorCode = S["SignupErrorCode"];
+export type SignupErrorBody = S["SignupError"];
 export type Product = S["Product"];
 export type Feed = S["Feed"];
 export type FeedState = Feed["state"];
@@ -83,10 +90,12 @@ export type Subscription = S["Subscription"];
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
-  constructor(status: number, message: string, code?: string) {
+  readonly retryAfter?: number;
+  constructor(status: number, message: string, code?: string, retryAfter?: number) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -98,16 +107,60 @@ export function onSessionLost(listener: Listener) {
   onSession = listener;
 }
 
-/** Routes where 401 describes the request (wrong password), not a lost session. */
-const OWN_401 = new Set(["/api/auth/login", "/api/auth/password", "/api/auth/me"]);
+/** Routes where 401 describes the request (wrong password or signup step), not a lost session. */
+const OWN_401 = new Set([
+  "/api/auth/login",
+  "/api/auth/password",
+  "/api/auth/me",
+  "/api/auth/signup/status",
+  "/api/auth/signup/start",
+  "/api/auth/signup/verify",
+  "/api/auth/signup/resend",
+  "/api/auth/signup/complete",
+]);
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+const ATTRIBUTION_KEYS = ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+
+/** Read referral and UTM parameters from a query string. */
+export function attributionFromSearch(search = location.search): SignupAttribution {
+  return Object.fromEntries(
+    [...new URLSearchParams(search)].filter(([name]) =>
+      (ATTRIBUTION_KEYS as readonly string[]).includes(name)),
+  ) as SignupAttribution;
+}
+
+type EnrollmentHeader = paths["/api/auth/signup/verify"]["post"]["parameters"]["header"];
+
+const enrollmentHeaders = (enrollmentId: string): EnrollmentHeader => ({
+  "X-Signup-Enrollment-Id": enrollmentId,
+});
+
+function parseRetryAfter(data: unknown, header: string | null): number | undefined {
+  if (typeof data === "object" && data !== null && "retryAfter" in data) {
+    const value = (data as { retryAfter?: unknown }).retryAfter;
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
+  }
+  if (header !== null && /^\d+$/.test(header.trim())) {
+    const parsed = Number.parseInt(header.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return undefined;
+}
+
+async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  const headers: Record<string, string> = { ...extraHeaders };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
     res = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: Object.keys(headers).length === 0 ? undefined : headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -117,17 +170,41 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   if (res.ok) return data as T;
   const message = typeof data?.error === "string" ? data.error : `Request failed (${res.status})`;
   const code = typeof data?.code === "string" ? data.code : undefined;
+  const retryAfter = parseRetryAfter(data, res.headers.get("Retry-After"));
   if (res.status === 401 && !OWN_401.has(path)) onSession(401);
   if (res.status === 403 && (code === "verify" || data?.error === "verify")) onSession(403);
-  throw new ApiError(res.status, message, code);
+  throw new ApiError(res.status, message, code, retryAfter);
 }
 
 export const api = {
   me: () => call<Me>("GET", "/api/auth/me"),
   referral: () => call<JsonOf<"/api/auth/referral", "get", 200>>("GET", "/api/auth/referral"),
+  signupStatus: () => call<SignupStatus>("GET", "/api/auth/signup/status"),
+  signupStart: (email: string, attribution?: SignupAttribution) =>
+    call<SignupChallenge>("POST", "/api/auth/signup/start", {
+      email,
+      ...(attribution ?? attributionFromSearch()),
+    } satisfies JsonBody<"/api/auth/signup/start", "post">),
+  signupVerify: (enrollmentId: string, code: string) =>
+    call<SignupVerified>(
+      "POST",
+      "/api/auth/signup/verify",
+      { code } satisfies JsonBody<"/api/auth/signup/verify", "post">,
+      enrollmentHeaders(enrollmentId),
+    ),
+  signupResend: (enrollmentId: string) =>
+    call<SignupChallenge>("POST", "/api/auth/signup/resend", undefined, enrollmentHeaders(enrollmentId)),
+  signupComplete: (enrollmentId: string, password: string) =>
+    call<Me>(
+      "POST",
+      "/api/auth/signup/complete",
+      { password } satisfies JsonBody<"/api/auth/signup/complete", "post">,
+      enrollmentHeaders(enrollmentId),
+    ),
+  signupCancel: (enrollmentId: string) =>
+    call<void>("DELETE", "/api/auth/signup/status", undefined, enrollmentHeaders(enrollmentId)),
   signUp: (email: string, password: string) => call<Me>("POST", "/api/auth/signup", {
-    email, password, ...Object.fromEntries([...new URLSearchParams(location.search)].filter(([name]) =>
-      ["ref", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"].includes(name))),
+    email, password, ...attributionFromSearch(),
   } satisfies JsonBody<"/api/auth/signup", "post">),
   signIn: (email: string, password: string) =>
     call<Me>("POST", "/api/auth/login", { email, password } satisfies S["Credentials"]),

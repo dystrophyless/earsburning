@@ -8,19 +8,21 @@
 .ui-otp {
   --ui-otp-box: 48px;
   --ui-otp-gap: 8px;
-  --ui-otp-bg: var(--subtle);
-  --ui-otp-card: var(--surface);
-  --ui-otp-line: var(--field-border);
-  --ui-otp-line-strong: var(--field-border);
+  --ui-otp-bg: #fafafa;
+  --ui-otp-card: #ffffff;
+  --ui-otp-line: #e6e6e8;
+  --ui-otp-edge: #d4d4d8;
+  --ui-otp-line-strong: #b4b4bb;
+  --ui-otp-ring: var(--ui-otp-ink);
   --ui-otp-ink: var(--ink);
   --ui-otp-text: var(--text);
   --ui-otp-muted: var(--text-muted);
-  --ui-otp-faint: var(--placeholder);
+  --ui-otp-faint: var(--text-muted);
   --ui-otp-halo: var(--selected-row);
   --ui-otp-wait: var(--tray);
   --ui-otp-shine: var(--shine);
   --ui-otp-danger: var(--error);
-  --ui-otp-danger-line: color-mix(in srgb, var(--error) 60%, transparent);
+  --ui-otp-danger-line: var(--error);
   --ui-otp-danger-halo: color-mix(in srgb, var(--error) 12%, transparent);
   --ui-otp-success: var(--success);
   --ui-otp-accent: var(--ink);
@@ -70,6 +72,11 @@
   transition: box-shadow 220ms ease, background-color 220ms ease, transform 380ms var(--ui-otp-ease), opacity 260ms ease;
 }
 .ui-otp__box[data-filled] { background: var(--ui-otp-card); box-shadow: inset 0 0 0 1px var(--ui-otp-line-strong); }
+@media (hover: hover) {
+  .ui-otp:not([data-disabled]):not([data-error]):not([data-status="verifying"]):not([data-status="success"]) .ui-otp__slots:hover .ui-otp__box:not([data-filled]) {
+    box-shadow: inset 0 0 0 1px var(--ui-otp-edge);
+  }
+}
 .ui-otp__sep { flex: none; width: 10px; height: 2px; border-radius: 1px; background: var(--ui-otp-faint); transition: opacity 200ms ease; }
 
 /* Digits pop in – a small lift out of a blur, no bounce */
@@ -85,7 +92,7 @@
   display: grid;
   place-items: center;
   border-radius: calc(var(--size) * 0.24);
-  box-shadow: inset 0 0 0 1.5px var(--ui-otp-ink), 0 0 0 4px var(--ui-otp-halo);
+  box-shadow: inset 0 0 0 1.5px var(--ui-otp-ring), 0 0 0 4px var(--ui-otp-halo);
   opacity: 0;
   pointer-events: none;
   transition: transform 260ms var(--ui-otp-ease), width 260ms var(--ui-otp-ease), opacity 180ms ease, box-shadow 220ms ease;
@@ -117,8 +124,9 @@
 .ui-otp__input::selection { background: transparent; }
 .ui-otp__input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px transparent inset; transition: background-color 9999s; }
 .ui-otp__input[readonly], .ui-otp__input:disabled { cursor: default; }
-/* Keyboard focus is shown by the ring – a thin outline joins it for keyboard users */
-.ui-otp__slots:has(.ui-otp__input:focus-visible) .ui-otp__ring { box-shadow: inset 0 0 0 1.5px var(--ui-otp-ink), 0 0 0 4px var(--ui-otp-halo), 0 0 0 6px var(--ui-otp-focus); }
+/* Focus is shown by the ring – a thin outline joins it when Tab moved the focus here. Text inputs
+   always match :focus-visible, so it cannot tell autofocus apart. */
+.ui-otp__slots:has(.ui-otp__input[data-tab-focus]:focus-visible) .ui-otp__ring { box-shadow: inset 0 0 0 1.5px var(--ui-otp-ring), 0 0 0 4px var(--ui-otp-halo), 0 0 0 6px var(--ui-otp-focus); }
 
 /* Verifying: a soft light passes over the boxes, one after another */
 .ui-otp__box::after {
@@ -249,4 +257,13 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-otp *, .ui-otp *::before, .ui-otp *::after { animation: none !important; transition: none !important; }
   .ui-otp__caret[data-show] { opacity: 1; }
+}
+
+/* Dark mode: match affectUI Classic dark text-field surfaces and edges. */
+:where(.dark, [data-theme="dark"]) .ui-otp {
+  --ui-otp-bg: #151517;
+  --ui-otp-card: #19191b;
+  --ui-otp-line: #2a2a2e;
+  --ui-otp-edge: #3a3a40;
+  --ui-otp-line-strong: #4e4e55;
 }

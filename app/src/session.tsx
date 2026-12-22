@@ -11,7 +11,7 @@ export type Session =
 interface SessionApi {
   session: Session;
   /** Re-read the session from the server. */
-  refresh: () => Promise<void>;
+  refresh: () => Promise<Session>;
   /** Record the account returned by sign-in, sign-up or verification. */
   signedIn: (me: { email: string; verified?: boolean }) => void;
   signOut: () => Promise<void>;
@@ -28,18 +28,20 @@ export function useSession() {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
 
-  const signedIn = useCallback((me: { email: string; verified?: boolean }) => {
-    setSession(me.verified === false ? { status: "unverified", email: me.email } : { status: "ready", email: me.email });
-  }, []);
+  const signedIn = useCallback((me: { email: string; verified?: boolean }) => setSession(accountSession(me)), []);
 
   const refresh = useCallback(async () => {
+    let next: Session;
     try {
-      signedIn(await api.me());
+      next = accountSession(await api.me());
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setSession({ status: "signed-out" });
-      else setSession({ status: "offline", message: e instanceof Error ? e.message : "Something went wrong." });
+      next = e instanceof ApiError && e.status === 401
+        ? { status: "signed-out" }
+        : { status: "offline", message: e instanceof Error ? e.message : "Something went wrong." };
     }
-  }, [signedIn]);
+    setSession(next);
+    return next;
+  }, []);
 
   const signOut = useCallback(async () => {
     await api.signOut();
@@ -55,4 +57,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return <Ctx.Provider value={{ session, refresh, signedIn, signOut }}>{children}</Ctx.Provider>;
+}
+
+function accountSession(me: { email: string; verified?: boolean }): Session {
+  return me.verified === false ? { status: "unverified", email: me.email } : { status: "ready", email: me.email };
 }

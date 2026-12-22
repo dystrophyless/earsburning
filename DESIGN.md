@@ -169,15 +169,15 @@ components:
   badge-warm:
     backgroundColor: "{colors.brand-tint}"
     textColor: "{colors.brand-text}"
-    rounded: "{rounded.sm}"
+    rounded: 999px
   badge-cooling:
     backgroundColor: "{colors.cooling-tint}"
     textColor: "{colors.cooling}"
-    rounded: "{rounded.sm}"
+    rounded: 999px
   badge-closed:
     backgroundColor: "{colors.closed-tint}"
     textColor: "{colors.closed}"
-    rounded: "{rounded.sm}"
+    rounded: 999px
   tray:
     backgroundColor: "{colors.tray}"
     rounded: "{rounded.tray}"
@@ -188,7 +188,7 @@ components:
     rounded: "{rounded.card}"
   input:
     backgroundColor: "{colors.surface}"
-    borderColor: "{colors.field-border}"
+    borderColor: "#E6E6E8"
     rounded: "{rounded.md}"
     height: 36px
   nav-link:
@@ -241,19 +241,23 @@ components:
 | `text-muted` on `tray` | 4.68 | meta text on the tray |
 | `text-muted` on white | 5.33 | meta text |
 | amber, green and blue text on their tints | 4.76 to 5.13 | badges and notices |
-| `field-border` on white and on `tray` | 3.69 and 3.24 | edges of editable fields |
-| `field-border-dark` on dark surfaces | 3.57 to 4.26 | edges of editable fields |
 | `focus` / `focus-dark` on every working surface | 3 or more | keyboard focus ring |
 
-`design-system/tests/contrast.test.mjs` recomputes these pairs for both themes and fails below 4.5:1 for text or 3:1 for field edges and focus.
+`design-system/tests/contrast.test.mjs` recomputes these pairs for both themes and fails below 4.5:1 for text or 3:1 for the keyboard focus ring. It does not check field, component or email-code box edges against 3:1 (see Field edges).
 
 Never set small red text in `brand`; use `brand-text`. Never put white text on `brand` below 18 px (contrast 3.63).
 
-**Focus:** the ring is solid `focus` (`focus-dark` in dark theme), 2 px, offset 2 px. It shows for keyboard focus only. The earlier 70% opacity fell to about 3:1 on the tray and 2:1 in dark theme.
+**Focus:** the ring is solid `focus` (`focus-dark` in dark theme), 2 px, offset 2 px. It shows for keyboard focus only; mouse focus on a field shows the Classic focus edge. The earlier 70% opacity fell to about 3:1 on the tray and 2:1 in dark theme.
 
-**Field edges:** an editable field uses `field-border`, not the decorative `border` (1.26:1 on white). Dividers and card edges keep `border`.
+**Field edges (DS2):** fields, text areas, selects and email-code boxes use the pinned affectUI Classic edges. They carry no 3:1 requirement (owner, #340). Text, including placeholders, hints, counters and messages, keeps 4.5:1. Error edges keep `error`. Dividers and card edges keep `border`; `field-border` remains for the dashed suggestion chip and the catalog's native select.
 
-**Links and selection:** links to other people's sources show a visited state in `link-visited`; selected text uses `selection`. Placeholders never carry information, because `placeholder` is below 4.5:1.
+| Edge | Light | Dark |
+| --- | --- | --- |
+| Rest | `#e6e6e8` | `#2a2a2e` |
+| Hover | `#d4d4d8` | `#3a3a40` |
+| Mouse focus | `#b4b4bb` | `#4e4e55` |
+
+**Links and selection:** links to other people's sources show a visited state in `link-visited`; selected text uses `selection`. Placeholders never carry information. Inside the affectUI Classic components they use `text-muted`; the `placeholder` token is below 4.5:1.
 
 ## Typography
 
@@ -270,10 +274,10 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
 - **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
 - **App:** from 900 px a 232 px sidebar (`--sidebar`) on `page` beside the page on `subtle`. Top to bottom: the logo; a product switcher card (a 28 px initial tile, the product name and an up-down chevron) whose menu lists the products with a check on the current one, Add product and Product settings; Feed / Product / Settings, each with a 20 px line icon; and at the foot, above a divider, the profile (a round initial avatar, the name and a plan or email line; the whole row has the navigation hover and opens a menu with Settings and Sign out). Below 900 px a 56 px top bar (logo, product switcher, profile avatar with the same menu) and a bottom navigation bar with the same three destinations, icon over label, 56 px high above the safe area; the bar hides while the reply sheet is open. On a phone the reply sheet is modal: the page behind it is inert and Tab stays inside. Focused controls scroll clear of the sticky bars. Pages are centred, 960 px at most (720 px for Product and Settings), with one h1. The feed has no detail panel: a post is read, judged and answered in place.
-- **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no illustration.
+- **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no illustration. Each has one `h1` at 22/28, weight 500, and a muted description: 4 px from title to description, 32 px to the first field, 16 px between fields and 24 px from the last field to the primary button. No OAuth controls, "or" divider or Forgot password link.
 - **Breakpoints:** the feed is the same at every width. Below 600 px posts lose some padding and their actions take a row of their own. Multi-column card grids become one column below 900 px.
-- **Effective targets:** every interactive element has a 44 × 44 px target. Controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
-- **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large).
+- **Effective targets:** interactive elements have a 44 × 44 px target, except the affectUI Classic fields, selects, menu rows, select options, segmented options and toggle items. Those keep the exact registry heights on touch screens and at narrow widths. Other controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
+- **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large). Classic fields and selects are 32 / 36 / 40 px (`sm` / default / `lg`) with a fine pointer and 36 / 40 / 44 px with a coarse pointer.
 
 ## Elevation & Depth
 
@@ -282,20 +286,20 @@ Depth comes from the tray–card nesting, not from shadows:
 - **Popovers, dialogs and toasts:** `0 8px 24px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06)`.
 - **Dark theme:** shadows get stronger (`.4` and `.5` alpha), and popovers add a 1 px `border-dark` ring.
 
-No glow and no coloured shadows.
+affectUI Classic controls keep the registry's own edges, fills, shadows and radii. No coloured shadows, and no glow outside the registry's menu row highlight.
 
 ## Shapes
 
 | Element | Radius |
 | --- | --- |
-| Badge | `sm` 8 |
+| Badge | 999 (Classic pill) |
 | Small button | `md` 10 |
 | Button | `lg` 12 |
 | Card | `card` 16 |
 | Tray | `tray` 20 |
 | App icon | `icon` 22% |
 
-A card inside a tray uses radius 16 because the tray is 20 with 6 px of padding (inner = outer − gap, rounded). Nothing is pill-shaped. Segmented controls and chips use 8–10.
+A card inside a tray uses radius 16 because the tray is 20 with 6 px of padding (inner = outer − gap, rounded). Apart from the Classic badge, nothing is pill-shaped. Chips use 8–10; segmented controls follow Classic.
 
 ## Components
 
@@ -328,30 +332,38 @@ Icon-only buttons are square and carry a tooltip.
 - Generate never replaces text the user has typed without asking first ("Replace your text with a draft?").
 - If Post fails, the text is kept.
 
-**affectUI Classic controls** use the [official registry](https://www.affectui.com/) with source, retrieval dates and license recorded in the [registry lock](design-system/affect/registry.lock.json). The port moves injected styles into bundled CSS. The [patch layer](design-system/src/styles/affect-theme.css) applies earsburning tokens and design rules. Adapters keep click and keyboard selection while blocking segment dragging, render menu destinations as real anchors, and preserve radio menu roles for toolbar choices and the combobox role for the fact kind.
+**affectUI Classic controls** use the [official registry](https://www.affectui.com/) with source, retrieval dates and license recorded in the [registry lock](design-system/affect/registry.lock.json). The port moves injected styles into bundled CSS. The [patch layer](design-system/src/styles/affect-theme.css) keeps only the app exceptions: Inter, accessible muted and placeholder text, functional and badge status colours, 16 px input text on coarse pointers, the autofill fill, the keyboard ring and documented non-visual integration rules. Neutral colours, geometry, sizes and dark values come from the pinned stylesheet and follow the Light/Dark/System control without a reload ([ADR 0021](docs/adr/0021-use-pinned-classic-defaults.md)). Adapters keep click and keyboard selection while blocking segment dragging, render menu destinations as real anchors, and preserve radio menu roles for toolbar choices and the combobox role for the fact kind.
 
-**Badges:** Status labels use the Classic badge with its live marker disabled. Still active keeps the Warm treatment with a `brand-tint` background, `brand-text` label and static red `brand` dot. Going quiet uses warning colors, Posting failed uses danger colors, and Closed and Planned use the neutral closed colors. Match, Recent post and Popular keep their hand-built post details.
+**Badges:** Status labels use the Classic badge (shape, size, padding, pill radius and 6 px dot) with its live marker disabled. Still active keeps the Warm treatment with a `brand-tint` background, `brand-text` label and static red `brand` dot. Going quiet uses warning colors, Posting failed uses danger colors, and Closed and Planned use the neutral closed colors. Match, Recent post and Popular keep their hand-built post details.
 
 **Button:** The hand-built matte button uses Classic radius, edge, spacing, type and color tokens. Its fills stay flat and its shape stays the same across states.
 
-**Fields:** 36 px high (44 px on touch screens and at 680 px and narrower) with a 1 px `field-border`, `reading` 16/24 text so phones do not zoom, and a label that is always visible. The hint sits below the input. An error replaces the hint with a message and alert icon and gives the field a rose ring. The field links to the visible hint or error with `aria-describedby`. Password fields have a Show/Hide text toggle. The email code uses affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`), with `field-border` rings (preserving DS2 non-text AA contrast), gliding focus, shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed"), and a fold into a Verified state on success.
+**Fields:** affectUI Classic text fields, text areas and selects with registry heights and a label that is always visible. Input text is 13.5 px by default, 14 px for `lg` (including selects) and 13 px for `sm` with a fine pointer, and 16 px with a coarse pointer so phones do not zoom. Mouse focus shows the Classic focus edge; keyboard focus adds the 2 px ring. Disabled and read-only fields keep the Classic look and show neither on click. The hint sits below the input. An error replaces the hint with a message and alert icon, keeps the rose edge and wash through both kinds of focus, and is linked with `aria-describedby`. Autofill paints the whole field box in the Classic surface.
+
+**Password fields:** on Login and the signup password step each input shows `••••••••` when empty and has one Classic eye button (Show password / Hide password). Settings and other screens keep their Show/Hide presentation. The minimum length is 8 characters.
+
+**Email code:** affectUI Classic OTP boxes (6 boxes backed by one real numeric input with `autocomplete="one-time-code"`). Box edges match the text field palette: rest `#e6e6e8` / `#2a2a2e`, hover `#d4d4d8` / `#3a3a40` and filled box `#b4b4bb` / `#4e4e55` (light / dark). The active box ring uses the theme ink (`#171717` light, `#EDEDED` dark), including when the screen opens or a box is clicked or tapped, with no blue ring. The 2 px keyboard ring is added only on Tab focus. They keep gliding focus, the shimmer while verifying, a calm shake that clears a rejected code (exception to "never clear what the user typed") and the fold into a Verified state.
+
+**Signup:** email only, then the email code, then Password and Confirm password. The account is created when a valid password is saved ([ADR 0022](docs/adr/0022-email-first-signup.md)). A server without email verification keeps the one-step Email and Password form.
+
+**Invite link:** a read-only Classic field that selects the whole URL on focus, with a trailing copy icon button (Copy invite link). Success shows a check icon and a "Copied" tooltip and is announced politely, without a toast. If the clipboard refuses, the URL stays selected and the page says to copy it manually.
 
 **Forms:** checks run on submit and move focus to the first field with an error; a server failure appears above the form as a rose alert and keeps everything typed. The submit button shows progress in place ("Signing in…", "Saving…"). Settings and product sections are trays with a heading and description on the tray and the controls in a white card; Product keeps a sticky Save bar with "Unsaved changes" or "Saved 10:42".
 
 **Product form:** a name, up to ten search phrases (each its own field, Add phrase and a counter, duplicates refused) and product facts. A fact has a kind (Audience, Task, Supported, Not supported, Limit), the text, a source and the date it was last confirmed. While facts cannot be saved, the facts section is replaced by a neutral notice and nothing is sent. An empty phrase row is reused before a new one is added; empty rows are dropped on save. Saved confirms only the version that was sent: edits made while saving stay marked unsaved. A failed save also shows “Couldn't save. Try again.” in the sticky Save bar with a link to the details. Switching products with unsaved edits asks first (Keep editing / Discard changes); Add product opens a blank form.
 
-**Text area:** `reading` 16/24 text that grows with the content.
+**Text area:** the Classic text area: the Fields input sizes, growing with the content.
 
 **Other controls:**
 - **Tabs:** plain text views with a 2 px ink underline on the current one and a count, for example Inbox 5 and Done 2.
 - **Segmented control:** a raised white segment on the tray, for small toggles only.
 - **Switch:** 32×20; the on state is ink.
-- **Checkbox:** 16 px, 5 px radius.
+- **Checkbox:** 16 px, 5 px radius. Feed preferences source checkboxes are native inputs styled like Classic in project CSS; the pinned list has no checkbox item.
 - **Tooltip:** a dark label that opens after a short wait, or at once on keyboard focus; it can show a key hint.
 
 **Required states for every list or card:**
 - empty;
-- loading (static skeleton);
+- loading (Classic skeleton with its sweep; the sweep is hidden under reduced motion);
 - consent before a draft replaces text;
 - a failure that keeps the user's text and says so;
 - a read-only variant when the thread no longer accepts replies.
@@ -363,7 +375,7 @@ Icon-only buttons are square and carry a tooltip.
 - **Reply** is a plain comment field under the post, like a video-site comment box: the label "Reply to u/author", a two-line field that grows, and one row of actions: Cancel, Draft with AI, Copy & open post. It moves focus into the field; on a phone it is a full-screen sheet with the post title and match badge pinned on top and the actions pinned above the keyboard. Only one editor is open at a time. Cancel or Escape closes it; the draft stays, the reader's place in the feed stays, focus returns to the button, which then reads Continue reply, and the card says Draft saved.
 - **Draft with AI** acts only on press and is the main action while the field is empty; once there is text it becomes Redraft with AI and Copy & open post becomes the main action. A draft never replaces typed text without "Replace my text" / "Keep my text", and a late draft only reaches the post that asked for it.
 - **No publishing promise.** earsburning does not post. The note by the actions says "You post it yourself on X". Copy & open post copies the text and opens the post; a confirmation then offers Replied, which records the reply and moves the post to Done with Undo. A posting flow, with its identity line and posted, rejected and unknown results, waits for an approved connection; `design-system/src/discover/composer.ts` already holds and tests that contract.
-- **Views.** All, 24 hours, 7 days and 30 days filter the selected folder by elapsed time. Use the same clock for ages and counts. Keep the four tabs, sort menu and Feed preferences button 36 px high with 44 px touch targets. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences stores the selected sources and a whole-number minimum score from 0% to 100% per product on the device. Preview both filters together for Inbox. Done stays unchanged. Skip and Replied support Undo.
+- **Views.** All, 24 hours, 7 days and 30 days filter the selected folder by elapsed time. Use the same clock for ages and counts. The four tabs follow the Classic segmented control heights. Keep the sort menu and Feed preferences button 36 px high with 44 px touch targets. Inbox and Done share a compact folder menu. Sort by relevance, recency or comment count. Feed preferences stores the selected sources and a whole-number minimum score from 0% to 100% per product on the device. The score is a Classic numeric text field with a % suffix, and each preset matches its height. Preview both filters together for Inbox. Done stays unchanged. Skip and Replied support Undo.
 - **Closed threads** show "Replies closed" instead of Reply.
 - **Source coverage notice:** partial coverage in neutral gray, an interrupted check in rose, both with the last successful check and a coverage list.
 - **Toasts** confirm reversible moves and project settings changes.
@@ -430,7 +442,7 @@ Don't:
   | 320 ms | toasts, dialogs |
   | 420 ms | landing sections |
 
-- **No pulse.** When new replies arrive, the Still active badge appears with a static red dot. Nothing pulses.
+- **No pulse on the Warm dot.** When new replies arrive, the Still active badge appears with a static red dot. The no-pulse, blink or shimmer rule applies to that live dot; the Classic skeleton sweep and the email-code shimmer stay.
 - **Reduced motion:** turn off all animation; the states stay visible through colour and text.
 
 ## Decisions Log
@@ -471,3 +483,11 @@ Don't:
 | 2026-12-18 | Added `h1` type role: 1.75rem / 1.21 / -0.025em, weight 500 (D3) | Fits onboarding and signed-out headings without wrapping into three lines or dropping to `h3` |
 | 2026-12-18 | OTP box rings use `field-border` rather than affectUI's lighter `#e4e4e7`/`#cfcfd4` (D4) | Preserves DS2 non-text 3:1 AA contrast in both light and dark themes |
 | 2026-12-20 | Adopt eleven affectUI Classic registry components with a token patch layer and adapters (#293) | Keep the approved focus, contrast and motion rules, native link behavior and accessible roles. Use a single-selection toggle group for Light, Dark and System. Keep matte buttons and the email-code shimmer exception. |
+| 2026-12-21 | Registry controls use the pinned affectUI Classic look in both themes; app exceptions are limited to font, accessible text, functional and badge colours, touch input size, autofill fill and the keyboard ring (#340) | The owner chose the registry Classic appearance over the project's replacement neutrals and sizes |
+| 2026-12-21 | Field, component and email-code box edges no longer require 3:1; supersedes the edge part of DS2 and D4 (#340) | The owner chose the registry Classic edges. Text stays at 4.5:1 and the keyboard ring at 3:1 |
+| 2026-12-21 | Fields and menu rows are no longer raised to 44 px on touch screens or narrow widths (#340) | The owner chose the exact registry Classic heights; 16 px touch input text is the only touch-specific difference |
+| 2026-12-21 | The Classic skeleton sweeps and is hidden under reduced motion; the no-pulse rule covers the Warm live dot (#340) | The owner chose the registry Classic loading look; the dislike was of the pulsing dot |
+| 2026-12-21 | Status badges take the Classic pill shape and keep app status colours (#340) | The owner chose registry Classic; colour meaning stays unchanged |
+| 2026-12-22 | Signup asks for email, then the code, then the password; auth headings are 22/28 and password fields use the Classic eye (#340) | Owner decision: abandoned signups create no account, and Login, Signup and Email code share one Classic layout |
+| 2026-12-22 | The active email-code box ring uses the theme ink; the 2 px keyboard ring appears only after Tab focus (#340) | Owner decision during QA: match the approved S3 screens. Rest, hover and filled-box edges keep the Classic field palette |
+| 2026-12-22 | Invite link and Minimum match score are Classic text fields; feed source checkboxes are native with a Classic look (#340) | The owner added these controls to the Classic restoration; vendoring a checkbox would change the pinned list and lock |

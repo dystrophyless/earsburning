@@ -2,6 +2,8 @@
 
 Status: Proposed. Issue #293.
 
+Note (#340): [ADR 0021](0021-use-pinned-classic-defaults.md) revises the visual patch policy below. The pinned import and adapter architecture stay.
+
 ## Context
 The owner wants official affectUI Classic components instead of hand-built look-alikes. affectUI publishes free MIT items as a shadcn-style registry: one React file per item, with styles injected at runtime through a React 19 `<style href precedence>` element. The Discover server sends `default-src 'self'` without `unsafe-inline`, so runtime style elements are blocked. DESIGN.md decisions (focus ring, contrast, no pulse, matte buttons) and the approved UI specification (no drag on segmented controls, real links in menus) must win over affectUI defaults. CI and local tests must not need the network. The owner wants a report when upstream changes.
 
