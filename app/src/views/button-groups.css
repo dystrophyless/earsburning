@@ -1,0 +1,35 @@
+/* Button heights inside action rows and groups (#341). */
+
+/* Plan actions use an existing button height. */
+.eb-groups .billing-pricing .btn,
+.eb-groups .billing-current { min-height: var(--control-lg); }
+
+/* Each group names its shared height. Post and reply bars are compact. */
+.eb-groups :is(.post-actions, .reply-actions) { --action-h: var(--control-sm); }
+.eb-groups :is(.notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions, .copy-popup .toast) {
+  --action-h: var(--control-md);
+}
+
+/* A notice whose text buttons are all small stays compact. */
+.eb-groups .notice-actions:not(:has(> .button:not(.icon-button, .button-sm, .button-xs))) { --action-h: var(--control-sm); }
+
+/* Touch overrides every group height without competing on specificity. */
+@media (pointer: coarse) {
+  .eb-groups :is(.post-actions, .reply-actions, .notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions, .copy-popup .toast) {
+    --action-touch: var(--target-min);
+  }
+}
+
+/* Post bars, reply bars and the copy confirmation count as groups with any number of buttons. */
+.eb-groups :is(.post-actions, .reply-actions, .copy-popup .toast) > .button:not(.icon-button),
+/* Other rows count as groups when they hold two or more text buttons. */
+.eb-groups :is(.notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions)
+  > .button:not(.icon-button):is(:has(~ .button:not(.icon-button)), .button:not(.icon-button) ~ *) {
+  min-height: var(--action-touch, var(--action-h));
+}
+
+/* Specimen layout for the prototype screens. */
+.group-stage { display: grid; gap: var(--space-xl); }
+.group-stage .toast-region { position: static; transform: none; width: auto; }
+.group-stage .post-actions,
+.group-stage .reply-actions { margin-left: 0; }
