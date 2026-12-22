@@ -12,12 +12,12 @@ import sys
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "fca4695821652ac725cbb6357f77805a4033bbfdda3bcfe6ef088b07a6018eb9"
+POLICY_SHA256 = "1e618f883494dbedae9ea72dbaad39e9ceda08206833072a95cfdb0e40953ccf"
 ROLES = frozenset({"pm", "consistency_review", "dev", "qa", "designer", "design_critic"})
 PAIRS = (("dev", "qa"), ("pm", "consistency_review"), ("designer", "design_critic"))
 PROVIDERS = frozenset({"claude-code", "codex", "acp-antigravity"})
 KEYS = frozenset({"provider", "model", "reasoning"})
-LEVELS = frozenset({"low", "medium", "high"})
+LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 MAX_FALLBACKS = 2
 STRIP_PREFIXES = ("EB_", "GH_", "GITHUB_", "ANTHROPIC_", "OPENAI_", "OPENROUTER_")
 

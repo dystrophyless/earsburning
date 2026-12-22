@@ -32,12 +32,12 @@ Recommended orchestrator chat session (not a child role in `.bb/roles.json`):
 
 | Role | Primary | Fallback 1 | Fallback 2 |
 | --- | --- | --- | --- |
-| Feature Planner (`pm`) | `claude-code/claude-opus-5-5` (medium) | `codex/gpt-6.2-sol` (high) | `acp-antigravity/claude-opus-5-5` (medium) |
-| Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | — |
-| Designer (`designer`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
-| Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
-| Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (medium) | — |
-| QA (`qa`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-5` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
+| Feature Planner (`pm`) | `claude-code/claude-sonnet-5-6` (high) | `acp-antigravity/gemini-helium` (xhigh) | `codex/gpt-6.2-sol` (xhigh) |
+| Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | `claude-code/claude-opus-5-6` (low) |
+| Designer (`designer`) | `claude-code/claude-sonnet-5-6` (medium) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (high) |
+| Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-6` (low) | `acp-antigravity/gemini-4-neon` (medium) |
+| Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `claude-code/claude-sonnet-5-6` (medium) | `codex/gpt-6.2-sol` (high) |
+| QA (`qa`) | `claude-code/claude-opus-5-6` (low) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
 
 On the primary route, a provider other than the PM's reviews the plan.
 One planner thread writes the specification, plan and tasks in separate steps.
@@ -66,11 +66,11 @@ any fallback used in the PR body.
 
 - Any single provider outage (`claude-code`, `codex` or `acp-antigravity`) is
   absorbed without stopping work.
-- Simultaneous `claude-code` + `acp-antigravity` outage continues on `codex`,
-  and simultaneous `claude-code` + `codex` outage continues on
-  `acp-antigravity`, while preserving author/reviewer model separation.
-- Simultaneous `codex` + `acp-antigravity` outage (or all three providers
-  exhausted) stops the orchestrator cleanly until a quota window resets.
+- Any simultaneous two-provider outage continues on the remaining provider
+  (`claude-code`, `codex` or `acp-antigravity`) while preserving author/reviewer
+  model separation across all six roles.
+- Only when all three providers are exhausted does the orchestrator stop cleanly
+  until a quota window resets.
 
 Never run a role in the orchestrator session or with project defaults. When no
 allowed model is available, stop and tell the owner.
