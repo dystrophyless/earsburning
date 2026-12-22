@@ -42,6 +42,30 @@ def code_message(code):
     return subject, text, html
 
 
+def existing_account_message(app_url="", *, unverified=False):
+    """Private sign-in guidance when signup receives an address that already has an account."""
+    subject = "Sign in to earsburning"
+    login_url = f"{app_url.rstrip('/')}/login" if app_url else ""
+    if unverified:
+        intro = ("Someone entered this email address to create an earsburning account. "
+                 "You already have an account waiting for email verification.")
+        action_text = (f"Sign in with your existing password to finish verifying your email: {login_url}"
+                       if login_url else "Sign in with your existing password to finish verifying your email.")
+        action_html = (f'Sign in with your existing password to finish verifying your email: '
+                       f'<a href="{escape(login_url)}">{escape(login_url)}</a>'
+                       if login_url else "Sign in with your existing password to finish verifying your email.")
+    else:
+        intro = ("Someone entered this email address to create an earsburning account. "
+                 "An account with this email already exists.")
+        action_text = f"Sign in here: {login_url}" if login_url else "Sign in on earsburning with your existing password."
+        action_html = (f'Sign in here: <a href="{escape(login_url)}">{escape(login_url)}</a>'
+                       if login_url else "Sign in on earsburning with your existing password.")
+    ignore = "If this wasn't you, you can ignore this email. Your password has not changed."
+    text = "\n\n".join((intro, action_text, ignore))
+    html = f"<p>{escape(intro)}</p><p>{action_html}</p><p>{escape(ignore)}</p>"
+    return subject, text, html
+
+
 def trial_reminder_message(plan, amount, date, app_url):
     """Render the approved email with display-ready plan, amount and date."""
     subject = f"Your earsburning trial ends on {date}"

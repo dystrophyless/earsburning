@@ -43,7 +43,7 @@ export function redirectFor(session: Session, path: Path, onboarding: Onboarding
     case "offline":
       return null;
     case "signed-out":
-      return path === "/login" || path === "/signup" ? null : "/login";
+      return path === "/login" || path === "/signup" || path === "/verify" ? null : "/login";
     case "unverified":
       return path === "/verify" ? null : "/verify";
     case "ready":
@@ -69,15 +69,12 @@ export function App() {
 
 function Screens() {
   const path = usePath();
-  const { session, refresh, signOut } = useSession();
-  // "Use another email" on the code step: end the unverified session, then sign up again.
-  const switching = session.status === "unverified" && path === "/signup";
+  const { session, refresh } = useSession();
   // Signed-in accounts are routed by Home once their product is known.
-  const target = switching || session.status === "ready" ? null : redirectFor(session, path);
+  const target = session.status === "ready" ? null : redirectFor(session, path);
   useEffect(() => {
-    if (switching) void signOut().catch(() => navigate("/verify", { replace: true }));
-    else if (target) navigate(target, { replace: true });
-  }, [target, switching, signOut]);
+    if (target) navigate(target, { replace: true });
+  }, [target]);
   useEffect(() => {
     document.title = path === "/" ? "earsburning" : `${titles[path]} · earsburning`;
   }, [path]);
@@ -91,9 +88,11 @@ function Screens() {
       </main>
     );
   }
-  if (session.status === "loading" || target || switching) return <Loading />;
-  if (session.status === "signed-out") return path === "/signup" ? <SignUp /> : <SignIn notice={session.notice} />;
-  if (session.status === "unverified") return <Verify email={session.email} />;
+  if (session.status === "loading" || target) return <Loading />;
+  if (session.status === "signed-out") {
+    return path === "/signup" || path === "/verify" ? <SignUp /> : <SignIn notice={session.notice} />;
+  }
+  if (session.status === "unverified") return <Verify key={session.email} email={session.email} />;
   return (
     <ProductProvider>
       <Home path={path} session={session} email={session.email} />

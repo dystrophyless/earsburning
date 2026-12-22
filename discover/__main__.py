@@ -1,5 +1,6 @@
 """Local Discover server: feed API, sign-in, product setup and the web page."""
 import argparse
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 from . import (db as database, events, feed, lemmy, migrate, pages, profile, reddit_collect,
                reddit_sources, reply, scoring, signals, social, social_schedule, stackexchange, status)
 from .account_guard import AccountGone
-from .auth import SESSION_SECONDS, Auth, Locked
+from .auth import SESSION_SECONDS, Auth, Locked, SignupLimited
 from .access import Access, Active, Ambiguous, Definite, Pending, Reuse, payments_on
 from .billing import FEATURES, Billing, BillingError, CheckoutDefinite, Created
 from .feed import ACCOUNT_RE, Store
@@ -25,13 +26,17 @@ from .fit_openrouter import OpenRouterClient
 from .free_check import FreeChecks, FreeCheckRefused, default_collectors, digest, snapshot
 from .mailer import MailError, ResendMailer
 from .model import Model, ModelError
+from .signup import (SIGNUP_COOKIE, SIGNUP_HEADER, DeliveryFailed, EnrollmentChanged, EnrollmentExpired,
+                     EnrollmentIdRequired, EnrollmentMissing, EnrollmentNotVerified, EnrollmentUsed, SignupStore)
 from contextvars import copy_context
 from .telemetry import current, Telemetry, new_span_id, trace_context
 from .trial_reminder import send_due
-from .verify import TooMany, Verifier
+from .verify import EmailSendLimited, TooMany, Verifier
 from .work_queue import QueueUnavailable, WorkQueue
 
 COOKIE = "eb_session"
+# Server-side enrollment state decides what is still valid; the cookie only has to outlive resends.
+SIGNUP_COOKIE_SECONDS = 24 * 3600
 SOURCES = {"hn": lambda p, t: feed.collect(p, t, feed.search), "reddit": reddit_collect.FeedSource(".runs/discover.sqlite3"),
            "stackexchange": stackexchange.source(), "lemmy": lemmy.source(),
            **dict.fromkeys(social.PLATFORMS)}
@@ -62,6 +67,19 @@ MISSING = b"The earsburning app is not built yet. Run: cd app && npm ci && npm r
 FROZEN = "Your feed is paused. Choose a plan to make changes."
 BILLING_FAILED = "We couldn't reach our payment provider. Try again in a moment."
 CHECKOUT_PENDING = "We're confirming your subscription. This may take a moment."
+# Enrollment errors shared by verify, resend, complete and cancel: (status, code, message).
+SIGNUP_ERRORS = {
+    EnrollmentIdRequired: (400, "signup_enrollment_missing", "Start signup again"),
+    EnrollmentMissing: (400, "signup_enrollment_missing", "Start signup again"),
+    EnrollmentChanged: (409, "signup_enrollment_changed", "Signup changed in another tab"),
+    EnrollmentExpired: (409, "signup_expired", "Verification expired, start again"),
+    EnrollmentUsed: (409, "signup_used", "This signup was already completed"),
+    EnrollmentNotVerified: (409, "signup_not_verified", "Verify your email first"),
+}
+
+
+def timestamp(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def client_key(value):
@@ -150,7 +168,7 @@ def poll(store, product, stop, interval, *, access=None, auth_path=None, mailer=
 def handler(store, product, auth=None, secure=False, options=None, source_names=("hn",), verifier=None,
             model=None, fetch_page=pages.fetch, provider=None, app_dir=APP, queue=None, telemetry=None,
             reply_limiter=None, draft_limiter=None, search_competitors=None, billing=None, brand_signals=None,
-            access=None, free_checks=None, trust_client_ip=False):
+            access=None, free_checks=None, trust_client_ip=False, app_url=""):
     options = options or {}
     billing = billing or Billing(None)
     brand_signals = brand_signals or signals.Signals(model=model)
@@ -160,6 +178,9 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
     fit_check = options.get("fit_check") or FitCheck(provider)
     app_dir = Path(app_dir).resolve()
     path = auth.path if auth is not None else store.path
+    # Email-first signup exists exactly when new accounts have to prove their address.
+    signup = (SignupStore(path, auth, verifier.mailer, clock=auth.clock, app_url=app_url)
+              if auth is not None and verifier is not None else None)
     access = access or Access(path, billing, os.environ)
     if free_checks is None and payments_on(access.environ):
         free_checks = FreeChecks(path, default_collectors(path, source_names), fit_check)
@@ -231,7 +252,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             self.account = found[1] if found is not None else None
             return found
 
-        def send_json(self, status, obj=None, cookie=None):
+        def send_json(self, status, obj=None, cookie=None, *, signup_cookie=None, retry_after=None):
             body = b"" if obj is None else json.dumps(obj).encode()
             self.send_response(status)
             if obj is not None:
@@ -245,6 +266,12 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 else:
                     attrs += "; Max-Age=0"
                 self.send_header("Set-Cookie", f"{COOKIE}={cookie}{attrs}")
+            if signup_cookie is not None:
+                attrs = "; HttpOnly; SameSite=Strict; Path=/api/auth/signup" + ("; Secure" if secure else "")
+                self.send_header("Set-Cookie",
+                                 f"{SIGNUP_COOKIE}={signup_cookie}{attrs}; Max-Age={SIGNUP_COOKIE_SECONDS}")
+            if retry_after is not None:
+                self.send_header("Retry-After", str(retry_after))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -302,12 +329,12 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return None
             return data if isinstance(data, dict) else None
 
-        def token(self):
+        def token(self, name=COOKIE):
             try:
                 jar = SimpleCookie(self.headers.get("Cookie") or "")
             except CookieError:
                 return None
-            morsel = jar.get(COOKIE)
+            morsel = jar.get(name)
             return morsel.value if morsel else None
 
         def account_store(self, *, require_session=False):
@@ -512,6 +539,8 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 if who is None:
                     return
                 return self.send_json(200, {"ref": auth.referral_code(who[0])})
+            if auth is not None and self.path == "/api/auth/signup/status":
+                return self.signup_status()
             if auth is not None and self.path == "/api/auth/me":
                 found = self.lookup()
                 if found is None:
@@ -642,6 +671,18 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
             self.refresh_product(scoped, name, {"product": name, "phrases": terms, "sources": list(source_names)})
+
+        def do_DELETE(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                return self.send_error(403)
+            if signup is None or self.path != "/api/auth/signup/status":
+                return self.send_error(404)
+            try:
+                signup.cancel(self.token(SIGNUP_COOKIE), self.headers.get(SIGNUP_HEADER))
+            except tuple(SIGNUP_ERRORS) as e:
+                return self.signup_error(*SIGNUP_ERRORS[type(e)])
+            # No Set-Cookie: a newer enrollment's cookie must survive a late cancel.
+            self.send_json(204)
 
         def do_POST(self):
             if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
@@ -792,12 +833,23 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                 return self.password_post()
             if verifier is not None and self.path in ("/api/auth/verify", "/api/auth/resend"):
                 return self.verify_post()
+            if signup is not None:
+                if self.path == "/api/auth/signup/start":
+                    return self.signup_start()
+                if self.path == "/api/auth/signup/verify":
+                    return self.signup_verify()
+                if self.path == "/api/auth/signup/resend":
+                    return self.signup_resend()
+                if self.path == "/api/auth/signup/complete":
+                    return self.signup_complete()
             if self.path not in ("/api/auth/signup", "/api/auth/login"):
                 return self.send_error(404)
             data = self.read_json()
             if data is None:
                 return self.send_json(400, {"error": "Invalid request"})
             email, password = data.get("email"), data.get("password")
+            if self.path == "/api/auth/signup" and signup is not None:
+                return self.signup_error(409, "signup_email_first_required", "Verify your email to sign up")
             if self.path == "/api/auth/signup":
                 client = trusted_clients(self.headers) if trust_client_ip else None
                 try:
@@ -808,13 +860,7 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
                     return self.send_json(400, {"error": "Invalid email or password"})
                 except KeyError:
                     return self.send_json(409, {"error": "Email already registered"})
-                if verifier is None:
-                    return self.send_json(201, {"email": email}, cookie=token)
-                try:
-                    verifier.start(email)
-                except MailError:
-                    self.log_message("verification email failed for a new account")
-                return self.send_json(201, {"email": email, "verified": False}, cookie=token)
+                return self.send_json(201, {"email": email}, cookie=token)
             try:
                 result = auth.login(email, password)
             except Locked:
@@ -822,6 +868,103 @@ def handler(store, product, auth=None, secure=False, options=None, source_names=
             if result is None:
                 return self.send_json(401, {"error": "Wrong email or password"})
             return self.send_json(200, {"email": result[0]}, cookie=result[1])
+
+        def signup_status(self):
+            if signup is None:
+                return self.send_json(200, {"mode": "direct"})
+            found = signup.status(self.token(SIGNUP_COOKIE))
+            body = {"mode": "email-first", "stage": found.stage}
+            if found.stage != "idle":
+                body.update(enrollmentId=found.enrollment_id, email=found.email)
+            if found.stage == "code":
+                body["resendAt"] = timestamp(found.resend_at)
+                if found.code_expires_at is not None:
+                    body["codeExpiresAt"] = timestamp(found.code_expires_at)
+            elif found.stage == "password":
+                body["expiresAt"] = timestamp(found.password_expires_at)
+            self.send_json(200, body)
+
+        def signup_error(self, status, code, message, retry_after=None):
+            body = {"error": message, "code": code}
+            if retry_after is not None:
+                body["retryAfter"] = retry_after
+            self.send_json(status, body, retry_after=retry_after)
+
+        def signup_challenge(self, result, cookie=None):
+            self.send_json(202, {"stage": "code", "enrollmentId": result.enrollment_id, "email": result.email,
+                                 "resendAt": timestamp(result.resend_at)}, signup_cookie=cookie)
+
+        def signup_delivery_failed(self, failure):
+            # The provider may have accepted an unconfirmed message, so let the person enter its code.
+            if failure.ambiguous:
+                return self.signup_challenge(failure, failure.cookie)
+            self.log_message("signup email was rejected")
+            self.signup_error(502, "signup_delivery_failed", "Could not send the code, try again later")
+
+        def signup_start(self):
+            data = self.read_json()
+            if data is None:
+                return self.signup_error(400, "signup_invalid_email", "Enter a valid email address")
+            client = trusted_clients(self.headers) if trust_client_ip else None
+            try:
+                result = signup.start(data.get("email"), data, client=client,
+                                      previous_cookie=self.token(SIGNUP_COOKIE))
+            except ValueError:
+                return self.signup_error(400, "signup_invalid_email", "Enter a valid email address")
+            except (SignupLimited, EmailSendLimited) as e:
+                return self.signup_error(429, "signup_rate_limited", "Too many attempts, try again later",
+                                         e.retry_after)
+            except DeliveryFailed as e:
+                return self.signup_delivery_failed(e)
+            self.signup_challenge(result, result.cookie)
+
+        def signup_resend(self):
+            try:
+                result = signup.resend(self.token(SIGNUP_COOKIE), self.headers.get(SIGNUP_HEADER))
+            except tuple(SIGNUP_ERRORS) as e:
+                return self.signup_error(*SIGNUP_ERRORS[type(e)])
+            except EmailSendLimited as e:
+                return self.signup_error(429, "signup_rate_limited", "Wait before asking for another code",
+                                         e.retry_after)
+            except DeliveryFailed as e:
+                return self.signup_delivery_failed(e)
+            self.signup_challenge(result)
+
+        def signup_verify(self):
+            data = self.read_json()
+            if data is None:
+                return self.signup_error(400, "signup_code_wrong", "Wrong code")
+            try:
+                result = signup.verify(self.token(SIGNUP_COOKIE), self.headers.get(SIGNUP_HEADER),
+                                       data.get("code"))
+            except tuple(SIGNUP_ERRORS) as e:
+                return self.signup_error(*SIGNUP_ERRORS[type(e)])
+            except TooMany:
+                return self.signup_error(429, "signup_code_attempts", "Too many attempts, ask for a new code")
+            if result.status == "expired":
+                return self.signup_error(400, "signup_code_expired", "Code expired, ask for a new code")
+            if result.status == "wrong":
+                return self.signup_error(400, "signup_code_wrong", "Wrong code")
+            self.send_json(200, {"stage": "password", "enrollmentId": result.enrollment_id, "email": result.email,
+                                 "expiresAt": timestamp(result.password_expires_at)})
+
+        def signup_complete(self):
+            data = self.read_json()
+            if data is None:
+                return self.signup_error(400, "signup_invalid_password", "Use 8 to 1024 characters")
+            client = trusted_clients(self.headers) if trust_client_ip else None
+            try:
+                result = signup.complete(self.token(SIGNUP_COOKIE), self.headers.get(SIGNUP_HEADER),
+                                         data.get("password"), client=client)
+            except tuple(SIGNUP_ERRORS) as e:
+                return self.signup_error(*SIGNUP_ERRORS[type(e)])
+            except ValueError:
+                return self.signup_error(400, "signup_invalid_password", "Use 8 to 1024 characters")
+            except SignupLimited:
+                return self.signup_error(429, "signup_rate_limited", "Too many attempts, try again later")
+            except KeyError:
+                return self.signup_error(409, "signup_used", "Email already registered")
+            self.send_json(201, {"email": result.email, "verified": True}, cookie=result.token)
 
         def password_post(self):
             if self.lookup() is None:
@@ -1032,11 +1175,17 @@ def main():
                                         lemmy_source=SOURCES["lemmy"])
         free_checks = FreeChecks(args.db, collectors, fit_check)
     stop = Event()
+    # Public origin for the sign-in link in signup guidance mail; a hosted server never links to loopback.
+    success = urlsplit(billing.success_url or "")
+    if success.scheme and success.netloc:
+        public_url = f"{success.scheme}://{success.netloc}"
+    else:
+        public_url = "" if args.secure_cookies or not args.port else f"http://127.0.0.1:{args.port}"
     app = handler(store, args.product, auth=auth, secure=args.secure_cookies, queue=queue,
                   options=options, source_names=names, verifier=verifier,
                   model=Model.from_env(os.environ), provider=provider, telemetry=Telemetry(os.environ),
                   billing=billing, access=access, free_checks=free_checks,
-                  trust_client_ip=trust_client_ip)
+                  trust_client_ip=trust_client_ip, app_url=public_url)
     with ThreadingHTTPServer(("127.0.0.1", args.port), app) as server:
         collection = dict(options, queue=queue, access=access)
         success = urlsplit(billing.success_url or f"http://127.0.0.1:{server.server_port}")

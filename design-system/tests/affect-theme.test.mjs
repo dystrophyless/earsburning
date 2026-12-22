@@ -63,28 +63,48 @@ function specificity(selector) {
   return score;
 }
 
-test("maps every Classic variable and hard-coded component color to theme tokens", () => {
+test("maps only the app font, text, focus and functional colors and leaves Classic neutrals alone", () => {
   const mapped = declarations(findRule(":root"));
+  assert.deepEqual(Object.keys(mapped).sort(), [
+    "blue", "danger", "danger-soft", "focus", "font", "info", "info-soft", "muted", "placeholder",
+    "red", "success", "success-soft", "warning", "warning-soft",
+  ].map(name => `--aui-${name}`));
+  assert.equal(mapped["--aui-muted"], "var(--text-muted)");
+  assert.equal(mapped["--aui-placeholder"], "var(--text-muted)");
+  assert.equal(mapped["--aui-focus"], "var(--focus)");
+  assert.equal(mapped["--aui-font"], "var(--font)");
   const semantic = new Set([...read("../src/styles/tokens.css").matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
-  for (const [, name] of registry.toString().matchAll(/var\((--aui-[\w-]+)/g)) {
-    assert.ok(mapped[name], name);
-    for (const [, token] of mapped[name].matchAll(/var\((--[\w-]+)/g)) {
+  for (const [name, value] of Object.entries(mapped)) {
+    for (const [, token] of value.matchAll(/var\((--[\w-]+)/g)) {
       assert.ok(semantic.has(token) && !token.startsWith("--c-"), `${name} must map to a semantic token`);
     }
   }
-  const properties = new Set();
   theme.walkDecls(decl => {
-    properties.add(decl.prop);
     assert.doesNotMatch(decl.value, /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i, decl.prop);
     if (/(?:^|-)color$|^background$/.test(decl.prop)) {
       assert.match(decl.value, /^(?:var\(|transparent$|inherit$|color-mix\()/, decl.prop);
     }
+    // Field edges, fills and control heights come from the pinned Classic stylesheet.
+    assert.doesNotMatch(decl.prop, /^--ui-(?:tf|ta|sel)-(?:line|edge|edge-focus|surface|readonly)$|^--ui-(?:seg|tgl)-h$/);
   });
-  registry.walkDecls(/^--ui-/, decl => {
-    if (/#[\da-f]{3,8}\b|\brgba?\(/i.test(decl.value) && !decl.value.startsWith("var(--aui-")) {
-      assert.ok(properties.has(decl.prop), `Override ${decl.prop}`);
+});
+
+test("email-code box edges match the Classic text field in both themes", () => {
+  const otp = postcss.parse(read("../src/styles/otp-input.css"));
+  const values = (root, selector) => {
+    let found;
+    root.walkRules(rule => { if (!found && normalized(rule.selector) === selector) found = declarations(rule); });
+    assert.ok(found, selector);
+    return found;
+  };
+  const fallback = value => /#[\da-f]{6}/i.exec(value)[0];
+  for (const prefix of ["", ':where(.dark, [data-theme="dark"]) ']) {
+    const field = values(registry, `${prefix}.ui-tf`);
+    const box = values(otp, `${prefix}.ui-otp`);
+    for (const [code, text] of [["line", "line"], ["edge", "edge"], ["line-strong", "edge-focus"]]) {
+      assert.equal(box[`--ui-otp-${code}`], fallback(field[`--ui-tf-${text}`]), `${prefix}${code}`);
     }
-  });
+  }
 });
 
 test("documents each patch rule with the same reason and value", () => {
@@ -143,12 +163,19 @@ test("focus ring selectors retain their pointer scope and win over outline reset
   }
 });
 
-test("retained controls stay matte and registry loading and status stay static", () => {
+test("retained controls stay matte, the Warm dot static and the Classic skeleton sweeping", () => {
   theme.walkRules(/\.(?:button|chip|notice|toast|tray)\b/, rule => {
     const value = Object.values(declarations(rule)).join(" ");
     assert.doesNotMatch(value, /gradient|\b9999?px\b/i, rule.selector);
     assert.doesNotMatch(declarations(rule)["box-shadow"] ?? "", /glow|shine|color-mix/i, rule.selector);
   });
-  assert.equal(declarations(findRule(".ui-skl, .ui-skl::before, .ui-skl::after, .ui-skl-loading")).animation, "none");
   assert.equal(declarations(findRule(".ui-bdg__dot[data-live]::after")).animation, "none");
+  // The only skeleton override left is the shared reduced-motion block.
+  theme.walkRules(/\.ui-skl/, rule => {
+    assert.equal(rule.parent.params, "(prefers-reduced-motion: reduce)", rule.selector);
+  });
+  const sheen = [];
+  registry.walkRules(".ui-skl::after", rule => sheen.push([rule.parent.params ?? "", declarations(rule)]));
+  assert.ok(sheen.some(([media, value]) => !media && /ui-skl-sweep.*infinite/.test(value.animation)), "sweep");
+  assert.ok(sheen.some(([media, value]) => media === "(prefers-reduced-motion: reduce)" && value.display === "none"), "hidden sheen");
 });

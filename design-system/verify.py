@@ -43,8 +43,15 @@ def serve():
     return server, f"http://127.0.0.1:{server.server_port}/"
 
 
+# Classic registry controls keep their own heights (#340), down to the WCAG 2.2
+# target minimum of 24 px. verify_affect.py measures the exact heights.
+CLASSIC_CONTROLS = (
+    ".ui-tf__input, .ui-tf__action, .ui-sel__trigger, .ui-sel__option, "
+    ".ui-seg__opt, .ui-tgl__item, .ui-dm__item, .ui-pm__item"
+)
+
 TARGETS_JS = """
-() => {
+classic => {
   // Inputs and focusable badges count on phones, where they are tapped.
   const phone = innerWidth <= 680;
   const sel = 'a[href], button, select, textarea, [role="tab"], [role="switch"]' + (phone ? ', input:not([type="hidden"]), .match[tabindex="0"]' : '');
@@ -58,7 +65,8 @@ TARGETS_JS = """
     const hit = b.content !== 'none' && b.position === 'absolute';
     const w = Math.max(r.width, hit ? parseFloat(b.width) || 0 : 0);
     const h = Math.max(r.height, hit ? parseFloat(b.height) || 0 : 0);
-    if (w < 43.5 || h < 43.5) small.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}" ${Math.round(w)}x${Math.round(h)}`);
+    const min = el.matches(classic) ? 23.5 : 43.5;
+    if (w < min || h < min) small.push(`${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}" ${Math.round(w)}x${Math.round(h)}`);
   }
   return small;
 }
@@ -67,6 +75,10 @@ TARGETS_JS = """
 
 def page_checks(page, label, targets=True):
     page.evaluate("document.fonts.ready")
+    # A message that is still fading in has no final colour to measure.
+    page.evaluate("""() => Promise.allSettled(document.getAnimations()
+        .filter(a => Number.isFinite(a.effect.getComputedTiming().endTime) && (a.pending || a.playState === 'running'))
+        .map(a => a.finished))""")
     overflow = page.evaluate("document.scrollingElement.scrollWidth - innerWidth")
     check(overflow <= 0, f"{label}: horizontal overflow {overflow}px")
     page.add_script_tag(content=AXE)
@@ -83,8 +95,8 @@ def page_checks(page, label, targets=True):
     )
     check(not result, f"{label}: axe {result}")
     if targets:
-        small = page.evaluate(TARGETS_JS)
-        check(not small, f"{label}: targets under 44px {small[:4]}")
+        small = page.evaluate(TARGETS_JS, CLASSIC_CONTROLS)
+        check(not small, f"{label}: undersized targets {small[:4]}")
 
 
 def new_page(browser, width, theme="light", height=900, reduced="no-preference"):
@@ -176,7 +188,7 @@ def catalog(browser, base):
             ctx.close()
 
 
-ACCOUNT_SCREENS = ("sign-in", "sign-up", "code", "product", "product-no-facts", "settings")
+ACCOUNT_SCREENS = ("sign-in", "sign-up", "code", "sign-up-password", "sign-up-direct", "product", "product-no-facts", "settings")
 
 
 def account_screens(browser, base):
@@ -204,13 +216,25 @@ def account_screens(browser, base):
     page.goto(f"{base}#/app/account?screen=sign-up")
     page.get_by_role("button", name="Continue").click()
     check(page.evaluate("document.activeElement.type") == "email", "sign-up: empty submit focuses Email")
-    check(page.get_by_text("Enter your email.").is_visible(), "sign-up: email error shown")
-    page.get_by_label("Email").fill("founder@example.com")
+    check(page.get_by_text("Enter a valid email address.").is_visible(), "sign-up: email error shown")
+    check(page.locator(".auth-card input").count() == 1, "sign-up: Email is the only input")
+    page.goto(f"{base}#/app/account?screen=sign-up-direct")
+    page.get_by_label("Email", exact=True).fill("founder@example.com")
     page.get_by_label("Password", exact=True).fill("short")
-    page.get_by_role("button", name="Continue").click()
-    check(page.get_by_text("Use at least 8 characters.").first.is_visible(), "sign-up: password rule shown")
+    page.get_by_role("button", name="Create account").click()
+    check(page.get_by_text("Use at least 8 characters.").first.is_visible(), "direct sign-up: password rule shown")
     page.get_by_role("button", name="Show password").click()
     check(page.get_by_label("Password", exact=True).get_attribute("type") == "text", "Show reveals the password")
+    page.goto(f"{base}#/app/account?screen=sign-up-password")
+    password = page.get_by_label("Password", exact=True)
+    confirm = page.get_by_label("Confirm password", exact=True)
+    password.fill("long enough")
+    confirm.fill("not the same")
+    page.get_by_role("button", name="Create account").click()
+    check(page.get_by_text("Passwords don't match.").is_visible() and confirm.get_attribute("aria-invalid") == "true", "final sign-up: mismatch is linked to Confirm password")
+    reveal = page.get_by_role("button", name="Show password")
+    reveal.first.click()
+    check(password.get_attribute("type") == "text" and confirm.get_attribute("type") == "password" and password.input_value() == "long enough", "final sign-up: each eye reveals only its own input")
     page.goto(f"{base}#/app/account?screen=code")
     page.get_by_label("Email code, 6 digits").fill("12 34-5")
     check(page.get_by_label("Email code, 6 digits").input_value() == "12345", "code field keeps only digits")

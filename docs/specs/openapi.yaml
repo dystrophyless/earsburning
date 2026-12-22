@@ -3,8 +3,10 @@ info:
   title: earsburning Discover API
   version: 1.0.0
   description: JSON API and database readiness probe. Use the app origin for browser cookie sessions. Auth
-    routes require --auth. Verify and resend also require --verify-email. When auth is disabled locally, Discover
-    and billing routes use the preconfigured local account.
+    routes require --auth. Signup uses email-first enrollment (with the eb_signup cookie) when --verify-email
+    is enabled, and direct signup otherwise; discover the active mode via GET /api/auth/signup/status. Legacy
+    /api/auth/verify and /api/auth/resend remain separate for existing unverified accounts when --verify-email
+    is enabled. When auth is disabled locally, Discover and billing routes use the preconfigured local account.
 servers:
 - url: https://app.earsburning.app
 - url: http://127.0.0.1:8767
@@ -75,12 +77,328 @@ paths:
           description: Sign in required.
         '403':
           description: Email verification required.
-  /api/auth/signup:
+  /api/auth/signup/status:
+    get:
+      summary: Discover the configured signup mode and current email-first enrollment state
+      description: >-
+        Returns mode "email-first" when --auth and --verify-email are enabled, or mode "direct" when --auth is
+        enabled without a verifier. Always returned with Cache-Control no-store. In email-first mode, inspects
+        the optional eb_signup cookie and returns stage "idle" when no cookie or active enrollment exists.
+      security: []
+      responses:
+        '200':
+          description: Configured signup mode and, in email-first mode, current cookie-bound enrollment stage.
+          headers:
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupStatus'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+    delete:
+      summary: Cancel the displayed email-first signup enrollment
+      description: >-
+        Revokes the cookie-bound enrollment when X-Signup-Enrollment-Id matches it (Use another email).
+        Idempotent: returns 204 for a matching enrollment or when no active enrollment exists. On mismatch,
+        returns 409 with code signup_enrollment_changed without mutating the newer enrollment or changing its cookie.
+      security:
+      - SignupCookie: []
+      parameters:
+      - $ref: '#/components/parameters/SignupEnrollmentId'
+      responses:
+        '204':
+          description: Enrollment revoked or already absent.
+          headers:
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+        '400':
+          description: Missing or invalid X-Signup-Enrollment-Id header.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '404':
+          description: Email-first signup is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The eb_signup cookie references a different enrollment (signup_enrollment_changed). Leaves the newer enrollment and its cookie untouched.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup/start:
     post:
-      summary: Create an account and start a session
+      summary: Start email-first signup and send a six-digit code
+      description: Available in email-first mode (--auth --verify-email). Enforces the shared per-connection start limit (5 per rolling hour) and per-email send limits (60-second cooldown, 5 per rolling hour across connections) before dispatching mail. Replaces any prior cookie-bound enrollment on acceptance. Returns the same public response shape and status for new and already-verified addresses; verified addresses receive private sign-in guidance email instead of a code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupStartInput'
+      responses:
+        '202':
+          description: Email-first signup started and code or private guidance email dispatched.
+          headers:
+            Set-Cookie:
+              description: Dedicated HttpOnly, SameSite=Strict eb_signup enrollment cookie (Secure on HTTPS, Path=/api/auth/signup). Separate from eb_session.
+              schema:
+                type: string
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupChallengeResponse'
+        '400':
+          description: Invalid email or request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '404':
+          description: Email-first signup is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Start limit or per-email send limit/cooldown active. No email dispatched.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '502':
+          description: Known email delivery failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup/verify:
+    post:
+      summary: Verify the six-digit email-first signup code
+      description: Matches X-Signup-Enrollment-Id and the eb_signup cookie atomically under the write lock. A valid code consumes the challenge, advances the enrollment to stage "password" and starts its 15-minute completion window without creating an account or session. Codes expire after 10 minutes and allow at most 5 wrong attempts.
+      security:
+      - SignupCookie: []
+      parameters:
+      - $ref: '#/components/parameters/SignupEnrollmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupVerifyInput'
+      responses:
+        '200':
+          description: Code accepted; browser may choose a password within 15 minutes.
+          headers:
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupVerifiedResponse'
+        '400':
+          description: Missing header/cookie, invalid request, wrong code (signup_code_wrong) or expired code (signup_code_expired).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '404':
+          description: Email-first signup is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Enrollment mismatch (signup_enrollment_changed), missing challenge (signup_code_missing), expired enrollment (signup_expired) or already used (signup_used). No mutation or cookie change on mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '429':
+          description: Five wrong code attempts exhausted (signup_code_attempts). Request a new code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup/resend:
+    post:
+      summary: Resend the email-first signup code
+      description: Matches X-Signup-Enrollment-Id and the eb_signup cookie atomically, then sends a new code to the matched enrollment's address under the shared per-email send limits (60-second cooldown, 5 per rolling hour across connections). A new code replaces the previous code. Returns the same public response shape and timing for new and existing verified addresses.
+      security:
+      - SignupCookie: []
+      parameters:
+      - $ref: '#/components/parameters/SignupEnrollmentId'
+      responses:
+        '202':
+          description: New signup code or private sign-in guidance dispatched.
+          headers:
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupChallengeResponse'
+        '400':
+          description: Missing header or enrollment cookie (signup_enrollment_missing).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '404':
+          description: Email-first signup is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Enrollment mismatch (signup_enrollment_changed), expired (signup_expired), used (signup_used) or not in code stage. No mutation or cookie change on mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '429':
+          description: Per-email cooldown or rolling-hour send limit active (signup_rate_limited). No email dispatched.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '502':
+          description: Known email delivery failure (signup_delivery_failed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup/complete:
+    post:
+      summary: Set password and create the verified account
+      description: Password-only body; password confirmation stays client-side and is never transmitted or stored. Matches X-Signup-Enrollment-Id and the eb_signup cookie atomically, rechecks verified stage and 15-minute expiry, enforces the #302 completed-signup limit (5 per rolling hour per trusted client key across all instances), creates one verified account with the enrollment's validated attribution, issues the normal eb_session cookie and signup proof, and consumes the enrollment in one transaction. Password validation errors and 429 throttling leave a still-valid verification usable.
+      security:
+      - SignupCookie: []
+      parameters:
+      - $ref: '#/components/parameters/SignupEnrollmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupCompleteInput'
       responses:
         '201':
-          description: Create an account and start a session.
+          description: Verified account created and normal session started.
+          headers:
+            Set-Cookie:
+              description: HttpOnly session cookie (eb_session), SameSite=Strict and Secure in HTTPS deployments. The enrollment cookie becomes inert until expiry or replacement.
+              schema:
+                type: string
+            Cache-Control:
+              description: Always no-store.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '400':
+          description: Invalid password (signup_invalid_password) or missing header/cookie (signup_enrollment_missing). Leaves a still-valid verification available.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '404':
+          description: Email-first signup is not enabled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Enrollment mismatch (signup_enrollment_changed), unverified (signup_not_verified), expired (signup_expired), already used (signup_used) or email already registered. No mutation or cookie update on mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '429':
+          description: Completed-signup limit (#302) reached (signup_rate_limited). Leaves a still-valid verification available.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 0
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignupError'
+        '403':
+          description: Rejected Host header.
+          content:
+            text/html:
+              schema:
+                type: string
+  /api/auth/signup:
+    post:
+      summary: Create an account directly (direct mode only)
+      description: In direct mode (--auth without --verify-email), creates an account immediately, enforces the #302 completed-signup limit (5 per rolling hour) and starts an eb_session. In email-first mode (--auth --verify-email), creates no account and returns 409 with code signup_email_first_required directing clients to GET /api/auth/signup/status and the email-first endpoints.
+      responses:
+        '201':
+          description: Create an account and start a session (direct mode).
           content:
             application/json:
               schema:
@@ -97,7 +415,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Email already registered.
+          description: Email already registered (direct mode), or email-first signup is required (code signup_email_first_required).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/SignupError'
+                - $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many completed signups (#302 limit).
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 0
           content:
             application/json:
               schema:
@@ -250,7 +582,8 @@ paths:
                   maxLength: 1024
   /api/auth/verify:
     post:
-      summary: Confirm the current account email via one-time code
+      summary: Confirm an existing unverified account email (legacy flow)
+      description: Legacy account-backed verification for accounts created before email-first signup. Requires an active unverified eb_session; does not use eb_signup or X-Signup-Enrollment-Id. Separate from POST /api/auth/signup/verify.
       responses:
         '200':
           description: Confirm the current account email via one-time code.
@@ -295,7 +628,8 @@ paths:
                   type: string
   /api/auth/resend:
     post:
-      summary: Request a new verification email
+      summary: Resend verification code for an existing unverified account (legacy flow)
+      description: Legacy account-backed resend for accounts created before email-first signup. Requires an active unverified eb_session and shares the per-email send limits (60-second cooldown, 5 per rolling hour). Does not use eb_signup or X-Signup-Enrollment-Id. Separate from POST /api/auth/signup/resend.
       responses:
         '204':
           description: Request a new verification email.
@@ -1150,11 +1484,26 @@ paths:
         schema:
           type: string
 components:
+  parameters:
+    SignupEnrollmentId:
+      name: X-Signup-Enrollment-Id
+      in: header
+      required: true
+      description: Non-secret enrollment identifier displayed by the initiating form. Matched atomically against the cookie-bound eb_signup enrollment before any mutation.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
   securitySchemes:
     SessionCookie:
       type: apiKey
       in: cookie
       name: eb_session
+    SignupCookie:
+      type: apiKey
+      in: cookie
+      name: eb_signup
+      description: Dedicated HttpOnly, SameSite=Strict enrollment cookie (Secure on HTTPS, Path=/api/auth/signup). Separate from eb_session; grants no access to signed-in routes or APIs.
   schemas:
     Error:
       type: object
@@ -1165,7 +1514,208 @@ components:
           type: string
         code:
           type: string
-          description: Machine-readable reason on paid-access routes, such as frozen, draft_limit, pending, active, not_restricted, profile_required, running, rerun_unavailable, checks_used or unavailable.
+          description: Machine-readable reason on paid-access and signup routes, such as frozen, draft_limit, pending, active, not_restricted, profile_required, running, rerun_unavailable, checks_used, unavailable or signup_email_first_required.
+    SignupErrorCode:
+      type: string
+      enum:
+      - signup_enrollment_changed
+      - signup_enrollment_missing
+      - signup_expired
+      - signup_used
+      - signup_not_verified
+      - signup_code_wrong
+      - signup_code_expired
+      - signup_code_attempts
+      - signup_code_missing
+      - signup_rate_limited
+      - signup_invalid_email
+      - signup_invalid_password
+      - signup_delivery_failed
+      - signup_email_first_required
+    SignupError:
+      type: object
+      required:
+      - error
+      - code
+      properties:
+        error:
+          type: string
+        code:
+          $ref: '#/components/schemas/SignupErrorCode'
+        retryAfter:
+          type: integer
+          minimum: 0
+          description: Seconds to wait before retrying on throttled signup responses, when available.
+    SignupStatus:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - mode
+        properties:
+          mode:
+            const: direct
+      - type: object
+        additionalProperties: false
+        required:
+        - mode
+        - stage
+        properties:
+          mode:
+            const: email-first
+          stage:
+            const: idle
+      - type: object
+        additionalProperties: false
+        required:
+        - mode
+        - stage
+        - enrollmentId
+        - email
+        - resendAt
+        properties:
+          mode:
+            const: email-first
+          stage:
+            const: code
+          enrollmentId:
+            type: string
+            description: Non-secret identifier for the cookie-bound enrollment. Send back in X-Signup-Enrollment-Id for verify, resend, complete and cancel.
+          email:
+            type: string
+            format: email
+          resendAt:
+            type: string
+            format: date-time
+          codeExpiresAt:
+            type: string
+            format: date-time
+      - type: object
+        additionalProperties: false
+        required:
+        - mode
+        - stage
+        - enrollmentId
+        - email
+        - expiresAt
+        properties:
+          mode:
+            const: email-first
+          stage:
+            const: password
+          enrollmentId:
+            type: string
+            description: Non-secret identifier for the cookie-bound enrollment. Send back in X-Signup-Enrollment-Id for complete and cancel.
+          email:
+            type: string
+            format: email
+          expiresAt:
+            type: string
+            format: date-time
+      - type: object
+        additionalProperties: false
+        required:
+        - mode
+        - stage
+        properties:
+          mode:
+            const: email-first
+          stage:
+            const: expired
+          enrollmentId:
+            type: string
+            description: Non-secret identifier for the expired cookie-bound enrollment, when still referenced by the cookie.
+          email:
+            type: string
+            format: email
+    SignupStartInput:
+      type: object
+      additionalProperties: false
+      required:
+      - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        ref:
+          type: string
+          maxLength: 64
+        utm_source:
+          type: string
+          maxLength: 128
+        utm_medium:
+          type: string
+          maxLength: 128
+        utm_campaign:
+          type: string
+          maxLength: 128
+        utm_term:
+          type: string
+          maxLength: 128
+        utm_content:
+          type: string
+          maxLength: 128
+    SignupChallengeResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - stage
+      - enrollmentId
+      - email
+      - resendAt
+      properties:
+        stage:
+          const: code
+        enrollmentId:
+          type: string
+          description: Non-secret identifier for the cookie-bound enrollment. Send back in X-Signup-Enrollment-Id for verify, resend, complete and cancel.
+        email:
+          type: string
+          format: email
+        resendAt:
+          type: string
+          format: date-time
+    SignupVerifyInput:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    SignupVerifiedResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - stage
+      - enrollmentId
+      - email
+      - expiresAt
+      properties:
+        stage:
+          const: password
+        enrollmentId:
+          type: string
+          description: Non-secret identifier for the verified enrollment. Send back in X-Signup-Enrollment-Id for complete and cancel.
+        email:
+          type: string
+          format: email
+        expiresAt:
+          type: string
+          format: date-time
+    SignupCompleteInput:
+      type: object
+      additionalProperties: false
+      required:
+      - password
+      properties:
+        password:
+          type: string
+          writeOnly: true
+          minLength: 8
+          maxLength: 1024
     Credentials:
       type: object
       required:
