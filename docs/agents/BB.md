@@ -37,7 +37,7 @@ Recommended orchestrator chat session (not a child role in `.bb/roles.json`):
 | Designer (`designer`) | `claude-code/claude-sonnet-5-6` (medium) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (high) |
 | Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-6` (low) | `acp-antigravity/gemini-4-neon` (medium) |
 | Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `claude-code/claude-sonnet-5-6` (medium) | `codex/gpt-6.2-sol` (high) |
-| QA (`qa`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-6` (low) | `acp-antigravity/gemini-4-neon` (medium) |
+| QA (`qa`) | `claude-code/claude-opus-5-6` (low) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
 
 On the primary route, a provider other than the PM's reviews the plan.
 One planner thread writes the specification, plan and tasks in separate steps.
