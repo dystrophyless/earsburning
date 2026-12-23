@@ -21,7 +21,12 @@ from discover.auth import Auth
 from discover.free_check import FreeChecks
 from discover.guardtest import deleting, paused_writer
 from discover.test_access_state import FakeBilling, FakeClock
+from discover.test_support import cheap_hashing, close_idle_connections
 from discover.trial_reminder import _Reminders
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class CleanupRefused(Exception):
@@ -180,6 +185,7 @@ class PostgresBillingWriterTests(BillingWriterChecks, unittest.TestCase):
             if os.environ.get("EB_REQUIRE_INTEGRATION") == "1":
                 self.fail("EB_TEST_DATABASE_URL must name a disposable PostgreSQL database")
             self.skipTest("set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+        self.addCleanup(close_idle_connections)
         schema = "guard_billing_" + uuid4().hex
         with closing(db.connect(url)) as conn, conn:
             conn.execute(f"CREATE SCHEMA {schema}")

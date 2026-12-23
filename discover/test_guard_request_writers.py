@@ -18,6 +18,7 @@ from discover.guardtest import deleting, paused_writer
 from discover.profile import ProfileStore
 from discover.signals import Competitors
 from discover.test_profile import confirmed
+from discover.test_support import close_idle_connections
 from discover.verify import Verifier
 
 ACCOUNT = "u0000000000000001"
@@ -201,6 +202,7 @@ class PostgresRequestWriterTests(RequestWriterChecks, unittest.TestCase):
             if os.environ.get("EB_REQUIRE_INTEGRATION") == "1":
                 self.fail("EB_TEST_DATABASE_URL must name a disposable PostgreSQL database")
             self.skipTest("set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+        self.addCleanup(close_idle_connections)
         schema = "request_writers_" + uuid4().hex
         with closing(database.connect(url)) as db, db:
             db.execute(f"CREATE SCHEMA {schema}")
