@@ -8,7 +8,7 @@ The `earsburning-prod-app-probe` Lambda in `us-east-1` checks the public `https:
 
 EventBridge fires every 10 minutes. Each run covers 72 consecutive 10 s UTC slots, starting in the slot that contains its start time. A late start catches up to the absolute slot boundaries within four slots under the configured probe and write timeouts. The 720 s coverage gives 120 s of overlap on schedule and tolerates at least 110 s of additional delivery delay between consecutive runs without leaving a gap.
 
-After the [rollout switches the live alarm](RUNBOOKS.md#external-outage-probe-rollout), `earsburning-prod-unreachable` evaluates `Maximum < 1` over 10 s periods, with 3 of 3 periods required and missing data treated as breaching. In an overlap, any success makes the slot healthy. Three consecutive failed or missing slots can raise ALARM. Missing reports can page even when the app is healthy. ALARM and OK go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay.
+`earsburning-prod-unreachable` evaluates `Maximum < 1` over 10 s periods, with 3 of 3 periods required and missing data treated as breaching. In an overlap, any success makes the slot healthy. Three consecutive failed or missing slots can raise ALARM. Missing reports can page even when the app is healthy. ALARM and OK go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay. See the [probe runbook](RUNBOOKS.md#external-outage-probe).
 
 ## Drill 1. Task kill
 
@@ -53,7 +53,7 @@ The log window starts at the drill's own refresh request and ends at the end of 
 
 ## Drill 3. Full outage
 
-The Platform, SRE & Load Lead runs this drill in an announced window after completing stage `switch`. Use Python 3.11+ and an authorized AWS CLI session with permission to read and update the ECS service and its scalable target, stop app tasks, read target health and read the probe alarm and its history.
+The Platform, SRE & Load Lead runs this drill in an announced window. Use Python 3.11+ and an authorized AWS CLI session with permission to read and update the ECS service and its scalable target, stop app tasks, read target health and read the probe alarm and its history.
 
 ```sh
 python infra/chaos/drill.py full-outage
@@ -108,7 +108,7 @@ Fill the pending rows from real runs. For task-kill, record service recovery and
 
 ## Before
 
-- [ ] For full-outage, complete stage `switch` and confirm the live alarm uses the probe metric and is OK before starting.
+- [ ] For full-outage, confirm the live alarm uses the probe metric and is OK before starting.
 - [ ] Announce the planned window to the team and run off-peak. At `app_min_capacity=1`, task-kill can interrupt service for about 1–3 minutes. Full-outage holds the service down for at least 180 s plus time to stop tasks and recover. Upstream-503 degrades collection while the fault is held on the `app` and `worker` containers.
 - [ ] Confirm the drill-account password once in the browser. Never retry failed sign-ins. Repeated failures can lock the account.
 

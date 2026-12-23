@@ -1,27 +1,10 @@
-# External app health probe and staged replacement of the Route 53 alarm (#310).
-
-variable "outage_probe_stage" {
-  type        = string
-  description = "External outage probe rollout stage: probe, switch, or retire."
-  default     = "probe"
-  nullable    = false
-
-  validation {
-    condition     = contains(["probe", "switch", "retire"], var.outage_probe_stage)
-    error_message = "outage_probe_stage must be probe, switch, or retire."
-  }
-}
-
-output "outage_probe_stage" {
-  value = var.outage_probe_stage
-}
+# External app health probe (#310).
 
 locals {
   probe_name        = "earsburning-prod-app-probe"
   probe_namespace   = "earsburning/Probe"
   probe_metric_name = "AppHealthz"
   probe_description = "External probe of https://app.earsburning.app/healthz from us-east-1 every 10 s. ALARM: every probe failed in 3 consecutive 10 s slots or the probe stopped reporting; the app host is unreachable or unmonitored. OK: probes succeed. Runbook: Production SLOs and alerts."
-  probe_stage       = var.outage_probe_stage == "probe"
   probe_tags        = { Issue = "310", Stage = "production" }
 }
 
@@ -133,25 +116,4 @@ resource "aws_cloudwatch_event_target" "app_probe" {
     maximum_event_age_in_seconds = 300
   }
   depends_on = [aws_lambda_function_event_invoke_config.app_probe, aws_lambda_permission.app_probe]
-}
-
-resource "aws_cloudwatch_metric_alarm" "unreachable_shadow" {
-  provider            = aws.us_east_1
-  count               = local.probe_stage ? local.alarm_count : 0
-  alarm_name          = "earsburning-prod-unreachable-shadow"
-  alarm_description   = local.probe_description
-  namespace           = local.probe_namespace
-  metric_name         = local.probe_metric_name
-  dimensions          = { Host = local.hosts.app }
-  statistic           = "Maximum"
-  period              = 10
-  evaluation_periods  = 3
-  datapoints_to_alarm = 3
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
-  alarm_actions       = []
-  ok_actions          = []
-  tags                = local.probe_tags
-  depends_on          = [aws_cloudwatch_event_target.app_probe]
 }
