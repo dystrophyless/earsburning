@@ -4,7 +4,6 @@ import os
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover import profile
 from discover.__main__ import handler
@@ -15,6 +14,11 @@ from discover.pages import PageError
 from discover.reply import Limiter
 from discover.test_product_setup import FakeSource
 from discover.test_profile import DRAFT, FakeModel, confirmed
+from discover.test_support import cheap_hashing, serve
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class OnboardingDraftUnitTests(unittest.TestCase):
@@ -127,10 +131,7 @@ class OnboardingDraftHttpTests(unittest.TestCase):
             search_competitors=search_competitors,
         )
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def request(self, method, path, payload=None, token=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)

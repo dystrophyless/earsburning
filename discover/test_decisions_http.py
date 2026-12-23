@@ -4,10 +4,10 @@ import os
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.feed import Store
+from discover.test_support import serve
 
 
 def hit(key):
@@ -22,10 +22,7 @@ class DecisionHttpTests(unittest.TestCase):
         self.store.configure("p", ["CRM"])
         self.store.refresh("p", lambda term: [hit("123")])
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "p"))
-        self.port = self.server.server_port
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        self.port = serve(self, self.server)
 
     def request(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)
