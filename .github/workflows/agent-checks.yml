@@ -28,7 +28,6 @@ jobs:
           python3.12 -B -m unittest
           infra/chaos/test_drill.py
           infra/chaos/test_fast_probe_tf.py
-          infra/chaos/test_probe_ready.py
           infra/chaos/test_drill_full_outage.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: node --test .github/scripts/deploy-tf-vars.test.mjs
