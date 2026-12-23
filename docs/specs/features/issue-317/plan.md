@@ -219,7 +219,7 @@ RPC, called with `bb plugin rpc call eb-bridge-guard <method> --input-file f --j
 Decision order:
 
 1. A thread is a **root** (a session chat) if it is bound, or its title holds `[eb-bridge-<token>]` or `[eb-<work>-`.
-2. It is a **member** if its parent or sender is in the tree. Agent and system starts also count if they use the Issue worktree or a `#N ` title.
+2. It is a **member** if it is already recorded in the tree, or its parent or sender is in the tree. Agent and system starts also count if they use the Issue worktree or a `#N ` title, but never for a cancelled tree. A cancelled tree is matched by lineage only, so the Issue can be resumed from a chat on the computer.
 3. Anything else proceeds.
 4. In a cancelled tree, reject everything. After `released`, allow only user-typed messages (no parent, no sender) to a root that was **already recorded** before. A new replacement thread is rejected.
 5. Reject any tree thread whose mode is not `auto`.
