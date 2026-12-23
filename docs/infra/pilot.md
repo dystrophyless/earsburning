@@ -223,16 +223,36 @@ While `fit_check` is true, deploy or roll back only to a release that includes #
 
 ### Per-client signup limit (#302)
 
-The Platform, SRE & Load Lead runs this procedure after separate owner approval. The app and proxy images come from the same release. Together they allow five successful signups per client in a rolling hour across all app tasks. See [ADR 0018](../adr/0018-shared-signup-limit-in-production.md).
+The Platform, SRE & Load Lead runs this live check after separate owner approval. It runs against the deployed release and releases nothing. One client can start five signups and create five accounts in a rolling hour across all app tasks. See [ADR 0018](../adr/0018-shared-signup-limit-in-production.md) and [ADR 0022](../adr/0022-email-first-signup.md).
 
-1. **Preflight.** Pin the full SHA of the merged `main` revision. Complete the reviewed administrator apply of `aws_lb_listener.https[0]` before dispatching the release. Leave `trust_proxy_client_ip` unset or `true`. Confirm that `0008_signup_slots.sql` is the only pending migration. The release plan should change only the image references in the task definitions and roll the service to the new revision. The app command and environment should match the current release, and the load balancer should be a no-op with `X-Forwarded-For` in `append` mode. Stop on an unexpected diff.
-2. **Release.** After separate owner approval, follow [Deploy and rollback](#deploy-and-rollback) with the pinned SHA. The migration task applies `0008_signup_slots.sql` before the new service revision starts. Wait for the service and smoke checks to pass, and confirm that no old service tasks remain.
-3. **Verify.** Confirm `EB_TRUST_PROXY_CLIENT_IP` is absent from the active `app` container definition. Use an approved test domain or owner mailbox with aliases of the form `rt2-${RUN}-<n>@${DOMAIN}` for `n` from 1 to 6. Set `DOMAIN` to that domain. Run the precheck before sending any signup requests.
+Production runs with `resend_secret_arn` set, so signup is email-first: `start`, `verify`, then `complete` under `/api/auth/signup/`. To confirm it, `GET https://earsburning.app/api/auth/signup/status` must return `"mode": "email-first"`.
 
-   Run the following from an initialized production Terraform checkout in a Bash session. Each invocation starts one Fargate task using the released migration task definition, network and injected database configuration. The `migrate` container already uses the `python -B` entrypoint. Wait for each task to stop and check that container's exit code and CloudWatch output before proceeding.
+**Prerequisites**
+
+- The team catch-all mailbox on `test.earsburning.app` from [#356](https://github.com/dystrophyless/earsburning/issues/356). Read codes only from that mailbox, never from the database or the mail sender's dashboard. Keep the mailbox address out of the repository, Issues and PRs.
+- Two networks with different public IPv4 addresses, for example an office connection and a phone hotspot. No one on the first network may have started or completed a signup in the preceding hour, and no one may sign up from it during the check. The second network needs room for one signup start.
+- Bash with `curl`, `jq`, `python`, `sha256sum` and AWS CLI v2, in an initialized production Terraform checkout. Keep one shell session for the whole check. Turn off shell tracing and terminal recording.
+
+**Timing**
+
+| Limit | Value |
+| --- | --- |
+| Emailed code | 10 minutes, 5 attempts |
+| Password step (`verify` to `complete`) | 15 minutes |
+| Mail to one address | once a minute, 5 an hour |
+| Per-client limits | 5 starts and 5 created accounts in a rolling hour |
+| Sixth `complete` | within an hour of the first account created, or the limit has room again |
+| Cleanup | within 24 hours of `SINCE` |
+
+The sixth `start` must also run within an hour of the first one. The proxy limits signup requests from one address to 10 a minute after a burst of 10, so the helper below waits 6 seconds before each request. That proxy refusal is also a `429` but has no `signup_rate_limited` code, and it does not count as a pass.
+
+1. **Preflight.** Confirm that `EB_TRUST_PROXY_CLIENT_IP` is absent from the active `app` container definition. Then set up the session.
 
    ```bash
-   RUN=$(python -c 'import secrets; print(secrets.token_hex(6))')
+   set +x +e +u
+   BASE=https://earsburning.app
+   DOMAIN=test.earsburning.app
+   RUN=$(python -c 'import secrets; print(secrets.token_hex(6))' | tr -d '\r')
    SINCE=$(date +%s)
    created_entries=()
    cleanup_task() {
@@ -246,21 +266,119 @@ The Platform, SRE & Load Lead runs this procedure after separate owner approval.
        --overrides "$overrides" --output json |
        jq -er 'select((.failures | length) == 0 and (.tasks | length) == 1) | .tasks[0].taskArn'
    }
+   ```
+
+   Each `cleanup_task` starts one Fargate task with the released migration task definition, network and database configuration. Its `migrate` container already uses the `python -B` entrypoint. The command prints the task ARN only. Wait for the task to stop and check the container's exit code and its CloudWatch output before going on.
+
+   Make these three checks before any signup request. Stop if any of them fails.
+
+   ```bash
+   curl -sS "$BASE/api/auth/signup/status"; echo
+   echo "rt2-$RUN-probe@$DOMAIN"
    cleanup_task --precheck
    ```
 
-   Require exit `0` and the output `users 0`. Exit `2` means invalid arguments or unavailable database configuration or driver. Exit `3` means refusal or database failure. Resolve failures before sending signup requests. The precheck requires all classified account tables, including the `collected_*` tables initialized by the Reddit collector outside the numbered migrations. Keep the same `RUN`, `SINCE` and `DOMAIN` for cleanup, which must complete within 24 hours of `SINCE`.
+   - The status response has `"mode": "email-first"`.
+   - A test message you send from your own mail client to the printed probe address reaches the team mailbox.
+   - The precheck task exits `0` and logs `users 0`. Exit `2` means invalid arguments or unavailable database configuration or driver. Exit `3` means refusal or database failure. The precheck requires all classified account tables, including the `collected_*` tables that the Reddit collector creates outside the numbered migrations.
 
-   Use a single client address with no successful signups in the preceding hour. From that address send six sequential JSON `POST /api/auth/signup` requests to `https://earsburning.app` with the generated addresses, a temporary password of at least eight characters, and a different documentation address in the `X-Forwarded-For` header for each request (for example `192.0.2.1` through `192.0.2.6`). Expect `201`, `201`, `201`, `201`, `201`, `429`.
+2. **Define the signup helpers.** Codes are typed at a hidden prompt. Request bodies go through standard input, and cookies stay in a private temporary directory, so none of them reach command history or the screen. The helpers print the address number, step, status and error code only.
 
-   For each `201`, privately read the `eb_session` cookie value from that response's `Set-Cookie` header. Compute the lowercase SHA-256 hex digest of the cookie value alone. Insert that digest in `earsburning-signup-cleanup:<digest>` and compute the lowercase SHA-256 hex digest of the resulting ASCII string. Append only `EMAIL=PROOF` to the Bash array `created_entries`, using the signup address and the second digest. Keep the original signup sessions active until cleanup. If a response is uncertain or a `201` lacks the cookie, stop and reconcile before sending another request. Publish only the numbered HTTP status lines in #302. Keep cookies and proofs private.
+   ```bash
+   PRIVATE=$(mktemp -d) && chmod 700 "$PRIVATE"
+   PASS=$(python -c 'import secrets; print(secrets.token_urlsafe(24))' | tr -d '\r')
+   ENROLL=()
+   field() {
+     python -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' \
+       "$PRIVATE/body" "$1" 2>/dev/null | tr -d '\r'
+   }
+   post() { # number step; JSON body on stdin
+     sleep 6
+     rm -f "$PRIVATE/body" "$PRIVATE/head"
+     STATUS=$(curl -sS --max-time 60 -o "$PRIVATE/body" -D "$PRIVATE/head" \
+       -b "$PRIVATE/jar$1" -c "$PRIVATE/jar$1" -w '%{http_code}' \
+       -H 'Content-Type: application/json' -H "X-Forwarded-For: 192.0.2.$1" \
+       -H "X-Signup-Enrollment-Id: ${ENROLL[$1]}" \
+       --data-binary @- "$BASE/api/auth/signup/$2")
+     echo "$1 $2 $STATUS $(field code)"
+   }
+   start() {
+     post "$1" start <<< "{\"email\":\"rt2-$RUN-$1@$DOMAIN\"}"
+     [ "$STATUS" = 202 ] && ENROLL[$1]=$(field enrollmentId)
+   }
+   verify() {
+     local code
+     read -rsp "Code for address $1: " code; echo
+     post "$1" verify <<< "{\"code\":\"$code\"}"
+     [ "$STATUS" = 200 ]
+   }
+   complete() {
+     local cookie digest proof
+     post "$1" complete <<< "{\"password\":\"$PASS\"}"
+     [ "$STATUS" = 201 ] || return
+     cookie=$(sed -n 's/^set-cookie: eb_session=\([^;]*\).*/\1/Ip' "$PRIVATE/head" | tr -d '\r')
+     if [ -z "$cookie" ]; then echo "STOP: 201 without a session cookie"; return 1; fi
+     digest=$(printf '%s' "$cookie" | sha256sum | cut -d' ' -f1)
+     proof=$(printf 'earsburning-signup-cleanup:%s' "$digest" | sha256sum | cut -d' ' -f1)
+     created_entries+=("rt2-$RUN-$1@$DOMAIN=$proof")
+     rm -f "$PRIVATE/head" "$PRIVATE/jar$1"
+     echo "recorded ${#created_entries[@]}"
+   }
+   ```
 
-4. **Cleanup.** Use the entries recorded for confirmed `201` responses, even if the status sequence differed from the expected result. If the array is empty, skip deletion. Run the dry run below and require exit `0` with a `users` count equal to the number of entries. Then run the apply command with the same entries and verify exit `0` and the same `users` count. The tool rechecks the signup session proofs and the whole batch's eligibility in the deletion transaction. On exit `3`, stop and investigate the refusal or database failure.
+   `complete` records every `201` for cleanup, including an unexpected sixth one. Each request carries a different client-supplied `X-Forwarded-For` documentation address. If a client could choose the counted address that way, the sixth requests below would succeed. Keep the signup sessions active until cleanup: do not sign out or use these accounts.
+
+3. **Verify.** On the first network, note the public address and run five signups. Each must print `202`, `200` and `201`.
+
+   ```bash
+   FIRST=$(curl -4 -sS https://checkip.amazonaws.com | tr -d '\r\n')
+   for n in 1 2 3 4 5; do start $n && verify $n && complete $n || break; done
+   ```
+
+   After all five succeed, try the sixth start:
+
+   ```bash
+   start 6
+   ```
+
+   It must print `6 start 429 signup_rate_limited`. It creates no enrollment and sends no mail. After a `signup_code_wrong`, run `verify` again for that number, then `complete`, then continue with the next numbers. For any other unexpected status, stop and go to cleanup.
+
+   Switch to the second network. Confirm that the address differs, then start and verify the sixth signup there. Both requests must succeed with `202` and `200`.
+
+   ```bash
+   SECOND=$(curl -4 -sS https://checkip.amazonaws.com | tr -d '\r\n')
+   [ -n "$SECOND" ] && [ "$SECOND" != "$FIRST" ] && start 6 && verify 6
+   ```
+
+   Switch back to the first network within the 15-minute password step and before the first account is an hour old.
+
+   ```bash
+   [ "$(curl -4 -sS https://checkip.amazonaws.com | tr -d '\r\n')" = "$FIRST" ] && complete 6
+   ```
+
+   It must print `6 complete 429 signup_rate_limited` and create no account. A `201` means the limit failed; the helper has recorded that account.
+
+   An uncertain response (status `000`, a `5xx`, or no status) stops the run. So does a `201` without a cookie. Send no further signup request, clean up the recorded accounts and reconcile with the final precheck in step 4 before any new run. A new run waits an hour and uses a new `RUN`. Publish only the printed status lines in #302.
+
+4. **Cleanup.** Use the recorded entries even if the status sequence differed from the expected one. If `echo ${#created_entries[@]}` prints `0`, skip the two deletion commands. Run the dry run and require exit `0` with a `users` count equal to the number of entries. Then apply with the same entries and require exit `0` and the same `users` count. The tool rechecks the signup session proofs and the whole batch's eligibility in the deletion transaction. On exit `3`, stop and investigate the refusal or database failure.
 
    ```bash
    cleanup_task --email "${created_entries[@]}"
    # After reviewing the completed dry run:
    cleanup_task --email "${created_entries[@]}" --apply
+   # Always finish with this, even when nothing was recorded:
+   cleanup_task --precheck
+   ```
+
+   The final precheck must exit `0` with `users 0`. It covers all six run addresses. Exit `3` with a registered address means an account remains that has no recorded proof, so the tool cannot remove it. Keep `RUN`, `DOMAIN` and `SINCE`, record in #302 that an account remains, and agree the next step with the owner.
+
+   The proofs are passed as task arguments, so ECS task details and the AWS `RunTask` audit event hold them. A proof cannot sign in and matches nothing after deletion. Do not copy those records anywhere.
+
+   Then remove local secrets, and delete the probe and all of this run's messages from the team mailbox, including its trash.
+
+   ```bash
+   rm -rf "$PRIVATE"
+   unset PASS PRIVATE ENROLL created_entries
    ```
 
 5. **Rollback.** To disable the limit, set `"trust_proxy_client_ip": false` in `PROD_TF_VARS` (or `trust_proxy_client_ip = false` in the administrator's Terraform inputs) and redeploy. The app gets `EB_TRUST_PROXY_CLIENT_IP=0`. An image rollback to a release before #302 also runs with the limit off, including when automatic rollback reuses the current Terraform inputs. Keep `0008_signup_slots.sql` applied in either case.
