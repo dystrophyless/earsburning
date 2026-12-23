@@ -84,6 +84,7 @@ jobs:
             discover.test_guard_billing_writers \
             discover.test_purge_accounts \
             discover.test_postgres \
+            discover.test_reddit_postgres \
             infra/app/test_proxy_conf.py \
             infra/app/test_app_image.py 2>&1 | tee "$log"
           if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then

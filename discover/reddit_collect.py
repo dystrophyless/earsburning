@@ -38,7 +38,7 @@ from . import access, db as database, feed
 from .account_guard import AccountGone, hold_account
 from .profile import ProfileStore
 from .reddit import Unavailable, excerpt
-from .reddit_sources import Budget, Failover, Health, MonidTransport
+from .reddit_sources import BACKOFF, Budget, Failover, Health, Hold, MonidTransport
 
 LOG = logging.getLogger("discover.reddit")
 
@@ -252,9 +252,10 @@ def setup(db):
     db.commit()
 
 
-def _fail(db, key, started, clock, reason):
+def _fail(db, key, started, clock, reason, quiet=False):
     now = int(clock())
-    LOG.warning("reddit cycle failed account=%s product=%s reason=%s at=%s", key[0], key[1], reason, now)
+    if not quiet:
+        LOG.warning("reddit cycle failed account=%s product=%s reason=%s at=%s", key[0], key[1], reason, now)
     with db:
         hold_account(db, key[0])
         db.execute("INSERT INTO collected_status(account, product, state, checked, started, duration, due) "
@@ -302,7 +303,7 @@ def collect(db, account, profile, transport, clock=time.time):
             if failed and not seen:
                 reason = failed
                 community_down += kind == "community"
-                if kind != "community":
+                if kind != "community" and not getattr(transport, "quiet", False):
                     LOG.warning("reddit channel skipped kind=%s reason=%s at=%s", kind, failed, int(clock()))
                 continue
             gone.update(gone_ids)
@@ -312,9 +313,9 @@ def collect(db, account, profile, transport, clock=time.time):
                 if channel not in entry["channels"]:
                     entry["channels"].append(channel)
     except (Unavailable, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        return _fail(db, key, started, clock, _reason(error))
+        return _fail(db, key, started, clock, _reason(error), getattr(transport, "quiet", False))
     if community_total and community_down == community_total:
-        return _fail(db, key, started, clock, reason)
+        return _fail(db, key, started, clock, reason, getattr(transport, "quiet", False))
 
     matchers = _matcher(profile)
     gone_ids = {"reddit:" + i: c for i, c in gone.items()}
@@ -436,7 +437,10 @@ class Scheduler:
         return found
 
     def step(self):
-        """Collect one due product and return the seconds to wait before the next step."""
+        """Collect one due product and return the seconds to wait before the next step.
+
+        While the provider is held (see ``Hold``), only one check an hour collects.
+        """
         with closing(database.connect(self.path)) as db:
             setup(db)
             due = []
@@ -448,8 +452,22 @@ class Scheduler:
             now = self.clock()
             if due and due[0][0] <= now:
                 _, account, product, profile = due[0]
+                hold, limit = Hold(db, self.clock), Budget(db, self.clock).limit
+                if not limit:
+                    hold.enter("limit_zero", 0, 0)
+                    return self.idle
+                held, checking = hold.current(), None
+                if held:
+                    checking, until, stored = held
+                    if checking == "daily_limit" and limit > stored:
+                        until = int(now)
+                        hold.enter(checking, until, limit)
+                    if now < until:
+                        return min(self.idle, until - now)
+                    if not hold.claim():
+                        return self.idle
                 try:
-                    collect(db, account, profile, self.factory(db, self.clock), self.clock)
+                    self._collect(db, account, profile, hold, limit, checking)
                 except AccountGone:
                     LOG.info("Reddit collection skipped because the account was deleted")
                     return self.gap
@@ -457,6 +475,26 @@ class Scheduler:
                     self.on_update(account, product)
                 return self.gap
         return min(self.idle, max(0, due[0][0] - now)) if due else self.idle
+
+    def _collect(self, db, account, profile, hold, limit, checking):
+        """One cycle, then remember what it showed about the provider.
+
+        ``checking`` is the cause of the hold being checked, or None.
+        """
+        started = int(self.clock())
+        transport = self.factory(db, self.clock)
+        transport.quiet_holds, transport.single_check = True, checking is not None
+        try:
+            collect(db, account, profile, transport, self.clock)
+        finally:
+            db.rollback()  # collect commits its writes; drop open reads or a failed statement
+            cause = getattr(transport, "hold", None)
+            if cause:
+                # The UTC day that refused the request began no later than this cycle.
+                until = (started // 86400 + 1) * 86400 if cause == "daily_limit" else int(self.clock()) + BACKOFF
+                hold.enter(cause, until, limit)
+            elif checking and getattr(transport, "answered", False):
+                hold.clear(checking)
 
     def run(self, stop):
         while not stop.is_set():

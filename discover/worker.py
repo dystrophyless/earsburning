@@ -98,7 +98,7 @@ def main():
     if unknown:
         raise SystemExit("Unknown collection sources: " + ",".join(unknown))
     try:
-        check_tokens(names, os.environ)
+        check_tokens(names, os.environ, path)
     except ValueError as error:
         raise SystemExit(str(error)) from None
     # Threads and X share one daily budget and phrase queue with every other collector.
