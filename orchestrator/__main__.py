@@ -9,6 +9,10 @@ def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "watch":
         return watchdog.main(raw[1:])
+    if raw and raw[0] == "bridge":
+        from .bridge import app  # loaded only for this command
+
+        return app.main(raw[1:])
     parser = argparse.ArgumentParser(prog="python -m orchestrator", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
