@@ -73,6 +73,22 @@ resource "aws_iam_role_policy" "app_task" {
   ] })
 }
 
+# 5xx rate shared by the alarm and the dashboard (#354). RequestCount is not the
+# denominator: it omits requests rejected before a target is chosen but includes
+# 502 and 504 failures, so the rate is built from response codes instead.
+locals {
+  error_rate_expression = "100*SUM([FILL(t5,0),FILL(e5,0)])/IF(SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)])>0, SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)]), 1)"
+  error_rate_label      = "5xx % of handled requests"
+  app_dims              = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim }
+  error_rate_inputs = {
+    t2 = { name = "HTTPCode_Target_2XX_Count", dims = local.app_dims, label = "target 2xx", visible = false }
+    t3 = { name = "HTTPCode_Target_3XX_Count", dims = local.app_dims, label = "target 3xx", visible = false }
+    t4 = { name = "HTTPCode_Target_4XX_Count", dims = local.app_dims, label = "target 4xx", visible = false }
+    t5 = { name = "HTTPCode_Target_5XX_Count", dims = local.app_dims, label = "target 5xx", visible = true }
+    e5 = { name = "HTTPCode_ELB_5XX_Count", dims = { LoadBalancer = local.alb_dim }, label = "ALB 5xx", visible = true }
+  }
+}
+
 # Dashboard
 resource "aws_cloudwatch_dashboard" "prod" {
   dashboard_name = "earsburning-prod"
@@ -89,12 +105,14 @@ resource "aws_cloudwatch_dashboard" "prod" {
     } },
     { type = "metric", x = 0, y = 6, width = 12, height = 6, properties = {
       title = "5xx", region = "eu-central-1", period = 60, view = "timeSeries"
-      metrics = [
-        ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = "Sum", id = "t5", label = "target 5xx" }],
-        ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", local.alb_dim, { stat = "Sum", id = "e5", label = "ALB 5xx" }],
-        ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", local.alb_dim, "TargetGroup", local.app_tg_dim, { stat = "Sum", id = "req", visible = false }],
-        [{ expression = "100*(FILL(t5,0)+FILL(e5,0))/MAX([req,1])", label = "5xx rate %", id = "rate", yAxis = "right" }]
-      ]
+      metrics = concat(
+        [for id, m in local.error_rate_inputs : concat(
+          ["AWS/ApplicationELB", m.name],
+          flatten([for k, v in m.dims : [k, v]]),
+          [{ stat = "Sum", id = id, label = m.label, visible = m.visible }]
+        )],
+        [[{ expression = local.error_rate_expression, label = local.error_rate_label, id = "rate", yAxis = "right" }]]
+      )
     } },
     { type = "metric", x = 12, y = 6, width = 12, height = 6, properties = {
       title = "Healthy targets and running tasks", region = "eu-central-1", period = 60, view = "timeSeries"
@@ -168,7 +186,7 @@ resource "aws_cloudwatch_metric_alarm" "down" {
 resource "aws_cloudwatch_metric_alarm" "errors" {
   count               = local.alarm_count
   alarm_name          = "earsburning-prod-5xx"
-  alarm_description   = "More than 5% of production requests failed with 5xx for 2 consecutive minutes."
+  alarm_description   = "More than 5% of handled requests (app responses plus load-balancer 5xx) failed with 5xx for 2 consecutive minutes."
   evaluation_periods  = 2
   datapoints_to_alarm = 2
   threshold           = 5
@@ -178,16 +196,12 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   ok_actions          = local.alarm_actions
   metric_query {
     id          = "rate"
-    expression  = "100*(FILL(t5,0)+FILL(e5,0))/IF(FILL(req,0)>0, FILL(req,0), 1)"
-    label       = "5xx rate %"
+    expression  = local.error_rate_expression
+    label       = local.error_rate_label
     return_data = true
   }
   dynamic "metric_query" {
-    for_each = {
-      t5  = { name = "HTTPCode_Target_5XX_Count", dims = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim } }
-      e5  = { name = "HTTPCode_ELB_5XX_Count", dims = { LoadBalancer = local.alb_dim } }
-      req = { name = "RequestCount", dims = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim } }
-    }
+    for_each = local.error_rate_inputs
     content {
       id = metric_query.key
       metric {
