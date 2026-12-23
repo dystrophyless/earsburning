@@ -16,6 +16,18 @@ _KEY_WORD = (
 _KEY_SUFFIX = r"s?(?:[_-][a-z0-9]+)*"
 _WRAP = r"""[\s*_~"'`»\]]*"""
 
+# A few words may stand between the key word and the separator: "password for db: x".
+# Words and the gaps between them share no characters, which keeps matching linear.
+_GAP = r"""[\s*_~"'`»\]]+"""
+_WORD = r"""(?:[^\s*_~"'`»\]:=.!?;]|\.(?=\w))+"""
+_KEY_END = rf"{_KEY_SUFFIX}(?![^\W_])"
+_WORDS = rf"{_KEY_END}(?:{_GAP}{_WORD}){{1,4}}?{_WRAP}"
+_LINKED = rf"{_KEY_END}(?:{_GAP}{_WORD}){{0,4}}?{_GAP}(?:is|это|равен|равна){_WRAP}"
+# After ":" those words need a value that looks like a credential, not like prose.
+_CREDENTIAL = (
+    r"(?!https?://)(?=\S*?(?:\d|[@$%^&+=\\|{}<>]|!(?=\w)|(?-i:[a-z][A-Z]|[A-Z]{2}[a-z])))"
+)
+
 _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?:gh[pousr]_|github_pat_)\w{4,}",
     r"(?<![a-z0-9])sk-[\w-]{8,}",
@@ -28,6 +40,9 @@ _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*",
     rf"{_KEY_WORD}{_KEY_SUFFIX}{_WRAP}(?:[(\[][^()\[\]\n]{{0,40}}[)\]]{_WRAP})?"
     r"""(?:[:=]|->|=>)[\s*_~"'`]*[^\s*_~"'`]""",
+    rf"{_KEY_WORD}{_WORDS}(?:=|=>)[\s*_~\"'`]*[^\s*_~\"'`>]",
+    rf"{_KEY_WORD}{_LINKED}(?::|->)[\s*_~\"'`]*[^\s*_~\"'`]",
+    rf"{_KEY_WORD}{_WORDS}(?::|->)[\s*_~\"'`]*{_CREDENTIAL}[^\s*_~\"'`]",
     r"hooks\.slack\.com/(?:services|workflows|triggers)/\w",
     r"discord(?:app)?\.com/api/webhooks/\d",
     r"\bbearer\s+(?!(?:tokens?|auth\w*|credentials?|scheme)\b)[\w.~+/=-]+",
@@ -84,6 +99,8 @@ _FORBIDDEN = tuple(re.compile(pattern) for pattern in (
     r"\broll(?:s|ed|ing)?(?:\s+(?:it|this|that|them))?[\s-]*out\b",
     r"\bship(?:s|ped|ping)?(?:\s+(?:it|this|that|them|the|a|to|now)\b|\W*$)",
     r"\b(?:publish|launch|promote)\s+(?:it|this|now)\b",
+    r"\b(?:publish|launch)(?:es|ed|ing)?\s+(?:(?:the|our|this|my|a|new)\s+){0,2}(?:\w+\s+)?"
+    r"(?:web[\s-]?)?(?:site|app|application)\b",
     r"\b(?:go(?:es|ing)?|make|push|put|set|take|turn|bring|switch|send|publish|flip|get)"
     r"(?:\s+(?:it|this|that|them|everything|(?:the|this)\s+\w+))?[\s-]+live\b"
     r"(?!\s+(?:search|preview|updat|data|region|reload))",
@@ -115,6 +132,7 @@ _FORBIDDEN = tuple(re.compile(pattern) for pattern in (
     rf"пуш\w*\b[^.!?]{{0,40}}?\b(?:в|на)\s+{_RU_TARGET}",
     rf"\b(?:зале|зали)\w*\b[^.!?]{{0,40}}?\b{_RU_TARGET}",
     r"депло|релиз|раскат|накати|выкат|выкач|выпуст|выпускай|выпускать",
+    r"выкладыва|\bвылож(?:и|ите|ить|им)\b",
     r"\b(?:в|на)\s+(?:прод|продакшен|продакшн|prod|production)\b(?!\s+документ)",
     r"\b(?:разверн|разверт|опублику|публику|обнов|отправ|вылож|перев[ео]д|перевест|перенес"
     rf"|перенос|кати|катни|запуст)\w*\b[^.!?]{{0,40}}?\b{_RU_PROD}(?!\s+документ)",
