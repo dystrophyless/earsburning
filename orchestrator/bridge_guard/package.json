@@ -1,0 +1,19 @@
+{
+  "name": "bb-plugin-eb-bridge-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "bb": ">=0.0",
+    "bbPluginSdk": ">=0.6.161"
+  },
+  "bb": {
+    "name": "earsburning phone guard",
+    "description": "Limits the role threads of phone-started earsburning work.",
+    "branding": {
+      "icon": "Limitation"
+    },
+    "server": "./server.ts",
+    "skills": []
+  }
+}
