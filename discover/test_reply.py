@@ -4,7 +4,6 @@ import os
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover import reply
 from discover.__main__ import handler
@@ -13,6 +12,7 @@ from discover.feed import Store
 from discover.model import Model, ModelError
 from discover.profile import ProfileStore
 from discover.test_profile import FakeModel, chat, confirmed
+from discover.test_support import serve
 
 
 def hit(key):
@@ -53,10 +53,7 @@ class ReplyHttpTests(unittest.TestCase):
             ProfileStore(self.path, self.store.account).confirm(confirmed())
         app = handler(self.store, "p", model=model, reply_limiter=limiter, **extra)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def post(self, payload):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)

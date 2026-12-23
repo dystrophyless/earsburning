@@ -13,6 +13,7 @@ from uuid import uuid4
 from discover import db as database, fit_cache, reddit_collect, scoring
 from discover.guardtest import deleting, paused_writer
 from discover.test_reddit_collect import NOW, Recorded, profile_data
+from discover.test_support import close_idle_connections
 
 ACCOUNT = "u0000000000000001"
 OTHER = "u0000000000000002"
@@ -166,6 +167,7 @@ class PostgresWorkerWriterTests(WorkerWriterChecks, unittest.TestCase):
             if os.environ.get("EB_REQUIRE_INTEGRATION") == "1":
                 self.fail("EB_TEST_DATABASE_URL must name a disposable PostgreSQL database")
             self.skipTest("set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+        self.addCleanup(close_idle_connections)
         schema = "worker_writers_" + uuid4().hex
         with closing(database.connect(url)) as db, db:
             db.execute(f"CREATE SCHEMA {schema}")

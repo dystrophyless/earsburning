@@ -5,7 +5,6 @@ import tempfile
 import time
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover import signals
 from discover.__main__ import handler
@@ -13,8 +12,13 @@ from discover.auth import Auth
 from discover.feed import Store
 from discover.test_product_setup import FakeSource
 from discover.test_profile import confirmed
+from discover.test_support import cheap_hashing, serve
 
 NOW = 1_800_000_000
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def hit(key, title=None, text="", story=None, age=3600):
@@ -139,10 +143,7 @@ class HttpTests(unittest.TestCase):
         app = handler(Store(path), None, auth=Auth(path), options={"sources": [FakeSource()]},
                       source_names=["fake"], brand_signals=signals.Signals(fake, background=False))
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
         self.token = self.signup()
 
     def request(self, method, path, payload=None, token=None):

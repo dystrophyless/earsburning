@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Barrier, Thread
+from threading import Barrier
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
@@ -17,10 +17,15 @@ from discover import db as database, migrate
 from discover.__main__ import handler
 from discover.auth import Auth, SignupLimited, SignupLimiter
 from discover.feed import Store
+from discover.test_support import cheap_hashing, close_idle_connections, full_hashing, serve
 
 PASSWORD = "test-password"
 CLIENT = "198.51.100.10"
 OTHER = "198.51.100.20"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def postgres_path(test):
@@ -29,6 +34,7 @@ def postgres_path(test):
         if os.environ.get("EB_REQUIRE_INTEGRATION") == "1":
             test.fail("EB_TEST_DATABASE_URL must name a disposable PostgreSQL database")
         test.skipTest("set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+    test.addCleanup(close_idle_connections)  # registered first, so it runs after the schema drop
     schema = "test_auth_" + uuid4().hex
     with closing(database.connect(url)) as db, db:
         db.execute(f"CREATE SCHEMA {schema}")
@@ -47,10 +53,7 @@ def postgres_path(test):
 def start_server(test, auth):
     app = handler(Store(auth.path), None, auth=auth, trust_client_ip=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-    Thread(target=server.serve_forever, daemon=True).start()
-    test.addCleanup(server.server_close)
-    test.addCleanup(server.shutdown)
-    return server.server_port
+    return serve(test, server)
 
 
 def auth_status(port, action, email, password=PASSWORD, client=CLIENT):
@@ -76,6 +79,7 @@ class SignupChecks:
         self.assertEqual(self.rows("SELECT client, COUNT(*) FROM signup_slots GROUP BY client ORDER BY client"),
                          [(CLIENT, 5), (OTHER, 1)])
 
+    @full_hashing
     def test_ten_simultaneous_signups_across_two_instances(self):
         ports = [start_server(self, Auth(self.path)) for _ in range(2)]
         start = Barrier(10, timeout=10)

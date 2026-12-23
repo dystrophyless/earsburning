@@ -6,13 +6,13 @@ import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
 from unittest import mock
 
 from discover import pages, profile
 from discover.facts import FactStore
 from discover.aws_secrets import SecretError
 from discover.model import DEFAULT_MODEL, DEFAULT_URL, Model, ModelError
+from discover.test_support import serve
 
 DRAFT = {
     "capabilities": ["Schedules posts", "Exports reports"],
@@ -246,10 +246,7 @@ class PageTests(unittest.TestCase):
                 pass
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return f"http://127.0.0.1:{server.server_port}/"
+        return f"http://127.0.0.1:{serve(self, server)}/"
 
     def test_fetch_reads_html_and_rejects_other_types_and_size(self):
         with mock.patch.object(pages, "check_url"):

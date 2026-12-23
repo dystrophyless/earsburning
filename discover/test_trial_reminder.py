@@ -12,7 +12,12 @@ from discover.auth import Auth
 from discover.db import NAMED_ROWS, connect
 from discover.mailer import FakeMailer, trial_reminder_message
 from discover.test_access_state import FakeBilling, FakeClock
+from discover.test_support import cheap_hashing
 from discover.trial_reminder import send_due
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class ReminderFixture:

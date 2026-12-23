@@ -12,10 +12,15 @@ from discover.account_guard import AccountGone
 from discover.auth import Auth
 from discover.guardtest import deleting, paused_writer, replacing
 from discover.test_signup_slots import PASSWORD, auth_status, postgres_path, start_server
+from discover.test_support import cheap_hashing
 
 EMAIL = "fixture@example.test"
 NEW_PASSWORD = "new-test-password"
 REPLACEMENT_PASSWORD = "replacement-password"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class AuthGuardChecks:
