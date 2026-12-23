@@ -117,11 +117,11 @@
 .billing-pricing { --ink: #171719; --dim: #60616a; letter-spacing: -.02em; }
 .billing-pricing .art { display: contents; }
 .billing-pricing svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; flex: none; display: block; }
-.billing-pricing .btn { box-sizing: border-box; border: 0; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: .28em; padding: 0 6px; min-height: 43px; width: min(100%, 210px); border-radius: 999px; font: inherit; font-size: 14px; font-weight: 485; white-space: nowrap; cursor: pointer; transition: background .18s, transform .18s; }
+.billing-pricing .btn { box-sizing: border-box; border: 0; appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: .28em; padding: 0 6px; min-height: var(--control-lg); width: min(100%, 210px); border-radius: 999px; font: inherit; font-size: 14px; font-weight: 485; white-space: nowrap; cursor: pointer; transition: background .18s, transform .18s; }
 .billing-pricing .btn.primary { background: #222225; color: #fff; }
 .billing-pricing .btn.primary:hover:not(:disabled) { background: #353538; transform: translateY(-1px); }
 .billing-pricing .btn:disabled { opacity: .45; cursor: not-allowed; }
-.billing-current { display: inline-flex; align-items: center; justify-content: center; min-height: 43px; width: min(100%, 210px); border-radius: 999px; background: #f3f3f4; color: #575862; font-size: 14px; font-weight: 485; }
+.billing-current { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-lg); width: min(100%, 210px); border-radius: 999px; background: #f3f3f4; color: #575862; font-size: 14px; font-weight: 485; }
 .prices { --edge: #e7e7ea; --rule: #eeeeef; --accent: #ff956a; --curve: 21px; border-spacing: 0; width: 100%; table-layout: fixed; text-align: center; color: #27272d; font-size: 15px; letter-spacing: -.016em; line-height: 1.4; background: #fff; border-radius: var(--curve); }
 .prices .metric { width: 38%; }
 .prices th, .prices td { padding: 9px 14px; font-weight: 400; border-top: 1px solid var(--rule); }
