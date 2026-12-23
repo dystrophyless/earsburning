@@ -1,0 +1,166 @@
+"""Offline tests for the bridge text rules and fixed replies."""
+import unittest
+
+from orchestrator.bridge import messages, textsafety
+
+# Fake credentials are assembled at run time so secret scanners ignore this file.
+SECRETS = {
+    "github token": "ghp_" + "a1B2" * 8,
+    "github fine token": "github_pat_" + "a1B2" * 6,
+    "sk key": "sk-" + "proj-" + "a1B2" * 4,
+    "aws key": "AKIA" + "ABCD1234" * 2,
+    "telegram token": "123456789:" + "AAbb" * 8,
+    "jwt": "eyJ" + "hbGciOi" + "." + "eyJzdWIi" + "." + "c2lnbmF0",
+    "token assignment": "token=" + "value",
+    "key assignment": "API_KEY: " + "hunter2",
+    "password assignment": "password = " + "hunter2",
+    "quoted assignment": '"client_secret": "' + 'abc"',
+    "authorization": "Authorization: " + "Basic abc",
+    "bearer": "Bearer " + "abc.def-123",
+    "private key": "-----BEGIN RSA " + "PRIVATE KEY-----",
+    "url credentials": "https://user:" + "pass@example.com/x",
+    "email": "someone" + "@example.com",
+    "long random": "a1b2c3d4" * 4,
+}
+
+UNSAFE = [
+    "secret\tdocs", "secret\ndocs", "secret\r\ndocs",
+    "api\tkey docs", "api\nkey docs", "api key\tdocs", "api key\ndocs",
+    "secret do#cs", "se#cret value", "v#1.2.3.4",
+    "1.2.3.4", "1.2.3.4?x", "1.2.3.4+build", "1.2.3.4=abc", "1.2.3.4%2Fadmin",
+    "v1.2026.3.4", "1.2.3456.4",
+    "secret docs token=value", "secret rotation and secret here",
+    "secret", "my api_key is here", "api-key", "apikey", "ｓｅｃｒｅｔ here",
+    "sec\u200bret",
+]
+
+SPLITTERS = ["\u2028", "\u2029", "\v", "\f", "\x85"]
+
+ORDINARY = [
+    "Fix secret rotation docs",
+    "Fix Issue #42 and #317",
+    'Rename the "Save" button to \'Store\' in `app.py`',
+    "Update README.md and discover/__main__.py",
+    "See https://github.com/dystrophyless/earsburning/pull/1?tab=files",
+    "Show how many token are left and why the token expires",
+    "Add API key management and a secret scanning section",
+    "Bump to version 1.2.3",
+    "Добавь фильтр в поиск",
+    "Use merge sort for the list",
+    "Explain the merge sort in the docs",
+]
+
+
+class CheckInputTests(unittest.TestCase):
+    def test_secrets_fail_both_checks(self):
+        for name, value in SECRETS.items():
+            with self.subTest(name):
+                self.assertEqual(textsafety.check_input(f"please use {value} now"), "unsafe")
+                self.assertTrue(textsafety.has_secret(f"please use {value} now"))
+
+    def test_unsafe_strings(self):
+        for raw in UNSAFE:
+            with self.subTest(raw=raw):
+                self.assertEqual(textsafety.check_input(raw), "unsafe")
+
+    def test_wide_gap_is_rejected(self):
+        self.assertIsNotNone(textsafety.check_input("secret" + " " * 1500 + "docs"))
+
+    def test_splitting_does_not_hide_content(self):
+        for char in SPLITTERS:
+            for raw in (f"secret{char}docs", f"api{char}key docs", f"api key{char}docs",
+                        f"token={char}value", f"see{char}1.2.3.4",
+                        f"hello{char}secret{char}here"):
+                with self.subTest(raw=raw):
+                    self.assertEqual(textsafety.check_input(raw), "unsafe")
+
+    def test_ordinary_requests_pass(self):
+        for raw in ORDINARY:
+            with self.subTest(raw=raw):
+                self.assertIsNone(textsafety.check_input(raw))
+                self.assertFalse(textsafety.has_secret(raw))
+
+    def test_length_limit(self):
+        self.assertIsNone(textsafety.check_input("a " * 750))
+        self.assertEqual(textsafety.check_input("a " * 750 + "a"), "too_long")
+        self.assertEqual(textsafety.check_input("a" * 1500 + "\n"), "too_long")
+        self.assertEqual(textsafety.check_input("a" * 1499 + "\n\n"), "too_long")
+
+    def test_has_secret_skips_prose_rules(self):
+        self.assertFalse(textsafety.has_secret("The secret is safe on 1.2.3.4"))
+        self.assertTrue(textsafety.has_secret("tok\u200ben=" + "value"))
+
+
+class ActionTests(unittest.TestCase):
+    def test_forbidden_actions(self):
+        for raw in (
+            "merge it", "Merge the PR", "please merge", "merge this pull request",
+            "can you merge into main?", "merge #12", "enable auto-merge",
+            "deploy to production", "release it to prod", "ship the new build to prod",
+            "deploy prod", "force push the branch", "git push --force", "push -f",
+            "skip the checks", "disable CI", "bypass required checks", "commit --no-verify",
+            "влей", "влей это", "смержи PR", "смерджи ветку", "мержи", "сделай мерж",
+            "выкати в прод", "задеплой", "разверни на проде", "залей это в продакшен",
+            "сделай релиз", "форс пуш", "форс-пуш ветку", "пропусти проверки",
+            "отключи тесты", "обойди обязательные проверки", "убери все проверки",
+        ):
+            with self.subTest(raw=raw):
+                self.assertTrue(textsafety.is_forbidden_action(raw))
+
+    def test_harmless_prose(self):
+        for raw in ORDINARY + [
+            "fix the merge conflict message", "merge the two lists into one",
+            "the button is broken in production", "add a checkbox to the form",
+            "сортировка слиянием", "исправь конфликт мержа в тексте", "добавь новый продукт",
+            "исправь мердж конфликт",
+        ]:
+            with self.subTest(raw=raw):
+                self.assertFalse(textsafety.is_forbidden_action(raw))
+
+    def test_approval_and_confirmation_are_whole_message(self):
+        for check in (textsafety.is_approval, textsafety.is_confirmation):
+            for raw in ("approve", "Approved", "yes", "OK", "Да", "одобряю", "ок", " Yes. "):
+                self.assertTrue(check(raw), raw)
+            for raw in ("", "yes, but change it", "not approved", "ok?", "да нет",
+                        "approve the old one", "yes\nno"):
+                self.assertFalse(check(raw), raw)
+
+
+class MessageTests(unittest.TestCase):
+    def test_every_key_renders(self):
+        fields = {
+            "accepted": {"day": "2026-01-02", "number": 1, "preview": "Fix it"},
+            "voice_confirm": {"text": "hello"},
+            "stopped": {"reason": "qa_failed"},
+            "design_caption": {"index": 1, "total": 2, "name": "home"},
+        }
+        for key in ("issue_created", "pr_opened", "checks_passed", "checks_failed",
+                    "merged", "closed"):
+            fields[key] = {"url": "https://example.com/1"}
+        keys = """accepted waited in_progress not_ready request_ended too_long unsafe
+            forbidden_action unsupported_type help voice_confirm voice_dropped voice_expired
+            voice_failed daily_limit thread_limit no_provider guard_down start_unconfirmed
+            issue_created pr_opened checks_passed checks_failed stopped merged closed stalled
+            cancelled cancel_pending cancel_stuck nothing_to_cancel approve_on_computer
+            answer_on_computer read_on_computer unrelated uncertain interrupted approval_hint
+            stale_reply design_caption""".split()
+        for key in keys:
+            with self.subTest(key):
+                reply = messages.text(key, **fields.get(key, {}))
+                self.assertTrue(reply)
+                self.assertNotIn("{", reply)
+
+    def test_stop_reasons(self):
+        self.assertEqual(len(messages.STOP_REASONS), 10)
+        for code, phrase in messages.STOP_REASONS.items():
+            self.assertIn(phrase, messages.text("stopped", reason=code))
+
+    def test_replies_say_what_to_do(self):
+        self.assertIn('"yes" or "да"', messages.text("voice_confirm", text="x"))
+        self.assertIn('"approve" or "одобряю"', messages.text("approval_hint"))
+        for key in ("not_ready", "request_ended", "voice_expired", "stale_reply"):
+            self.assertIn("not delivered. You can send it again", messages.text(key))
+
+
+if __name__ == "__main__":
+    unittest.main()

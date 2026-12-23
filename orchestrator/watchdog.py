@@ -280,6 +280,53 @@ class Store:
         self.save_meta(meta)
 
 
+# --- phone records ---------------------------------------------------------
+
+
+def mark_phone(store: Store, project: str, thread: str) -> str:
+    """Mark the chat as a phone request and return its work id."""
+    now = _utc_now()
+    with store.lock(now, LOCK_WAIT_SECONDS):
+        record = next(
+            (r for r in store.load_records() if not r["closed"] and r["thread"] == thread),
+            None,
+        ) or _new_record(work=f"w-{secrets.token_hex(4)}", project=project, thread=thread)
+        if not record.get("phone"):
+            record["phone"] = True
+            store.save_record(record)
+            store.log_action(now, "mark", record["work"], thread)
+    return record["work"]
+
+
+def phone_record(store: Store, work: str) -> dict | None:
+    """The phone record for this work, open or closed."""
+    for record in store.load_records():
+        if record["work"] == work and record.get("phone"):
+            return record
+    return None
+
+
+def phone_owner(store: Store, thread: str) -> str | None:
+    """The work of which this chat is the current, not currently replaced, phone chat."""
+    for record in store.load_records():
+        current = not record["closed"] and not record["pending"] and record["thread"] == thread
+        if current and record.get("phone"):
+            return record["work"]
+    return None
+
+
+def close_phone(store: Store, work: str) -> None:
+    """Close a phone record, so that it is never recovered. Safe to repeat."""
+    now = _utc_now()
+    with store.lock(now, LOCK_WAIT_SECONDS):
+        record = phone_record(store, work)
+        if record is None or record["closed"]:
+            return
+        record.update(closed=True, pending=None)
+        store.save_record(record)
+        store.log_action(now, "close", work, record["thread"])
+
+
 # --- bb reads --------------------------------------------------------------
 
 
@@ -387,7 +434,10 @@ def _available(pool: object, providers: dict, now: datetime) -> dict[str, dateti
 
 
 def _usable(available: dict, now: datetime) -> list[tuple[str, str, str]]:
-    return [spec for spec in ORDER if available[spec[0]] is not None and available[spec[0]] <= now]
+    return [
+        spec for spec in ORDER
+        if available.get(spec[0]) is not None and available[spec[0]] <= now
+    ]
 
 
 def _next_try(available: dict, now: datetime) -> datetime:
@@ -474,7 +524,7 @@ def _replacement_message(record: dict, reason: str) -> str:
     old.append(record["pending"]["from"])
     old = list(dict.fromkeys(old))
     issues = ", ".join(f"#{n}" for n in record["issues"]) or "none"
-    return "\n".join([
+    lines = [
         f"You are the replacement orchestrator for work {record['work']} (reason: {reason}).",
         f"Issues: {issues}",
         f"Previous chats: {', '.join(old)}",
@@ -490,7 +540,14 @@ def _replacement_message(record: dict, reason: str) -> str:
         "6. Count only approvals in messages the owner actually sent. Keep waiting for any "
         "pending approval or merge.",
         "7. Continue from the next unfinished step.",
-    ])
+    ]
+    if record.get("phone"):
+        lines += [
+            "",
+            'This is a phone request. Also follow the "Phone requests" section of '
+            "`docs/agents/PROCESS.md`.",
+        ]
+    return "\n".join(lines)
 
 
 class _Run:
@@ -589,6 +646,28 @@ class _Run:
         self.lines.append(f"{record['work']}: {action}")
         self.sweep(record)
 
+    def auto_only(self, available: dict) -> dict:
+        """Phone work may only run where bb offers automatic permission review."""
+        modes = _modes(self.bb)
+        if not modes:  # unknown is not the same as unsupported
+            raise RuntimeError("bb provider list failed")
+        return {name: at for name, at in available.items() if "auto" in (modes.get(name) or [])}
+
+    def choices(self, record: dict, show: dict, usable: list) -> tuple[str | None, list]:
+        """The permission mode to keep, and each usable provider with its spawn mode."""
+        if record.get("phone"):  # usable is already limited to providers with auto
+            return "auto", [(spec, "auto") for spec in usable]
+        current = (show.get("executionOptions") or {}).get("permissionMode")
+        wanted = _wanted_mode(record["permission"], current)
+        modes = _modes(self.bb)
+        choices = [
+            (spec, mode) for spec in usable
+            if (mode := _permission(wanted, modes.get(spec[0])))
+        ]
+        if not choices:
+            raise RuntimeError("No usable provider supports the old chat's permission mode")
+        return wanted, choices
+
     def handover(self, record: dict, show: dict, reason: str, failed: str) -> None:
         work, old = record["work"], record["thread"]
         recent = [
@@ -600,6 +679,8 @@ class _Run:
             return
 
         available = self.available()
+        if record.get("phone"):
+            available = self.auto_only(available)
         usable = _usable(available, self.now)
         pending = record["pending"] or {}
         # During an outage, an expired Gemini guess is tested by retrying the Gemini chat,
@@ -617,15 +698,7 @@ class _Run:
         if reason != "limit":
             usable.sort(key=lambda spec: spec[0] == failed)  # stable: keeps ORDER otherwise
 
-        current = (show.get("executionOptions") or {}).get("permissionMode")
-        wanted = _wanted_mode(record["permission"], current)
-        modes = _modes(self.bb)
-        choices = [
-            (spec, mode) for spec in usable
-            if (mode := _permission(wanted, modes.get(spec[0])))
-        ]
-        if not choices:
-            raise RuntimeError("No usable provider supports the old chat's permission mode")
+        wanted, choices = self.choices(record, show, usable)
         tried = list(pending.get("tried") or [])
         fresh = [choice for choice in choices if choice[0][0] not in tried]
         exhausted = not fresh
@@ -693,7 +766,7 @@ class _Run:
         if self.dry_run:
             self.lines.append(line)
             return
-        if _outage(self.bb, self.store, self.providers, available, self.now, thread_id):
+        if self.flag_wait(record, available):
             self.store.log_action(self.now, "outage", work, thread_id)
             self.lines.append(line)
         if record["pending"]:
@@ -712,12 +785,27 @@ class _Run:
         self.store.log_action(self.now, "retry", work, thread_id)
         self.send_retry(thread, thread_id)
 
-    def notify_once(self, key: str, title: str, body: str, thread_id: str) -> None:
+    def flag_wait(self, record: dict, available: dict) -> bool:
+        """Notify once that the work waits. Return True if this call notified."""
+        work, thread_id = record["work"], record["thread"]
+        # A phone record can wait while other records still have a provider.
+        if record.get("phone") and _usable(self.available(), self.now):
+            return self.notify_once(
+                f"phone-wait:{work}:{record['episode']['key']}",
+                f"Phone work is waiting for {_label(record)}",
+                f"Next check at {_iso(_next_try(available, self.now))}.",
+                thread_id,
+            )
+        return _outage(self.bb, self.store, self.providers, available, self.now, thread_id)
+
+    def notify_once(self, key: str, title: str, body: str, thread_id: str) -> bool:
         meta = self.store.load_meta()
-        if key not in meta["notified"]:
-            meta["notified"].append(key)
-            self.store.save_meta(meta)
-            _notify(self.bb, title, body, thread_id)
+        if key in meta["notified"]:
+            return False
+        meta["notified"].append(key)
+        self.store.save_meta(meta)
+        _notify(self.bb, title, body, thread_id)
+        return True
 
     def send_retry(self, thread: dict, thread_id: str) -> None:
         failed_turn = thread.get("failedTurn")
@@ -1019,6 +1107,9 @@ def _cmd_done(bb: Callable, store: Store, args: argparse.Namespace) -> int:
         if record["pending"] and record["thread"] == thread_id:
             print("refused: this chat is being replaced", file=sys.stderr)
             return 3
+        if args.issue is None and record.get("phone"):
+            print("phone record left open: the bridge closes it")
+            return 0
         if args.issue is not None:
             record["issues"] = [n for n in record["issues"] if n != args.issue]
         else:
