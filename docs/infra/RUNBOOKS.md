@@ -141,12 +141,30 @@ DEV first:
 
 1. Set the value of `earsburning/dev/monid-key` to the Monid API key as a plain string, out of band and never in a logged command line.
 2. Apply `infra/standing` with `reddit` added to `sources` (for example `sources = "hn,reddit"`) and, if needed, `monid_daily_usd`. The web container runs the Reddit collector because DEV has no work queue.
-3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit request failed source=monid reason=key` means the secret is empty or unreadable, and `reason=budget` means the daily cap is spent.
+3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit provider key fault reason=key_missing` means the secret is empty or unreadable, and `reddit provider paused reason=daily_limit` means the daily limit cannot fit the next request. The info lines are confirmed visible only in the production worker, so on DEV check the `monid:hold` row in the status output (see Pauses and key faults below).
 
 Production, after the first production release:
 
 1. Set the value of `earsburning/prod/monid-key` the same way.
 2. Apply `infra/pilot` with `reddit_enabled = true` and, if needed, `monid_daily_usd`. Collection sources then include `reddit`; the SQS worker runs the Reddit collector and refreshes each product whose posts changed. The web container does not collect Reddit when a queue is configured.
 3. Run the same status check in a one-off task.
+
+Pauses and key faults (Issue #350). The scheduler logs these lines only when the state changes, and the state survives restarts:
+
+| Log line | Level | When checking resumes |
+| --- | --- | --- |
+| `reddit provider paused reason=limit_zero` | Info | Once a higher `monid_daily_usd` is deployed. |
+| `reddit provider paused reason=daily_limit` | Info | At 00:00 UTC, or once a raised limit is deployed. |
+| `reddit provider paused reason=wallet_empty` | Info | One check at most every hour. |
+| `reddit provider key fault reason=key_missing` or `reason=key_rejected` | Warning | One check at most every hour. |
+| `reddit provider resumed previous=<cause>` | Info | Collection has resumed. |
+
+The scheduler no longer writes `reddit request failed source=monid reason=key` or `reason=budget` for a pause or key fault. The manual `once` command still does, and it also shows the AWS lookup error type.
+
+While a hold is active, `python -m discover.reddit_collect status --db <database>` also prints a `monid:hold` source row. Its `failures` value is the daily limit in micro-dollars, not a count.
+
+When Reddit is a source, `monid_key_rejected` is raised at most once per UTC day across startup and collection. If the database cannot record the claim, the log shows `monid key alert claim failed` instead, and the event is raised after the next successful claim. `source_secret_missing` is still raised on every start. Social sources are unchanged.
+
+After a release, the production worker log must show no `AmbiguousColumn` warnings for one hour.
 
 Disable: remove `reddit` from `sources` or set `reddit_enabled = false` and apply. Posts already collected stay in the feeds. To pause spending without an apply, set `monid_daily_usd` to 0.

@@ -1,5 +1,6 @@
 """Local Discover server: feed API, sign-in, product setup and the web page."""
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -1031,11 +1032,26 @@ def scheduled(platform, path, extra, environ):
         extra=extra).source()
 
 
-def check_tokens(names, environ):
-    """Report an unreadable Monid key at startup while the other sources stay available."""
-    if any(name in (*social.PLATFORMS, "reddit") for name in names) and not reddit_sources.monid_key(environ):
+def check_tokens(names, environ, path=None):
+    """Report an unreadable Monid key at startup while the other sources stay available.
+
+    With Reddit, the key event is claimed once per UTC day in the database at ``path``.
+    """
+    reddit = "reddit" in names
+    if any(name in (*social.PLATFORMS, "reddit") for name in names) and not reddit_sources.monid_key(
+            environ, log_failure=not reddit):
         secret = environ.get("MONID_SECRET_ID") or "MONID_API_KEY"
         events.emit("source_secret_missing", source="monid", secret=secret, reason="missing")
+        if reddit and path is not None:
+            try:
+                with closing(database.connect(path)) as db:
+                    budget = reddit_sources.Budget(db, time.time)
+                    budget.setup()
+                    if not budget.claim("key-alert"):
+                        return
+            except database.Error as error:
+                reddit_sources.LOG.warning(reddit_sources.CLAIM_FAILED, type(error).__name__)
+                return
         events.emit("monid_key_rejected", source="monid", reason="missing")
 
 
@@ -1118,7 +1134,6 @@ def main():
     names = list(dict.fromkeys(n.strip() for n in args.sources.split(",") if n.strip()))
     if not names or any(n not in SOURCES for n in names):
         parser.error("--sources takes a comma-separated subset of " + ",".join(SOURCES))
-    check_tokens(names, os.environ)
     provider = scoring.provider_from_env(os.environ)
     fit_check = make_fit_check(args.fit_check, provider, os.environ)
     options = dict(scorer=scoring.scorer(provider), fit_check=fit_check)
@@ -1128,6 +1143,7 @@ def main():
         args.db = Path(args.db)
         args.db.parent.mkdir(parents=True, exist_ok=True)
     migrate.require_current(args.db)
+    check_tokens(names, os.environ, args.db)
     queue_url = os.environ.get("QUEUE_URL")
     queue = WorkQueue.connect(queue_url) if queue_url and not args.once else None
     try:
