@@ -48,12 +48,6 @@ override_resource {
 }
 
 override_resource {
-  target          = aws_route53_health_check.app
-  override_during = plan
-  values          = { id = "01234567-89ab-cdef-0123-456789abcdef" }
-}
-
-override_resource {
   target          = aws_cloudwatch_metric_alarm.down
   override_during = plan
   values          = { arn = "arn:aws:cloudwatch:eu-central-1:123456789012:alarm:earsburning-prod-down" }
@@ -157,41 +151,24 @@ override_resource {
   values          = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/earsburning-prod-app-probe" }
 }
 
-run "probe" {
+run "probe_configuration" {
   command = plan
 
   plan_options {
-    target = [aws_cloudwatch_metric_alarm.unreachable_shadow, aws_cloudwatch_metric_alarm.unreachable, aws_cloudwatch_dashboard.prod]
-  }
-
-  assert {
-    condition = (
-      var.outage_probe_stage == "probe" &&
-      length(aws_route53_health_check.app) == 1 &&
-      aws_route53_health_check.app[0].type == "HTTPS" &&
-      aws_route53_health_check.app[0].fqdn == "app.earsburning.app" &&
-      aws_route53_health_check.app[0].port == 443 &&
-      aws_route53_health_check.app[0].resource_path == "/healthz" &&
-      aws_route53_health_check.app[0].request_interval == 10 &&
-      aws_route53_health_check.app[0].failure_threshold == 3 &&
-      aws_route53_health_check.app[0].enable_sni &&
-      !aws_route53_health_check.app[0].measure_latency &&
-      aws_route53_health_check.app[0].tags["Name"] == "earsburning-prod-app-healthz"
-    )
-    error_message = "The default rollout stage must retain the existing Route 53 health check."
+    target = [aws_cloudwatch_metric_alarm.unreachable, aws_cloudwatch_dashboard.prod]
   }
 
   assert {
     condition = (
       aws_cloudwatch_metric_alarm.unreachable[0].alarm_name == "earsburning-prod-unreachable" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].alarm_description == "External Route 53 probe of https://app.earsburning.app/healthz failed 3 times at 10 s intervals. Runbook: Production SLOs and alerts." &&
-      aws_cloudwatch_metric_alarm.unreachable[0].namespace == "AWS/Route53" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].metric_name == "HealthCheckStatus" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].dimensions == tomap({ HealthCheckId = aws_route53_health_check.app[0].id }) &&
-      aws_cloudwatch_metric_alarm.unreachable[0].statistic == "Minimum" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].period == 60 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].evaluation_periods == 1 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].datapoints_to_alarm == 1 &&
+      aws_cloudwatch_metric_alarm.unreachable[0].alarm_description == local.probe_description &&
+      aws_cloudwatch_metric_alarm.unreachable[0].namespace == "earsburning/Probe" &&
+      aws_cloudwatch_metric_alarm.unreachable[0].metric_name == "AppHealthz" &&
+      aws_cloudwatch_metric_alarm.unreachable[0].dimensions == tomap({ Host = "app.earsburning.app" }) &&
+      aws_cloudwatch_metric_alarm.unreachable[0].statistic == "Maximum" &&
+      aws_cloudwatch_metric_alarm.unreachable[0].period == 10 &&
+      aws_cloudwatch_metric_alarm.unreachable[0].evaluation_periods == 3 &&
+      aws_cloudwatch_metric_alarm.unreachable[0].datapoints_to_alarm == 3 &&
       aws_cloudwatch_metric_alarm.unreachable[0].threshold == 1 &&
       aws_cloudwatch_metric_alarm.unreachable[0].comparison_operator == "LessThanThreshold" &&
       aws_cloudwatch_metric_alarm.unreachable[0].treat_missing_data == "breaching" &&
@@ -199,29 +176,7 @@ run "probe" {
       aws_cloudwatch_metric_alarm.unreachable[0].ok_actions == toset([aws_sns_topic.alerts_us_east_1[0].arn]) &&
       aws_cloudwatch_metric_alarm.unreachable[0].tags == tomap({ Issue = "195", Stage = "production" })
     )
-    error_message = "The probe stage must preserve the live Route 53 alarm configuration."
-  }
-
-  assert {
-    condition = (
-      length(aws_cloudwatch_metric_alarm.unreachable_shadow) == 1 &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].alarm_name == "earsburning-prod-unreachable-shadow" &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].alarm_description == local.probe_description &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].namespace == "earsburning/Probe" &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].metric_name == "AppHealthz" &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].dimensions == tomap({ Host = "app.earsburning.app" }) &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].statistic == "Maximum" &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].period == 10 &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].evaluation_periods == 3 &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].datapoints_to_alarm == 3 &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].threshold == 1 &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].comparison_operator == "LessThanThreshold" &&
-      aws_cloudwatch_metric_alarm.unreachable_shadow[0].treat_missing_data == "breaching" &&
-      length(coalesce(aws_cloudwatch_metric_alarm.unreachable_shadow[0].alarm_actions, toset([]))) == 0 &&
-      length(coalesce(aws_cloudwatch_metric_alarm.unreachable_shadow[0].ok_actions, toset([]))) == 0 &&
-      length(coalesce(aws_cloudwatch_metric_alarm.unreachable_shadow[0].insufficient_data_actions, toset([]))) == 0
-    )
-    error_message = "The shadow alarm must evaluate three 10-second slots without taking any action."
+    error_message = "The live alarm must evaluate three 10-second probe slots and deliver to the us-east-1 alert topic."
   }
 
   assert {
@@ -282,49 +237,9 @@ run "probe" {
   assert {
     condition = one([
       for widget in jsondecode(aws_cloudwatch_dashboard.prod.dashboard_body).widgets :
-      widget.properties.metrics[0] if widget.x == 12 && widget.y == 21
-    ]) == ["AWS/Route53", "HealthCheckStatus", "HealthCheckId", aws_route53_health_check.app[0].id]
-    error_message = "The external probe dashboard widget must still show the Route 53 metric."
-  }
-}
-
-run "switch" {
-  command = plan
-
-  variables {
-    outage_probe_stage = "switch"
-  }
-
-  plan_options {
-    target = [aws_cloudwatch_metric_alarm.unreachable_shadow, aws_cloudwatch_metric_alarm.unreachable, aws_cloudwatch_dashboard.prod, aws_route53_health_check.app]
-  }
-
-  assert {
-    condition = (
-      length(aws_cloudwatch_metric_alarm.unreachable_shadow) == 0 &&
-      length(aws_route53_health_check.app) == 1
-    )
-    error_message = "Switch must remove the shadow alarm and retain the Route 53 health check."
-  }
-
-  assert {
-    condition = (
-      aws_cloudwatch_metric_alarm.unreachable[0].alarm_name == "earsburning-prod-unreachable" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].alarm_description == local.probe_description &&
-      aws_cloudwatch_metric_alarm.unreachable[0].namespace == "earsburning/Probe" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].metric_name == "AppHealthz" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].dimensions == tomap({ Host = "app.earsburning.app" }) &&
-      aws_cloudwatch_metric_alarm.unreachable[0].statistic == "Maximum" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].period == 10 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].evaluation_periods == 3 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].datapoints_to_alarm == 3 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].threshold == 1 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].comparison_operator == "LessThanThreshold" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].treat_missing_data == "breaching" &&
-      aws_cloudwatch_metric_alarm.unreachable[0].alarm_actions == toset([aws_sns_topic.alerts_us_east_1[0].arn]) &&
-      aws_cloudwatch_metric_alarm.unreachable[0].ok_actions == toset([aws_sns_topic.alerts_us_east_1[0].arn])
-    )
-    error_message = "Switch must keep the live alarm name and delivery path and adopt the shadow alarm settings."
+      widget.properties.title if widget.x == 12 && widget.y == 21
+    ]) == "External probe (Lambda, us-east-1)"
+    error_message = "The external probe dashboard widget must be titled for the Lambda probe."
   }
 
   assert {
@@ -332,37 +247,6 @@ run "switch" {
       for widget in jsondecode(aws_cloudwatch_dashboard.prod.dashboard_body).widgets :
       widget.properties.metrics[0] if widget.x == 12 && widget.y == 21
     ]) == ["earsburning/Probe", "AppHealthz", "Host", "app.earsburning.app"]
-    error_message = "The external probe dashboard widget must switch to the Lambda metric."
+    error_message = "The external probe dashboard widget must show the Lambda metric."
   }
-}
-
-run "retire" {
-  command = plan
-
-  variables {
-    outage_probe_stage = "retire"
-  }
-
-  plan_options {
-    target = [aws_cloudwatch_metric_alarm.unreachable_shadow, aws_cloudwatch_metric_alarm.unreachable, aws_cloudwatch_dashboard.prod, aws_route53_health_check.app]
-  }
-
-  assert {
-    condition = (
-      length(aws_route53_health_check.app) == 0 &&
-      length(aws_cloudwatch_metric_alarm.unreachable_shadow) == 0 &&
-      aws_cloudwatch_metric_alarm.unreachable[0].namespace == "earsburning/Probe"
-    )
-    error_message = "Retire must remove the Route 53 health check while keeping the live Lambda metric alarm."
-  }
-}
-
-run "invalid_stage" {
-  command = plan
-
-  variables {
-    outage_probe_stage = "invalid"
-  }
-
-  expect_failures = [var.outage_probe_stage]
 }

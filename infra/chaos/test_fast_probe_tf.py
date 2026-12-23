@@ -87,7 +87,6 @@ class FastProbeTerraformTests(unittest.TestCase):
             ("aws_cloudwatch_event_rule", "app_probe"),
             ("aws_lambda_permission", "app_probe"),
             ("aws_cloudwatch_event_target", "app_probe"),
-            ("aws_cloudwatch_metric_alarm", "unreachable_shadow"),
         ):
             with self.subTest(resource=resource_type):
                 self.assertRegex(
