@@ -1,0 +1,21 @@
+/* Button heights inside action rows and groups (#341). */
+
+/* Each group names its shared height. Post and reply bars are compact. */
+:is(.post-actions, .reply-actions) { --action-h: var(--control-sm); }
+:is(.notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions, .copy-popup .toast) { --action-h: var(--control-md); }
+
+/* A notice whose text buttons are all small stays compact. */
+.notice-actions:not(:has(> .button:not(.icon-button, .button-sm, .button-xs))) { --action-h: var(--control-sm); }
+
+/* Touch overrides every group height without competing on specificity. */
+@media (pointer: coarse) {
+  :is(.post-actions, .reply-actions, .notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions, .copy-popup .toast) { --action-touch: var(--target-min); }
+}
+
+/* Post bars, reply bars and the copy confirmation count as groups with any number of buttons. */
+:is(.post-actions, .reply-actions, .copy-popup .toast) > .button:not(.icon-button),
+/* Other rows count as groups when they hold two or more text buttons. */
+:is(.notice-actions, .tray-foot, .settings-actions, .form-actions, .billing-actions, .ui-est__action, .page-head-actions)
+  > .button:not(.icon-button):is(:has(~ .button:not(.icon-button)), .button:not(.icon-button) ~ *) {
+  min-height: var(--action-touch, var(--action-h));
+}

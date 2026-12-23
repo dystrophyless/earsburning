@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
     "verify": "python verify.py && python verify_affect.py",
+    "verify:groups": "python verify_groups.py",
     "affect:import": "node scripts/affect-import.mjs",
     "affect:check": "node scripts/affect-import.mjs --check",
     "affect:versions": "node scripts/affect-versions.mjs"

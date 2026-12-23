@@ -277,7 +277,7 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 - **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no illustration. Each has one `h1` at 22/28, weight 500, and a muted description: 4 px from title to description, 32 px to the first field, 16 px between fields and 24 px from the last field to the primary button. No OAuth controls, "or" divider or Forgot password link.
 - **Breakpoints:** the feed is the same at every width. Below 600 px posts lose some padding and their actions take a row of their own. Multi-column card grids become one column below 900 px.
 - **Effective targets:** interactive elements have a 44 × 44 px target, except the affectUI Classic fields, selects, menu rows, select options, segmented options and toggle items. Those keep the exact registry heights on touch screens and at narrow widths. Other controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
-- **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large). Classic fields and selects are 32 / 36 / 40 px (`sm` / default / `lg`) with a fine pointer and 36 / 40 / 44 px with a coarse pointer.
+- **Control heights:** 28, 32, 36 (inputs), 40 (default button) and 44 (large). Classic fields and selects are 32 / 36 / 40 px (`sm` / default / `lg`) with a fine pointer and 36 / 40 / 44 px with a coarse pointer. Buttons in one action group share a height; see [Components](#components), Buttons.
 
 ## Elevation & Depth
 
@@ -320,6 +320,12 @@ States:
 - **Disabled:** 45% opacity and the not-allowed cursor. When the user needs to know why, the button stays focusable (`aria-disabled`) and a visible reason next to it is linked with `aria-describedby`.
 
 Icon-only buttons are square and carry a tooltip.
+
+**Button heights in action groups:** text buttons of any variant in one action group share one height, including after wrapping.
+- With a fine pointer, post and reply bars use 32, as do notices with only small buttons. Footers, forms, billing, empty-state, page-header and copy-confirmation groups use 40. The plan table uses 44.
+- On touch every group uses 44.
+- Rows other than post, reply and copy confirmation count as groups only with two or more text buttons.
+- Width follows the label. Lone buttons, icon-only buttons and the standalone large main button keep their size.
 
 **Tray + card:** used for the app Discover card, pricing tiers and checkout. The landing shows Find, Check and Reply as three open illustrated scenes on a shared off-white background. Put the simulated follow-up in a separate section.
 - **Tray head:** title (`title` style), badge, meta and time.
@@ -491,3 +497,4 @@ Don't:
 | 2026-12-22 | Signup asks for email, then the code, then the password; auth headings are 22/28 and password fields use the Classic eye (#340) | Owner decision: abandoned signups create no account, and Login, Signup and Email code share one Classic layout |
 | 2026-12-22 | The active email-code box ring uses the theme ink; the 2 px keyboard ring appears only after Tab focus (#340) | Owner decision during QA: match the approved S3 screens. Rest, hover and filled-box edges keep the Classic field palette |
 | 2026-12-22 | Invite link and Minimum match score are Classic text fields; feed source checkboxes are native with a Classic look (#340) | The owner added these controls to the Classic restoration; vendoring a checkbox would change the pinned list and lock |
+| 2026-12-23 | Equal button heights in action groups (#341) | Uneven rows make the main and secondary choices look unequal |
