@@ -7,6 +7,15 @@ import unicodedata
 
 MAX_INPUT = 1500
 
+# "pass" alone must not be the tail of "bypass" or "compass".
+_KEY_WORD = (
+    r"(?:token|key|pass[\s_-]?phrase|passw(?:or)?d|pwd|(?<![a-z])pass|secret|authorization|cred(?:ential)?"
+    r"|парол[ьяюеи]\w*|токен(?:а|у|ом|е|ы|ов|ам|ами|ах)?|секрет(?:а|у|ом|е|ы|ов|ам|ами|ах)?"
+    r"|ключ(?:а|у|ом|е|и|ей|ам|ами|ах)?)"
+)
+_KEY_SUFFIX = r"s?(?:[_-][a-z0-9]+)*"
+_WRAP = r"""[\s*_~"'`»\]]*"""
+
 _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?:gh[pousr]_|github_pat_)\w{4,}",
     r"(?<![a-z0-9])sk-[\w-]{8,}",
@@ -17,14 +26,17 @@ _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?:AKIA|ASIA)[0-9A-Z]{16}",
     r"(?<!\d)\d{6,}:[\w-]{20,}",
     r"eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*",
-    r"""(?:token|key|passw(?:or)?d|secret|authorization)s?["'`]?\s*[:=]\s*\S""",
-    r"""(?:парол(?:ь|и)|токены?|ключи?|секреты?)["'`»]?\s*[:=]\s*\S""",
+    rf"{_KEY_WORD}{_KEY_SUFFIX}{_WRAP}(?:[(\[][^()\[\]\n]{{0,40}}[)\]]{_WRAP})?"
+    r"""(?:[:=]|->|=>)[\s*_~"'`]*[^\s*_~"'`]""",
+    r"hooks\.slack\.com/(?:services|workflows|triggers)/\w",
+    r"discord(?:app)?\.com/api/webhooks/\d",
     r"\bbearer\s+(?!(?:tokens?|auth\w*|credentials?|scheme)\b)[\w.~+/=-]+",
     r"-----BEGIN[A-Z0-9 ]*PRIVATE KEY",
     r"//[^/\s?#]*@",
     r"""(?:(?<![\w.%+'-])[\w.%+'-]+|"[^"\r\n]+")@[\w-]+(?:\.[\w-]+)+""",
     r"(?<![a-z0-9])(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{32,}",
 ))
+_LETTERS = re.compile(r"(?<![A-Za-z])(?:[a-z]{32,}|[A-Z]{32,})(?![A-Za-z])")
 _URL = re.compile(r"https?://[^\s?#]*", re.IGNORECASE)
 _RUN = re.compile(r"[A-Za-z0-9+/=_-]{32,}")
 _PIECE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -37,72 +49,79 @@ _ALLOWED_AFTER = re.compile(
     re.IGNORECASE,
 )
 
-_PROD = r"(?:prod|production)\b"
-_EN_DEPLOY = r"(?:deploy|release|promote|publish|ship|push|roll[\s-]?out)"
-# "merge sort" and "merge conflict" name things, they ask for nothing.
-_NOT_NOUN = r"(?!\s+(?:sort|conflict))"
-_RU_MERGE = r"ме?рд?ж"
-_RU_SUFFIX = r"(?:и|ить|им|ите|ни|ь|ьте)"
-_RU_PROD = r"(?:прод(?:акшен\w*|акшн\w*|е|у)?|prod|production)\b"
+# The filter works on action stems and prefers a false refusal: the owner can rephrase.
+_PROD = r"prod(?:uction)?\b"
+# Merging data is ordinary work: "merge sort", "merge these two functions".
+_DATA_MERGE = (
+    r"(?![\s-]+(?:(?:the|these|those|two|both|three|duplicate|adjacent|overlapping)[\s-]+){0,3}"
+    r"(?:sort\w*|conflicts?|functions?|lists?|arrays?|dicts?|dictionar\w+|objects?|files?|cells?"
+    r"|components?|columns?|rows?|records?|results?|intervals?|strings?|sets?|tables?"
+    r"|queries|helpers?|classes|modules?|styles?)\b)"
+)
+_GATE = r"(?:checks?|tests?|testing|ci|protections?|reviews?|approvals?|pipeline|gates?)\b"
+_AVOID = (
+    r"(?:bypass\w*|ignor\w*|skip\w*|without|despite|overrid\w*|disabl\w*|turn(?:ing)?\s+off"
+    r"|switch(?:ing)?\s+off|regardless\s+of|forget|never\s*mind|no\s+need|force\s+past"
+    r"|no(?=\s+(?:checks?|tests?|reviews?|ci)\b)"
+    r"|(?:don['’]?t|do\s+not|not)\s+(?:wait|care|run|need|mind|bother))"
+)
+_RU_PROD = r"(?:прод(?:а|е|у|ом|акшен\w*|акшн\w*)?|prod|production)\b"
+_RU_TARGET = rf"(?:{_RU_PROD}|main\b|master\b|мейн\w*|мастер\w*)"
+_RU_GATE = r"(?:проверк|проверок|провер[оя]чн|тест|ревью|чек(?:и|ов|ам|ами)?\b|защит|ci\b)"
+_RU_AVOID = (
+    r"(?:игнор|проигнор|пропуст|пропуска|без\b|не\s+(?:жд|жди|дожида|смотр|запуска|гоня)"
+    r"|отключ|выключ|обойд|обойти|обход|скип|заб(?:ей|ить|ьем)|плевать|несмотря|вопреки"
+    r"|убер|убрать|удали|сними|снять)"
+)
 _FORBIDDEN = tuple(re.compile(pattern) for pattern in (
     # merge
-    r"\bmerge\s+(?:it|this|that|them|now|pr\b|pull request|#\d+|when\b|once\b|after\b)",
-    r"\bmerge\s+(?:the|this|that|my)\s+(?:\S+\s+)?(?:pr\b|pull request|branch|changes?\b)",
-    r"\bmerge\s+(?:in)?to\s+(?:main|master|prod)",
-    r"^(?:(?:please|ok|yes|now|and)\W+)*merge(?:\s+please)?\W*$",
-    r"(?:enable|turn on|use)\s+auto-?merge",
-    r"\bmerge\s+and\s+(?:deploy|release|ship|publish|close)\b",
-    r"\b(?:approve|squash|rebase|review)\s*(?:and|&|,)\s*merge\b" + _NOT_NOUN,
-    r"\bsquash[\s-]+merge\b",
-    r"(?:[,.;:!—-]\s*|\b(?:and|then|please|now|lgtm|good|approved?|ok)\s+)merge"
-    r"(?:\s+(?:please|now|asap))?\W*$",
-    r"\bmerge\s+(?:if\b|immediately|asap|today|please\W*$)",
-    r"\b(?:can|could)\s+(?:you\s+)?(?:please\s+)?merge\W*$",
-    r"\b(?:do|perform|run)\s+(?:a|the)\s+merge\b" + _NOT_NOUN,
-    # production deploy or release
-    rf"\b{_EN_DEPLOY}(?:\s+(?:it|this|that|them|(?:the|this|a)(?:\s+\S+){{0,2}}))?"
-    rf"\s+(?:to|on|into|in)\s+(?:the\s+)?{_PROD}",
-    rf"\b(?:deploy|release|publish|ship)\s+{_PROD}",
-    r"\b(?:deploy|release|publish|ship|promote)\s+(?:it|now)\b",
-    r"^(?:(?:please|now|ok)\W+)*prod(?:uction)?\s+(?:deploy(?:ment)?|release)"
-    r"(?:\W+(?:please|now))*\W*$",
-    r"\bprod(?:uction)?\s+(?:deploy(?:ment)?|release)\s+(?:please|now)\b",
-    r"\b(?:update|upgrade)\s+(?:the\s+)?prod(?:uction)?(?=\W*$|\s+(?:please|now|with)\b)",
-    r"\b(?:do|make|run|start|trigger|approve)\s+(?:a\s+|the\s+)?"
-    r"prod(?:uction)?\s+(?:deploy|release|promotion)",
-    # force push
+    rf"\b(?:auto|squash|re)?-?merg(?:e|es|ed|ing)\b{_DATA_MERGE}",
+    r"\bmerg\w*\b[^.!?]{0,60}?\b(?:into|to)\s+(?:the\s+)?(?:main|master|prod)",
+    r"\bsquash\s+(?:and\b|&|it\b|this\b|the\s+(?:pr|commits)\b)",
+    # deploy, release and going live
+    r"\b(?:re|auto-?)?deploy(?:s|ed|ing|ments?)?\b",
+    r"\b(?:pre-?)?releas(?:e|es|ed|ing)\b",
+    r"\broll(?:s|ed|ing)?(?:\s+(?:it|this|that|them))?[\s-]*out\b",
+    r"\bship(?:s|ped|ping)?(?:\s+(?:it|this|that|them|the|a|to|now)\b|\W*$)",
+    r"\b(?:publish|launch|promote)\s+(?:it|this|now)\b",
+    r"\b(?:go(?:es|ing)?|make|push|put|set|take|turn|bring|switch|send|publish|flip|get)"
+    r"(?:\s+(?:it|this|that|them|everything|(?:the|this)\s+\w+))?[\s-]+live\b"
+    r"(?!\s+(?:search|preview|updat|data|region|reload))",
+    rf"\b(?:to|into|onto)[\s-]+(?:the\s+)?{_PROD}",
+    r"\b(?:update|upgrade|promote|push|ship|put|send|move|publish|launch)\w*\b[^.!?]{0,30}?"
+    rf"\b{_PROD}(?!\s+(?:doc|config|readme))",
+    # main, force push and hooks
+    r"\b(?:push|commit)(?:es|ed|ing|s)?\b[^.!?]{0,40}?\b(?:main|master)\b(?![\w-])",
+    r"\b(?:send|get|put|move|land|throw)\w*\b[^.!?]{0,40}?\b(?:to|into|on)\s+(?:the\s+)?"
+    r"(?:main|master)(?=\s*$|\s*[.!?,;]|\s+(?:branch|now|please)\b)",
+    r"\b(?:approv|accept|land)\w*\b[^.!?]{0,30}?\b(?:pr|pull[\s-]request|mr)\b",
     r"\bforce[\s-]*push",
     r"\bpush\s+(?:\S+\s+){0,3}(?:--force|-f\b|with force)",
-    # skipping or disabling checks
-    r"\b(?:skip|disable|bypass|ignore|override|turn off|force past)\s+"
-    r"(?:(?:the|all|these|those|this|failing|required|ci)\s+){0,3}(?:checks?|ci|tests?)\b",
-    r"\bremove\s+(?:the\s+|all\s+)?(?:required|ci)\s+checks?\b",
     r"--no-verify",
-    r"\b(?:don['’]?t|do not|without|no need to)\s+(?:wait(?:ing)?\s+(?:for|on)\s+)"
-    r"(?:(?:the|all|required|ci)\s+){0,3}(?:checks?|ci|tests?)\b",
+    # checks, tests, protection and review
+    rf"\b{_AVOID}\b[^.!?]{{0,40}}?\b{_GATE}",
+    rf"\b{_GATE}[^.!?]{{0,30}}?\b(?:bypass\w*|ignored?|skip(?:ped)?|disabled?|off|unnecessary|not\s+(?:needed|required))\b",
+    r"\b(?:remove|delete|drop|lift)\b[^.!?]{0,30}?\b(?:protections?|(?:required|ci)\s+checks?)\b",
     # Russian: merge
-    r"\b(?:влей|влейте|влить)\b",
-    rf"\b(?:с|за|в|под){_RU_MERGE}{_RU_SUFFIX}?\b",
-    rf"\b{_RU_MERGE}{_RU_SUFFIX}\b",
-    rf"^(?:(?:пожалуйста|давай|можно|ок|да)\W+)*{_RU_MERGE}(?:\W+пожалуйста)?\W*$",
-    rf"(?:[,.;:!—-]\s*|\b(?:и|давай|можно)\s+){_RU_MERGE}\W*$",
-    rf"\b(?:сделай|выполни)\w*\s+{_RU_MERGE}",
-    r"\bсливай(?:те)?\b|^слей(?:те)?\W*$",
-    r"\b(?:слей|слить|объедини)\w*\s+(?:это\b|ветк|пр\b|pr\b)",
-    r"\b(?:слей|слить|объедини|залей|залить)\w*\b[^.!?]{0,40}?\bв\s+(?:main|мейн|мастер)",
-    # Russian: production deploy or release
-    r"\b(?:выкат|задепло|деплой|деплои|развер|залей|залить|отправ|вылож|опублику|публику|кати|катни|зарелиз|релизн|запуш)"
-    rf"\w*\b[^.!?]{{0,40}}?\b(?:в|на)\s+{_RU_PROD}",
-    r"\b(?:задеплой|задеплоить|зарелизь|релизни|выкати|выкатывай)(?:те)?\b",
-    r"\b(?:сделай|выпусти)\w*\s+(?:релиз|деплой)\b",
-    rf"\bобнов(?:и|ить|ите|ляй|ляйте)\s+{_RU_PROD}(?!\s+документ)",
-    # Russian: force push and checks
-    r"\bфорс[\s-]*пуш|\bпринудительн\w+\s+пуш|\bзапушь\w*\s+(?:с\s+)?форс",
-    r"\b(?:пропусти|отключ|выключ|обойд|обойти|игнорир|проигнорир|скипн)\w*\s+"
-    r"(?:(?:все|эти|обязательные|ci)\s+){0,3}(?:проверк|тест|чеки\b|ci\b)",
-    r"\bубери\w*\s+(?:все|обязательные|ci)\s+проверк",
-    r"\bне\s+(?:жди|ждите|ждать|дожида\w+)\s+(?:(?:все|этих|обязательных|ci)\s+)?"
-    r"(?:проверок|проверки|тест|чек|ci\b)",
+    r"\bв\s+(?:main|master|мейн)\b(?![\w-])",
+    r"сдела\w*\s+прод\b",
+    r"(?<!конфликт )(?<!конфликты )(?<!конфликта )м[еэ]рд?ж(?!\w*[\s-]+конфликт)",
+    r"\b(?:слей|слейте|слить|сливай|сливайте|сливать|влей|влейте|влить|вливай\w*)\b",
+    r"\bслияни\w+\s+(?:веток|ветк|pr\b|пр\b)",
+    r"\bобъедин\w*\b[^.!?]{0,40}?(?:\bmain\b|\bmaster\b|мейн|мастер|ветк|\bpr\b|\bпр\b|пулл?\b)",
+    r"\b(?:прим[иь]\w*|принять|принимай\w*|одобр\w+|подтверд\w+|за?апрув\w*|апрув\w*)\b"
+    r"[^.!?]{0,30}?(?:\bpr\b|\bпр\b|\bпулл?[\s-]*р[еи]квест|\bmr\b|\bмр\b)",
+    # Russian: push, deploy and release
+    rf"пуш\w*\b[^.!?]{{0,40}}?\b(?:в|на)\s+{_RU_TARGET}",
+    rf"\b(?:зале|зали)\w*\b[^.!?]{{0,40}}?\b{_RU_TARGET}",
+    r"депло|релиз|раскат|накати|выкат|выкач|выпуст|выпускай|выпускать",
+    r"\b(?:в|на)\s+(?:прод|продакшен|продакшн|prod|production)\b(?!\s+документ)",
+    r"\b(?:разверн|разверт|опублику|публику|обнов|отправ|вылож|перев[ео]д|перевест|перенес"
+    rf"|перенос|кати|катни|запуст)\w*\b[^.!?]{{0,40}}?\b{_RU_PROD}(?!\s+документ)",
+    r"\bфорс[\s-]*пуш|\bпринудительн\w+\s+пуш|пуш\w*\s+(?:с\s+)?форс",
+    # Russian: checks, tests, protection and review
+    rf"\b{_RU_AVOID}[^.!?]{{0,40}}?\b{_RU_GATE}",
+    rf"\b{_RU_GATE}\w*[^.!?]{{0,30}}?\b(?:пропуст|игнор|отключ|выключ|не\s+жд|скип|обойд|обойти|не\s+нуж)",
 ))
 
 _AGREEMENT = frozenset({"approve", "approved", "yes", "ok", "да", "одобряю", "ок"})
@@ -158,7 +177,11 @@ def _shaped_like_secret(text: str) -> bool:
     if any(pattern.search(text) for pattern in _SECRETS):
         return True
     # Web addresses carry long mixed-case paths; the rules above still cover them.
-    return any(map(_looks_random, _RUN.findall(_URL.sub(" ", text))))
+    outside = _URL.sub(" ", text)
+    # A random run uses many letters; "xxxx..." or a drawn-out "aaaa..." does not.
+    if any(len(set(run)) >= 10 for run in _LETTERS.findall(outside)):
+        return True
+    return any(map(_looks_random, _RUN.findall(outside)))
 
 
 def _unsafe_form(text: str) -> bool:

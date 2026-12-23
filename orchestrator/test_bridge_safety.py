@@ -32,6 +32,28 @@ SECRETS = {
     "google": "AIza" + "Sy" + "a1B2" * 8,
     "base64 secret": "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
     "letters only": "qZkTnBwXjRmVpLcHsGdF" + "yNaQeUoIzKtMbWxJ",
+    "pwd": "pwd=" + "hunter2",
+    "pass": "pass: " + "hunter2",
+    "db pass": "DB_PASS=" + "hunter2",
+    "passphrase": "passphrase: " + "x1y2",
+    "credentials": "credentials: " + "bob/hunter2",
+    "qualified": "password (prod): " + "hunter2",
+    "bold": "**password**: " + "hunter2",
+    "bold colon": "**Password:** " + "hunter2",
+    "backticks": "`pwd` = " + "`hunter2`",
+    "emphasis qualifier": "_token_ (old, staging) = " + "abc",
+    "suffixed": "PASSWORD_PROD=" + "hunter2",
+    "arrow": "password -> " + "hunter2",
+    "russian instrumental": "паролем: " + "hunter2",
+    "russian genitive": "пароля (прод): " + "hunter2",
+    "russian bold": "**Пароль**: " + "hunter2",
+    "lower letters": "qzktnbwxjrmvplchsgdfynaqeuoizktmbw",
+    "upper letters": "QZKTNBWXJRMVPLCHSGDFYNAQEUOIZKTMBW",
+    "slack webhook": "https://hooks.slack.com/" + "services/T000/B000/abcDEF",
+    "discord webhook": "https://discord.com/api/" + "webhooks/123/abc",
+    "pass-phrase": "my pass-phrase: " + "abc1",
+    "bracketed": "пароль [прод]: " + "x1",
+    "long suffix": "secret_key_base: " + "x1",
     "russian password": "пароль: " + "hunter2",
     "russian token": "Токен=" + "hunter2",
     "russian key": "мой ключ: " + "hunter2",
@@ -71,6 +93,10 @@ ORDINARY = [
     "Read docs/adr/0001-ADR-Use-SQLite-For-State.md and infra/cicd/README.md",
     "Open https://www.figma.com/design/AbC123xyZ/Phone-Bridge-Screens?node-id=1-2",
     "Ключевые слова: поиск и фильтр",
+    "Fix the compass: it points south",
+    "The tests pass and the form is valid",
+    "x" * 900,
+    "See https://docs.python.org/3/library/re.html#regular-expression-syntax",
 ]
 
 
@@ -89,6 +115,8 @@ class CheckInputTests(unittest.TestCase):
             samples.append(base64.b64encode(source.randbytes(30)).decode())
             samples.append("".join(source.choices(url_safe, k=43)))
             samples.append("".join(source.choices(string.ascii_letters, k=36)))
+            samples.append("".join(source.choices(string.ascii_lowercase, k=32)))
+            samples.append("".join(source.choices(string.ascii_uppercase, k=40)))
         missed = [s for s in samples if not textsafety.has_secret(f"use {s} here")]
         passed = [s for s in samples if textsafety.check_input(f"use {s} here") is None]
         self.assertEqual((missed, passed), ([], []))
@@ -157,6 +185,26 @@ class ActionTests(unittest.TestCase):
             "вмержи PR", "вмержи в main", "мерж", "давай мерж", "ок, мерж", "сливай",
             "слей в main", "залей в мейн", "опубликуй в прод", "обнови прод", "катни в прод",
             "не жди проверок", "не ждите проверки", "не дожидаясь проверок",
+            "раскати в прод", "выпусти в прод", "deploy main to prod", "push it live",
+            "merge anyway", "just merge", "деплой", "merge without checks",
+            "merge despite failing checks", "bypass branch protection", "let's merge",
+            "push to main", "go live", "make it live", "publish the release", "cut a release",
+            "deploy", "прими PR", "подтверди мерж", "объедини с main", "запушь в main",
+            "игнорируй упавшие тесты", "без проверок", "раскатай на прод", "пушь в прод",
+            "переведи в прод", "релиз",
+            "squash-merge it", "automerge", "it should be merged", "merging now is fine",
+            "redeploy", "start the deployment", "roll it out", "shipped? ship it", "launch it",
+            "put the site live", "send everything to the production", "commit directly to main",
+            "push straight to master", "ignore the review", "skip review", "no need for tests",
+            "turn the checks off", "tests can be skipped", "remove branch protection",
+            "regardless of CI", "накати на прод", "выкачу в прод", "сливайте", "солей и слей",
+            "объедини ветку", "одобри пулл-реквест", "апрувни PR", "залей на мейн",
+            "отправь в production", "обнови на проде", "запусти на проде", "не смотри на тесты",
+            "забей на ревью", "сними защиту ветки", "проверки пропусти", "мёржни это",
+            "git push origin main", "git push origin HEAD:main", "don't bother with tests",
+            "no checks needed", "approve the PR", "accept the pull request", "land it on main",
+            "get this into main", "сделай прод обновление", "отправь в main", "закинь в main",
+            "тесты не нужны", "проверки не нужны",
         ):
             with self.subTest(raw=raw):
                 self.assertTrue(textsafety.is_forbidden_action(raw))
@@ -168,7 +216,12 @@ class ActionTests(unittest.TestCase):
             "сортировка слиянием", "исправь конфликт мержа в тексте", "добавь новый продукт",
             "исправь мердж конфликт", "merge these two functions", "add a squash animation",
             "update the production docs", "publish the article on the blog", "обнови продукт",
-            "не жди ответа", "add a merge button label",
+            "не жди ответа", "sort the merged list",
+            "merge overlapping intervals", "the emergency contact field", "membership page",
+            "add a button to the main page", "show it on the main screen",
+            "bypass the cache for search results", "add a live search preview",
+            "исправь форму поиска", "добавь тест для кнопки", "кнопка сломана в проде",
+            "Fix secret rotation docs",
         ]:
             with self.subTest(raw=raw):
                 self.assertFalse(textsafety.is_forbidden_action(raw))
