@@ -167,4 +167,3 @@ All tests use a stand-in provider and a controlled clock. No real provider reque
 Also run `python -B -m unittest discover -s discover -t .`. A local PostgreSQL run uses the Docker command in `discover/test_postgres.py`. The new test uses `postgres_path` from `discover/test_signup_slots.py`, so it fails instead of skipping when integration is required.
 
 No ADR needed: the change reuses the existing provider-health table and failover chain.
-
