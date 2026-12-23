@@ -23,6 +23,7 @@ jobs:
           infra/pilot/test_alert_lambda.py
           infra/pilot/test_oncall_lambda.py
           infra/pilot/test_probe_lambda.py
+          infra/pilot/test_error_rate.py
       - run: >-
           python3.12 -B -m unittest
           infra/chaos/test_drill.py

@@ -41,8 +41,10 @@ Production is the `earsburning-app` service behind the pilot ALB (#195). Terrafo
 | SLO | Target | Alarm | Fires when |
 | --- | --- | --- | --- |
 | Availability | at least one healthy app target at all times; 99.5% monthly | `earsburning-prod-down` | `HealthyHostCount` minimum < 1 for 1 minute (missing data counts as down) |
-| Errors | 5xx below 5% of requests | `earsburning-prod-5xx` | (target 5xx + ALB 5xx) / requests > 5% for 2 of 2 minutes |
+| Errors | 5xx below 5% of handled requests | `earsburning-prod-5xx` | (app 5xx + load-balancer 5xx) / (app responses plus load-balancer 5xx) > 5% for 2 of 2 minutes |
 | Latency | p95 `TargetResponseTime` at most 1 s | `earsburning-prod-p95-latency` | p95 > 1 s for 3 of 3 minutes |
+
+The load balancer is shared, so load-balancer 5xx for other sites on it also count towards the Errors rate. An administrator must apply the `earsburning-prod-5xx` alarm and the dashboard with Terraform, because the deploy workflow does not.
 
 Alarms exist only while `app_release` is set. The dashboard shows requests per minute, p50/p95/p99 latency, 5xx counts and rate, healthy targets and running tasks, database connections and the app's own latency metric from ADOT.
 
