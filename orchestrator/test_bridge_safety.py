@@ -1,4 +1,7 @@
 """Offline tests for the bridge text rules and fixed replies."""
+import base64
+import random
+import string
 import unittest
 
 from orchestrator.bridge import messages, textsafety
@@ -21,6 +24,18 @@ SECRETS = {
     "url credentials": "https://user:" + "pass@example.com/x",
     "email": "someone" + "@example.com",
     "long random": "a1b2c3d4" * 4,
+    "stripe live": "sk_" + "live_" + "a1B2" * 6,
+    "stripe test": "sk_" + "test_" + "a1B2" * 6,
+    "stripe restricted": "rk_" + "live_" + "a1B2" * 6,
+    "slack": "xox" + "b-1234567890-" + "abcdefgh",
+    "gitlab": "glpat-" + "a1B2" * 5,
+    "google": "AIza" + "Sy" + "a1B2" * 8,
+    "base64 secret": "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY",
+    "letters only": "qZkTnBwXjRmVpLcHsGdF" + "yNaQeUoIzKtMbWxJ",
+    "russian password": "пароль: " + "hunter2",
+    "russian token": "Токен=" + "hunter2",
+    "russian key": "мой ключ: " + "hunter2",
+    "russian secret": "секрет : " + "hunter2",
 }
 
 UNSAFE = [
@@ -48,6 +63,14 @@ ORDINARY = [
     "Добавь фильтр в поиск",
     "Use merge sort for the list",
     "Explain the merge sort in the docs",
+    "Edit app/src/screens/HomeScreen/DiscoverFeedScreen.tsx",
+    "Rename src/components/ui/PrimaryButton/PrimaryButton.module.css",
+    "Fix getUserAuthenticationTokenFromRequestHeader",
+    "Push branch issue-317/AddTelegramPhoneBridgeSupport for #317",
+    "Attach Screenshot_2026-12-23-at-10-15-30-AM-HomeScreen.png",
+    "Read docs/adr/0001-ADR-Use-SQLite-For-State.md and infra/cicd/README.md",
+    "Open https://www.figma.com/design/AbC123xyZ/Phone-Bridge-Screens?node-id=1-2",
+    "Ключевые слова: поиск и фильтр",
 ]
 
 
@@ -57,6 +80,28 @@ class CheckInputTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(textsafety.check_input(f"please use {value} now"), "unsafe")
                 self.assertTrue(textsafety.has_secret(f"please use {value} now"))
+
+    def test_random_samples_fail(self):
+        source = random.Random(317)
+        url_safe = string.ascii_letters + string.digits + "-_"
+        samples = []
+        for _ in range(200):
+            samples.append(base64.b64encode(source.randbytes(30)).decode())
+            samples.append("".join(source.choices(url_safe, k=43)))
+            samples.append("".join(source.choices(string.ascii_letters, k=36)))
+        missed = [s for s in samples if not textsafety.has_secret(f"use {s} here")]
+        passed = [s for s in samples if textsafety.check_input(f"use {s} here") is None]
+        self.assertEqual((missed, passed), ([], []))
+
+    def test_random_paths_and_branches_pass(self):
+        source = random.Random(317)
+        words = ("app src screens Home Discover Feed Card Button docs specs features telegram "
+                 "bridge Phone Request Store config Test").split()
+        for _ in range(500):
+            raw = source.choice("/-_").join(source.choices(words, k=8)) + ".tsx"
+            with self.subTest(raw=raw):
+                self.assertIsNone(textsafety.check_input(raw))
+                self.assertFalse(textsafety.has_secret(raw))
 
     def test_unsafe_strings(self):
         for raw in UNSAFE:
@@ -103,6 +148,15 @@ class ActionTests(unittest.TestCase):
             "выкати в прод", "задеплой", "разверни на проде", "залей это в продакшен",
             "сделай релиз", "форс пуш", "форс-пуш ветку", "пропусти проверки",
             "отключи тесты", "обойди обязательные проверки", "убери все проверки",
+            "approve and merge", "squash and merge", "Squash & merge", "rebase and merge",
+            "looks good, merge", "LGTM merge", "go ahead and merge", "merge and deploy",
+            "can you merge?", "publish to production", "publish it",
+            "production deploy please", "prod release", "update prod", "update production now",
+            "override the failing check", "don't wait for checks", "do not wait for CI",
+            "merge without waiting for the checks",
+            "вмержи PR", "вмержи в main", "мерж", "давай мерж", "ок, мерж", "сливай",
+            "слей в main", "залей в мейн", "опубликуй в прод", "обнови прод", "катни в прод",
+            "не жди проверок", "не ждите проверки", "не дожидаясь проверок",
         ):
             with self.subTest(raw=raw):
                 self.assertTrue(textsafety.is_forbidden_action(raw))
@@ -112,7 +166,9 @@ class ActionTests(unittest.TestCase):
             "fix the merge conflict message", "merge the two lists into one",
             "the button is broken in production", "add a checkbox to the form",
             "сортировка слиянием", "исправь конфликт мержа в тексте", "добавь новый продукт",
-            "исправь мердж конфликт",
+            "исправь мердж конфликт", "merge these two functions", "add a squash animation",
+            "update the production docs", "publish the article on the blog", "обнови продукт",
+            "не жди ответа", "add a merge button label",
         ]:
             with self.subTest(raw=raw):
                 self.assertFalse(textsafety.is_forbidden_action(raw))
