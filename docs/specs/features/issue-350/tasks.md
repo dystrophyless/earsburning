@@ -1,0 +1,91 @@
+
+### reddit-sources
+- Goal: Fix the PostgreSQL error, give the scheduler atomic pause and fault state, and make the startup key check respect it. Read `spec.md` and `plan.md` in `docs/specs/features/issue-350/` first.
+  - **Reproduce first:** write the PostgreSQL test and run it against the unchanged source. Report the `AmbiguousColumn` output. Refer to new names such as `Hold` only inside the tests that need them, so the reproduction is not hidden by an import error. If no local PostgreSQL is available (Docker command in `discover/test_postgres.py`), say so and do not claim a reproduction.
+  - **Query fix:** in `Health.failed`, use `collected_sources.failures+1` and `COALESCE(excluded.backoff_until, collected_sources.backoff_until)`.
+  - **Causes:** `SourceFailure(source, reason, message="", *, billed=None, cause=None)`. Existing `reason` values stay.
+    - `Budget.reserve` refusal gives `daily_limit`.
+    - 402 from Monid or the provider gives `wallet_empty`.
+    - No key in `MonidClient.run` gives `key_missing`.
+    - 401 or 403 from Monid or the provider gives `key_rejected`.
+    - Every other failure gives `None`.
+    - `MonidTransport._run` and the final `Failover` error keep `cause`.
+  - **Key cache:** a 401 or 403 from Monid itself clears `_KEYS`, so the next check reads a rotated key.
+  - **Lookup warning:** add `log_failure=True` to `monid_key`; when false, log the failure at debug only. Add `MonidClient.log_lookup=True`; when false, `run` calls `monid_key(log_failure=False)`, otherwise `monid_key()` with no arguments as now. Add no "already warned" marker.
+  - **Daily claim:** `Budget.claim(name) -> bool` returns `True` once per name per UTC day, using a zero-amount row `<name>:<day>` in `collected_spend`. `alert` uses it with name `alert`. `MonidTransport` with a budget emits `monid_key_rejected` only if `claim("key-alert")` succeeds. If the claim raises a database error, emit no event and log the warning `monid key alert claim failed error=<exception type>` on `discover.reddit`, with no error message, key or connection string; the source failure still propagates as usual. Without a budget it emits as now.
+  - **`Failover` inputs:** `quiet_holds=False` and `single_check=False`. Setting `quiet_holds=True` logs failures that have a `cause` at debug level, and sets `log_lookup=False` on its Monid clients. With `single_check`, any failure stops that source for this instance.
+  - **`Failover` outputs:** `hold` is the last `cause` seen or `None`. `answered` is true once any request succeeds. The property `quiet` is `quiet_holds and hold is not None`.
+  - **`Hold(db, clock)`:** one provider-wide row, source `monid:hold`, in the existing `collected_sources` table. No migration.
+    - Columns: `state` is `paused` or `fault`, `reason` is the cause, `failure` is the time, `backoff_until` is `until`, `failures` is the daily limit in micro-dollars. Say this in the docstring, because `status` prints the row.
+    - `current() -> (cause, until, limit) | None`.
+    - `claim() -> bool`: one `UPDATE ... RETURNING` that moves `until` to `now + 3600` only if `until <= now`.
+    - `enter(cause, until, limit)`: in one transaction, run `INSERT ... ON CONFLICT(source) DO UPDATE ... WHERE collected_sources.reason <> excluded.reason RETURNING source`. If no row returns, update only the time, `until` and limit where the cause matches. Log after commit, only when a row returned.
+    - `clear(cause)`: `DELETE ... WHERE source='monid:hold' AND reason=? RETURNING reason`; log only when a row returned.
+    - Never decide whether to log from an earlier separate read. Database errors propagate.
+  - **Log lines** on logger `discover.reddit`:
+    - info `reddit provider paused reason=<limit_zero|daily_limit|wallet_empty> at=<epoch>`
+    - warning `reddit provider key fault reason=<key_missing|key_rejected> at=<epoch>`
+    - info `reddit provider resumed previous=<cause> at=<epoch>`
+  - **Startup check:** `check_tokens(names, environ, path=None)` in `discover/__main__.py`.
+    - With `reddit` in `names`: look up the key with `log_failure=False`. Create the spend table on the database at `path` and emit `monid_key_rejected` only if `Budget(db, time.time).claim("key-alert")` succeeds. On a database error, emit no key event, log the same claim-failure warning and continue starting.
+    - `source_secret_missing` is emitted as now. Without `reddit`, nothing changes.
+    - Both callers pass the database after `migrate.require_current`; move the call in `discover/__main__.py` below that line. Keep the edits in `__main__.py` and `worker.py` minimal.
+  - **CI:** add `discover.test_reddit_postgres` to the module list of the PostgreSQL integration job.
+  - **Limits:** keys and authorization headers never appear in logs. Send no real provider request. Change no existing test. `discover/social.py` and the free check must keep working without changes.
+- Files: `discover/reddit_sources.py`, `discover/__main__.py`, `discover/worker.py`, `discover/test_reddit_postgres.py`, `.github/workflows/agent-checks.yml`
+- Depends: none
+- Criteria: 1, 2, 3, 5, 6, 13
+- Tests: In the new PostgreSQL file, use `postgres_path` from `discover/test_signup_slots.py`, call `close_idle_connections` from `discover/test_postgres.py` on cleanup, and use a stand-in opener and a controlled clock.
+  - Two recorded failures give a count of 2 and the latest reason.
+  - A scheduler step with a 402 answer finishes without error. After advancing more than an hour, a successful answer stores posts. This passes both before and after the scheduler task.
+  - Two separate connections: hold the first writer's transaction open until the second is waiting. First entry, a cause change and `clear` each produce exactly one line across both.
+  - `claim` succeeds once when due.
+
+### scheduler-hold
+- Goal: Make the Reddit scheduler honour a remembered pause or key fault and stay quiet while it lasts. All source changes are in `discover/reddit_collect.py`. Task `reddit-sources` provides `Hold` (`current`, `claim`, `enter`, `clear(cause)`), `Budget.limit`, `LISTING_PRICE`, the `Failover` attributes `quiet_holds`, `single_check`, `hold`, `answered`, `quiet`, and `check_tokens(names, environ, path)`. Read `spec.md` and `plan.md` in `docs/specs/features/issue-350/` first.
+  - **Gate:** `Scheduler.step` applies it only when a product is due.
+    - Daily limit is 0: call `enter("limit_zero", 0, 0)`, return `idle`, and build no transport.
+    - No hold: collect normally.
+    - `daily_limit` hold and the limit is now higher than stored: first `enter` the same cause with `until` = now and the new limit, then claim and check.
+    - Hold not yet due: return `min(idle, until - now)`.
+    - Hold due and `claim()` succeeds: collect one check.
+    - Hold due and `claim()` fails: return `idle`.
+  - **Transport flags:** set `quiet_holds = True` on every scheduled transport, and `single_check = True` for a check.
+  - **After `collect`,** in a `finally` block:
+    - If `transport.hold` is set, call `enter(cause, until, limit)`. `until` is the next UTC midnight for `daily_limit`, otherwise now + 3600.
+    - Else if this was a check and `transport.answered` is true, call `clear()` with the cause read before the check.
+    - Else change nothing. A timeout, connection error, rate limit or unreadable answer creates no new hold. During a check it also keeps the existing hold, its cause and the next check time set by `claim`; do not call `enter` or `clear`.
+    - Stub transports without these attributes change nothing.
+  - **Quiet cycles:** `collect` and `_fail` skip `reddit channel skipped` and `reddit cycle failed` when `getattr(transport, "quiet", False)` is true. Product status is still written.
+  - **Unchanged behaviour:** transient failures still log their usual warnings. `AccountGone` handling, `on_update` and the manual `once` command stay as they are. Stored posts are never removed because of a hold.
+  - **Limits:** send no real provider request. Change no existing test. SQLite must behave as PostgreSQL does. If a criterion needs a change outside your files, report it instead of editing.
+- Files: `discover/reddit_collect.py`, `discover/test_reddit_pause.py`
+- Depends: reddit-sources
+- Criteria: 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
+- Tests: In the new SQLite file, use several products, a stand-in opener, a controlled clock, and capture emitted events and warnings from all loggers, plus `discover.reddit` info lines.
+  - Limit 0 across steps and a new scheduler: no request, no event, one line.
+  - Limit reached: one pause line, no request until the next UTC day, then one resume line. A raised limit resumes the same day.
+  - Empty wallet: one request per hour across products and restarts, one pause line, then one resume line and stored posts, with earlier posts kept.
+  - Real startup plus scheduler: run `discover.worker.main()` with the queue stubbed and its consume loop stopped, and `discover.__main__.main()` with the server stubbed, each followed by real `Scheduler.step` calls with the default transport on the same database. Make the secret lookup fail and clear `_KEYS` between restarts. Expect no request, one warning in total, and one `monid_key_rejected` per UTC day. Patch `time.time` for the startup day.
+  - Claim failure then recovery, once for startup and once for collection: make `Budget.claim` raise a database error. Expect the claim-failure warning without the error message or key, and no `monid_key_rejected`. With the claim working again, the next startup or hourly check emits it exactly once.
+  - Rejected key: one warning, one request per hour, one alarm event per UTC day.
+  - Changing from wallet to limit 0 to key fault to success gives one line per change.
+  - Timeout, connection, 429 and unreadable without a hold: warnings, no hold. The same during a check: the hold row keeps its cause and next check time.
+
+### runbook
+- Goal: Update the Reddit and Monid notes in `docs/infra/RUNBOOKS.md` to match the new behaviour. Keep repository text free of account names.
+  - **Log lines:** `reddit provider paused reason=<limit_zero|daily_limit|wallet_empty>`, `reddit provider key fault reason=<key_missing|key_rejected>` (a warning) and `reddit provider resumed previous=<cause>`. Each appears only when the state changes, and the state survives restarts.
+  - **Resume timing:**
+    - Empty wallet or key fault: checked at most once an hour.
+    - Daily limit: resumes at 00:00 UTC, or once a raised limit is deployed.
+    - Limit 0: resumes once a higher limit is deployed.
+  - **Old lines:** the DEV check step quotes `reddit request failed source=monid reason=key` and `reason=budget`. The scheduler no longer writes these for a pause or key fault. The manual `once` command still does, and it also shows the AWS lookup error type.
+  - **Status:** `python -m discover.reddit_collect status --db <database>` also prints a `monid:hold` source row while a hold is active. Its `failures` value is the daily limit in micro-dollars, not a count.
+  - **Events:** when Reddit is a source, `monid_key_rejected` is raised at most once per UTC day across startup and collection. If the database cannot record the claim, the log shows `monid key alert claim failed` instead, and the event is raised after the next successful claim. `source_secret_missing` is still raised on every start. Social sources are unchanged.
+  - **Release check:** after a release, the production worker log must show no `AmbiguousColumn` warnings for one hour. Info lines are confirmed only for the worker.
+  - **Limits:** change only the text affected by this Issue, because other work may edit the same file.
+- Files: `docs/infra/RUNBOOKS.md`
+- Depends: none
+- Criteria: 4
+- Tests: none; documentation only. Criterion 4 is checked by hand after release.
+
