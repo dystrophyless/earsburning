@@ -157,6 +157,30 @@ test("a cancelled tree rejects everything, then only the user in an old chat", a
   assert.equal((await statusOf(guard)).rejected.at(-1).reason, "cancelled");
 });
 
+test("a cancelled Issue can be resumed on the computer, but not by the old tree", async () => {
+  const { guard } = await setup();
+  await guard.dispatch(child("a"));
+  const resumed = (threadId) => ctx(threadId, {
+    title: "#7 Dev",
+    parentThreadId: "computer",
+    senderThreadId: "computer",
+    environmentPath: "D:/Repo/.worktrees/issue-7",
+  });
+  const late = ctx("late", { title: "#7 orchestrator [eb-w-1-ffff]", initiator: "system" });
+
+  for (const released of [false, true]) {
+    await end(guard, true, released);
+    assert.equal(await action(guard, userTyped("computer")), "proceed");
+    assert.equal(await action(guard, resumed(`role-${released}`)), "proceed");
+    assert.equal(await action(guard, late), "reject");
+    for (const parentThreadId of ["root", "a", "late"]) {
+      const descendant = { ...resumed(`from-${parentThreadId}`), parentThreadId };
+      assert.equal(await action(guard, descendant), "reject");
+    }
+    assert.equal(await action(guard, ctx("sent", { senderThreadId: "a" })), "reject");
+  }
+});
+
 test("ending deletes a finished request and keeps twenty tombstones", () => {
   let state;
   const run = (method, payload) => ({ state } = apply(state, method, payload));
