@@ -22,11 +22,16 @@ from discover import db as database
 from discover.__main__ import handler
 from discover.auth import Auth, Locked
 from discover.feed import Store
+from discover.test_support import cheap_hashing, close_idle_connections, full_hashing, serve
 
 URL = os.environ.get("EB_TEST_DATABASE_URL", "")
 AUTH_TABLES = ("users", "sessions", "login_failures", "referral_codes", "signup_attribution")
 LIMITED = {"error": "Too many attempts, try again later"}
 GOOD = "correct horse 1"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class Clock:
@@ -126,10 +131,7 @@ class Base:
 
     def serve(self, auth=None, **options):
         server = Server(("127.0.0.1", 0), handler(self.owner, "p", auth=auth or self.auth, **options))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return server.server_port
+        return serve(self, server)
 
     def failures(self):
         with closing(database.connect(self.path)) as db:
@@ -234,6 +236,7 @@ class SqliteRT1(RT1Cases, unittest.TestCase):
 class PostgresRT1(RT1Cases, unittest.TestCase):
     def prepare(self):
         self.path = URL
+        self.addCleanup(close_idle_connections)
         with closing(database.connect(URL)) as db, db:
             for table in AUTH_TABLES:
                 db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
@@ -273,6 +276,7 @@ class SignupTrustTests(Base, unittest.TestCase):
         self.assertEqual((status, body, cookie), (429, LIMITED, None))
         self.assertEqual(self.users(), 5)
 
+    @full_hashing
     def test_parallel_signups_from_one_client_create_five_accounts(self):
         port = self.trusted()
         out = parallel([lambda n=n: self.signup(port, n) for n in range(20)])

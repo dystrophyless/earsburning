@@ -3,12 +3,12 @@ from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
 import unittest
 
 from discover.__main__ import handler, refresh_all
 from discover.feed import Store
 from discover.test_product_setup import FakeSource
+from discover.test_support import serve
 from discover.work_queue import WorkQueue
 from discover.worker import collect, consume_one
 
@@ -45,9 +45,7 @@ class QueueTests(unittest.TestCase):
         from discover.telemetry import Telemetry
         app = handler(self.store, None, queue=self.queue, telemetry=Telemetry({}))
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        serve(self, server)
         conn = http.client.HTTPConnection("127.0.0.1", server.server_port)
         self.addCleanup(conn.close)
         payload = json.dumps({"product": "Planner", "phrases": ["scheduling"]})

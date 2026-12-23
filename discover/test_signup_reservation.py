@@ -12,9 +12,14 @@ from discover import auth as auth_module
 from discover.__main__ import handler
 from discover.auth import Auth, SignupLimited, SignupLimiter
 from discover.feed import Store
+from discover.test_support import cheap_hashing, serve
 
 GOOD = "correct horse 1"
 SLOW = "slow duplicate 1"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class Clock:
@@ -72,10 +77,7 @@ class FailedSignupsKeepSlots(unittest.TestCase):
         auth = Auth(path, signup_limiter=SignupLimiter(clock=Clock()))
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(Store(path, account="owner"), "p", auth=auth,
                                                                 trust_client_ip=True))
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def signup(self, n, **extra):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)

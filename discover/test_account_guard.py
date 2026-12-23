@@ -18,6 +18,7 @@ from discover.free_check import FreeChecks
 from discover.guardtest import deleting, paused_writer
 from discover.profile import ProfileStore
 from discover.signals import Competitors
+from discover.test_support import close_idle_connections
 from discover.trial_reminder import send_due
 from discover.verify import Verifier
 
@@ -122,6 +123,7 @@ class PostgresGuardTests(GuardChecks, unittest.TestCase):
             if os.environ.get("EB_REQUIRE_INTEGRATION") == "1":
                 self.fail("EB_TEST_DATABASE_URL must name a disposable PostgreSQL database")
             self.skipTest("set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
+        self.addCleanup(close_idle_connections)
         schema = "guard_" + uuid4().hex
         with closing(database.connect(url)) as db, db:
             db.execute(f"CREATE SCHEMA {schema}")

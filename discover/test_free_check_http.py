@@ -6,8 +6,13 @@ from discover.feed import Store
 from discover.profile import ProfileStore
 from discover.test_free_check_run import post
 from discover.test_paid_access_http import FROZEN, PaidCase
+from discover.test_support import cheap_hashing
 
 REPLY = "/api/discover/reply/draft"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class FreeCheckHttpTests(PaidCase):

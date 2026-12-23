@@ -5,13 +5,13 @@ import unittest
 from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from discover import scoring
 from discover.__main__ import handler
 from discover.feed import Store
 from discover.profile import ProfileStore
 from discover.test_scoring import Fake, profile_data
+from discover.test_support import serve
 
 
 class ScoredFeedHttpTests(unittest.TestCase):
@@ -31,9 +31,7 @@ class ScoredFeedHttpTests(unittest.TestCase):
         provider = Fake(0.8, 0.8)
         self.store.refresh("Planner", hits, scorer=scoring.scorer(provider))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "Planner", provider=provider))
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        serve(self, self.server)
 
     def test_feed_carries_verdicts_in_rank_order(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port)

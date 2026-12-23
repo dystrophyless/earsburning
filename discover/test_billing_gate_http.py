@@ -5,9 +5,14 @@ from contextlib import closing
 from threading import Event, Thread
 
 from discover.test_paid_access_http import PaidCase
+from discover.test_support import cheap_hashing
 
 CHECKOUT = "/api/billing/checkout"
 PENDING = "We're confirming your subscription. This may take a moment."
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class CheckoutHttpTests(PaidCase):

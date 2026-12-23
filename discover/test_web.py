@@ -5,10 +5,10 @@ import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from discover.__main__ import CLASSIC, ROUTES, WEB, handler
 from discover.feed import Store
+from discover.test_support import serve
 
 INDEX = b'<!doctype html><script type="module" src="/assets/index-abc123.js"></script>'
 
@@ -39,10 +39,7 @@ class AppServingTests(unittest.TestCase):
 
     def serve(self, app_dir):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "p", app_dir=app_dir))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return server.server_port
+        return serve(self, server)
 
     def get(self, path, host=None, port=None):
         port = port or self.port

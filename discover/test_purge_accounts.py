@@ -22,12 +22,17 @@ from discover.auth import Auth
 from discover.feed import Store
 from discover.guardtest import paused_writer
 from discover.test_signup_slots import auth_status, postgres_path, start_server
+from discover.test_support import cheap_hashing
 
 RUN = "0123456789ab"
 DOMAIN = "example.test"
 EMAIL, OTHER, MISSING = [f"rt2-{RUN}-{i}@{DOMAIN}" for i in (1, 2, 3)]
 ACCOUNT, OTHER_ACCOUNT = "u0000000000000001", "u0000000000000002"
 PASSWORD = "test-password"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def proof_entry(email, signup_token=None):
