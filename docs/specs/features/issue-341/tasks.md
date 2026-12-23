@@ -98,7 +98,7 @@ Splitting the plan turned up two inconsistencies. The plan's file table puts the
   - `/billing` with the no-plan-unused state.
   - `/billing/plans` plan table with a current Starter plan, so "Current plan" and the Pro button both render.
 
-  **Feedback toast** (S5, `design-system/src/ui/Feedback.tsx`): skip a post on `/feed`, then assert that `.toast-region:not(.copy-popup) .toast` is visible with exactly one text button, "Undo". It is a lone button, not a group: its height is 32 px on a fine pointer and 44 px on coarse, unchanged from the base. The toast closes after 6 seconds unless it is hovered or focused, so hover or focus it before measuring.
+  **Feedback toast** (S5, `design-system/src/ui/Feedback.tsx`): skip a post on `/feed`, then assert that `.toast-region:not(.copy-popup) .toast` is visible with exactly one text button, "Undo". It is a lone button, not a group, so it keeps its current size: its height is 32 px with both a fine and a coarse pointer, identical to the base. Do not apply the 44 px touch check to it. The toast closes after 6 seconds unless it is hovered or focused, so hover or focus it before measuring.
 
   **Lone buttons** (must keep their own size): the feedback toast Undo, `/settings` Sign out, `/product` Save product, a single-button notice (for example the paused-feed banner after a used free check, which has only the plan link), the free-check "Check again" button, a reachable single-button empty state (for example on `/signals`), and the large main button on `/login` and `/signup`. The app has no multi-button page-header, form or empty-state group, so do not expect one.
 
