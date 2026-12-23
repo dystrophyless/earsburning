@@ -1,0 +1,44 @@
+### replay-21-dec
+- Goal: Record what CloudWatch reports for the 21 Dec 2026 drill outages under the old and new 5xx rate formulas (#354). Do this now: the one-minute data is expected to expire around 5 Jan 2027.
+  - **Access:** read-only AWS calls only, region `eu-central-1`, mainly `cloudwatch get-metric-data`. Change nothing in AWS and run no drill. Keep temporary query files outside the repository.
+  - **Metrics:** namespace `AWS/ApplicationELB`, period 60, stat `Sum`. The app target group is `earsburning-app`, behind the pilot load balancer.
+    - `t2`, `t3`, `t4`, `t5` are `HTTPCode_Target_2XX_Count` to `HTTPCode_Target_5XX_Count`, with dimensions `LoadBalancer` and `TargetGroup`.
+    - `e5` is `HTTPCode_ELB_5XX_Count`, with dimension `LoadBalancer` only.
+    - `req` is `RequestCount`, with dimensions `LoadBalancer` and `TargetGroup`.
+  - **Old expression:** `100*(FILL(t5,0)+FILL(e5,0))/IF(FILL(req,0)>0, FILL(req,0), 1)`
+  - **New expression:** `100*SUM([FILL(t5,0),FILL(e5,0)])/IF(SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)])>0, SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)]), 1)`
+  - **Find the outages:** search 20 Dec 19:00 to 22 Dec 00:00 UTC using `e5` and, if still available, the alarm history of `earsburning-prod-5xx`. A full-outage minute has `e5 > 0` and no target responses.
+  - **Query:** fetch the raw metrics and both expressions over each outage, with several healthy minutes on both sides.
+  - **Empty-series check:** query again over a window containing only full-outage minutes. The new expression must be accepted and return 100 although `t2` to `t5` have no data. If CloudWatch rejects it or returns no points, find a working expression with the same meaning, record that one and tell the orchestrator.
+  - **CSV:** one row per minute, in time order, with this exact header: `timestamp_utc,HTTPCode_Target_2XX_Count,HTTPCode_Target_3XX_Count,HTTPCode_Target_4XX_Count,HTTPCode_Target_5XX_Count,HTTPCode_ELB_5XX_Count,RequestCount,old_rate_pct,new_rate_pct`. Timestamps look like `2026-12-21T12:00:00Z`. An empty cell means no data point. Rates are the values CloudWatch computed. Never calculate or invent them.
+  - **Markdown record:** give the query windows, the commands with `<load-balancer>` and `<target-group>` placeholders, and both expressions. Put each expression unchanged on one line in a code block. For each formula, give the first two consecutive minutes above 5% and the highest rate. Give the empty-series result and the conclusion. The old formula is expected to reproduce about 9300%; record what it actually shows.
+  - **Privacy:** no account ids, ARNs, load balancer or target group identifiers, credentials or request contents.
+  - **Blocked:** if AWS access is missing, the data is gone, or there are no two consecutive full-outage minutes, write no files with substitute values. Report it so it goes back to the owner.
+- Files: `docs/infra/5xx-replay-2026-12-21.csv`, `docs/infra/5xx-replay-2026-12-21.md`
+- Depends: none
+- Criteria: 4, 10
+- Tests: none here; the test in `error-rate-formula` checks this record.
+
+### error-rate-formula
+- Goal: Make the `earsburning-prod-5xx` alarm and the dashboard graph report the share of handled requests that failed with 5xx, always between 0 and 100 (#354).
+  - **Definition:** failed is app 5xx plus load-balancer 5xx. Handled is app 2xx, 3xx, 4xx and 5xx plus load-balancer 5xx. `RequestCount` is not used: it omits requests rejected before a target is chosen but includes 502 and 504 failures.
+  - **Shared locals** in `infra/pilot/observability.tf`, with a short comment explaining the `RequestCount` point:
+    - `error_rate_expression`: the new expression recorded in `docs/infra/5xx-replay-2026-12-21.md`. It is expected to be `100*SUM([FILL(t5,0),FILL(e5,0)])/IF(SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)])>0, SUM([FILL(t2,0),FILL(t3,0),FILL(t4,0),FILL(t5,0),FILL(e5,0)]), 1)`.
+    - `error_rate_label = "5xx % of handled requests"`
+    - `app_dims = { LoadBalancer = local.alb_dim, TargetGroup = local.app_tg_dim }`
+    - `error_rate_inputs`: a map of `{ name, dims, label, visible }`. `t2` to `t5` are `HTTPCode_Target_{2,3,4,5}XX_Count` with `local.app_dims` and labels `target 2xx` to `target 5xx`. `e5` is `HTTPCode_ELB_5XX_Count` with `{ LoadBalancer = local.alb_dim }` and label `ALB 5xx`. Only `t5` and `e5` are visible.
+  - **Alarm `aws_cloudwatch_metric_alarm.errors`:** the `rate` query uses the shared expression and label. The dynamic `metric_query` iterates over `error_rate_inputs` with period 60 and stat `Sum`. Remove the `req` input. Set `alarm_description` to `More than 5% of handled requests (app responses plus load-balancer 5xx) failed with 5xx for 2 consecutive minutes.` Keep the name, threshold, periods, missing-data handling and actions.
+  - **Dashboard "5xx" widget:** build its metric rows from `error_rate_inputs` with the same ids and stat `Sum`, then add the shared expression as `rate` on the right axis. Leave the "Requests per minute" widget unchanged.
+  - **Runbook** (`docs/infra/RUNBOOKS.md`, "Production SLOs and alerts"): the Errors row reads `(app 5xx + load-balancer 5xx) / (app responses plus load-balancer 5xx) > 5% for 2 of 2 minutes`. Add that load-balancer 5xx for other sites on the shared load balancer also count. Add that an administrator must apply the alarm and dashboard with Terraform, because the deploy workflow does not.
+  - **CI:** add `infra/pilot/test_error_rate.py` to the `infra/pilot` unittest step in `.github/workflows/agent-checks.yml`.
+  - **Test:** Python standard library only. Read the expression from `observability.tf` and evaluate that text for one minute at a time. Implement `FILL`, `SUM` and `IF`, with missing values as `None` before `FILL`. Do not keep a second copy of the formula.
+  - **Limits:** #353 may edit the same Terraform file, so change nothing else in it. Do not modify existing tests. Do not apply anything to AWS.
+  - **Checks to run:** the new test, `infra/chaos/test_fast_probe_tf.py`, and in `infra/pilot`: `terraform fmt -check -recursive`, `terraform init -backend=false`, `terraform validate`, `terraform test`. Do not commit lock file changes from `init`.
+- Files: `infra/pilot/observability.tf`, `infra/pilot/test_error_rate.py`, `.github/workflows/agent-checks.yml`, `docs/infra/RUNBOOKS.md`
+- Depends: replay-21-dec
+- Criteria: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+- Tests:
+  - Rate cases, all within 0 to 100: load-balancer 5xx only (`e5 = 93`) gives 100, covering no-target 503 and all-failed 502 or 504; no data and all zeros give 0; `t2 = 100, e5 = 100` gives 50; only `t2` gives 0; `t2 = 90, t5 = 10` gives 10.
+  - Wiring: the alarm and the 5xx widget both use the shared expression and inputs, each id maps to the right metric and dimensions, `RequestCount` is not an input, and no other rate formula remains.
+  - Wording: the alarm description and the runbook both say `app responses plus load-balancer 5xx`.
+  - Replay record: the Markdown file contains the exact Terraform expression; every CSV row with data evaluates to its `new_rate_pct` within 0.01 and is at most 100; two consecutive full-outage minutes are above 5.
