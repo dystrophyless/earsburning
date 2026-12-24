@@ -141,11 +141,12 @@ you to check the computer and send `/cancel` again.
   the bot says to check the computer.
 
 While a phone request is active, a chat you start on the computer in its Issue
-worktree or titled `#N ` (the Issue number) counts toward the limit and must use
-auto mode. Otherwise it is rejected and the bridge archives it; over the limit,
-the phone work also stops. A thread started without a parent, outside that
-worktree and without that title is not counted. "Send now" on an already queued
-message skips the guard.
+worktree, or titled `#N ` (the Issue number) inside this project, counts toward
+the limit and must use auto mode. Otherwise it is rejected and the bridge
+archives it; over the limit, the phone work also stops. `/cancel` also stops a
+computer chat that was counted, and it stays refused afterwards. A thread
+started without a parent, outside that worktree and without that title is not
+counted. "Send now" on an already queued message skips the guard.
 
 ## What the bridge refuses
 
@@ -265,7 +266,8 @@ evidence.
 Smoke tests of the guard plugin, using temporary threads only:
 
 - [ ] Install the plugin and see it running in `bb plugin list`.
-- [ ] Put `{"token":"smoke","limit":1}` in a temporary file and run
+- [ ] Put `{"token":"smoke","limit":1,"project":"<project id>"}` in a temporary
+  file, using the earsburning id from `bb status`, and run
   `bb plugin rpc call eb-bridge-guard begin --input-file <file> --json`.
 - [ ] Start a temporary chat titled `smoke [eb-bridge-smoke]` in `auto` mode.
   From it, spawn two threads with `--parent-self`, both in `auto`. The second is

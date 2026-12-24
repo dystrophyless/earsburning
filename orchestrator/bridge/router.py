@@ -323,7 +323,11 @@ def _open(ctx: lifecycle.Context, text: str) -> str:
 def _spawn(ctx: lifecycle.Context, request: Request, spec: tuple, text: str) -> str | None:
     """Spawn once. After an unclear result, look the title up once."""
     try:
-        ctx.bb.guard("begin", {"token": request.token, "limit": ctx.config.role_threads})
+        ctx.bb.guard("begin", {
+            "token": request.token,
+            "limit": ctx.config.role_threads,
+            "project": ctx.config.project,
+        })
         return ctx.bb.spawn_session(
             ctx.config.project,
             ctx.config.checkout,

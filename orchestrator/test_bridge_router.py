@@ -146,6 +146,7 @@ class RouterTest(unittest.TestCase):
             [messages.text("accepted", day=date.today().isoformat(), number=1, preview=SPEC)],
         )
         self.assertEqual([m for m, _ in self.fake.guard_calls], ["begin", "bind"])
+        self.assertEqual(self.fake.guard_calls[0][1]["project"], "p")
 
     def test_busy_and_daily_limit(self):
         self.open()

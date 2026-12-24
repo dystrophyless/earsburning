@@ -27,6 +27,7 @@ function fakeKv() {
 const ctx = (threadId, extra = {}) => ({
   threadId,
   title: "",
+  projectId: "proj",
   parentThreadId: null,
   senderThreadId: null,
   initiator: "agent",
@@ -40,7 +41,7 @@ const userTyped = (threadId) => ctx(threadId, { initiator: "user" });
 async function setup(limit = 2) {
   const kv = fakeKv();
   const guard = createGuard(kv);
-  await guard.rpc("begin", { token: "t1", limit });
+  await guard.rpc("begin", { token: "t1", limit, project: "proj" });
   await guard.rpc("bind", {
     token: "t1", work: "w-1", thread: "root", issue: 7,
     worktree: "D:\\Repo\\.worktrees\\issue-7",
@@ -74,7 +75,7 @@ test("a failed write rejects a tree thread and the queue keeps working", async (
   kv.failing = true;
   assert.equal(await action(guard, child("a")), "reject");
   assert.equal(await action(guard, userTyped("other")), "proceed");
-  await assert.rejects(guard.rpc("begin", { token: "t2", limit: 1 }));
+  await assert.rejects(guard.rpc("begin", { token: "t2", limit: 1, project: "proj" }));
   kv.failing = false;
   assert.equal(await action(guard, child("a")), "proceed");
 });
@@ -146,6 +147,21 @@ test("a spawn without parent or sender is linked by title or worktree and limite
   }
 });
 
+test("an Issue title links a chat only inside the bound project", async () => {
+  const { guard } = await setup(1);
+  const chat = (threadId, extra) =>
+    ctx(threadId, { title: "#7 Dev", initiator: "user", ...extra });
+  assert.equal(await action(guard, chat("a")), "proceed");
+  for (const projectId of ["other", null, undefined]) {
+    const elsewhere = chat(`in-${projectId}`, { projectId, permissionMode: "full" });
+    assert.equal(await action(guard, elsewhere), "proceed");
+    assert.equal(await action(guard, { ...elsewhere, permissionMode: "auto" }), "proceed");
+  }
+  assert.equal(await action(guard, chat("b")), "reject");
+  const state = await statusOf(guard);
+  assert.deepEqual(state.threads.sort(), ["a", "b", "root"]);
+});
+
 test("a tree thread without automatic review is rejected", async () => {
   const { guard } = await setup();
   assert.equal(await action(guard, child("a", { permissionMode: "full" })), "reject");
@@ -199,11 +215,11 @@ test("a cancelled Issue can be resumed on the computer, but not by the old tree"
 test("ending deletes a finished request and keeps twenty tombstones", () => {
   let state;
   const run = (method, payload) => ({ state } = apply(state, method, payload));
-  run("begin", { token: "done", limit: 1 });
+  run("begin", { token: "done", limit: 1, project: "proj" });
   run("end", { token: "done", cancelled: false, released: false });
   assert.deepEqual(state.requests, {});
   for (let n = 0; n < 21; n += 1) {
-    run("begin", { token: `c${n}`, limit: 1 });
+    run("begin", { token: `c${n}`, limit: 1, project: "proj" });
     run("end", { token: `c${n}`, cancelled: true, released: true });
   }
   assert.equal(Object.keys(state.requests).length, 20);
@@ -212,11 +228,14 @@ test("ending deletes a finished request and keeps twenty tombstones", () => {
 });
 
 test("apply and decide leave their input state unchanged", () => {
-  const { state } = apply(undefined, "begin", { token: "t1", limit: 1 });
+  const { state } = apply(undefined, "begin", { token: "t1", limit: 1, project: "proj" });
   const before = structuredClone(state);
   apply(state, "end", { token: "t1", cancelled: true, released: false });
   decide(state, ctx("chat", { title: "[eb-bridge-t1]" }));
   assert.deepEqual(state, before);
-  assert.throws(() => apply(state, "begin", { token: "t2", limit: 0 }));
+  assert.throws(() => apply(state, "begin", { token: "t2", limit: 0, project: "proj" }));
+  for (const project of [undefined, "", 7]) {
+    assert.throws(() => apply(state, "begin", { token: "t2", limit: 1, project }));
+  }
   assert.throws(() => apply(state, "toString", { token: "t1" }));
 });

@@ -21,10 +21,11 @@ function requireText(value, name) {
   return value;
 }
 
-function begin(state, { token, limit }) {
+function begin(state, { token, limit, project }) {
   if (!Number.isInteger(limit) || limit < 1) throw new Error("invalid limit");
+  requireText(project, "project");
   state.requests[token] ??= {
-    token, limit, work: null, thread: null, issue: null, worktree: null,
+    token, limit, project, work: null, thread: null, issue: null, worktree: null,
     roots: [], counted: [], rejected: [], limitHit: false,
     cancelled: false, released: false,
   };
@@ -110,7 +111,9 @@ function linkedToIssue(request, ctx) {
   // A cancelled tree is matched by lineage only, so the computer can resume the Issue.
   // The initiator says nothing here: bb reports "user" for agent spawns too.
   if (request.cancelled) return false;
-  if (request.issue && (ctx.title ?? "").startsWith(`#${request.issue} `)) return true;
+  // Issue numbers repeat between projects, so a title links only inside this one.
+  if (request.issue && ctx.projectId === request.project
+    && (ctx.title ?? "").startsWith(`#${request.issue} `)) return true;
   return Boolean(request.worktree && ctx.environmentPath)
     && normalizePath(request.worktree) === normalizePath(ctx.environmentPath);
 }
@@ -201,6 +204,7 @@ export function createGuard(kv) {
   };
 
   return {
+    /** @returns {Promise<{action: "proceed"} | {action: "reject", message: string}>} */
     dispatch: (ctx) => enqueue(async () => {
       try {
         const state = await read();
