@@ -108,7 +108,8 @@ function titleTagged(request, ctx) {
 
 function linkedToIssue(request, ctx) {
   // A cancelled tree is matched by lineage only, so the computer can resume the Issue.
-  if (request.cancelled || ctx.initiator === "user") return false;
+  // The initiator says nothing here: bb reports "user" for agent spawns too.
+  if (request.cancelled) return false;
   if (request.issue && (ctx.title ?? "").startsWith(`#${request.issue} `)) return true;
   return Boolean(request.worktree && ctx.environmentPath)
     && normalizePath(request.worktree) === normalizePath(ctx.environmentPath);
