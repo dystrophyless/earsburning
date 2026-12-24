@@ -33,6 +33,16 @@ and wait for command approval, and Gemini does not support `auto`. If a start fa
 after 10 minutes tries the next usable provider, and the owner is notified once
 when all of them have been tried.
 
+## Phone records
+
+The [phone bridge](PHONE.md) marks its session chat as a phone record. It is
+recovered like other marked chats, with these differences. Only providers that
+offer the `auto` permission mode replace it, always in `auto`; if none is
+usable, it waits as in an outage. The replacement message points to the
+[phone requests rules](PROCESS.md#phone-requests). `watch done` without
+`--issue` leaves the record open, because only the bridge closes it, and a
+closed record is never resumed or replaced.
+
 ## What is not covered
 
 - Unmarked chats, ordinary chats, role threads and background orchestrators.
