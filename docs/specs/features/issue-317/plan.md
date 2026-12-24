@@ -10,7 +10,7 @@ No criterion is impossible, but several are only partly enforceable. Checked aga
 |---|---|
 | Permission mode per spawn | `bb thread spawn --permission-mode accept-edits\|auto\|full`. Codex and Claude Code offer `auto`; Antigravity does not. |
 | Dispatch hook | `bb.experimental_hooks.on("message.dispatch")` can reject. It sees `thread`, `parentThreadId`, `senderThreadId`, `initiator`, `environment` and `requestedExecution.permissionMode`. A throwing hook refuses the message (fail closed). |
-| Spawn attribution | The CLI sends the calling thread as `senderThreadId`, even without `--parent-self`. |
+| Spawn attribution | For every `bb thread spawn`, even one run by an agent inside a thread, the dispatch hook gets `initiator` `user` and `senderThreadId` null. Only `parentThreadId` (`--parent-self`) identifies the spawner. Proven by a live smoke test. |
 | Transcription | `bb voice transcribe <file> --type audio/ogg --json` returns `{text}`. |
 | Permission waits | `bb thread interactions list <id> --json`, status `pending`. |
 | Stop verification | `bb thread show` gives status, `queuedMessageCount` and `failedTurn.retryQueued`. |
@@ -20,7 +20,7 @@ Limits that remain:
 
 - **Agent behavior (criteria 3, 5, 9, 37, 43, 44).** The bridge controls what the session receives, including an explicit approval flag. It cannot stop an agent from creating an Issue or writing code early. PROCESS.md rules and the live checklist cover this.
 - **Permission waits (40).** Only a pending interaction can be detected. Automatic review may refuse an action outright, which raises nothing. The session protocol then reports `needs_computer`.
-- **Thread limit (16).** Threads are attributed by parent, sender, or (for agent starts) Issue worktree or `#N ` title. A thread started by hand in the app with no such link belongs to no request. "Send now" on an already queued row skips every hook.
+- **Thread limit (16).** Threads are attributed by parent, by sender (never set on a spawn), or, for an active request, by the Issue worktree or `#N ` title, whoever started them. Threads the owner starts there on the computer count too and must use `auto`; the `#N ` title is not limited to this project. A spawn without a parent, outside the Issue worktree and without the `#N ` title, belongs to no request. Before the Issue exists, only parent links work, and a cancelled request is matched by lineage only. "Send now" on an already queued row skips every hook.
 - **No replay (13, 14).** This is at-most-once: a crash between recording a message and acting on it loses that message, and the owner is told. bb provider retry and the watchdog can still rerun agent turns. Those turns must check state before any remote write. Commands that only stop work (guard, watchdog, thread stop) publish nothing and are repeated until termination is verified.
 - **Cancel (49).** While bb or the plugin is unavailable, termination cannot be verified. The request stays in `ending`, nothing is forwarded and no new request starts.
 - **Production reviewer (9).** `infra/cicd/main.tf` already sets `prevent_self_review = true`. No change is needed. The live checklist confirms it is applied.
@@ -219,7 +219,7 @@ RPC, called with `bb plugin rpc call eb-bridge-guard <method> --input-file f --j
 Decision order:
 
 1. A thread is a **root** (a session chat) if it is bound, or its title holds `[eb-bridge-<token>]` or `[eb-<work>-`.
-2. It is a **member** if it is already recorded in the tree, or its parent or sender is in the tree. Agent and system starts also count if they use the Issue worktree or a `#N ` title, but never for a cancelled tree. A cancelled tree is matched by lineage only, so the Issue can be resumed from a chat on the computer.
+2. It is a **member** if it is already recorded in the tree, or its parent or sender is in the tree. For a request that is not cancelled, the Issue worktree and a `#N ` title also link a thread, whatever its `initiator`, including threads the owner starts there on the computer. A cancelled tree is matched by lineage only, so the Issue can be resumed from a chat on the computer.
 3. Anything else proceeds.
 4. In a cancelled tree, reject everything. After `released`, allow only user-typed messages (no parent, no sender) to a root that was **already recorded** before. A new replacement thread is rejected.
 5. Reject any tree thread whose mode is not `auto`.
