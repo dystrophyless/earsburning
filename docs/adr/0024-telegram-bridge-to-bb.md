@@ -1,6 +1,6 @@
 # ADR 0024. Phone requests use a local Telegram bridge and a bb dispatch guard
 
-Status: Proposed. Issue #317.
+Status: Accepted. Issue #317.
 
 ## Context
 
