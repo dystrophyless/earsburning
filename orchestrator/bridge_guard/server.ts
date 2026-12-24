@@ -22,6 +22,7 @@ export default function plugin(bb: BbPluginApi) {
     guard.dispatch({
       threadId: ctx.thread.id,
       title: ctx.thread.title ?? "",
+      projectId: ctx.project.id,
       parentThreadId: ctx.parentThreadId ?? null,
       senderThreadId: ctx.senderThreadId ?? null,
       initiator: ctx.initiator,
