@@ -5,7 +5,6 @@ import tempfile
 import time
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.auth import Auth
@@ -13,6 +12,11 @@ from discover.feed import Store
 from discover.pages import PageError
 from discover.test_profile import DRAFT, FakeModel, confirmed
 from discover.test_product_setup import FakeSource
+from discover.test_support import cheap_hashing, serve
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class ProfileHttpTests(unittest.TestCase):
@@ -29,10 +33,7 @@ class ProfileHttpTests(unittest.TestCase):
         app = handler(Store(self.path), None, auth=Auth(self.path), options={"sources": [FakeSource()]},
                       source_names=["fake"], model=model, fetch_page=fetch, **extra)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def request(self, method, path, payload=None, token=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)

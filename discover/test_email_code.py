@@ -14,9 +14,14 @@ from discover.__main__ import handler, make_verifier
 from discover.auth import Auth
 from discover.feed import Store
 from discover.mailer import RESEND_URL, FakeMailer, MailError, ResendMailer
+from discover.test_support import cheap_hashing
 from discover.verify import Verifier
 
 KEY = "re_test_secret_key_123"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class Clock:

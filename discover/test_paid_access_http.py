@@ -9,7 +9,6 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
-from threading import Thread
 from unittest.mock import patch
 
 from discover import billing as billing_module
@@ -23,10 +22,15 @@ from discover.model import ModelError
 from discover.profile import ProfileStore
 from discover.test_access_state import FakeClock
 from discover.test_free_check_run import BatchFit, post
+from discover.test_support import cheap_hashing, serve
 
 SECRET_KEY = os.urandom(24)
 SECRET = "whsec_" + base64.b64encode(SECRET_KEY).decode("ascii")
 FROZEN = "Your feed is paused. Choose a plan to make changes."
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def hit(key):
@@ -140,9 +144,7 @@ class PaidCase(unittest.TestCase):
         app = handler(Store(self.path), "Planner", auth=self.auth, options=options, model=self.model,
                       billing=self.billing, access=self.access, free_checks=self.checks if self.payments else None)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        serve(self, self.server)
         self.options = options
 
     def user(self, name="alice"):

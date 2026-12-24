@@ -19,6 +19,11 @@ from discover.fit_contract import FitCheckError
 from discover.profile import ProfileStore
 from discover.test_fit_refresh import PRODUCT, SECRET, FakeClient, RequestProvider, setup_store, support
 from discover.test_scoring import post
+from discover.test_support import cheap_hashing
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class FitHttpTests(unittest.TestCase):
@@ -45,7 +50,7 @@ class FitHttpTests(unittest.TestCase):
         with ThreadingHTTPServer(("127.0.0.1", 0), handler(
             Store(self.path), None, auth=self.auth, provider=self.provider, options=options,
         )) as server:
-            worker = Thread(target=server.serve_forever, daemon=True)
+            worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             worker.start()
             try:
                 yield server.server_port

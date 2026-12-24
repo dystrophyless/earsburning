@@ -13,7 +13,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.server import ThreadingHTTPServer
-from threading import Barrier, Thread
+from threading import Barrier
 from unittest.mock import patch
 
 from discover import db as database, migrate
@@ -27,24 +27,13 @@ from discover import test_signup_http as signup_http
 from discover.test_product_setup import FakeSource
 from discover.test_profile import confirmed
 from discover.test_signup_slots import postgres_path
+from discover.test_support import close_idle_connections, serve
 from discover.verify import Verifier
 
 URL = os.environ.get("EB_TEST_DATABASE_URL", "")
 TABLES = ("users", "sessions", "login_failures", "email_codes", "feeds", "setups", "decisions",
           "product_facts", "profiles", "post_scores", "signup_enrollments", "signup_start_slots",
           "signup_email_sends")
-
-
-def close_idle_connections():
-    """The pool keeps connections per URL, and every test schema has its own URL.
-
-    Earlier modules' idle ones would otherwise use up the server's max_connections.
-    """
-    with database._pool.lock:
-        idle = [conn for conns in database._pool.idle.values() for conn in conns]
-        database._pool.idle.clear()
-    for conn in idle:
-        conn.close()
 
 
 def setUpModule():
@@ -62,6 +51,7 @@ class Mailer:
 @unittest.skipUnless(database.is_postgres(URL), "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")
 class PostgresStoreTests(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(close_idle_connections)
         with closing(database.connect(URL)) as db, db:
             for table in TABLES:
                 db.execute(f"DROP TABLE IF EXISTS {table} CASCADE")
@@ -159,10 +149,7 @@ class PostgresServerTests(unittest.TestCase):
         app = handler(Store(URL), None, auth=self.auth, options={"sources": [FakeSource()]},
                       source_names=["fake"], verifier=self.verifier, app_dir=os.devnull)
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def request(self, method, path, payload=None, token=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)
@@ -209,10 +196,7 @@ class PostgresCase(signup_http.ServerCase):
     """A private schema for each test."""
 
     def database_path(self):
-        close_idle_connections()  # Also covers modules that borrow this case.
-        url = postgres_path(self)
-        self.addCleanup(close_idle_connections)
-        return url
+        return postgres_path(self)
 
 
 @unittest.skipUnless(database.is_postgres(URL), "set EB_TEST_DATABASE_URL to a disposable PostgreSQL database")

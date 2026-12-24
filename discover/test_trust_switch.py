@@ -18,11 +18,16 @@ from discover.__main__ import handler, main, trust_from, trusted_clients
 from discover.account_guard import AccountGone
 from discover.auth import Auth
 from discover.feed import Store
+from discover.test_support import cheap_hashing
 
 ADDRESS = "198.51.100.7"
 PASSWORD = "test-password"
 SWITCH = "EB_TRUST_PROXY_CLIENT_IP"
 LIMIT = [201] * 5 + [429]
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class TrustSwitchTests(unittest.TestCase):

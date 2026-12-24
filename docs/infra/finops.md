@@ -50,9 +50,8 @@ Monthly estimates in USD for `us-east-1` assume 4,380 scheduled invocations (one
 | Lambda requests and EventBridge scheduled rule | < $0.01 | < $0.01 |
 | Logs (up to 200 B per failed probe, retained for 14 days) | < $0.01 | about $0.03 |
 | **Total** | **about $8.95** | **about $9.12** |
-| Temporary shadow alarm (from `probe` to `switch`) | +$0.30 prorated | +$0.30 for a full month, about $9.42 total |
 
-Each duplicate EventBridge delivery can add up to about $0.0019 for compute and metric writes. Stage `retire` removes the old Route 53 health check and its charge. After the first full month, check the probe's Lambda, CloudWatch and EventBridge usage in Cost Explorer against the $10 monthly ceiling and record the actual cost in #310. See the [rollout stages](RUNBOOKS.md#external-outage-probe-rollout).
+Each duplicate EventBridge delivery can add up to about $0.0019 for compute and metric writes. The #310 rollout removed the old Route 53 health check and its charge. After the first full month, check the probe's Lambda, CloudWatch and EventBridge usage in Cost Explorer against the $10 monthly ceiling and record the actual cost in #310. See the [probe runbook](RUNBOOKS.md#external-outage-probe).
 
 ## Cost controls
 
