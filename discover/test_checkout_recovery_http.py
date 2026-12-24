@@ -6,9 +6,14 @@ from unittest.mock import patch
 from discover import billing as billing_module
 from discover.billing import CheckoutSession
 from discover.test_paid_access_http import HttpBilling, PaidCase
+from discover.test_support import cheap_hashing
 
 BILLING_FAILED = "We couldn't reach our payment provider. Try again in a moment."
 SECRET_BODY = "polar-body-secret"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class ListingBilling(HttpBilling):

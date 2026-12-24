@@ -36,7 +36,7 @@ Record incident times in UTC, along with the last change, release and affected r
 
 ## Production SLOs and alerts
 
-Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard and the regional alarms below. They use 60-second periods and send ALARM and OK through SNS topic `earsburning-prod-alerts` to Lambda `earsburning-prod-alerts` and the team Telegram bot. The external outage alarm uses 10-second periods after the switch described below.
+Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard and the regional alarms below. They use 60-second periods and send ALARM and OK through SNS topic `earsburning-prod-alerts` to Lambda `earsburning-prod-alerts` and the team Telegram bot. The external outage alarm uses 10-second periods, as described below.
 
 | SLO | Target | Alarm | Fires when |
 | --- | --- | --- | --- |
@@ -86,29 +86,9 @@ aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall 
 
 Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
 
-### External outage probe rollout
+### External outage probe
 
-Once switched, `earsburning-prod-unreachable` in `us-east-1` uses the [external 10-second probe](chaos-drills.md#external-outage-detector). **ALARM** means the app host is unreachable or unmonitored because the probe stopped reporting. Check the public health endpoint and ECS/ALB health, then check `AppHealthz` coverage and the probe Lambda's errors, throttles and logs. **OK** means probes succeed. Both states go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay. The alarm description labels the possible states, so the recovery message describes success without claiming an active outage.
-
-After merge, the Platform, SRE & Load Lead sets `outage_probe_stage` in the production tfvars used by the production deploy workflow. Keep the active value in those inputs, including `retire` after rollout. Use a reviewed administrator plan and apply for each stage. Routine production deploys target app resources and do not advance these stages. Review the saved plan for the expected changes below and investigate any other resource change before applying.
-
-| Stage | Gate and expected plan | Verify after apply |
-| --- | --- | --- |
-| `probe` (default) | Plan only creations for the probe Lambda, schedule, permissions, log group and `earsburning-prod-unreachable-shadow`. The shadow has the final settings with no actions. The live alarm and Route 53 health check remain in place. | Wait at least 60 minutes before gating `switch`. |
-| `switch` | Run `python infra/chaos/probe_ready.py --before switch` and apply within 10 minutes of a pass. The plan updates `aws_cloudwatch_metric_alarm.unreachable` in place, repoints the dashboard widget, removes the shadow alarm and keeps the Route 53 health check. | Confirm the live alarm uses the probe metric and is OK. Allow at least 30 minutes on the new configuration before gating `retire`. |
-| `retire` | Run `python infra/chaos/probe_ready.py --before retire` and apply within 10 minutes of a pass. The plan removes `aws_route53_health_check.app` and keeps the live alarm on the probe. | Confirm the retired check is absent from `aws route53 list-health-checks` and the live alarm is OK. |
-
-Run the gate from the repository root with an authorized read-only AWS CLI session. It uses the real current time. The optional `--window MIN` can extend the default window of 60 minutes for `switch` (shadow alarm) or 30 minutes for `retire` (live alarm). The gated alarm's configuration must have been in place for that whole window and must match the new probe settings. The gate requires uninterrupted OK for the whole window. It checks that the alarm is currently OK and rejects any state transition in the window. It also requires every 10 s bucket to have `Maximum=1` with the newest bucket at most 30 s old, zero probe Lambda errors or throttles, and the relay's `ONCALL_HOOK_URL` to be empty. Keep each passing gate verdict with the rollout record in #310.
-
-For rollback, set the production tfvars to the previous stage, review and apply the reverse plan, then verify that the live alarm is OK and uses the expected metric. From `retire`, return to `switch` to recreate the Route 53 check while the live alarm still uses the probe. Verify that the recreated check is healthy before returning to `probe` if needed.
-
-After `switch`, record the start and completion times in UTC for one normal rolling release. Inspect the live alarm's state history across that interval, then record the release SHA, the UTC window and whether there were any ALARM transitions in #310. Run the release and full-outage drills in separate windows so the alarm history can be attributed to each event.
-
-```sh
-aws cloudwatch describe-alarm-history --region us-east-1 \
-  --alarm-name earsburning-prod-unreachable --history-item-type StateUpdate \
-  --start-date '<release-start-UTC>' --end-date '<release-completion-UTC>'
-```
+`earsburning-prod-unreachable` in `us-east-1` uses the [external 10-second probe](chaos-drills.md#external-outage-detector). **ALARM** means the app host is unreachable or unmonitored because the probe stopped reporting. Check the public health endpoint and ECS/ALB health, then check `AppHealthz` coverage and the probe Lambda's errors, throttles and logs. **OK** means probes succeed. Both states go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay. The alarm description labels the possible states, so the recovery message describes success without claiming an active outage. The #310 rollout finished on 21 Dec 2026, and this is the only configuration.
 
 ## Chaos drills
 
@@ -143,12 +123,30 @@ DEV first:
 
 1. Set the value of `earsburning/dev/monid-key` to the Monid API key as a plain string, out of band and never in a logged command line.
 2. Apply `infra/standing` with `reddit` added to `sources` (for example `sources = "hn,reddit"`) and, if needed, `monid_daily_usd`. The web container runs the Reddit collector because DEV has no work queue.
-3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit request failed source=monid reason=key` means the secret is empty or unreadable, and `reason=budget` means the daily cap is spent.
+3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit provider key fault reason=key_missing` means the secret is empty or unreadable, and `reddit provider paused reason=daily_limit` means the daily limit cannot fit the next request. The info lines are confirmed visible only in the production worker, so on DEV check the `monid:hold` row in the status output (see Pauses and key faults below).
 
 Production, after the first production release:
 
 1. Set the value of `earsburning/prod/monid-key` the same way.
 2. Apply `infra/pilot` with `reddit_enabled = true` and, if needed, `monid_daily_usd`. Collection sources then include `reddit`; the SQS worker runs the Reddit collector and refreshes each product whose posts changed. The web container does not collect Reddit when a queue is configured.
 3. Run the same status check in a one-off task.
+
+Pauses and key faults (Issue #350). The scheduler logs these lines only when the state changes, and the state survives restarts:
+
+| Log line | Level | When checking resumes |
+| --- | --- | --- |
+| `reddit provider paused reason=limit_zero` | Info | Once a higher `monid_daily_usd` is deployed. |
+| `reddit provider paused reason=daily_limit` | Info | At 00:00 UTC, or once a raised limit is deployed. |
+| `reddit provider paused reason=wallet_empty` | Info | One check at most every hour. |
+| `reddit provider key fault reason=key_missing` or `reason=key_rejected` | Warning | One check at most every hour. |
+| `reddit provider resumed previous=<cause>` | Info | Collection has resumed. |
+
+The scheduler no longer writes `reddit request failed source=monid reason=key` or `reason=budget` for a pause or key fault. The manual `once` command still does, and it also shows the AWS lookup error type.
+
+While a hold is active, `python -m discover.reddit_collect status --db <database>` also prints a `monid:hold` source row. Its `failures` value is the daily limit in micro-dollars, not a count.
+
+When Reddit is a source, `monid_key_rejected` is raised at most once per UTC day across startup and collection. If the database cannot record the claim, the log shows `monid key alert claim failed` instead, and the event is raised after the next successful claim. `source_secret_missing` is still raised on every start. Social sources are unchanged.
+
+After a release, the production worker log must show no `AmbiguousColumn` warnings for one hour.
 
 Disable: remove `reddit` from `sources` or set `reddit_enabled = false` and apply. Posts already collected stay in the feeds. To pause spending without an apply, set `monid_daily_usd` to 0.

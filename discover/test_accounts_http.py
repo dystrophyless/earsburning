@@ -8,12 +8,12 @@ import tempfile
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
 from http.server import ThreadingHTTPServer
-from threading import Thread
 from unittest import mock
 
 from discover import __main__ as cli
 from discover.__main__ import handler
 from discover.feed import Store
+from discover.test_support import serve
 
 OWNER, SECOND = "fixture-owner", "fixture-second"
 
@@ -33,10 +33,7 @@ class AccountHttpTests(unittest.TestCase):
 
     def serve(self, store):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(store, "p"))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return server.server_port
+        return serve(self, server)
 
     def request(self, port, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", port)

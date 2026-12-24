@@ -28,7 +28,6 @@ jobs:
           python3.12 -B -m unittest
           infra/chaos/test_drill.py
           infra/chaos/test_fast_probe_tf.py
-          infra/chaos/test_probe_ready.py
           infra/chaos/test_drill_full_outage.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: node --test .github/scripts/deploy-tf-vars.test.mjs
@@ -86,6 +85,7 @@ jobs:
             discover.test_guard_billing_writers \
             discover.test_purge_accounts \
             discover.test_postgres \
+            discover.test_reddit_postgres \
             infra/app/test_proxy_conf.py \
             infra/app/test_app_image.py 2>&1 | tee "$log"
           if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then

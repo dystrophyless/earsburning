@@ -7,12 +7,16 @@ import tempfile
 import time
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.auth import Auth
 from discover.feed import Store
 from discover.telemetry import FIELDS, Telemetry, pseudonym, record, safe_path, span, trace_context
+from discover.test_support import cheap_hashing, serve
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class TraceContextTests(unittest.TestCase):
@@ -66,10 +70,7 @@ class RequestLogTests(unittest.TestCase):
         self.out = io.StringIO()
         telemetry = Telemetry({"EB_LOG_KEY": "test-key"}, stream=self.out)
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, None, auth=self.auth, telemetry=telemetry))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def call(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)

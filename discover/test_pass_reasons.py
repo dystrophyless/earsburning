@@ -6,10 +6,10 @@ import sqlite3
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.feed import PASS_REASONS, Store
+from discover.test_support import serve
 
 
 def hit(key):
@@ -84,9 +84,7 @@ class PassReasonHttpTests(unittest.TestCase):
         self.store.configure("p", ["CRM"])
         self.store.refresh("p", lambda term: [hit("123")])
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.store, "p"))
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        serve(self, self.server)
 
     def call(self, method, path, payload=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port)

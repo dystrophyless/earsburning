@@ -13,6 +13,7 @@ from discover.test_fit_openrouter import ENTRY, KEY, completion
 from discover.test_fit_refresh import RequestProvider, setup_store
 from discover.test_queue_fit import run_worker
 from discover.test_scoring import post
+from discover.test_support import close_idle_connections
 
 
 URL = os.environ.get("EB_TEST_DATABASE_URL", "")
@@ -21,6 +22,7 @@ URL = os.environ.get("EB_TEST_DATABASE_URL", "")
 @unittest.skipUnless(db.is_postgres(URL), "set EB_TEST_DATABASE_URL to a test PostgreSQL database")
 class FitCacheMigrationTests(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(close_idle_connections)
         schema = f"queue_fit_{uuid4().hex}"
         admin = db.psycopg.connect(URL, autocommit=True)
         self.addCleanup(admin.close)
