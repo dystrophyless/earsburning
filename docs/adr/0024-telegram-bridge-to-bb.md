@@ -1,4 +1,4 @@
-# ADR 0023. Phone requests use a local Telegram bridge and a bb dispatch guard
+# ADR 0024. Phone requests use a local Telegram bridge and a bb dispatch guard
 
 Status: Proposed. Issue #317.
 
