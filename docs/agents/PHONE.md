@@ -162,33 +162,29 @@ The filter matches patterns, so it misses some secrets and requests. The same
 secret patterns check agent text before it is sent. **Read a specification with
 this in mind before approving it: approval comes before publication.**
 
-It can miss:
+Only these are reliably caught:
 
-- a password written without `:` or `=`, such as `password hunter2`,
-  `password is hunter2` or `password - hunter2`;
-- after extra words and `:` (or `->`), a value with none of the signs below.
-  The filter looks for them only in the value's text up to the first space,
-  and only near its start (the first 80 characters or so):
-  - a digit;
-  - one of `@ $ % ^ & + = \ | { } < > !`;
-  - `#`, `*` or `~`, up to four in a row, with a letter, digit or `_` on both
-    sides;
-  - a lowercase Latin letter directly followed by an uppercase one, or two
-    uppercase Latin letters followed by a lowercase one;
-  - a capitalised Latin or Russian word of 2 to 31 letters that ends the line,
-    apart from a final full stop, spaces, quotes or `* _ ~ » ]`.
+- keys and tokens in the usual full format of GitHub, GitLab, `sk-`, Stripe,
+  Slack, Google, AWS and Telegram bots, and JWTs;
+- bearer credentials, private key blocks, URLs with credentials (including
+  Slack and Discord webhooks) and email addresses;
+- an unbroken run of 32 or more Latin letters and digits that has both;
+- a password, token, key or secret word followed directly by `:` or `=` and a
+  value made of letters or digits, such as `password: hunter2`,
+  `password = "hunter2"` or `пароль: hunter2`.
 
-  A value that starts with `http://` or `https://` does not count. Anything
-  else is not guaranteed to be caught, whatever the letter case. These pass
-  after `password for db: `: `#swordfish`, `swordfish#`, `sword'fish`,
-  `sword€fish`, `Sword-Fish`, `sword-fish`, `SWORDFISH`, `Swordfish for now`;
-- a value after more than four extra words, such as
-  `password for the main test db: sword1fish`;
+Everything else may get through, so do not rely on the filter for it. Common
+cases:
+
+- no `:` or `=`: `password hunter2`, `password is hunter2`,
+  `password - hunter2`;
+- extra words or punctuation between the key word and `:`. Some such values are
+  caught and others are not: `password for db: «Swordfish»` and
+  `password, for db: hunter2` get through. So does a key word in curly quotes,
+  `“password”: hunter2`;
+- a key word the filter does not know: `passcode: swordfish`, `PIN: 1234`;
 - a password in a table cell;
-- a rare random string, such as one that is short, looks like words, or is all
-  one case and split by `-` or `_`;
-- a random token that appears only inside a web address path, for example one
-  split by `-` or `_`;
+- a rare random string, or a random token inside a web address path;
 - a release or merge request that uses no action word the filter knows. The
   backstop is the phone session's rule to stop with `needs_computer`.
 
