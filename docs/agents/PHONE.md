@@ -166,12 +166,24 @@ It can miss:
 
 - a password written without `:` or `=`, such as `password hunter2`,
   `password is hunter2` or `password - hunter2`;
-- a plain-word value after extra words, such as `password for db: swordfish`;
-- after extra words, a value set off only by ordinary punctuation
-  (`- . , : ; / _ ( ) [ ] ?`), such as `password for db: sword-fish`,
-  `sword.fish` or `sword_fish`;
-- after extra words, a capitalised word with more text after it on the same
-  line, such as `password for db: Swordfish for now`;
+- after extra words and `:` (or `->`), a value with none of the signs below.
+  The filter looks for them only in the value's text up to the first space,
+  and only near its start (the first 80 characters or so):
+  - a digit;
+  - one of `@ $ % ^ & + = \ | { } < > !`;
+  - `#`, `*` or `~`, up to four in a row, with a letter, digit or `_` on both
+    sides;
+  - a lowercase Latin letter directly followed by an uppercase one, or two
+    uppercase Latin letters followed by a lowercase one;
+  - a capitalised Latin or Russian word of 2 to 31 letters that ends the line,
+    apart from a final full stop, spaces, quotes or `* _ ~ » ]`.
+
+  A value that starts with `http://` or `https://` does not count. Anything
+  else is not guaranteed to be caught, whatever the letter case. These pass
+  after `password for db: `: `#swordfish`, `swordfish#`, `sword'fish`,
+  `sword€fish`, `Sword-Fish`, `sword-fish`, `SWORDFISH`, `Swordfish for now`;
+- a value after more than four extra words, such as
+  `password for the main test db: sword1fish`;
 - a password in a table cell;
 - a rare random string, such as one that is short, looks like words, or is all
   one case and split by `-` or `_`;
