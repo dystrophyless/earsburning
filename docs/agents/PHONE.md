@@ -167,6 +167,11 @@ It can miss:
 - a password written without `:` or `=`, such as `password hunter2`,
   `password is hunter2` or `password - hunter2`;
 - a plain-word value after extra words, such as `password for db: swordfish`;
+- after extra words, a value set off only by ordinary punctuation
+  (`- . , : ; / _ ( ) [ ] ?`), such as `password for db: sword-fish`,
+  `sword.fish` or `sword_fish`;
+- after extra words, a capitalised word with more text after it on the same
+  line, such as `password for db: Swordfish for now`;
 - a password in a table cell;
 - a rare random string, such as one that is short, looks like words, or is all
   one case and split by `-` or `_`;

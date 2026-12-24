@@ -30,8 +30,12 @@ _WORDS = (
     rf"{_KEY_SUFFIX}(?![^\W_])(?!{_ADJECTIVE})(?:{_GAP}{_WORD}){{1,4}}?{_WRAP}"
 )
 # After ":" those words need a value that looks like a credential, not like prose.
+# Ordinary punctuation (- . , : ; / _ ( ) [ ] ?) does not make a value look like one.
+# A capitalised word counts only when it is all that is left of the line.
 _CREDENTIAL = (
-    r"(?!https?://)(?=\S{0,80}?(?:\d|[@$%^&+=\\|{}<>]|!(?=\w)|(?-i:[a-z][A-Z]|[A-Z]{2}[a-z])))"
+    r"(?!https?://)(?=\S{0,80}?(?:\d|[@$%^&+=\\|{}<>!]|(?<=\w)[#*~]{1,4}(?=\w)"
+    r"|(?-i:[a-z][A-Z]|[A-Z]{2}[a-z]))"
+    r"""|(?-i:[A-ZА-ЯЁ][a-zа-яё]{1,30})\.?(?=[ \t"'`*_~»\]]{0,12}(?:[\r\n]|$)))"""
 )
 # A drawn-out run of one filler character means the same as a single one.
 _REPEATS = re.compile(r"""([\s*_~"'`»\]])\1+""")
