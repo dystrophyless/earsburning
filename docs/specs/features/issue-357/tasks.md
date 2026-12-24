@@ -1,3 +1,5 @@
+> **Historical plan for the first delivery (PR #370).** Its mailbox and team-access statements were superseded on 24 December 2026 by the revised [spec.md](spec.md) and [ADR 0023](../../../adr/0023-inbound-privacy-mail-through-improvmx.md).
+
 ### terraform-records
 - Goal: Make `earsburning.app` receive mail through ImprovMX (#357) by adding two Route 53 records to `infra/pilot/hosts.tf`, after `aws_route53_record.mail_dmarc`. Both use `zone_id = aws_route53_zone.pilot.zone_id`, `name = local.domain` and `ttl = 300`.
   - `aws_route53_record.mail_inbound_mx`: type `MX`, records `10 mx1.improvmx.com` and `20 mx2.improvmx.com`.

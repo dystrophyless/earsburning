@@ -451,15 +451,15 @@ dig +short TXT resend._domainkey.earsburning.app; dig +short TXT _dmarc.earsburn
 
 ## Inbound mail for privacy@ (#357)
 
-Mail to `privacy@earsburning.app` is forwarded through ImprovMX (free tier) to a team mailbox used only for it. The alias and its destination exist only in the ImprovMX dashboard. Never write the mailbox address, credentials or keys into any file, Issue, PR, commit message or shared log. The free tier forwards at most 500 messages a day and keeps logs for 7 days.
+Mail to `privacy@earsburning.app` is forwarded through ImprovMX (free tier) to the owner's existing personal mailbox, which is the permanent destination. Only the owner can read it, so other team members cannot see privacy requests. The owner checks it, including spam, and answers privacy requests within 30 days. The alias and its destination exist only in the ImprovMX dashboard. Never write the mailbox address, credentials or keys into any file, Issue, PR, commit message or shared log. The free tier forwards at most 500 messages a day and keeps logs for 7 days.
 
 ### 1. Setup by hand
 
 Do all of this before the DNS records are published:
 
-1. Create a new mailbox that is nobody's personal address and is not the #356 test mailbox.
+1. Use the owner's existing personal mailbox as the destination. It must not be the #356 test mailbox.
 2. Create the ImprovMX account and add `earsburning.app`.
-3. Create the `privacy` alias to the mailbox.
+3. Create the `privacy` alias to that mailbox.
 4. Delete the default `*` catch-all alias.
 5. Add a mailbox filter that keeps mail sent to `privacy@` out of spam.
 
@@ -512,7 +512,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://earsburning.app/healthz   # 200
 
 1. Repeat the lookups from step 3 and compare the answers.
 2. Wait up to 15 minutes for cached "no MX" answers to expire.
-3. From an address outside the team mailbox, send a message with a unique subject and no real user data to `privacy@earsburning.app`. Check the inbox and spam.
+3. From an address other than the destination, send a message with a unique subject and no real user data to `privacy@earsburning.app`. Check the inbox and spam.
 4. After it arrives, send a message to a random unused address at the domain. Expect a bounce or rejection, and nothing in the mailbox after 10 minutes.
 
 Record only UTC times, subjects and results, then update [the handoff](../HANDOFF.md).
