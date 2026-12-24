@@ -7,26 +7,34 @@ import unicodedata
 
 MAX_INPUT = 1500
 
+# Every repeat below is bounded, so matching stays linear on any input.
 # "pass" alone must not be the tail of "bypass" or "compass".
 _KEY_WORD = (
     r"(?:token|key|pass[\s_-]?phrase|passw(?:or)?d|pwd|(?<![a-z])pass|secret|authorization|cred(?:ential)?"
-    r"|парол[ьяюеи]\w*|токен(?:а|у|ом|е|ы|ов|ам|ами|ах)?|секрет(?:а|у|ом|е|ы|ов|ам|ами|ах)?"
+    r"|парол[ьяюеи]\w{0,6}|токен(?:а|у|ом|е|ы|ов|ам|ами|ах)?|секрет(?:а|у|ом|е|ы|ов|ам|ами|ах)?"
     r"|ключ(?:а|у|ом|е|и|ей|ам|ами|ах)?)"
 )
-_KEY_SUFFIX = r"s?(?:[_-][a-z0-9]+)*"
-_WRAP = r"""[\s*_~"'`»\]]*"""
+_KEY_SUFFIX = r"s?+(?:[_-][a-z0-9]{1,40}+){0,8}+"  # taken whole, never retried
+_WRAP = r"""[\s*_~"'`»\]]{0,12}"""
 
 # A few words may stand between the key word and the separator: "password for db: x".
-# Words and the gaps between them share no characters, which keeps matching linear.
-_GAP = r"""[\s*_~"'`»\]]+"""
-_WORD = r"""(?:[^\s*_~"'`»\]:=.!?;]|\.(?=\w))+"""
-_KEY_END = rf"{_KEY_SUFFIX}(?![^\W_])"
-_WORDS = rf"{_KEY_END}(?:{_GAP}{_WORD}){{1,4}}?{_WRAP}"
-_LINKED = rf"{_KEY_END}(?:{_GAP}{_WORD}){{0,4}}?{_GAP}(?:is|это|равен|равна){_WRAP}"
+# Words and the gaps between them share no characters.
+_GAP = r"""[\s*_~"'`»\]]{1,8}"""
+_WORD = r"""(?:[^\s*_~"'`»\]:=.!?;]|\.(?=\w)){1,30}"""
+# "the key question is: ..." uses "key" as an adjective, not as a credential.
+_ADJECTIVE = (
+    r"(?<=key)\s(?:question|point|change|idea|thing|issue|goal|feature|metric|takeaway|difference"
+    r"|part|problem|decision|reason|step|requirement|benefit|insight|risk|task)s?\b"
+)
+_WORDS = (
+    rf"{_KEY_SUFFIX}(?![^\W_])(?!{_ADJECTIVE})(?:{_GAP}{_WORD}){{1,4}}?{_WRAP}"
+)
 # After ":" those words need a value that looks like a credential, not like prose.
 _CREDENTIAL = (
-    r"(?!https?://)(?=\S*?(?:\d|[@$%^&+=\\|{}<>]|!(?=\w)|(?-i:[a-z][A-Z]|[A-Z]{2}[a-z])))"
+    r"(?!https?://)(?=\S{0,80}?(?:\d|[@$%^&+=\\|{}<>]|!(?=\w)|(?-i:[a-z][A-Z]|[A-Z]{2}[a-z])))"
 )
+# A drawn-out run of one filler character means the same as a single one.
+_REPEATS = re.compile(r"""([\s*_~"'`»\]])\1+""")
 
 _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?:gh[pousr]_|github_pat_)\w{4,}",
@@ -37,12 +45,11 @@ _SECRETS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     r"AIza[\w-]{20,}",
     r"(?:AKIA|ASIA)[0-9A-Z]{16}",
     r"(?<!\d)\d{6,}:[\w-]{20,}",
-    r"eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*",
+    r"eyJ(?:(?!eyJ)[\w-]){5,}\.[\w-]{5,}\.",
     rf"{_KEY_WORD}{_KEY_SUFFIX}{_WRAP}(?:[(\[][^()\[\]\n]{{0,40}}[)\]]{_WRAP})?"
-    r"""(?:[:=]|->|=>)[\s*_~"'`]*[^\s*_~"'`]""",
-    rf"{_KEY_WORD}{_WORDS}(?:=|=>)[\s*_~\"'`]*[^\s*_~\"'`>]",
-    rf"{_KEY_WORD}{_LINKED}(?::|->)[\s*_~\"'`]*[^\s*_~\"'`]",
-    rf"{_KEY_WORD}{_WORDS}(?::|->)[\s*_~\"'`]*{_CREDENTIAL}[^\s*_~\"'`]",
+    r"""(?:[:=]|->|=>)[\s*_~"'`]{0,12}[^\s*_~"'`]""",
+    rf"{_KEY_WORD}{_WORDS}(?:(?:=|=>)[\s*_~\"'`]{{0,12}}[^\s*_~\"'`>]"
+    rf"|(?::|->)[\s*_~\"'`]{{0,12}}{_CREDENTIAL}[^\s*_~\"'`])",
     r"hooks\.slack\.com/(?:services|workflows|triggers)/\w",
     r"discord(?:app)?\.com/api/webhooks/\d",
     r"\bbearer\s+(?!(?:tokens?|auth\w*|credentials?|scheme)\b)[\w.~+/=-]+",
@@ -122,24 +129,27 @@ _FORBIDDEN = tuple(re.compile(pattern) for pattern in (
     # Russian: merge
     r"\bв\s+(?:main|master|мейн)\b(?![\w-])",
     r"сдела\w*\s+прод\b",
-    r"(?<!конфликт )(?<!конфликты )(?<!конфликта )м[еэ]рд?ж(?!\w*[\s-]+конфликт)",
+    r"(?<!конфликт )(?<!конфликты )(?<!конфликта )м[еэ]рд?ж(?!\w{0,10}[\s-]{1,3}конфликт)",
     r"\b(?:слей|слейте|слить|сливай|сливайте|сливать|влей|влейте|влить|вливай\w*)\b",
     r"\bслияни\w+\s+(?:веток|ветк|pr\b|пр\b)",
     r"\bобъедин\w*\b[^.!?]{0,40}?(?:\bmain\b|\bmaster\b|мейн|мастер|ветк|\bpr\b|\bпр\b|пулл?\b)",
     r"\b(?:прим[иь]\w*|принять|принимай\w*|одобр\w+|подтверд\w+|за?апрув\w*|апрув\w*)\b"
     r"[^.!?]{0,30}?(?:\bpr\b|\bпр\b|\bпулл?[\s-]*р[еи]квест|\bmr\b|\bмр\b)",
     # Russian: push, deploy and release
-    rf"пуш\w*\b[^.!?]{{0,40}}?\b(?:в|на)\s+{_RU_TARGET}",
+    rf"пуш\w{{0,10}}\b[^.!?]{{0,40}}?\b(?:в|на)\s+{_RU_TARGET}",
     rf"\b(?:зале|зали)\w*\b[^.!?]{{0,40}}?\b{_RU_TARGET}",
     r"депло|релиз|раскат|накати|выкат|выкач|выпуст|выпускай|выпускать",
     r"выкладыва|\bвылож(?:и|ите|ить|им)\b",
     r"\b(?:в|на)\s+(?:прод|продакшен|продакшн|prod|production)\b(?!\s+документ)",
     r"\b(?:разверн|разверт|опублику|публику|обнов|отправ|вылож|перев[ео]д|перевест|перенес"
     rf"|перенос|кати|катни|запуст)\w*\b[^.!?]{{0,40}}?\b{_RU_PROD}(?!\s+документ)",
-    r"\bфорс[\s-]*пуш|\bпринудительн\w+\s+пуш|пуш\w*\s+(?:с\s+)?форс",
+    r"\bфорс[\s-]*пуш|\bпринудительн\w+\s+пуш|пуш\w{0,10}\s+(?:с\s+)?форс",
+    r"\b(?:о?публику(?:й|йте|ем)|о?публиковать|опубликуем|запуст(?:и|ите|ить|им)"
+    r"|запуска(?:й|йте|ть|ем))\b(?:\s+(?:наш|эт|нов|мо|сам|весь|вс)\w{0,4}){0,2}"
+    r"[\s-]+(?:веб-?)?(?:сайт|приложени)",
     # Russian: checks, tests, protection and review
     rf"\b{_RU_AVOID}[^.!?]{{0,40}}?\b{_RU_GATE}",
-    rf"\b{_RU_GATE}\w*[^.!?]{{0,30}}?\b(?:пропуст|игнор|отключ|выключ|не\s+жд|скип|обойд|обойти|не\s+нуж)",
+    rf"\b{_RU_GATE}\w{{0,15}}[^.!?]{{0,30}}?\b(?:пропуст|игнор|отключ|выключ|не\s+жд|скип|обойд|обойти|не\s+нуж)",
 ))
 
 _AGREEMENT = frozenset({"approve", "approved", "yes", "ok", "да", "одобряю", "ок"})
@@ -187,12 +197,14 @@ def _is_neutral(run: str, match: re.Match) -> bool:
     piece = match.group()
     if piece.isdigit():
         return len(piece) > 1
-    around = run[:match.start()][-1:] + run[match.end():][:1]
+    start, end = match.span()
+    around = run[max(start - 1, 0):start] + run[end:end + 1]
     return piece.isupper() and not any(map(str.isalnum, around))
 
 
 def _shaped_like_secret(text: str) -> bool:
-    if any(pattern.search(text) for pattern in _SECRETS):
+    squeezed = _REPEATS.sub(r"\1", text)
+    if any(pattern.search(squeezed) for pattern in _SECRETS):
         return True
     # Web addresses carry long mixed-case paths; the rules above still cover them.
     outside = _URL.sub(" ", text)

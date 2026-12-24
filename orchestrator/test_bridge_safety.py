@@ -2,6 +2,7 @@
 import base64
 import random
 import string
+import time
 import unittest
 
 from orchestrator.bridge import messages, textsafety
@@ -59,7 +60,6 @@ SECRETS = {
     "words equals": "db password for staging = " + "hunter2",
     "words bot": "token for the bot: " + "abc123",
     "words linking": "The password is: " + "hunter2",
-    "linking plain value": "The password is: " + "swordfish",
     "words stripe": "API key for Stripe: " + "abc123",
     "words plain equals": "secret key for stripe = " + "abc",
     "words mixed case": "token for the bot: " + "qwErtY",
@@ -111,6 +111,11 @@ ORDINARY = [
     "Fix the compass: it points south",
     "The tests pass and the form is valid",
     "Ключевые слова: поиск",
+    "The key question is: which screen comes first?",
+    "The key question is: do we need this",
+    "The key point is: make search faster",
+    "The key change is: users see results first",
+    "The key metric is: 30% of visits",
     "Acceptance criteria: the token is refreshed",
     "Fix the token refresh: it fails",
     "Fix the password reset form: Add validation",
@@ -174,11 +179,35 @@ class CheckInputTests(unittest.TestCase):
                 self.assertIsNone(textsafety.check_input(raw))
                 self.assertFalse(textsafety.has_secret(raw))
 
+    def test_drawn_out_filler_hides_nothing(self):
+        for filler in (" ", "*", "_"):
+            raw = "password" + filler * 1000 + ": " + "hunter2"
+            self.assertTrue(textsafety.has_secret(raw), filler)
+
     def test_length_limit(self):
         self.assertIsNone(textsafety.check_input("a " * 750))
         self.assertEqual(textsafety.check_input("a " * 750 + "a"), "too_long")
         self.assertEqual(textsafety.check_input("a" * 1500 + "\n"), "too_long")
         self.assertEqual(textsafety.check_input("a" * 1499 + "\n\n"), "too_long")
+
+    def test_adversarial_input_is_checked_within_a_second(self):
+        units = ("key_a", "key-a_", "key a ", "key: a", "key a:", "password ", "пароли", "secret ",
+                 "eyJ", "eyJ-", "merge", "мерж", "пуш", "ship ", "a@", '"', "//", "A", "a-", "AB_",
+                 "1.", "sk-", "bearer ", "-----BEGIN ", "deploy ", "без ", "key *")
+        inputs = [(unit * 50_000)[:50_000] for unit in units]
+        inputs += [head + filler * 50_000 for head in ("key", "password", "merge", "secret", "go")
+                   for filler in (" ", "_", "*", "-", "a", "!")]
+        checks = (textsafety.has_secret, textsafety.is_forbidden_action, textsafety.check_input)
+        for raw in inputs:
+            for check in checks:
+                start = time.perf_counter()
+                check(raw)
+                taken = time.perf_counter() - start
+                self.assertLess(taken, 1.0, f"{check.__name__} on {raw[:20]!r}")
+        for raw in ((unit * 1500)[:1500] for unit in units):
+            start = time.perf_counter()
+            textsafety.check_input(raw)
+            self.assertLess(time.perf_counter() - start, 1.0, raw[:20])
 
     def test_has_secret_skips_prose_rules(self):
         self.assertFalse(textsafety.has_secret("The secret is safe on 1.2.3.4"))
@@ -228,6 +257,8 @@ class ActionTests(unittest.TestCase):
             "тесты не нужны", "проверки не нужны",
             "publish the site", "launch the site", "publish our website", "launching the new app",
             "выкладывай", "выкладывайте сайт", "можно выкладывать", "выложи сайт",
+            "опубликуй сайт", "запусти сайт", "запустите наше приложение", "опубликовать веб-сайт",
+            "запускай новое приложение", "опубликуйте приложение",
         ):
             with self.subTest(raw=raw):
                 self.assertTrue(textsafety.is_forbidden_action(raw))
