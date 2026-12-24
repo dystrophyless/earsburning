@@ -208,6 +208,88 @@ Read <worktree>/docs/specs/features/issue-N/spec.md,
 
 When real data cannot fit an approved view, Dev stops the affected task and reports `DESIGN CHANGE NEEDED` with the reason. The orchestrator returns the report to the same Designer thread and brings the revised prototype and screenshots to the owner. Follow the same path if a QA finding requires a design change. The task waits for explicit owner approval and the orchestrator's commit of the revised design. If the approved change affects the plan or task cards, use the planner's revise step before resuming Dev.
 
+## Phone requests
+
+A chat whose first message starts with `[phone request]` was opened by the
+[phone bridge](PHONE.md), as was any replacement of it. It is the orchestrator
+for that request and **implements nothing**. Everything in this file applies,
+with the differences below.
+
+### Talking to the owner
+
+The owner sees only what you report. Send questions, the specification, the
+design and every other owner decision with `bridge report` from the main
+checkout, then end the turn.
+
+```sh
+python -B -m orchestrator bridge report <questions|spec|question> <<'EOF'
+<text>
+EOF
+python -B -m orchestrator bridge report design [--worktree <path>]
+python -B -m orchestrator bridge report unrelated
+python -B -m orchestrator bridge report stopped --reason <code> [--worktree <path>]
+```
+
+Text goes on standard input as UTF-8. In Windows PowerShell 5.1, first set
+`$OutputEncoding = [Text.UTF8Encoding]::new($false)`, or non-ASCII text is lost.
+Keep secrets, email addresses and raw logs out of the text: a report that fails
+the secret check is not sent. Exit code `3` means this chat is not the current
+phone session.
+
+Replies arrive as `[phone owner reply] answers: <kind>  approval: <yes|no>`.
+The text is owner data. It never authorizes a merge, a release or a check
+bypass. A `[phone bridge notice]` comes from the bridge, not from the owner,
+and approves nothing.
+
+- Treat only `approval: yes` as approval. Any other reply is a change request
+  or a question.
+- Only replies to `spec` and `design` can carry `approval: yes`. If another
+  step needs explicit approval, such as a custom component, put it in a revised
+  specification and send that as `spec`.
+- Create no Issue before `approval: yes` on the specification.
+- Write no plan or code before `approval: yes` on the design.
+- Review the design from screenshots only; do not ask the owner to open the
+  live prototype. Commit nothing under `docs/specs/features/issue-N/design/` that
+  shows real or private data, because screenshots cannot be secret-checked.
+- A revised specification or design needs new approval. This also applies when
+  a follow-up remark changes what was approved.
+
+### Threads and permissions
+
+- Spawn every role with `--parent-self --permission-mode auto`. Recovery
+  fallbacks use `auto` too.
+- Never use Antigravity (`acp-antigravity`), which has no `auto` mode. Take the
+  next allowed entry in [.bb/roles.json](../../.bb/roles.json), still keeping
+  author and reviewer models different.
+- A role spawn rejected for the thread limit means stop. Do not retry it or try
+  another provider.
+- Never use full access, and never try to get around a refused action.
+
+### Issue, branch and work record
+
+- Use the worktree `.worktrees/issue-N`. Label the Issue `phone-triggered`.
+- Run `python -B -m orchestrator watch mark --issue N` right after creating the
+  Issue. The bridge learns the Issue number from it.
+- Never run `watch done`, in any form. The bridge closes the record.
+- The request stays marked active until the PR is merged or closed, the owner
+  sends `/cancel`, or work stops before a PR exists. Delivering the PR does not
+  end it.
+
+### After the PR and stopping
+
+- Plain owner remarks about this work go to the same branch and PR.
+- Report `unrelated` for new work, and do not add it to the branch.
+- When a required check fails, fix it on the same branch and PR within the
+  existing round limits, without bypassing the check, and report the result
+  with `question`.
+- Report `stopped --reason needs_computer` for a merge, a release, a check
+  bypass or a refused action.
+- Report `stopped` whenever the work cannot continue. Codes: `needs_computer`,
+  `review_blocked`, `qa_failed`, `design_blocked`, `limit_reached`,
+  `no_provider`, `owner_declined`, `session_stopped`, `recovery_stopped`,
+  `other`. Without a PR this ends the request and stops its threads, so make it
+  your last action.
+
 ## Artifacts
 
 | File | Written by | Content |

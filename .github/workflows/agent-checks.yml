@@ -31,6 +31,7 @@ jobs:
           infra/chaos/test_drill_full_outage.py
       - run: node --test .github/scripts/issue-workflow.test.mjs
       - run: node --test .github/scripts/deploy-tf-vars.test.mjs
+      - run: node --test orchestrator/bridge_guard/guard.test.mjs
       - run: python3.12 -B scripts/bootstrap.py --offline
       - name: Exercise the isolated verifier without publishing an image
         run: |
