@@ -1,5 +1,7 @@
 UI: none
 
+> **Historical plan for the first delivery (PR #370).** Its mailbox and team-access statements were superseded on 24 December 2026 by the revised [spec.md](spec.md) and [ADR 0023](../../../adr/0023-inbound-privacy-mail-through-improvmx.md).
+
 # Plan for #357: receive mail at privacy@earsburning.app
 
 ## Approach
