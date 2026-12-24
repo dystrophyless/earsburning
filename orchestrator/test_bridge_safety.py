@@ -210,6 +210,7 @@ class CheckInputTests(unittest.TestCase):
         self.assertEqual(textsafety.check_input("a" * 1499 + "\n\n"), "too_long")
 
     def test_adversarial_input_is_checked_within_a_second(self):
+        # CPU time of this process, so a loaded machine does not fail the limit.
         units = ("key_a", "key-a_", "key a ", "key: a", "key a:", "password ", "пароли", "secret ",
                  "eyJ", "eyJ-", "merge", "мерж", "пуш", "ship ", "a@", '"', "//", "A", "a-", "AB_",
                  "1.", "sk-", "bearer ", "-----BEGIN ", "deploy ", "без ", "key *")
@@ -219,14 +220,14 @@ class CheckInputTests(unittest.TestCase):
         checks = (textsafety.has_secret, textsafety.is_forbidden_action, textsafety.check_input)
         for raw in inputs:
             for check in checks:
-                start = time.perf_counter()
+                start = time.process_time()
                 check(raw)
-                taken = time.perf_counter() - start
+                taken = time.process_time() - start
                 self.assertLess(taken, 1.0, f"{check.__name__} on {raw[:20]!r}")
         for raw in ((unit * 1500)[:1500] for unit in units):
-            start = time.perf_counter()
+            start = time.process_time()
             textsafety.check_input(raw)
-            self.assertLess(time.perf_counter() - start, 1.0, raw[:20])
+            self.assertLess(time.process_time() - start, 1.0, raw[:20])
 
     def test_has_secret_skips_prose_rules(self):
         self.assertFalse(textsafety.has_secret("The secret is safe on 1.2.3.4"))

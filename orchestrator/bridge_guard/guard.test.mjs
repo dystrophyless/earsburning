@@ -122,13 +122,28 @@ test("unrelated threads proceed without a write", async () => {
   for (const context of [
     userTyped("x"),
     ctx("x", { title: "#70 Dev" }),
-    ctx("x", { title: "#7 notes", initiator: "user", permissionMode: "full" }),
-    ctx("x", { initiator: "user", environmentPath: "D:/Repo/.worktrees/issue-7" }),
+    ctx("x", { title: "notes on #7 ", initiator: "user", permissionMode: "full" }),
+    ctx("x", { initiator: "user", environmentPath: "D:/Repo/.worktrees/issue-70" }),
     ctx("x", { parentThreadId: "elsewhere", senderThreadId: "elsewhere" }),
   ]) {
     assert.equal(await action(guard, context), "proceed");
   }
   assert.equal(kv.writes, writes);
+});
+
+test("a spawn without parent or sender is linked by title or worktree and limited", async () => {
+  // bb reports every `bb thread spawn` as initiator "user" with no sender.
+  const links = [{ title: "#7 Dev" }, { environmentPath: "D:/Repo/.worktrees/issue-7" }];
+  for (const [first, second] of [links, [...links].reverse()]) {
+    const { guard } = await setup(1);
+    const spawn = (threadId, link) => ctx(threadId, { initiator: "user", ...link });
+    assert.equal(await action(guard, spawn("a", first)), "proceed");
+    assert.equal(await action(guard, spawn("b", second)), "reject");
+    const state = await statusOf(guard);
+    assert.equal(state.counted, 1);
+    assert.equal(state.limitHit, true);
+    assert.deepEqual(state.rejected, [{ thread: "b", reason: "limit" }]);
+  }
 });
 
 test("a tree thread without automatic review is rejected", async () => {

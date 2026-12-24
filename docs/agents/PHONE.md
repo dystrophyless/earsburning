@@ -140,8 +140,12 @@ you to check the computer and send `/cancel` again.
 - **No progress:** after about 30 idle minutes with no PR and nothing awaited,
   the bot says to check the computer.
 
-A thread started by hand in bb with no link to the request is not counted.
-"Send now" on an already queued message skips the guard.
+While a phone request is active, a chat you start on the computer in its Issue
+worktree or titled `#N ` (the Issue number) counts toward the limit and must use
+auto mode. Otherwise it is rejected and the bridge archives it; over the limit,
+the phone work also stops. A thread started without a parent, outside that
+worktree and without that title is not counted. "Send now" on an already queued
+message skips the guard.
 
 ## What the bridge refuses
 
@@ -264,8 +268,8 @@ Smoke tests of the guard plugin, using temporary threads only:
 - [ ] Put `{"token":"smoke","limit":1}` in a temporary file and run
   `bb plugin rpc call eb-bridge-guard begin --input-file <file> --json`.
 - [ ] Start a temporary chat titled `smoke [eb-bridge-smoke]` in `auto` mode.
-  From it, spawn one thread with `--parent-self` and then one without it, both
-  in `auto`. The second is over the limit and is rejected.
+  From it, spawn two threads with `--parent-self`, both in `auto`. The second is
+  over the limit and is rejected.
 - [ ] Call `status` with `{"token":"smoke"}`: one thread is counted, the limit
   is hit and the second thread is listed as rejected.
 - [ ] Call `end` with `{"token":"smoke","cancelled":false,"released":false}`
