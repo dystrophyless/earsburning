@@ -143,4 +143,22 @@ resource "aws_route53_record" "mail_dmarc" {
   records = [local.dmarc]
 }
 
+# Inbound mail for privacy@ goes through ImprovMX (#357). The privacy alias and its destination are
+# configured by hand in the ImprovMX dashboard and must not be written into the repository. Every apex
+# TXT value belongs in this one record set.
+resource "aws_route53_record" "mail_inbound_mx" {
+  zone_id = aws_route53_zone.pilot.zone_id
+  name    = local.domain
+  type    = "MX"
+  ttl     = 300
+  records = ["10 mx1.improvmx.com", "20 mx2.improvmx.com"]
+}
+resource "aws_route53_record" "mail_inbound_spf" {
+  zone_id = aws_route53_zone.pilot.zone_id
+  name    = local.domain
+  type    = "TXT"
+  ttl     = 300
+  records = ["v=spf1 include:spf.improvmx.com ~all"]
+}
+
 output "hosts" { value = values(local.hosts) }
