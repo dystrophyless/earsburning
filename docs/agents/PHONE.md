@@ -156,6 +156,32 @@ filter can be too strict; rephrase. Rejected text is not stored or forwarded.
 Requests to merge, release to production, force push or skip checks, in English
 or Russian, are not forwarded. Do them on the computer.
 
+## What the filter does not catch
+
+The filter matches patterns, so it misses some secrets and requests. The same
+secret patterns check agent text before it is sent. **Read a specification with
+this in mind before approving it: approval comes before publication.**
+
+It can miss:
+
+- a password written without `:` or `=`, such as `password hunter2`,
+  `password is hunter2` or `password - hunter2`;
+- a plain-word value after extra words, such as `password for db: swordfish`;
+- a password in a table cell;
+- a rare random string, such as one that is short, looks like words, or is all
+  one case and split by `-` or `_`;
+- a random token that appears only inside a web address path, for example one
+  split by `-` or `_`;
+- a release or merge request that uses no action word the filter knows. The
+  backstop is the phone session's rule to stop with `needs_computer`.
+
+It also refuses some harmless messages, which you must rephrase. Examples:
+
+- anything that mentions deploy or release, even about their docs;
+- a value with a digit after a key word, such as
+  `the token lifetime in config: 30 minutes`;
+- very long abbreviated code names.
+
 ## Fixed replies
 
 | Reply starts with | Meaning |
