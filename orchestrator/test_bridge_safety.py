@@ -179,6 +179,25 @@ class CheckInputTests(unittest.TestCase):
                 self.assertIsNone(textsafety.check_input(raw))
                 self.assertFalse(textsafety.has_secret(raw))
 
+    def test_value_after_extra_words(self):
+        for value in ("sword#fish", "sword*fish", "sword~fish", "sword**fish", "sword-fish!",
+                      "swordfish!", "Swordfish", "Swordfish.", "**Swordfish**", "Рыбамеч"):
+            raw = "password for db: " + value
+            for text in (raw, raw + "\nthanks"):
+                with self.subTest(text=text):
+                    self.assertEqual(textsafety.check_input(text), "unsafe")
+                    self.assertTrue(textsafety.has_secret(text))
+
+    def test_punctuation_and_capitals_in_prose_pass(self):
+        values = ("sword-fish", "sword.fish", "sword_fish", "sword/fish", "(swordfish)",
+                  "swordfish?", "swordfish;", "Make search faster", "see #the list")
+        for value in values:
+            with self.subTest(value=value):
+                raw = "password for db: " + value
+                self.assertIsNone(textsafety.check_input(raw))
+                self.assertFalse(textsafety.has_secret(raw))
+        self.assertIsNone(textsafety.check_input("The key point for the team: Make search faster"))
+
     def test_drawn_out_filler_hides_nothing(self):
         for filler in (" ", "*", "_"):
             raw = "password" + filler * 1000 + ": " + "hunter2"
