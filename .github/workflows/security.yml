@@ -22,17 +22,11 @@ jobs:
       matrix:
         include:
           - image: app
-            file: infra/app/Dockerfile
+            file: infra/server/Dockerfile
             context: .
-          - image: standing
-            file: infra/standing/Dockerfile
-            context: .
-          - image: pgbouncer
-            file: infra/app/Pgbouncerfile
-            context: infra/app
           - image: proxy
-            file: infra/app/Proxyfile
-            context: infra/app
+            file: infra/server/Proxyfile
+            context: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,19 +42,6 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
             aquasec/trivy:0.67.2@sha256:e2b22eac59c02003d8749f5b8d9bd073b62e30fefaef5b7c8371204e0a4b0c08 \
             image --input /image.tar --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
-      - name: Test the production proxy image
-        if: matrix.image == 'proxy'
-        env:
-          EB_PROXY_IMAGE: eb-proxy:ci
-          EB_REQUIRE_INTEGRATION: '1'
-        run: |
-          set -o pipefail
-          log="$(mktemp)"
-          python3.12 -B -m unittest -v infra/app/test_proxy_client_ip.py 2>&1 | tee "$log"
-          if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then
-            echo "::error::The proxy image test was skipped."
-            exit 1
-          fi
 
   gitleaks:
     name: Gitleaks
@@ -115,18 +96,14 @@ jobs:
           fi
 
   terraform:
-    name: Terraform validate (${{ matrix.root }})
+    name: Terraform validate (server/aws)
     needs: infra-changes
     if: needs.infra-changes.outputs.changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        root: [pilot, standing, cicd]
     defaults:
       run:
-        working-directory: infra/${{ matrix.root }}
+        working-directory: infra/server/aws
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,110 +112,9 @@ jobs:
         with:
           terraform_version: 1.13.5
           terraform_wrapper: false
-      - name: Build the pilot source bundle
-        if: matrix.root == 'pilot'
-        working-directory: .
-        run: python3.12 -B pilot/bundle.py
-      - name: Check formatting and validate without the backend
-        env:
-          ROOT: ${{ matrix.root }}
+      - name: Check formatting, validate and test without the backend
         run: |
           terraform fmt -check -recursive
-          lock=()
-          if [[ "$ROOT" != cicd ]]; then lock=(-lockfile=readonly); fi
-          terraform init -backend=false -input=false "${lock[@]}"
+          terraform init -backend=false -input=false -lockfile=readonly
           terraform validate -no-color
-          if [[ -d tests ]]; then terraform test -no-color; fi
-
-  terraform-plan:
-    name: Terraform plan (${{ matrix.root }})
-    needs: terraform
-    if: >-
-      vars.TF_PLAN_ROLE_ARN != '' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - root: pilot
-            bucket: TF_PLAN_PILOT_STATE_BUCKET
-            inputs: TF_PLAN_PILOT_VARS
-          - root: standing
-            bucket: TF_PLAN_STANDING_STATE_BUCKET
-            inputs: TF_PLAN_STANDING_VARS
-    defaults:
-      run:
-        working-directory: infra/${{ matrix.root }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_version: 1.13.5
-          terraform_wrapper: false
-      - name: Build the pilot source bundle
-        if: matrix.root == 'pilot'
-        working-directory: .
-        run: python3.12 -B pilot/bundle.py
-      - name: Preview changes with read-only OIDC credentials
-        env:
-          AWS_ROLE_ARN: ${{ vars.TF_PLAN_ROLE_ARN }}
-          AWS_DEFAULT_REGION: eu-central-1
-          STATE_BUCKET: ${{ vars[matrix.bucket] }}
-          PLAN_VARS: ${{ secrets[matrix.inputs] }}
-          ROOT: ${{ matrix.root }}
-        run: |
-          if [[ -z "$STATE_BUCKET" ]]; then
-            echo "::error::Configure the Terraform state bucket for $ROOT."
-            exit 1
-          fi
-          umask 077
-          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/plan-oidc"
-          plan="$RUNNER_TEMP/preview.tfplan"
-          inputs="$RUNNER_TEMP/preview.tfvars.json"
-          trap 'rm -f "$AWS_WEB_IDENTITY_TOKEN_FILE" "$plan" "$inputs"' EXIT
-          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value > "$AWS_WEB_IDENTITY_TOKEN_FILE"
-          PLAN_VARS=${PLAN_VARS:-'{}'}
-          if ! jq -e 'type == "object" and (has("db_password") | not)' <<< "$PLAN_VARS" >/dev/null; then
-            echo "::error::Plan variables must be a JSON object without db_password."
-            exit 1
-          fi
-          printf '%s\n' "$PLAN_VARS" > "$inputs"
-          unset PLAN_VARS
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=$STATE_BUCKET"
-          status=0
-          terraform plan -input=false -lock=false -no-color -detailed-exitcode \
-            -var-file="$inputs" -out="$plan" >/dev/null || status=$?
-          {
-            echo "### Terraform plan for $ROOT"
-            if [[ "$status" == 0 ]]; then
-              echo "No changes."
-            elif [[ "$status" == 2 ]]; then
-              terraform show -json "$plan" | jq -r '
-                ([.resource_changes[]?.change.actions[]] |
-                 "Create: \(map(select(. == "create")) | length) В· Update: \(map(select(. == "update")) | length) В· Delete: \(map(select(. == "delete")) | length)"),
-                "",
-                ([.resource_changes[]?
-                  | select(.mode == "managed" and
-                      (.change.actions != ["no-op"] or .previous_address != null or .change.importing != null))]
-                 | sort_by(.address)
-                 | if length == 0 then
-                     "No resource changes."
-                   else
-                     .[]
-                     | "- `\(.address)`: \(.change.actions | join("+"))"
-                       + (if .previous_address != null then " (moved from \(.previous_address))" else "" end)
-                       + (if .change.importing != null then " (import)" else "" end)
-                   end)'
-            else
-              echo "Plan failed. See the job log for diagnostics."
-              exit "$status"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          terraform test -no-color

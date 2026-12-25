@@ -35,3 +35,4 @@ app/tools/openapi-gen/node_modules/
 app/dist/
 app/dist-prototype/
 /infra/chaos/results/
+/infra/server/*.env

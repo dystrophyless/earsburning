@@ -44,10 +44,10 @@ Static review of `discover/*.py` and `app/src` by the OWASP categories, with dyn
 | Check | Result |
 |---|---|
 | History and tree | `gitleaks detect` 8.30.1: 666 commits scanned, no leaks. |
-| Tracked files | No tracked `.env*`, `.pem`, `.key`, `id_rsa` or credentials file. No AWS, OpenAI-style, GitHub, Slack or private-key patterns in tracked text. |
+| Tracked files | At that scan, no tracked `.env*`, `.pem`, `.key`, `id_rsa` or credentials file. No AWS, OpenAI-style, GitHub, Slack or private-key patterns in tracked text. |
 | History of added files | No `.env`, `.pem`, `.key` or `.sqlite` file was ever added. |
-| `.gitignore` | Ignores `.env*`, `*.sqlite3*` and `/.runs/`. |
-| `.env.example` | None exists. The ignore rule `.env*` would also hide one, so a template needs `!.env.example`. Not changed here. |
+| `.gitignore` | Ignores `.env*`, `/infra/server/*.env`, `*.sqlite3*` and `/.runs/`. |
+| `.env.example` | Tracked template exists at repository root (added after the scan above). |
 
 ### k6 review result
 

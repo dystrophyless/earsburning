@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Production chaos drills
 
 These drills test ECS recovery, Telegram delivery during a full app outage and the signed-in feed during a partial upstream outage (#207, #285, #310).

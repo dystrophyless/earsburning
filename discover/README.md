@@ -19,16 +19,13 @@ the examples below.
 
 ## PostgreSQL
 
-Production keeps accounts in PostgreSQL. Pass a URL instead of a file, or set
-`EB_DATABASE_URL`. Keep the password out of the URL: libpq reads it from
-`PGPASSWORD` (or `PGUSER` and `PGPASSWORD` together).
+Production keeps accounts in PostgreSQL on the single Lightsail server (`infra/server/compose.yaml`, loopback only; see [docs/infra/server.md](../docs/infra/server.md)). Pass a URL instead of a file, or set `EB_DATABASE_URL`. Keep the password out of the URL: libpq reads it from `PGPASSWORD` (or `PGUSER` and `PGPASSWORD` together).
 
     pip install --require-hashes -r discover/requirements-postgres.txt  # Linux image
     PGPASSWORD=... python -m discover --auth \
-      --db "postgresql://discover@db.example:5432/discover?sslmode=verify-full&sslrootcert=/etc/rds-ca.pem"
+      --db "postgresql://discover@127.0.0.1:5432/discover"
 
-`discover/db.py` gives every store the same small connection API on both
-databases and pools PostgreSQL connections. Tables are created on first use.
+`discover/db.py` gives every store the same small connection API on both databases and pools PostgreSQL connections. Tables are created on first use unless `EB_MANAGED_SCHEMA=1` is set (production applies migrations with `python -B -m discover.migrate`). Optional AWS, SQS, Monid and Polar integrations remain in the codebase but are disabled on the single server.
 `GET /healthz` returns 200 only while the database answers, otherwise 503.
 Run the PostgreSQL tests against a disposable database; they drop the Discover
 tables first:

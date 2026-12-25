@@ -6,24 +6,21 @@ The React app and its shared design system are built into static assets. Discove
 
 ```mermaid
 flowchart LR
-    Visitor --> Edge["HTTPS edge"]
-    Edge --> Landing["Pilot landing"]
-    Edge --> Web["Discover and React app"]
-    Web --> Pool["PgBouncer in production"]
-    Pool --> DB["PostgreSQL"]
-    Web --> Queue["SQS collection queue"]
-    Queue --> Worker["Discover collection worker"]
-    Worker --> Pool
-    Worker --> Sources["Configured discussion sources"]
-    Web --> Integrations["Resend, OpenRouter, Polar"]
-    Web --> Collector["ADOT collector"]
-    Worker --> Logs["CloudWatch Logs"]
-    Collector --> AWS["CloudWatch and X-Ray"]
+    Visitor --> Proxy["nginx (TLS 1.2/1.3, rate limits)"]
+    Proxy --> Landing["Static price preview (/)"]
+    Proxy --> Web["Discover API + React app (127.0.0.1:8767)"]
+    Web --> DB[("PostgreSQL 17 (127.0.0.1:5432)")]
+    Web --> Sources["Free sources (HN, Stack Exchange, Lemmy)"]
+    Web --> Integrations["Resend, OpenRouter"]
+    Certbot["certbot (12 h renew)"] --> Proxy
+    Backup["backup.py (daily timer)"] --> DB
+    Backup --> S3[("S3 encrypted backup bucket")]
+    Backup --> Monitor["External uptime & heartbeat monitor"]
 ```
 
-- The Full-Stack & API Lead owns the application contract, migrations and account-scoped stores. The Platform, SRE & Load Lead owns the deployment, queue, data service, secrets and telemetry. The Product & Growth Lead owns V1 scope and release experiments.
-- The AWS configuration under [infra](../../infra) defines environment-specific routing, storage and credentials. Production uses PostgreSQL through PgBouncer and SQS where enabled. The web service and worker run as containers in ECS. Local development defaults to SQLite and an in-process refresh path. See [operations](../../infra/README.md) for deployment and recovery.
-- The OpenTelemetry application exporter can send traces to the AWS Distro for OpenTelemetry (ADOT) collector. Infrastructure configuration defines log and metrics destinations and access to the CloudWatch dashboard.
+- The Full-Stack & API Lead owns the application contract, migrations and account-scoped stores. The Platform, SRE & Load Lead owns the single-server deployment, backups, DNS and monitoring. The Product & Growth Lead owns V1 scope and release experiments.
+- Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_0`) via Docker Compose in `infra/server/compose.yaml`, with `postgres`, `app`, `proxy` (nginx) and `certbot`. See [server.md](../infra/server.md) for provisioning, release, backup and restore. Without `QUEUE_URL`, the app refreshes feeds in-process on save and every 15 minutes; there is no queue, worker container, PgBouncer, SQS, Reddit/social scraper or payment integration enabled on the server. Local development defaults to SQLite.
+- Optional AWS support (SQS queue worker, Secrets Manager, ADOT/OpenTelemetry export) remains in the codebase for compatibility but is switched off on the single server. Logs on the server go to `journald`, capped at 500 MB and 14 days.
 
 ## Request and collection flow
 
@@ -62,4 +59,4 @@ stateDiagram-v2
 
 The API inventory check detects added and removed HTTP method/path pairs. Schema validation checks the OpenAPI document and the application build checks the TypeScript client. Local SQLite tests and recorded model responses cover deterministic behavior. PostgreSQL integration tests require an isolated database. Deployed reachability, source access, model quality, mail delivery, billing completion and load capacity require separate evidence. For #298, the Polar sandbox behavior (trial fields with a required card, immediate charge after a prior trial, product switching, restricted mode after revocation, the 24-hour session lifetime and the absence of idempotent replay on checkout creation; for #308, that the checkout list's `external_customer_id` filter misses sessions without a Polar customer, so lost sessions are found by walking the list newest first) and PostgreSQL 17 (migrations 0001 to 0006 and the full discover suite) were verified live on 20 December 2026. The webhook customer reference field locations were verified on real sandbox deliveries on 20 December 2026 (#314), which also showed that `whsec_` webhook secrets are rejected (#328). Resend listing permissions with the `Idempotency-Key` header on a real send, and the real cost of one completed free check against the $0.10 estimate (#330), are not yet verified.
 
-The [PRD](PRD.md) tracks V1 choices. Source coverage depends on integration access and budgets. Fit matching and billing configuration are deployment choices. Paid conversion and sustained capacity need direct measurements. See the [load testing report](../load-testing/REPORT.md) for measured and pending cells.
+The [PRD](PRD.md) tracks V1 choices. Source coverage depends on integration access and budgets. Fit matching and billing configuration are deployment choices. Live verification on the single Lightsail server is pending (see [server.md](../infra/server.md#live-criteria-checklist)). Paid conversion and sustained capacity need direct measurements. See the [load testing report](../load-testing/REPORT.md) for historical measured and pending cells.
