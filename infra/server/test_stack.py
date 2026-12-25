@@ -131,17 +131,30 @@ def _cert_serial(server_name: str, ca_file: Path) -> bytes:
 
 
 def _generate_pebble_files(pebble_dir: Path) -> tuple[Path, Path]:
-    pebble_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(pebble_dir, 0o755)
+    pebble_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     wfe_ca_key = pebble_dir / "wfe-ca.key"
     wfe_ca_cert = pebble_dir / "wfe-ca.pem"
+    wfe_ca_cnf = pebble_dir / "wfe-ca.cnf"
     wfe_key = pebble_dir / "wfe-key.pem"
     wfe_csr = pebble_dir / "wfe.csr"
     wfe_cert = pebble_dir / "wfe-cert.pem"
     wfe_ext = pebble_dir / "wfe-ext.cnf"
     config_path = pebble_dir / "pebble-config.json"
 
+    wfe_ca_cnf.write_text(
+        "[req]\n"
+        "distinguished_name=dn\n"
+        "x509_extensions=v3_ca\n"
+        "prompt=no\n"
+        "[dn]\n"
+        "CN=earsburning-test-wfe-ca\n"
+        "[v3_ca]\n"
+        "basicConstraints=critical,CA:TRUE\n"
+        "keyUsage=critical,keyCertSign,cRLSign\n"
+        "subjectKeyIdentifier=hash\n",
+        encoding="utf-8",
+    )
     subprocess.run(
         [
             "openssl",
@@ -156,8 +169,10 @@ def _generate_pebble_files(pebble_dir: Path) -> tuple[Path, Path]:
             str(wfe_ca_cert),
             "-days",
             "2",
-            "-subj",
-            "/CN=earsburning-test-wfe-ca",
+            "-config",
+            str(wfe_ca_cnf),
+            "-extensions",
+            "v3_ca",
         ],
         check=True,
         stdout=subprocess.DEVNULL,
@@ -183,9 +198,11 @@ def _generate_pebble_files(pebble_dir: Path) -> tuple[Path, Path]:
     )
     wfe_ext.write_text(
         "subjectAltName=IP:127.0.0.1,DNS:localhost\n"
-        "basicConstraints=CA:FALSE\n"
-        "keyUsage=digitalSignature,keyEncipherment\n"
-        "extendedKeyUsage=serverAuth\n",
+        "basicConstraints=critical,CA:FALSE\n"
+        "keyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\n"
+        "subjectKeyIdentifier=hash\n"
+        "authorityKeyIdentifier=keyid,issuer\n",
         encoding="utf-8",
     )
     subprocess.run(
@@ -236,7 +253,7 @@ def _generate_pebble_files(pebble_dir: Path) -> tuple[Path, Path]:
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
     for path in (wfe_ca_cert, wfe_cert, wfe_key, config_path):
-        os.chmod(path, 0o644)
+        os.chmod(path, 0o600)
     return wfe_ca_cert, config_path
 
 
@@ -296,20 +313,6 @@ def _start_echo_server() -> tuple[ThreadingHTTPServer, threading.Thread]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
-
-
-def _release_runner(cmd, **kwargs):
-    if cmd and cmd[0] == "git":
-        head = "main\n" if "symbolic-ref" in cmd else ""
-        return subprocess.CompletedProcess(cmd, 0, stdout=head, stderr="")
-    if (
-        len(cmd) >= 3
-        and cmd[0] == "env"
-        and cmd[2:4] == ["docker", "compose"]
-        and cmd[-3:] == ["pull", "app", "proxy"]
-    ):
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-    return subprocess.run(cmd, **kwargs)
 
 
 def _resolve_sha() -> str:
@@ -519,7 +522,7 @@ class StackIntegrationTest(unittest.TestCase):
                     root_pem = resp.read()
                     if resp.status == 200 and b"BEGIN CERTIFICATE" in root_pem:
                         self.pebble_root_ca.write_bytes(root_pem)
-                        os.chmod(self.pebble_root_ca, 0o644)
+                        os.chmod(self.pebble_root_ca, 0o600)
                         return
                 finally:
                     conn.close()
@@ -674,12 +677,77 @@ class StackIntegrationTest(unittest.TestCase):
         for secret in self.secrets:
             self.assertNotIn(secret, combined, "found a secret value in container or script logs")
 
-    def _run_release(self, sha: str) -> int:
+    def _redact(self, text: str) -> str:
+        redacted = text
+        for secret in sorted((s for s in self.secrets if s), key=len, reverse=True):
+            redacted = redacted.replace(secret, "[REDACTED]")
+        return redacted
+
+    def _failure_context(
+        self,
+        label: str,
+        *,
+        out: str = "",
+        err: str = "",
+        tag: str | None = None,
+        cmd_failures: list[str] | None = None,
+    ) -> str:
+        parts = [label]
+        if out.strip():
+            parts.append(f"stdout:\n{out.strip()}")
+        if err.strip():
+            parts.append(f"stderr:\n{err.strip()}")
+        if cmd_failures:
+            parts.append("failing commands:\n" + "\n---\n".join(cmd_failures))
+        if tag:
+            logs = self._compose(tag, "logs", "--no-color", check=False)
+            log_text = "\n".join(p for p in (logs.stdout, logs.stderr) if p and p.strip())
+            if log_text:
+                parts.append(f"compose logs (rc={logs.returncode}):\n{log_text}")
+            else:
+                parts.append(f"compose logs (rc={logs.returncode}): <empty>")
+        return self._redact("\n\n".join(parts))
+
+    def _run_release(self, sha: str) -> tuple[int, str, str, list[str]]:
+        cmd_failures: list[str] = []
+
+        def capturing_runner(cmd, **kwargs):
+            if cmd and cmd[0] == "git":
+                head = "main\n" if "symbolic-ref" in cmd else ""
+                return subprocess.CompletedProcess(cmd, 0, stdout=head, stderr="")
+            if (
+                len(cmd) >= 3
+                and cmd[0] == "env"
+                and cmd[2:4] == ["docker", "compose"]
+                and cmd[-3:] == ["pull", "app", "proxy"]
+            ):
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            if (
+                kwargs.get("stdout") is subprocess.DEVNULL
+                and kwargs.get("stderr") is subprocess.DEVNULL
+            ):
+                call_kwargs = dict(kwargs)
+                call_kwargs.pop("stdout", None)
+                call_kwargs.pop("stderr", None)
+                call_kwargs["capture_output"] = True
+                call_kwargs["text"] = True
+                res = subprocess.run(cmd, **call_kwargs)
+                if res.returncode != 0:
+                    detail = [f"cmd={cmd!r} rc={res.returncode}"]
+                    if (res.stdout or "").strip():
+                        detail.append(f"stdout: {res.stdout.strip()}")
+                    if (res.stderr or "").strip():
+                        detail.append(f"stderr: {res.stderr.strip()}")
+                    cmd_failures.append("\n".join(detail))
+                return res
+            return subprocess.run(cmd, **kwargs)
+
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = release.release(sha, self.settings, run=_release_runner)
-        self.captured_output.extend([out.getvalue(), err.getvalue()])
-        return code
+            code = release.release(sha, self.settings, run=capturing_runner)
+        out_s, err_s = out.getvalue(), err.getvalue()
+        self.captured_output.extend([out_s, err_s])
+        return code, out_s, err_s, cmd_failures
 
     def _run_restore(self, dump: Path) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -692,7 +760,18 @@ class StackIntegrationTest(unittest.TestCase):
     def test_end_to_end_stack(self) -> None:
         # 1. Start Pebble and execute first release (issues certificate and starts stack).
         self._start_pebble()
-        self.assertEqual(self._run_release(self.sha1), 0)
+        rel1_code, rel1_out, rel1_err, rel1_cmds = self._run_release(self.sha1)
+        self.assertEqual(
+            rel1_code,
+            0,
+            self._failure_context(
+                f"first release failed with exit {rel1_code}",
+                out=rel1_out,
+                err=rel1_err,
+                tag=self.sha1,
+                cmd_failures=rel1_cmds,
+            ),
+        )
         self.assertEqual(common.current_release(self.settings), self.sha1)
 
         # 2. Forced webroot renewal produces a new certificate.
@@ -841,7 +920,18 @@ class StackIntegrationTest(unittest.TestCase):
         # Collect logs from the first-release containers before sha2 replaces app/proxy.
         self._collect_compose_logs(self.sha1)
 
-        self.assertEqual(self._run_release(self.sha2), 0)
+        rel2_code, rel2_out, rel2_err, rel2_cmds = self._run_release(self.sha2)
+        self.assertEqual(
+            rel2_code,
+            0,
+            self._failure_context(
+                f"second release failed with exit {rel2_code}",
+                out=rel2_out,
+                err=rel2_err,
+                tag=self.sha2,
+                cmd_failures=rel2_cmds,
+            ),
+        )
         self.assertEqual(common.current_release(self.settings), self.sha2)
         status, token_a2 = self._login(email_a, pass_a)
         self.assertEqual(status, 200)
@@ -874,7 +964,16 @@ class StackIntegrationTest(unittest.TestCase):
         before_uploads = self._uploads()
         before_pings = len(self.pings)
         backup_proc = self._run_backup_cli()
-        self.assertEqual(backup_proc.returncode, 0, backup_proc.stderr)
+        self.assertEqual(
+            backup_proc.returncode,
+            0,
+            self._failure_context(
+                f"backup failed with exit {backup_proc.returncode}",
+                out=backup_proc.stdout,
+                err=backup_proc.stderr,
+                tag=self.sha2,
+            ),
+        )
         new_uploads = self._uploads() - before_uploads
         self.assertEqual(len(new_uploads), 1, f"expected 1 new upload, got {sorted(new_uploads)}")
         good_dump = next(iter(new_uploads))
@@ -903,8 +1002,17 @@ class StackIntegrationTest(unittest.TestCase):
             "ON_ERROR_STOP=1",
             input_text="DROP SCHEMA public CASCADE; CREATE SCHEMA public;\n",
         )
-        restore_code, _, restore_err = self._run_restore(good_dump)
-        self.assertEqual(restore_code, 0, restore_err)
+        restore_code, restore_out, restore_err = self._run_restore(good_dump)
+        self.assertEqual(
+            restore_code,
+            0,
+            self._failure_context(
+                f"restore failed with exit {restore_code}",
+                out=restore_out,
+                err=restore_err,
+                tag=self.sha2,
+            ),
+        )
         status, _ = self._login(email_a, pass_a)
         self.assertEqual(status, 200)
         status, _ = self._login(email_b, pass_b)
@@ -918,9 +1026,27 @@ class StackIntegrationTest(unittest.TestCase):
         uploads_before_bad = self._uploads()
         pings_before_bad = len(self.pings)
 
-        bad_code, _, bad_err = self._run_restore(bad_dump)
-        self.assertEqual(bad_code, 1, bad_err)
-        self.assertIn("discover is absent", bad_err)
+        bad_code, bad_out, bad_err = self._run_restore(bad_dump)
+        self.assertEqual(
+            bad_code,
+            1,
+            self._failure_context(
+                f"truncated restore exited {bad_code}, expected 1",
+                out=bad_out,
+                err=bad_err,
+                tag=self.sha2,
+            ),
+        )
+        self.assertIn(
+            "discover is absent",
+            bad_err,
+            self._failure_context(
+                "truncated restore stderr missing 'discover is absent'",
+                out=bad_out,
+                err=bad_err,
+                tag=self.sha2,
+            ),
+        )
 
         ps = self._compose(self.sha2, "ps", "-q", "app")
         if ps.stdout.strip():
@@ -948,14 +1074,32 @@ class StackIntegrationTest(unittest.TestCase):
         self.assertTrue(new_before_dbs, f"expected a new discover_before_* db, got {sorted(dbs_after)}")
 
         failed_backup = self._run_backup_cli()
-        self.assertNotEqual(failed_backup.returncode, 0)
+        self.assertNotEqual(
+            failed_backup.returncode,
+            0,
+            self._failure_context(
+                "expected backup to fail while discover is absent",
+                out=failed_backup.stdout,
+                err=failed_backup.stderr,
+                tag=self.sha2,
+            ),
+        )
         self.assertEqual(self._uploads(), uploads_before_bad)
         self.assertEqual(len(self.pings), pings_before_bad)
 
         # 9. Restoring the good uploaded file again succeeds.
         time.sleep(1.1)
-        again_code, _, again_err = self._run_restore(good_dump)
-        self.assertEqual(again_code, 0, again_err)
+        again_code, again_out, again_err = self._run_restore(good_dump)
+        self.assertEqual(
+            again_code,
+            0,
+            self._failure_context(
+                f"second good restore failed with exit {again_code}",
+                out=again_out,
+                err=again_err,
+                tag=self.sha2,
+            ),
+        )
         status, _ = self._login(email_a, pass_a)
         self.assertEqual(status, 200)
         status, _ = self._login(email_b, pass_b)
