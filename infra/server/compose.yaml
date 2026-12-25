@@ -1,0 +1,116 @@
+name: earsburning
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    env_file:
+      - ${EB_CONFIG_DIR:-/etc/earsburning}/db.env
+    environment:
+      POSTGRES_USER: discover
+      POSTGRES_DB: discover
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U discover -d discover"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: journald
+
+  migrate:
+    profiles:
+      - tools
+    image: ${EB_IMAGE_REPO}-app:${EB_IMAGE_TAG}
+    network_mode: host
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    entrypoint: ["python", "-B", "-m", "discover.migrate"]
+    command: []
+    env_file:
+      - ${EB_CONFIG_DIR:-/etc/earsburning}/app.env
+    environment:
+      EB_DATABASE_URL: postgresql://discover@127.0.0.1:5432/discover
+      EB_MANAGED_SCHEMA: "1"
+    logging:
+      driver: journald
+
+  app:
+    image: ${EB_IMAGE_REPO}-app:${EB_IMAGE_TAG}
+    restart: unless-stopped
+    network_mode: host
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    env_file:
+      - ${EB_CONFIG_DIR:-/etc/earsburning}/app.env
+    environment:
+      EB_DATABASE_URL: postgresql://discover@127.0.0.1:5432/discover
+      EB_MANAGED_SCHEMA: "1"
+    command: ["--sources", "hn,stackexchange,lemmy", "--verify-email"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8767/healthz', timeout=5).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: journald
+
+  proxy:
+    image: ${EB_IMAGE_REPO}-proxy:${EB_IMAGE_TAG}
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      EB_DOMAIN: ${EB_DOMAIN}
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme:/var/www/acme:ro
+    depends_on:
+      app:
+        condition: service_started
+    logging:
+      driver: journald
+
+  certbot:
+    image: certbot/certbot@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme:/var/www/acme
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "trap exit TERM; while :; do certbot renew --webroot -w /var/www/acme --quiet; sleep 12h & wait $$!; done"
+    logging:
+      driver: journald
+
+  awscli:
+    profiles:
+      - tools
+    image: amazon/aws-cli@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1
+    env_file:
+      - ${EB_CONFIG_DIR:-/etc/earsburning}/backup.env
+    volumes:
+      - ${EB_STATE_DIR:-/var/lib/earsburning}/backups:/backups:ro
+    logging:
+      driver: journald
+
+volumes:
+  pgdata:
+  letsencrypt:
+  acme:

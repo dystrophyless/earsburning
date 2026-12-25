@@ -64,17 +64,3 @@ bash loadtest/run.sh
 | `/healthz` | Reserved for deployment health checks. |
 
 Protocol scripts exercise the real persisted application state. Fixture source latency and payload distributions differ from those of real external APIs. The workload has no public posting or webhook traffic. Use an egress-restricted test deployment with approved monitoring destinations to keep this boundary during deployed runs.
-
-## Cloud stand
-
-The AWS stand in `infra/loadtest/` runs the same suite as sharded Fargate Spot tasks. Its runner, `loadtest/stand/run.mjs`, sets these variables for every generator task. Follow the [operator checklist](../infra/loadtest/README.md) for the full procedure.
-
-| Variable | Values | Meaning |
-| --- | --- | --- |
-| `SHARD` | `i/n`, default `1/1` | This task runs shard `i` of `n`. Protocol starts split exactly across shards. |
-| `ROLE` | `protocol`, `browser` or `hybrid` (default) | Which scenarios the entry point runs. Protocol shards run `protocol`, and one extra task runs `browser`. |
-| `TLS_INSECURE` | `1` | Skips certificate verification for the stand's self-signed load balancer. It is accepted only for an `https` origin ending in `.elb.amazonaws.com`. |
-| `EARLY_ABORT` | `0` or `1` (default `1`) | `0` keeps the hold window running after thresholds fail, so a breach still yields complete data. The runner sets `0`. |
-
-Without these variables the plan and the local instructions above are unchanged.
-
