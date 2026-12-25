@@ -39,7 +39,7 @@ The earlier ECS/Fargate, `app.`, `api.`, `obs.` and standing DEV hosts belonged 
 
 ### Production system
 
-Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_0`, IPv4 only, about $12/month) managed with Docker Compose in [infra/server/](infra/server/). See [docs/infra/server.md](docs/infra/server.md) for setup, release, backup and restore. Live checks are pending.
+Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_1`, Mumbai `ap-south-1`, IPv4 only, about $12/month) managed with Docker Compose in [infra/server/](infra/server/). See [docs/infra/server.md](docs/infra/server.md) for setup, release, backup and restore. Live checks are pending.
 
 ```mermaid
 flowchart LR

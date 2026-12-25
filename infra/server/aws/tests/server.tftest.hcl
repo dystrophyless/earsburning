@@ -10,12 +10,13 @@ run "server_and_ports" {
 
   assert {
     condition = (
+      var.region == "ap-south-1" &&
       aws_lightsail_instance.server.blueprint_id == "ubuntu_24_04" &&
-      aws_lightsail_instance.server.bundle_id == "small_3_0" &&
+      aws_lightsail_instance.server.bundle_id == "small_3_1" &&
       aws_lightsail_instance.server.ip_address_type == "ipv4" &&
-      aws_lightsail_instance.server.availability_zone == "eu-central-1a"
+      aws_lightsail_instance.server.availability_zone == "ap-south-1a"
     )
-    error_message = "Server must be IPv4-only ubuntu_24_04 small_3_0 in eu-central-1a."
+    error_message = "Server must be IPv4-only ubuntu_24_04 small_3_1 in ap-south-1a."
   }
 
   assert {
@@ -47,13 +48,14 @@ run "bucket_encryption_lock_retention_and_iam" {
 
   assert {
     condition = (
+      var.region == "ap-south-1" &&
       aws_s3_bucket.backups.object_lock_enabled == true &&
       aws_s3_bucket_public_access_block.backups.block_public_acls == true &&
       aws_s3_bucket_public_access_block.backups.block_public_policy == true &&
       aws_s3_bucket_public_access_block.backups.ignore_public_acls == true &&
       aws_s3_bucket_public_access_block.backups.restrict_public_buckets == true
     )
-    error_message = "Backup bucket must block all public access and enable Object Lock."
+    error_message = "Backup bucket must be in ap-south-1, block all public access and enable Object Lock."
   }
 
   assert {

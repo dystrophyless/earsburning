@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import io
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -29,7 +30,7 @@ SECRETS = {
     "POSTGRES_PASSWORD": "secret-postgres-value-xyz",
     "AWS_ACCESS_KEY_ID": "secret-aws-key-id-xyz",
     "AWS_SECRET_ACCESS_KEY": "secret-aws-secret-xyz",
-    "AWS_DEFAULT_REGION": "eu-central-1",
+    "AWS_DEFAULT_REGION": "ap-south-1",
     "EB_BACKUP_BUCKET": "secret-bucket-name-xyz",
     "EB_BACKUP_PING_URL": "https://heartbeat.example.test/secret-ping-token-xyz",
     "EB_DOMAIN": "earsburning.test",
@@ -88,7 +89,7 @@ def _write_examples(example_dir: Path) -> None:
     (example_dir / "backup.env.example").write_text(
         "AWS_ACCESS_KEY_ID=\n"
         "AWS_SECRET_ACCESS_KEY=\n"
-        "AWS_DEFAULT_REGION=eu-central-1\n"
+        "AWS_DEFAULT_REGION=ap-south-1\n"
         "EB_BACKUP_BUCKET=\n"
         "EB_BACKUP_PING_URL=\n",
         encoding="utf-8",
@@ -456,6 +457,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(cmd[:2], ["env", f"EB_IMAGE_TAG={NEW_SHA}"])
         self.assertIn(extra, cmd)
         self.assertEqual(cmd[-1], "ps")
+
+    def test_backup_env_example_defaults_to_ap_south_1(self) -> None:
+        example = Path(__file__).with_name("backup.env.example")
+        self.assertEqual(common.read_env(example).get("AWS_DEFAULT_REGION"), "ap-south-1")
+
+    def test_aws_provider_uses_var_region(self) -> None:
+        versions_tf = Path(__file__).with_name("aws") / "versions.tf"
+        text = versions_tf.read_text(encoding="utf-8")
+        match = re.search(r'(?m)^provider\s+"aws"\s*\{(.*?)^\}', text, re.DOTALL)
+        self.assertIsNotNone(match, 'missing provider "aws" block in versions.tf')
+        self.assertRegex(match.group(1), r"(?m)^\s*region\s*=\s*var\.region\s*$")
 
 
 if __name__ == "__main__":
