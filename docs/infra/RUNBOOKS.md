@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Pilot incident runbooks
 
 Use the Frankfurt (`eu-central-1`) pilot resources described in [pilot operations](pilot.md). The ECS cluster, service, ALB, target group and DynamoDB table are named `earsburning-pilot`. The application and ADOT collector are both essential containers. The ALB checks `/healthz` on port 8766, and the application's health check reads DynamoDB.

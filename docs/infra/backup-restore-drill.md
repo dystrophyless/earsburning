@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Discover PostgreSQL point-in-time restore drill
 
 Run from the repository root in Bash with AWS CLI v2, jq, Python 3 and the initialized production Terraform backend. Use a temporary operator session with permission to run the migration task, read its logs, and restore and delete a temporary RDS instance. Wait until the latest restorable timestamp is more than a minute after the production migration. Keep aggregate counts and task identifiers in the private drill record.

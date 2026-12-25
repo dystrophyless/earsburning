@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # earsburning.app pilot operations
 
 This deployment serves the approved Starter/Pro experiment for #36. The page and event endpoint share a hostname. No separate Vercel project, checkout, recruitment list or public report is involved. The older Discover experiment has a separate data model.
