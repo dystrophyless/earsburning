@@ -376,8 +376,7 @@ class StackIntegrationTest(unittest.TestCase):
         cls.config_dir.mkdir(mode=0o700)
         cls.state_dir.mkdir(mode=0o700)
         (cls.state_dir / "backups").mkdir(mode=0o700)
-        cls.uploads_dir.mkdir(mode=0o755)
-        os.chmod(cls.uploads_dir, 0o777)
+        cls.uploads_dir.mkdir(mode=0o700)
 
         cls.wfe_ca_cert, _ = _generate_pebble_files(cls.pebble_dir)
         cls.pebble_root_ca = cls.pebble_dir / "pebble-root.pem"
@@ -404,6 +403,7 @@ class StackIntegrationTest(unittest.TestCase):
             cls.ping_token,
         ]
         cls.captured_output: list[str] = []
+        cls.collected_logs: list[str] = []
 
         (cls.config_dir / "app.env").write_text(
             f"RESEND_API_KEY={cls.resend_key}\n"
@@ -659,9 +659,18 @@ class StackIntegrationTest(unittest.TestCase):
         self.assertEqual(check.returncode, 0, "could not construct a truncated dump passing --list")
         return bad_dump
 
+    def _collect_compose_logs(self, tag: str) -> str:
+        logs = self._compose(tag, "logs", "--no-color", check=False)
+        self.assertEqual(logs.returncode, 0, f"docker compose logs failed:\n{logs.stderr}")
+        output = "\n".join(part for part in (logs.stdout, logs.stderr) if part)
+        self.assertTrue(output.strip(), "expected non-empty docker compose logs output")
+        self.collected_logs.append(output)
+        return output
+
     def _assert_no_secrets_in_logs(self) -> None:
-        logs = self._compose(self.sha2, "logs", "--no-color", check=False)
-        combined = "\n".join([logs.stdout, logs.stderr, *self.captured_output])
+        self._collect_compose_logs(self.sha2)
+        combined = "\n".join([*self.collected_logs, *self.captured_output])
+        self.assertTrue(combined.strip(), "expected non-empty logs to scan for secrets")
         for secret in self.secrets:
             self.assertNotIn(secret, combined, "found a secret value in container or script logs")
 
@@ -700,6 +709,7 @@ class StackIntegrationTest(unittest.TestCase):
                 "certbot",
                 "renew",
                 "--force-renewal",
+                "--no-random-sleep-on-renew",
                 "--webroot",
                 "-w",
                 "/var/www/acme",
@@ -827,6 +837,9 @@ class StackIntegrationTest(unittest.TestCase):
         ):
             subprocess.run(["docker", "tag", src, dst], check=True)
             self.extra_tags.append(dst)
+
+        # Collect logs from the first-release containers before sha2 replaces app/proxy.
+        self._collect_compose_logs(self.sha1)
 
         self.assertEqual(self._run_release(self.sha2), 0)
         self.assertEqual(common.current_release(self.settings), self.sha2)

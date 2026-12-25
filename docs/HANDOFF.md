@@ -16,7 +16,7 @@ Discover #249 propagates request traces through SQL, SQS, worker and HTTP. Verif
   - Reddit retrieval and a server Reddit monitor (#115, #125);
   - Threads and X search through official APIs (#123);
   - product setup after sign-in (#121) and email one-time codes (#128);
-  - model-drafted product profile onboarding (#143), URL-first with AI reply drafts on OpenRouter in [#218](https://github.com/dystrophyless/earsburning/issues/218) (set the DEV `earsburning/dev/openrouter-key` value and apply `infra/standing` after merge);
+  - model-drafted product profile onboarding (#143), URL-first with AI reply drafts on OpenRouter in [#218](https://github.com/dystrophyless/earsburning/issues/218) (the old DEV secret and `infra/standing` stack are retired; set `OPENROUTER_API_KEY` in `/etc/earsburning/app.env` per [server.md](infra/server.md));
   - collection from profile communities, phrases and competitors (#155);
   - pass reasons (#156);
   - account isolation (#99) and dated product facts (#98).

@@ -42,8 +42,20 @@ services:
           ""|/*|../*|*/../*|*/..|..) echo "invalid destination path" >&2; exit 2 ;;
         esac
         dest="/uploads/$$rel"
-        mkdir -p -- "$$(dirname "$$dest")"
-        cp -- "$$src" "$$dest"
+        dest_dir="$$(dirname "$$dest")"
+        bucket="$${rel%%/*}"
+        case "$$bucket" in
+          ""|.|..) echo "invalid bucket path" >&2; exit 2 ;;
+        esac
+        owner="$$(stat -c '%u:%g' /uploads)"
+        mkdir -p -- "$$dest_dir"
+        chown -R "$$owner" -- "/uploads/$$bucket"
+        tmp="$$dest.part.$$$$"
+        trap 'rm -f -- "$$tmp"' EXIT
+        cp -- "$$src" "$$tmp"
+        chown "$$owner" -- "$$tmp"
+        chmod 0600 -- "$$tmp"
+        mv -f -- "$$tmp" "$$dest"
       - sh
     volumes:
       - ${EB_TEST_UPLOADS_DIR:?EB_TEST_UPLOADS_DIR must be set}:/uploads
