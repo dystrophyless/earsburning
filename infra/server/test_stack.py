@@ -423,7 +423,7 @@ class StackIntegrationTest(unittest.TestCase):
         (cls.config_dir / "backup.env").write_text(
             f"AWS_ACCESS_KEY_ID={cls.aws_id}\n"
             f"AWS_SECRET_ACCESS_KEY={cls.aws_secret}\n"
-            "AWS_DEFAULT_REGION=eu-central-1\n"
+            "AWS_DEFAULT_REGION=ap-south-1\n"
             f"EB_BACKUP_BUCKET={TEST_BUCKET}\n"
             f"EB_BACKUP_PING_URL={cls.ping_url}\n",
             encoding="utf-8",
