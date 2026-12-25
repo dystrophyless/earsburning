@@ -1,0 +1,39 @@
+### server-region
+- Goal: Move the server settings to Mumbai and the Lightsail bundle offered there. Change only region and bundle values, with no new behaviour, provider upgrade or workflow change.
+  - `infra/server/aws/main.tf`: the `region` default becomes `ap-south-1`; `bundle_id` becomes `small_3_1`. `region` stays overridable and the zone stays `${var.region}a`.
+  - `infra/server/aws/tests/server.tftest.hcl`: with no region given, assert `var.region == "ap-south-1"` (server and backup bucket), zone `ap-south-1a`, blueprint `ubuntu_24_04`, bundle `small_3_1` and IPv4 only. Update the error message.
+  - `infra/server/backup.env.example`: `AWS_DEFAULT_REGION=ap-south-1`.
+  - `test_release.py`, `test_backup.py`, `test_stack.py`: replace the `eu-central-1` fixtures with `ap-south-1`. Change no other assertion.
+  - Leave unchanged: the empty value in `.env.example`, and the `eu-central-1` fixtures in `discover/` and `loadtest/` tests.
+- Files: `infra/server/aws/main.tf`, `infra/server/aws/tests/server.tftest.hcl`, `infra/server/backup.env.example`, `infra/server/test_release.py`, `infra/server/test_backup.py`, `infra/server/test_stack.py`
+- Depends: none
+- Criteria: 1, 2, 3, 9, 10
+- Tests: The updated Terraform assertion, and one assertion in `test_release.py` that `backup.env.example` defaults to `ap-south-1`. Run `terraform -chdir=infra/server/aws init -backend=false -lockfile=readonly`, `terraform -chdir=infra/server/aws test` and `python -B -m unittest discover -s infra/server`. Report skipped tests; the stack test is proved by the CI `server-stack` job.
+
+### docs-mumbai
+- Goal: Make the current documents describe production in Mumbai (`ap-south-1`) on bundle `small_3_1`. Keep edits small and add no account identifiers, email or IP addresses, or secrets.
+  - `README.md`, `docs/specs/ARCHITECTURE.md`: state Mumbai (`ap-south-1`) and `small_3_1`.
+  - `docs/legal/privacy.md`: change only the provider line to "Amazon Web Services (Mumbai, ap-south-1): hosting, database, backups and logs." and the date to "Effective 26 December 2026."
+  - `docs/HANDOFF.md`, single-server row: Mumbai, `small_3_1`, and "Free plan, `aws login` sign-in" instead of "paid AWS plan"; reference #379. Claim no live evidence.
+  - `docs/adr/0025-production-on-one-lightsail-server.md`, status stays `Proposed`:
+    - add to the end of Context: "The new account allows only `ap-south-1` and is on the Free plan (#379).";
+    - replace the first Decision bullet with: "One 2 GB Lightsail instance (`small_3_1`) in Mumbai (`ap-south-1`) runs nginx, the app with in-process collection, PostgreSQL and certbot under Docker Compose.";
+    - add to Consequences: "The Free plan closes the account when its credits or term end, unless upgraded first."
+  - `docs/infra/server.md`:
+    - Introduction and cost section: `ap-south-1`, `small_3_1`, about $12/month.
+    - Section 1, replacing the paid-plan instruction:
+      - The account is signed in with AWS Builder ID, and only `ap-south-1` is allowed.
+      - Install AWS CLI 2.32.0 or later and run `aws login --profile earsburning` (session up to 12 hours).
+      - In the same terminal as Terraform, hand it temporary credentials. PowerShell: `aws configure export-credentials --profile earsburning --format powershell | Invoke-Expression`. POSIX shell: `eval "$(aws configure export-credentials --profile earsburning --format env)"`.
+      - The exported credentials are short-lived: run the export again if Terraform reports they expired. Never save or paste them.
+      - Do not use the root user or create an administrator access key.
+      - Free plan: when the credits or the term end, AWS closes the account, the site stops, and the server and backups become unreachable. Before then, upgrade, or download the latest database backup and keep a private copy of `terraform.tfstate`.
+    - Section 2: region default `ap-south-1`; sign in and export (section 1) before Terraform. The `earsburning-backup` key stays the only access key created.
+    - Section 3: default backup region `ap-south-1`.
+    - Section 8, step 1: give `aws s3 cp s3://<bucket>/db/<file> . --profile earsburning --region ap-south-1`.
+    - Section 10: sign in and export again before applying.
+  - Leave history documents, the presentation, dated product analyses, the changelog, other ADRs and earlier specs unchanged.
+- Files: `docs/infra/server.md`, `README.md`, `docs/specs/ARCHITECTURE.md`, `docs/legal/privacy.md`, `docs/HANDOFF.md`, `docs/adr/0025-production-on-one-lightsail-server.md`
+- Depends: none
+- Criteria: 3, 4, 5, 6, 7, 8
+- Tests: No new tests. Run `git grep -niE "frankfurt|eu-central-1|small_3_0" -- README.md docs/specs/ARCHITECTURE.md docs/legal docs/infra/server.md docs/adr/0025-production-on-one-lightsail-server.md`; expect no hits. Check that the `privacy.md` diff touches only the two lines. Criterion 8 is a later live check with the owner's signed-in session (`terraform init` and `terraform plan`, no apply); do not run it in this card.
