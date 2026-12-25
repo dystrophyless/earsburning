@@ -326,6 +326,101 @@ class RestoreTests(unittest.TestCase):
         self.assertIn(saved[0], out)
         self._assert_no_drop(commands)
 
+    def test_database_names_are_lowercase_everywhere(self) -> None:
+        """Unquoted PostgreSQL identifiers fold to lowercase; all references must match."""
+        dbs = {"postgres", "discover"}
+        seen_names: list[str] = []
+        stamp_re = re.compile(r"^discover_(?:before|restore)_[0-9]{8}t[0-9]{6}z$")
+
+        def fold_ident(name: str) -> str:
+            return name.lower()
+
+        def fake_pg_folding(cmd, **kwargs):
+            sql = kwargs.get("input", "") or ""
+
+            if "pg_restore" in cmd and "--list" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stderr=b"")
+
+            if cmd[-2:] == ["stop", "app"] or cmd[-3:] == ["up", "-d", "app"]:
+                return subprocess.CompletedProcess(cmd, 0, stderr=b"")
+
+            if "pg_restore" in cmd and "--exit-on-error" in cmd:
+                target_db = cmd[cmd.index("-d") + 1]
+                seen_names.append(target_db)
+                self.assertIn(target_db, dbs, f"pg_restore target {target_db!r} not in {dbs!r}")
+                return subprocess.CompletedProcess(cmd, 0, stderr=b"")
+
+            if "migrate" in cmd:
+                url = next(part for part in cmd if part.startswith("EB_DATABASE_URL="))
+                target_db = url.rsplit("/", 1)[1]
+                seen_names.append(target_db)
+                self.assertIn(target_db, dbs, f"migrate target {target_db!r} not in {dbs!r}")
+                return subprocess.CompletedProcess(cmd, 0, stderr=b"")
+
+            if "psql" in cmd:
+                target_db = cmd[cmd.index("-d") + 1]
+                self.assertIn(target_db, dbs, f"psql target {target_db!r} not in {dbs!r}")
+                if target_db != "postgres":
+                    seen_names.append(target_db)
+
+                if "SELECT 1 FROM pg_database WHERE datname = 'discover'" in sql:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="1\n", stderr="")
+
+                if "SELECT count(*) FROM users;" in sql:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="3\n", stderr="")
+
+                match_old = re.search(
+                    r"ALTER DATABASE discover RENAME TO (\S+);",
+                    sql,
+                )
+                if match_old:
+                    raw = match_old.group(1)
+                    seen_names.append(raw)
+                    dbs.discard("discover")
+                    dbs.add(fold_ident(raw))
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+                match_create = re.search(r"CREATE DATABASE (\S+);", sql)
+                if match_create:
+                    raw = match_create.group(1)
+                    seen_names.append(raw)
+                    dbs.add(fold_ident(raw))
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+                match_promote = re.search(
+                    r"ALTER DATABASE (\S+) RENAME TO discover;",
+                    sql,
+                )
+                if match_promote:
+                    raw = match_promote.group(1)
+                    seen_names.append(raw)
+                    self.assertIn(raw, dbs, f"promote source {raw!r} not in {dbs!r}")
+                    dbs.discard(raw)
+                    dbs.add("discover")
+                    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            self.fail(f"unexpected command: {cmd!r} sql={sql!r}")
+
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            rc = restore.restore(
+                self.dump,
+                self.settings,
+                run=fake_pg_folding,
+                check=lambda *_a, **_kw: True,
+            )
+        self.assertEqual(rc, 0)
+        self.assertTrue(seen_names)
+        for name in seen_names:
+            self.assertEqual(name, name.lower(), f"non-lowercase database name: {name!r}")
+            self.assertRegex(name, stamp_re)
+        out = stdout.getvalue()
+        printed = re.search(r"set_aside=(\S+)", out)
+        self.assertIsNotNone(printed)
+        set_aside = printed.group(1)
+        self.assertEqual(set_aside, set_aside.lower())
+        self.assertIn(set_aside, dbs)
+
     def test_main_usage_and_dispatch(self) -> None:
         stderr = io.StringIO()
         with redirect_stderr(stderr):
