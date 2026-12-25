@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](../docs/infra/server.md).
+
 # earsburning · Infrastructure
 
 Issue [#246](https://github.com/dystrophyless/earsburning/issues/246). Snapshot of 18 December 2026. **Live** means observed on AWS or the public internet. **Code** means merged Terraform, workflows or application code that passes CI but has not been applied. Pending items carry no numbers. The full map is in the [requirement page](../docs/infra/README.md).

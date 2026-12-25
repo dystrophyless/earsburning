@@ -13,7 +13,9 @@ CONFIG_DIR="/etc/earsburning"
 STATE_DIR="/var/lib/earsburning"
 BACKUP_DIR="${STATE_DIR}/backups"
 SWAP_FILE="/swapfile"
-JOURNALD_DROPIN="/etc/systemd/journald.conf.d/earsburning.conf"
+JOURNALD_DROPIN_DIR="/etc/systemd/journald.conf.d"
+JOURNALD_DROPIN="${JOURNALD_DROPIN_DIR}/zz-earsburning.conf"
+OLD_JOURNALD_DROPIN="${JOURNALD_DROPIN_DIR}/earsburning.conf"
 
 if [ ! -d "${SERVER_DIR}" ]; then
     echo "Expected repository clone at ${REPO_DIR}." >&2
@@ -42,13 +44,15 @@ if [ -f "${SWAP_FILE}" ]; then
     fi
 fi
 
-install -d -m 0755 /etc/systemd/journald.conf.d
+install -d -m 0755 "${JOURNALD_DROPIN_DIR}"
 cat >"${JOURNALD_DROPIN}" <<'EOF'
 [Journal]
 SystemMaxUse=500M
 MaxRetentionSec=14day
+ForwardToSyslog=no
 EOF
 chmod 0644 "${JOURNALD_DROPIN}"
+rm -f "${OLD_JOURNALD_DROPIN}"
 systemctl restart systemd-journald
 
 install -d -m 0700 "${CONFIG_DIR}" "${STATE_DIR}" "${BACKUP_DIR}"
