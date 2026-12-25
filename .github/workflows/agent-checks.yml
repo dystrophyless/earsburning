@@ -14,23 +14,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint Python
-        run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts scripts/*.py discover landing docs/specs/check_openapi.py
+        run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts scripts/*.py discover landing infra/server docs/specs/check_openapi.py
       - run: python3.12 -B -m unittest discover -s orchestrator -t .
       - run: python3.12 -B -m unittest discover -s discover -p "test_*.py"
       - run: python3.12 -B -m unittest landing.test_server
-      - run: >-
-          python3.12 -B -m unittest
-          infra/pilot/test_alert_lambda.py
-          infra/pilot/test_oncall_lambda.py
-          infra/pilot/test_probe_lambda.py
-          infra/pilot/test_error_rate.py
-      - run: >-
-          python3.12 -B -m unittest
-          infra/chaos/test_drill.py
-          infra/chaos/test_fast_probe_tf.py
-          infra/chaos/test_drill_full_outage.py
+      - run: python3.12 -B -m unittest discover -s infra/server
       - run: node --test .github/scripts/issue-workflow.test.mjs
-      - run: node --test .github/scripts/deploy-tf-vars.test.mjs
       - run: node --test orchestrator/bridge_guard/guard.test.mjs
       - run: python3.12 -B scripts/bootstrap.py --offline
       - name: Exercise the isolated verifier without publishing an image
@@ -71,7 +60,7 @@ jobs:
           persist-credentials: false
       - name: Install the pinned PostgreSQL driver
         run: python -m pip install --require-hashes -r discover/requirements-postgres.txt
-      - name: Run PostgreSQL and production configuration tests
+      - name: Run PostgreSQL tests
         shell: bash
         run: |
           set -o pipefail
@@ -85,11 +74,42 @@ jobs:
             discover.test_guard_billing_writers \
             discover.test_purge_accounts \
             discover.test_postgres \
-            discover.test_reddit_postgres \
-            infra/app/test_proxy_conf.py \
-            infra/app/test_app_image.py 2>&1 | tee "$log"
+            discover.test_reddit_postgres 2>&1 | tee "$log"
           if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then
             echo "::error::An integration test was skipped."
+            exit 1
+          fi
+
+  server-stack:
+    name: Server stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Map test domains to loopback
+        run: printf '127.0.0.1 earsburning.test www.earsburning.test\n' | sudo tee -a /etc/hosts >/dev/null
+      - name: Build server images
+        id: build
+        run: |
+          sha="$(git rev-parse HEAD)"
+          docker build --file infra/server/Dockerfile --tag "eb-app:$sha" .
+          docker build --file infra/server/Proxyfile --tag "eb-proxy:$sha" .
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Run server stack test
+        shell: bash
+        env:
+          EB_STACK_TEST: '1'
+          EB_REQUIRE_INTEGRATION: '1'
+          EB_ALLOW_DOCKER_RESTART: '1'
+          EB_STACK_SHA: ${{ steps.build.outputs.sha }}
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          python3.12 -B -m unittest discover -s infra/server -p test_stack.py -v 2>&1 | tee "$log"
+          if grep -Eq '^(OK|FAILED) \(.*skipped=[1-9][0-9]*' "$log"; then
+            echo "::error::The server stack test was skipped."
             exit 1
           fi
 
