@@ -30,7 +30,7 @@ Criteria marked **(live)** are checked on the real server and domain.
 - [ ] A backup restored into an empty database, following the written steps, yields a working app where an account from before the backup can sign in.
 - [ ] **(live)** The owner receives a message when the site is unreachable from outside, and another when it recovers, through a free external monitor.
 - [ ] The owner receives a message when a day passes without a successful backup.
-- [ ] **(live)** AWS emails the owner when spending for the month passes $20.
+- [ ] **(live)** An AWS budget alert for $20 of monthly spend, counted before credits, is configured with the owner's email, and the owner has received a test budget email from a temporary lower threshold.
 - [ ] Application and server logs are capped in size, so continued logging cannot fill the disk.
 - [ ] Logs contain no passwords, emailed codes, session tokens or service keys.
 - [ ] Production changes only after an explicit owner action or approval; merging to `main` alone deploys nothing.
