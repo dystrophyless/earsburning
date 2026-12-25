@@ -34,7 +34,7 @@ class BackupTests(unittest.TestCase):
         (self.config_dir / "backup.env").write_text(
             "AWS_ACCESS_KEY_ID=fake-id\n"
             "AWS_SECRET_ACCESS_KEY=fake-secret\n"
-            "AWS_DEFAULT_REGION=eu-central-1\n"
+            "AWS_DEFAULT_REGION=ap-south-1\n"
             f"EB_BACKUP_BUCKET={TEST_BUCKET}\n"
             f"EB_BACKUP_PING_URL={TEST_PING_URL}\n",
             encoding="utf-8",
