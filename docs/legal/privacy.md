@@ -1,6 +1,6 @@
 # earsburning privacy policy
 
-Effective 25 December 2026. Contact: privacy@earsburning.app
+Effective 26 December 2026. Contact: privacy@earsburning.app
 
 earsburning helps software teams find public conversations where people ask for a tool like theirs. This policy explains what we collect, why, who processes it and how to delete it.
 
@@ -23,7 +23,7 @@ We search Threads and X with the official APIs for the phrases you saved. A post
 
 ## Who processes data for us
 
-- Amazon Web Services (Frankfurt, eu-central-1): hosting, database, backups and logs.
+- Amazon Web Services (Mumbai, ap-south-1): hosting, database, backups and logs.
 - Resend: sending verification emails.
 - OpenRouter and its model provider: optional drafting of your product profile, competitor suggestions and reply drafts from the text you submit for drafting. Only that text is sent.
 - ImprovMX: forwarding email sent to our privacy contact address.

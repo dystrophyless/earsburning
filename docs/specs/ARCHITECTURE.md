@@ -19,7 +19,7 @@ flowchart LR
 ```
 
 - The Full-Stack & API Lead owns the application contract, migrations and account-scoped stores. The Platform, SRE & Load Lead owns the single-server deployment, backups, DNS and monitoring. The Product & Growth Lead owns V1 scope and release experiments.
-- Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_0`) via Docker Compose in `infra/server/compose.yaml`, with `postgres`, `app`, `proxy` (nginx) and `certbot`. See [server.md](../infra/server.md) for provisioning, release, backup and restore. Without `QUEUE_URL`, the app refreshes feeds in-process on save and every 15 minutes; there is no queue, worker container, PgBouncer, SQS, Reddit/social scraper or payment integration enabled on the server. Local development defaults to SQLite.
+- Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_1`, Mumbai `ap-south-1`) via Docker Compose in `infra/server/compose.yaml`, with `postgres`, `app`, `proxy` (nginx) and `certbot`. See [server.md](../infra/server.md) for provisioning, release, backup and restore. Without `QUEUE_URL`, the app refreshes feeds in-process on save and every 15 minutes; there is no queue, worker container, PgBouncer, SQS, Reddit/social scraper or payment integration enabled on the server. Local development defaults to SQLite.
 - Optional AWS support (SQS queue worker, Secrets Manager, ADOT/OpenTelemetry export) remains in the codebase for compatibility but is switched off on the single server. Logs on the server go to `journald`, capped at 500 MB and 14 days.
 
 ## Request and collection flow

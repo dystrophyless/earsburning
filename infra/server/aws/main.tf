@@ -27,7 +27,7 @@ variable "budget_email" {
 variable "region" {
   description = "AWS region for the server and backup bucket."
   type        = string
-  default     = "eu-central-1"
+  default     = "ap-south-1"
 }
 
 variable "budget_probe_usd" {
@@ -45,7 +45,7 @@ resource "aws_lightsail_instance" "server" {
   name              = "earsburning-server"
   availability_zone = "${var.region}a"
   blueprint_id      = "ubuntu_24_04"
-  bundle_id         = "small_3_0"
+  bundle_id         = "small_3_1"
   ip_address_type   = "ipv4"
 }
 
