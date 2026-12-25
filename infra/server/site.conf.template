@@ -1,0 +1,113 @@
+server {
+    listen 80 default_server;
+    return 444;
+}
+
+server {
+    listen 80;
+    server_name ${EB_DOMAIN} www.${EB_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/acme;
+    }
+
+    location / {
+        return 301 https://${EB_DOMAIN}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    server_name www.${EB_DOMAIN};
+    ssl_certificate /etc/letsencrypt/live/${EB_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${EB_DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    return 301 https://${EB_DOMAIN}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name ${EB_DOMAIN};
+    ssl_certificate /etc/letsencrypt/live/${EB_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${EB_DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    limit_conn total 60;
+    client_max_body_size 64k;
+    proxy_read_timeout 180s;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Frame-Options "DENY" always;
+    proxy_set_header Host 127.0.0.1:8767;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+
+    location = / {
+        root /usr/share/nginx/landing;
+        try_files /index.html =404;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-KshMqHT+61uLjuT8sWAlmeWkQWwHroOQ5sos7z5FzYM='; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; font-src data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+    }
+
+    location = /index.html {
+        root /usr/share/nginx/landing;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-KshMqHT+61uLjuT8sWAlmeWkQWwHroOQ5sos7z5FzYM='; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; font-src data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
+    }
+
+    location /events/ {
+        return 404;
+    }
+
+    location = /healthz {
+        proxy_pass http://127.0.0.1:8767;
+    }
+
+    location ~ ^/api/auth/(signup|login|verify|resend|password)$ {
+        limit_req zone=auth burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8767;
+    }
+
+    # Reading signup status does no hashing and runs on every page load, so GET takes the
+    # general limit. "return" runs before limit_req; other methods stay on the auth limit.
+    location = /api/auth/signup/status {
+        error_page 418 = @signup_status_read;
+        if ($request_method = GET) {
+            return 418;
+        }
+        limit_req zone=auth burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8767;
+    }
+
+    location @signup_status_read {
+        limit_req zone=app burst=60 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8767;
+    }
+
+    location ~ ^/api/auth/signup/ {
+        limit_req zone=auth burst=10 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8767;
+    }
+
+    location / {
+        limit_req zone=app burst=60 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:8767;
+    }
+}

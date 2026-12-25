@@ -1,0 +1,61 @@
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+    network_mode: host
+    command: ["-config", "/pebble/pebble-config.json"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    volumes:
+      - ${EB_TEST_PEBBLE_DIR:?EB_TEST_PEBBLE_DIR must be set}:/pebble:ro
+    logging:
+      driver: journald
+
+  certbot:
+    environment:
+      REQUESTS_CA_BUNDLE: /pebble/wfe-ca.pem
+    volumes:
+      - ${EB_TEST_PEBBLE_DIR:?EB_TEST_PEBBLE_DIR must be set}/wfe-ca.pem:/pebble/wfe-ca.pem:ro
+
+  awscli:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    entrypoint:
+      - /bin/sh
+      - -eu
+      - -c
+      - |
+        if [ "$$#" -ne 4 ] || [ "$$1" != "s3" ] || [ "$$2" != "cp" ]; then
+          echo "unexpected awscli arguments" >&2
+          exit 2
+        fi
+        src="$$3"
+        url="$$4"
+        if [ ! -f "$$src" ]; then
+          echo "missing source file" >&2
+          exit 2
+        fi
+        case "$$url" in
+          s3://*/*) ;;
+          *) echo "unexpected destination url" >&2; exit 2 ;;
+        esac
+        rel="$${url#s3://}"
+        case "$$rel" in
+          ""|/*|../*|*/../*|*/..|..) echo "invalid destination path" >&2; exit 2 ;;
+        esac
+        dest="/uploads/$$rel"
+        dest_dir="$$(dirname "$$dest")"
+        bucket="$${rel%%/*}"
+        case "$$bucket" in
+          ""|.|..) echo "invalid bucket path" >&2; exit 2 ;;
+        esac
+        owner="$$(stat -c '%u:%g' /uploads)"
+        mkdir -p -- "$$dest_dir"
+        chown -R "$$owner" -- "/uploads/$$bucket"
+        tmp="$$dest.part.$$$$"
+        trap 'rm -f -- "$$tmp"' EXIT
+        cp -- "$$src" "$$tmp"
+        chown "$$owner" -- "$$tmp"
+        chmod 0600 -- "$$tmp"
+        mv -f -- "$$tmp" "$$dest"
+      - sh
+    volumes:
+      - ${EB_TEST_UPLOADS_DIR:?EB_TEST_UPLOADS_DIR must be set}:/uploads

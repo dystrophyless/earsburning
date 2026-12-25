@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Pilot monthly cost estimate
 
 Estimates in USD for `eu-central-1` use the rates in [pilot operations](pilot.md), 730 hours in a month and no credits or tax. These are modeled recurring costs. The peak assumes CPU target tracking sustains its configured ceiling of three tasks with no deployment overlap.

@@ -1031,17 +1031,15 @@ Each time this runs, search public posts for people asking about [topic]. Link t
 <div class="upgrade product-option"><input type="checkbox" id="addon" aria-labelledby="product-label"><label for="addon"><b id="product-label">Extra products</b><small>Each gets its own inbox and search terms.</small></label><b id="extra-price">+$15/mo</b>
 <div hidden id="quant"><button id="less" aria-label="Remove one additional product">−</button><output id="quantity" aria-live="polite">1 extra</output><button id="more" aria-label="Add one more product">+</button></div></div>
 <div class="summary-price" aria-live="polite" aria-atomic="true"><div class="amount"><b>Monthly total</b><strong id="plan-price"></strong></div><div class="amount">Due today <b>$0</b></div></div>
-<p id="disclosure">Early access hasn’t opened yet. This confirms your interest at the price shown. You won’t be charged.</p>
+<p id="disclosure">Early access hasn’t opened yet. This is a price preview: nothing is recorded and you won’t be charged.</p>
 <button class="btn primary" id="continue-plan"></button>
 <button class="plain" data-close>Back to plans</button>
 </div>
 <div id="reveal" hidden>
 <div class="mail-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg></div>
-<h2 id="thanks-title" tabindex="-1">Thanks for your interest.</h2>
+<h2 id="thanks-title" tabindex="-1">Your plan summary.</h2>
 <p id="choice"></p>
 <p>No order was placed and you haven’t been charged.</p>
-
-<p id="invitation" hidden>To request early access, reply to your invitation.</p>
 <button class="btn primary" data-close>Back to the website</button>
 </div>
 </dialog>
@@ -1194,37 +1192,6 @@ const $id=id=>document.getElementById(id);
  const order=$id('reserve'), addon=$id('addon'), x=$id('add-x');
  let current,extras=0,confirmed=false;
  const total=()=> Number(current.dataset.price)+(x.checked?29:0)+extras*15;
- const selection=()=>({plan:current.dataset.name,x:x.checked,extra:extras,price:total()});
- const endpoint=document.querySelector('meta[name="pilot-endpoint"]')?.content;
- const id=new URLSearchParams(location.search).get('p')||'';
- const invite=/^[A-Za-z0-9_-]{16}$/.test(id)?id:'';
- const visit=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
- let sequence=0;
- function event(name,detail={}){
-   const record={version:'suite-v2',visit,seq:++sequence,event:name,...detail};
-   window.dispatchEvent(new CustomEvent('pilot-event',{detail:{...record}}));
-   if(!endpoint)return;
-   fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-     credentials:'omit',referrerPolicy:'no-referrer',keepalive:true,
-     body:JSON.stringify({...record,invite})}).then(res=>{
-       if(!res.ok)console.warn('Event unavailable',name);
-     }).catch(()=>console.warn('Event unavailable',name));
- }
- let started=false;
- function start(){
-   if(started||document.visibilityState!=='visible')return;
-   started=true;
-   event('opened');
-   const watch=new IntersectionObserver(entries=>{
-     if(entries.some(e=>e.intersectionRatio>=0.5)&&document.visibilityState==='visible'){
-       event('pricing_seen');watch.disconnect();
-     }
-   },{threshold:0.5});
-   watch.observe(document.querySelector('.prices thead'));
- }
- document.addEventListener('visibilitychange',start);
- start();
- document.querySelectorAll('a[href="#pricing"]').forEach(a=>a.addEventListener('click',()=>event('pricing_click')));
  function sync(){
 $id('x-hint').hidden=$id('preferred').value!=='X'||x.checked;
    addon.checked=extras>0;
@@ -1232,11 +1199,11 @@ $id('x-hint').hidden=$id('preferred').value!=='X'||x.checked;
    $id('quantity').textContent=extras+' extra';
    $id('extra-price').textContent='+$'+(15*(extras||1))+'/mo';
    $id('plan-price').textContent='$'+total()+'/mo';
-   $id('continue-plan').textContent='Confirm interest'+' \u2014 $'+total()+'/month';
+   $id('continue-plan').textContent='See summary \u2014 $'+total()+'/month';
  }
  function update(count){
    extras=Math.max(0,count);
-   sync(); event('options_changed',selection());
+   sync();
  }
  x.onchange=()=>update(extras);
  addon.onchange=()=>update(addon.checked?1:0);
@@ -1253,15 +1220,10 @@ $id('x-hint').hidden=$id('preferred').value!=='X'||x.checked;
    order.setAttribute('aria-describedby','disclosure');
    sync();
    order.showModal(); order.scrollTop=0; $id('reserve-title').focus();
-   event('plan_chosen',selection());
  });
- order.addEventListener('close',()=>{if(!confirmed)event('review_closed',selection())});
  $id('continue-plan').onclick=()=>{
    if(confirmed||!order.open)return;
    confirmed=true;
-const network=$id('preferred').value;
-if(network)event('network_preferred',{network});
-   event('intent_confirmed',selection());
    const details=[current.dataset.name,extras?(extras+1)+' products':'1 product'];
 const choice=$id('choice');
 choice.textContent=details.join(' \u00b7 ');
@@ -1269,7 +1231,6 @@ if(x.checked)choice.append(' \u00b7 ',document.querySelector('#review .addon-tit
 choice.append(' \u2014 $'+total()+'/month');
    $id('review').hidden=true;
    $id('reveal').hidden=false;
-$id('invitation').hidden=!invite;
    order.setAttribute('aria-labelledby','thanks-title');
    order.setAttribute('aria-describedby','choice');
    order.scrollTop=0; $id('thanks-title').focus();

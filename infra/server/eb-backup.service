@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily encrypted database backup for earsburning
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/earsburning
+ExecStart=/usr/bin/python3 /opt/earsburning/infra/server/backup.py
+TimeoutStartSec=2h
+UMask=0077
+StandardOutput=journal
+StandardError=journal
