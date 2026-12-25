@@ -1,0 +1,10 @@
+[Unit]
+Description=Run earsburning database backup daily at 20:00 UTC
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 UTC
+Persistent=true
+Unit=eb-backup.service
+
+[Install]
+WantedBy=timers.target

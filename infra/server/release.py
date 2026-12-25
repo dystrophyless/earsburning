@@ -1,0 +1,348 @@
+"""Release a verified origin/main commit onto the single production server."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+from typing import Any
+
+import backup
+import common
+
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _write_release_env(settings: common.Settings, tag: str) -> None:
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    target = settings.state_dir / "release.env"
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".release.",
+        suffix=".tmp",
+        dir=settings.state_dir,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(f"EB_IMAGE_TAG={tag}\n")
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, target)
+    except Exception:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def _git(repo_dir: Path, run: Callable[..., Any], *args: str) -> Any:
+    return run(
+        ["git", "-C", str(repo_dir), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _current_head(repo_dir: Path, run: Callable[..., Any]) -> str:
+    branch = _git(repo_dir, run, "symbolic-ref", "--short", "-q", "HEAD")
+    name = (branch.stdout or "").strip() if branch.returncode == 0 else ""
+    if name:
+        return name
+    commit = _git(repo_dir, run, "rev-parse", "HEAD")
+    return (commit.stdout or "").strip() if commit.returncode == 0 else ""
+
+
+def _restore_checkout(repo_dir: Path, head: str, run: Callable[..., Any]) -> None:
+    if not head:
+        return
+    if SHA_RE.match(head):
+        _git(repo_dir, run, "checkout", "--detach", head)
+    else:
+        _git(repo_dir, run, "checkout", head)
+
+
+def _compose_quiet(
+    settings: common.Settings,
+    tag: str,
+    run: Callable[..., Any],
+    *args: str,
+) -> Any:
+    return run(
+        common.compose(settings, tag, *args),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def _ensure_certificate(
+    settings: common.Settings,
+    sha: str,
+    server_env: dict[str, str],
+    run: Callable[..., Any],
+) -> bool:
+    cert_path = f"/etc/letsencrypt/live/{settings.domain}/fullchain.pem"
+    existing = _compose_quiet(
+        settings,
+        sha,
+        run,
+        "run",
+        "--rm",
+        "--no-deps",
+        "--entrypoint",
+        "test",
+        "certbot",
+        "-s",
+        cert_path,
+    )
+    if existing.returncode == 0:
+        return True
+
+    acme_email = server_env.get("EB_ACME_EMAIL", "")
+    acme_server = (
+        os.environ.get("EB_ACME_SERVER")
+        or server_env.get("EB_ACME_SERVER")
+        or ""
+    ).strip()
+    args = [
+        "run",
+        "--rm",
+        "--no-deps",
+        "--entrypoint",
+        "certbot",
+        "certbot",
+        "certonly",
+        "--standalone",
+        "--non-interactive",
+        "--agree-tos",
+        "--email",
+        acme_email,
+        "-d",
+        settings.domain,
+        "-d",
+        f"www.{settings.domain}",
+    ]
+    if acme_server:
+        args.extend(["--server", acme_server])
+    issued = _compose_quiet(settings, sha, run, *args)
+    return issued.returncode == 0
+
+
+def _prune_old_images(
+    settings: common.Settings,
+    keep_tags: set[str],
+    run: Callable[..., Any],
+) -> None:
+    if not settings.image_repo:
+        return
+    for repo in (f"{settings.image_repo}-app", f"{settings.image_repo}-proxy"):
+        listed = run(
+            ["docker", "images", "--format", "{{.Repository}}:{{.Tag}}", repo],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if listed.returncode != 0 or not listed.stdout:
+            continue
+        for line in listed.stdout.splitlines():
+            ref = line.strip()
+            if not ref or ":" not in ref:
+                continue
+            img_repo, img_tag = ref.rsplit(":", 1)
+            if img_repo != repo or img_tag in keep_tags or img_tag == "<none>":
+                continue
+            run(
+                ["docker", "rmi", ref],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+
+def _rollback_or_stop(
+    settings: common.Settings,
+    sha: str,
+    previous: str | None,
+    prev_head: str,
+    run: Callable[..., Any],
+    check: Callable[..., bool],
+) -> int:
+    _restore_checkout(settings.repo_dir, prev_head or (previous or ""), run)
+    if previous:
+        restored = _compose_quiet(
+            settings,
+            previous,
+            run,
+            "up",
+            "-d",
+            "app",
+            "proxy",
+            "certbot",
+        )
+        if restored.returncode == 0 and check(settings, previous, run=run):
+            print(
+                f"release failed for {sha}; previous version {previous} restored and healthy",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"release failed for {sha}; restoring previous version {previous} also failed",
+            file=sys.stderr,
+        )
+        return 3
+
+    _compose_quiet(settings, sha, run, "stop", "app")
+    print(
+        f"first release failed for {sha}; app stopped",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def release(
+    sha: str,
+    settings: common.Settings,
+    run: Callable[..., Any] = subprocess.run,
+    check: Callable[..., bool] = common.healthy,
+    take_backup: Callable[..., str] = backup.backup,
+) -> int:
+    """Release commit sha under the operations lock.
+
+    Exit codes:
+      0 - released
+      2 - busy or refused before switching services (running version unchanged)
+      1 - new version failed, previous restored and healthy (or first release app stopped)
+      3 - restoring the previous version failed
+    """
+    try:
+        lock_ctx = common.operations_lock(settings, wait=0.0)
+        lock_ctx.__enter__()
+    except common.Busy as exc:
+        print(f"release refused: {exc}", file=sys.stderr)
+        return 2
+
+    checked_out = False
+    prev_head = ""
+    try:
+        if not SHA_RE.match(sha):
+            print("release refused: commit sha must be 40 lowercase hex characters", file=sys.stderr)
+            return 2
+
+        try:
+            missing = common.missing_keys(settings.config_dir)
+        except common.Refused as exc:
+            print(f"release refused: {exc}", file=sys.stderr)
+            return 2
+        if missing:
+            print(
+                "release refused: missing configuration keys: " + ", ".join(missing),
+                file=sys.stderr,
+            )
+            return 2
+
+        server_env = common.read_env(settings.config_dir / "server.env")
+        previous = common.current_release(settings)
+
+        fetched = _git(settings.repo_dir, run, "fetch", "origin", "main")
+        if fetched.returncode != 0:
+            print(f"release refused: git fetch failed (exit {fetched.returncode})", file=sys.stderr)
+            return 2
+
+        ancestor = _git(
+            settings.repo_dir,
+            run,
+            "merge-base",
+            "--is-ancestor",
+            sha,
+            "origin/main",
+        )
+        if ancestor.returncode != 0:
+            print(f"release refused: {sha} is not on origin/main", file=sys.stderr)
+            return 2
+
+        prev_head = _current_head(settings.repo_dir, run)
+        checkout = _git(settings.repo_dir, run, "checkout", "--detach", sha)
+        if checkout.returncode != 0:
+            print(
+                f"release refused: git checkout failed (exit {checkout.returncode})",
+                file=sys.stderr,
+            )
+            return 2
+        checked_out = True
+
+        pulled = _compose_quiet(settings, sha, run, "pull", "app", "proxy")
+        if pulled.returncode != 0:
+            _restore_checkout(settings.repo_dir, prev_head, run)
+            print(f"release refused: image pull failed (exit {pulled.returncode})", file=sys.stderr)
+            return 2
+
+        if previous:
+            try:
+                take_backup(settings, run, backup.http_ping, backup.utc_now)
+            except Exception as exc:
+                _restore_checkout(settings.repo_dir, prev_head, run)
+                print(f"release refused: pre-release backup failed: {exc}", file=sys.stderr)
+                return 2
+
+        db_up = _compose_quiet(settings, sha, run, "up", "-d", "--wait", "postgres")
+        if db_up.returncode != 0:
+            _restore_checkout(settings.repo_dir, prev_head, run)
+            print(f"release refused: postgres startup failed (exit {db_up.returncode})", file=sys.stderr)
+            return 2
+
+        migrated = _compose_quiet(settings, sha, run, "run", "--rm", "--no-deps", "migrate")
+        if migrated.returncode != 0:
+            _restore_checkout(settings.repo_dir, prev_head, run)
+            print(f"release refused: migration failed (exit {migrated.returncode})", file=sys.stderr)
+            return 2
+
+        if not _ensure_certificate(settings, sha, server_env, run):
+            _restore_checkout(settings.repo_dir, prev_head, run)
+            print("release refused: TLS certificate check or issuance failed", file=sys.stderr)
+            return 2
+
+        started = _compose_quiet(
+            settings,
+            sha,
+            run,
+            "up",
+            "-d",
+            "app",
+            "proxy",
+            "certbot",
+        )
+        if started.returncode != 0 or not check(settings, sha, run=run):
+            return _rollback_or_stop(settings, sha, previous, prev_head, run, check)
+
+        _write_release_env(settings, sha)
+        keep = {sha}
+        if previous:
+            keep.add(previous)
+        _prune_old_images(settings, keep, run)
+        print(f"released {sha}")
+        return 0
+    except common.Refused as exc:
+        if checked_out:
+            _restore_checkout(settings.repo_dir, prev_head, run)
+        print(f"release refused: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        lock_ctx.__exit__(None, None, None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1:
+        print("usage: release.py <40-hex-commit-sha>", file=sys.stderr)
+        return 2
+    try:
+        settings = common.load_settings()
+    except common.Refused as exc:
+        print(f"release refused: {exc}", file=sys.stderr)
+        return 2
+    return release(args[0], settings)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

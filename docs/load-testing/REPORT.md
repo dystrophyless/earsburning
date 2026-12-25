@@ -1,3 +1,5 @@
+> History: describes the retired AWS setup. Current guide: [docs/infra/server.md](../infra/server.md).
+
 # Progressive load test report
 
 Issue [#198](https://github.com/dystrophyless/earsburning/issues/198), requirements §2.6. The values in the target columns are modeled. Measured cells are pending operator runs against an isolated, production-like fixture deployment under the shared $30 budget.

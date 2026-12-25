@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import json
 import sys
 
-# Every event that has a CloudWatch alarm in infra/standing/main.tf and infra/pilot/social.tf.
+# Operator alert events (formerly matched by CloudWatch alarms in the retired AWS setup).
 ALARMED = (
     "monid_key_rejected",
     "monid_daily_budget_reached",

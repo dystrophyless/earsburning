@@ -1,3 +1,5 @@
+> History: describes the retired AWS setup. Current guide: [docs/infra/server.md](../infra/server.md).
+
 # DEV integration contract
 
 How a QA-passed pull request reaches a DEV preview. The Platform, SRE & Load Lead implements the deployment side. QA and the orchestrator check DEV evidence for the exact PR head as part of [PROCESS.md delivery](PROCESS.md#lifecycle).
