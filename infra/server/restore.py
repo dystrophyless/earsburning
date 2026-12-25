@@ -12,7 +12,7 @@ from typing import Any
 
 import common
 
-DB_NAME_RE = re.compile(r"^discover(?:_(?:before|restore)_[0-9]{8}T[0-9]{6}Z)?$")
+DB_NAME_RE = re.compile(r"^discover(?:_(?:before|restore)_[0-9]{8}t[0-9]{6}z)?$")
 
 
 class _RestoreError(RuntimeError):
@@ -20,7 +20,7 @@ class _RestoreError(RuntimeError):
 
 
 def _utc_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.now(timezone.utc).strftime("%Y%m%dt%H%M%Sz")
 
 
 def _safe_db_name(name: str) -> str:
