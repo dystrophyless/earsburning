@@ -11,16 +11,14 @@
 [![Agent checks](https://github.com/dystrophyless/earsburning/actions/workflows/agent-checks.yml/badge.svg)](https://github.com/dystrophyless/earsburning/actions/workflows/agent-checks.yml)
 [![Security](https://github.com/dystrophyless/earsburning/actions/workflows/security.yml/badge.svg)](https://github.com/dystrophyless/earsburning/actions/workflows/security.yml)
 [![Project policy](https://github.com/dystrophyless/earsburning/actions/workflows/issue.yml/badge.svg)](https://github.com/dystrophyless/earsburning/actions/workflows/issue.yml)
-[![Standing DEV](https://github.com/dystrophyless/earsburning/actions/workflows/standing-dev.yml/badge.svg)](https://github.com/dystrophyless/earsburning/actions/workflows/standing-dev.yml)
 
-[![Live earsburning.app](https://img.shields.io/badge/live-earsburning.app-FF360B)](https://earsburning.app/)
-[![TLS A+](https://img.shields.io/badge/TLS-A%2B-brightgreen)](docs/infra/tls-proof.md)
+[![Server guide](https://img.shields.io/badge/ops-single--server-FF360B)](docs/infra/server.md)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-6BA539)](docs/specs/openapi.yaml)
-[![Terraform IaC](https://img.shields.io/badge/IaC-Terraform-7B42BC)](infra)
-[![AWS ECS + ADOT](https://img.shields.io/badge/AWS-ECS%20Fargate%20%2B%20ADOT-FF9900)](docs/infra/README.md)
+[![Terraform IaC](https://img.shields.io/badge/IaC-Terraform-7B42BC)](infra/server/aws)
+[![Lightsail + Docker Compose](https://img.shields.io/badge/AWS-Lightsail%20%2B%20Compose-FF9900)](docs/infra/server.md)
 [![Python 3.13 + React TS](https://img.shields.io/badge/Python%203.13-React%20%2B%20TypeScript-3776AB)](discover/README.md)
 
-[Live App](#live-environments) · [Architecture](#architecture) · [Rubric Evidence Map](#rubric-evidence-map) · [AI-Native Pipeline](#ai-native-pipeline) · [Load Testing](#load-testing) · [Quickstart](#quickstart)
+[Environments](#environments) · [Architecture](#architecture) · [Rubric Evidence Map](#rubric-evidence-map) · [AI-Native Pipeline](#ai-native-pipeline) · [Load Testing](#load-testing) · [Quickstart](#quickstart)
 
 </div>
 
@@ -28,55 +26,44 @@ earsburning helps founders find public discussions where people are already aski
 
 The repository holds the product (Python server and React app), its AWS infrastructure as Terraform, and a spec-driven, multi-agent engineering process in bb.
 
-## Live Environments
+## Environments
 
-| Environment | Address | Purpose | Status |
+| Surface | Address | Purpose | Status |
 | --- | --- | --- | --- |
-| Landing | [earsburning.app](https://earsburning.app/) | Pricing pilot (`suite-v2`) | Live. Apex TLS graded A+ ([proof](docs/infra/tls-proof.md)) |
-| Production App | [app.earsburning.app](https://app.earsburning.app/) | Discover web app | Answered HTTP 200 on 19 Dec 2026 |
-| API | [api.earsburning.app](https://api.earsburning.app/) | Same-origin JSON API ([OpenAPI](docs/specs/openapi.yaml)) | Answered HTTP 200 on 19 Dec 2026 |
-| Standing DEV | [dev.earsburning.app](https://dev.earsburning.app/) | ECS Fargate preview of `main` ([DEV contract](docs/agents/DEV_CONTRACT.md)) | Answered HTTP 200 on 19 Dec 2026. Live evidence for the Issue is still open ([#164](https://github.com/dystrophyless/earsburning/issues/164)) |
-| Observability | [obs.earsburning.app](https://obs.earsburning.app/) | Redirects to the CloudWatch dashboard behind AWS sign-in | Answered HTTP 200 on 19 Dec 2026 |
+| Landing | `https://earsburning.app/` | Non-recording price preview (`pilot/index.html`) | Configured in `infra/server/`; live check pending ([server.md](docs/infra/server.md)) |
+| App and API | `https://earsburning.app/` | Discover web app and same-origin JSON API ([OpenAPI](docs/specs/openapi.yaml)) | Configured in `infra/server/`; live check pending ([server.md](docs/infra/server.md)) |
+
+The earlier ECS/Fargate, `app.`, `api.`, `obs.` and standing DEV hosts belonged to a retired AWS account and are kept only in historical documents under `docs/infra/`.
 
 ## Architecture
 
-### Production system and telemetry
+### Production system
 
-The diagram shows what the Terraform in [infra/pilot](infra/pilot) and the [architecture spec](docs/specs/ARCHITECTURE.md) define. Parts of it are code that is not yet verified live (see the [map](docs/infra/README.md#requirement-map)).
+Production runs on one AWS Lightsail instance (`ubuntu_24_04`, `small_3_0`, IPv4 only, about $12/month) managed with Docker Compose in [infra/server/](infra/server/). See [docs/infra/server.md](docs/infra/server.md) for setup, release, backup and restore. Live checks are pending.
 
 ```mermaid
 flowchart LR
-    U[Visitor or founder] --> ALB["ALB + WAF<br/>TLS 1.2/1.3, HSTS"]
-    ALB --> NGX["Nginx sidecar<br/>rate limits"]
-    subgraph TASK["ECS Fargate app task"]
-        NGX --> APP["Discover API + React app"]
-        APP -.-> ADOT["ADOT collector"]
-    end
-    APP --> PGB["PgBouncer"]
-    PGB --> RDS[("RDS PostgreSQL 17")]
-    APP --> SQS[["SQS queue + DLQ"]]
-    SQS --> WRK["Collection worker"]
-    WRK --> PGB
-    WRK -.-> ADOT
-    ADOT --> XR["X-Ray traces"]
-    ADOT --> CW["CloudWatch metrics, logs, dashboard"]
-    CW -->|SLO alarms| SNS["SNS topic"]
-    SNS --> AL["Alert Lambda"]
-    AL --> OC["Read-only AI on-call Lambda"]
-    AL --> TG["Telegram"]
-    OC --> TG
-    APP --> EXT["Resend, OpenRouter, Polar"]
-    WRK --> MON["Monid and public sources"]
+    U[Visitor or founder] --> NGX["nginx (TLS 1.2/1.3, HSTS, rate limits)"]
+    NGX --> LAND["Static price preview (/)"]
+    NGX --> APP["Discover API + React app (127.0.0.1:8767)"]
+    APP --> PG[("PostgreSQL 17 (127.0.0.1:5432)")]
+    APP --> SRC["HN, Stack Exchange, Lemmy"]
+    APP --> EXT["Resend, OpenRouter"]
+    CB["certbot (12 h renew)"] --> NGX
+    BK["backup.py (daily 20:00 UTC)"] --> PG
+    BK --> S3[("S3 encrypted backup bucket")]
+    BK --> MON["External uptime & heartbeat monitor"]
 ```
 
 | Part | Where |
 | --- | --- |
+| Operating guide | [docs/infra/server.md](docs/infra/server.md) |
 | Architecture, data model, API | [ARCHITECTURE.md](docs/specs/ARCHITECTURE.md), [DATA_MODEL.md](docs/specs/DATA_MODEL.md), [openapi.yaml](docs/specs/openapi.yaml) |
-| Edge, WAF and routing | [ingress.tf](infra/pilot/ingress.tf), [hosts.tf](infra/pilot/hosts.tf), [nginx.conf](infra/app/nginx.conf) |
-| App service, database, queue | [app.tf](infra/pilot/app.tf), [app_data.tf](infra/pilot/app_data.tf), [app_scaling.tf](infra/pilot/app_scaling.tf) |
-| Telemetry and alerts | [observability.tf](infra/pilot/observability.tf), [oncall.tf](infra/pilot/oncall.tf), [telemetry.py](discover/telemetry.py) |
+| AWS resources (Lightsail, S3, IAM, budget) | [infra/server/aws/](infra/server/aws/) |
+| Reverse proxy, TLS and rate limits | [nginx.conf](infra/server/nginx.conf), [site.conf.template](infra/server/site.conf.template), [Proxyfile](infra/server/Proxyfile) |
+| App stack, release, backup and restore | [compose.yaml](infra/server/compose.yaml), [Dockerfile](infra/server/Dockerfile), [release.py](infra/server/release.py), [backup.py](infra/server/backup.py), [restore.py](infra/server/restore.py) |
 
-Locally the same server uses SQLite and refreshes feeds without SQS.
+Locally the same server uses SQLite and refreshes feeds in-process.
 
 ### AI-Native pipeline
 
@@ -95,9 +82,9 @@ flowchart LR
     QA -->|fail| DEV
     QA -->|pass| PR["Open one PR"]
     PR --> CI["Project policy, Agent checks, Security"]
-    CI --> DV["Standing DEV"]
-    DV --> HG{"Human gate"}
-    HG -->|owner approves| PROD["Production release (manual)"]
+    CI --> HG{"Human gate"}
+    HG -->|owner approves| IMG["release-images.yml (manual)"]
+    IMG --> PROD["release.py on server (manual)"]
 ```
 
 ## Rubric Evidence Map
@@ -111,7 +98,7 @@ Each row links a file, workflow, Issue or PR that exists in `main`. **Pending** 
 | 1.1 | Concept and launch scope | [Office hours](docs/product/office-hours.md), [research synthesis](docs/product/research-synthesis.md), [#5](https://github.com/dystrophyless/earsburning/issues/5), [#27](https://github.com/dystrophyless/earsburning/issues/27) | Three ideas narrowed to Track A, Discover with a mandatory fit check |
 | 1.2 | CEO, design and engineering review | [CEO review](docs/product/ceo-review.md), [design review](docs/product/design-review.md), [eng review](docs/product/eng-review.md), [#29](https://github.com/dystrophyless/earsburning/issues/29), [#30](https://github.com/dystrophyless/earsburning/issues/30) | Scope decisions recorded; Discover staged first |
 | 1.3 | Customer interviews | [Synthesis](docs/product/cusdev-synthesis.md), [log](docs/product/cusdev-log.md), [#7](https://github.com/dystrophyless/earsburning/issues/7) | 15 core interviews (21 total). They show past behavior, not willingness to pay |
-| 1.4 | Four validation methods | [Consolidated evidence](docs/product/part-1-4-evidence.md), [pilot results](docs/product/pilot-results.md), [#251](https://github.com/dystrophyless/earsburning/issues/251) | Landing pilot: 8 qualified visitors, 6 plan confirmations. 112 cold emails: 2 visits, 0 plan clicks. No verdict yet; the window closes 31 Dec 2026 |
+| 1.4 | Four validation methods | [Consolidated evidence](docs/product/part-1-4-evidence.md), [pilot results](docs/product/pilot-results.md), [#251](https://github.com/dystrophyless/earsburning/issues/251) | Landing pilot: 8 qualified visitors, 6 plan confirmations. 112 cold emails: 2 visits, 0 plan clicks. Counting ended before 31 Dec 2026 because old data is unreachable |
 | 1.5 | V1 build and requirements | [PRD](docs/specs/PRD.md), [app/](app/README.md), [discover/](discover/README.md), [#152](https://github.com/dystrophyless/earsburning/issues/152), [#58](https://github.com/dystrophyless/earsburning/issues/58) | Sign-up, onboarding, feed, decisions, billing sandbox merged. Release boundary [#97](https://github.com/dystrophyless/earsburning/issues/97) still open |
 
 ### Part 2 · Development
@@ -128,16 +115,16 @@ Each row links a file, workflow, Issue or PR that exists in `main`. **Pending** 
 
 ### Part 3 · Infrastructure
 
-Full table with Issue links: [docs/infra/README.md](docs/infra/README.md#requirement-map).
+Current guide: [docs/infra/server.md](docs/infra/server.md). Previous ECS/ALB/ADOT docs stay under `docs/infra/` marked as history.
 
 | # | Requirement | Evidence | Status |
 | --- | --- | --- | --- |
-| 3.1 | Domain, DNS, mail records | [hosts.tf](infra/pilot/hosts.tf), [ingress.tf](infra/pilot/ingress.tf), [#194](https://github.com/dystrophyless/earsburning/issues/194) | Apex and www live. `app.`, `api.`, `obs.` and mail records: code, apply not recorded |
-| 3.2 | TLS, HSTS, A rating | [TLS proof](docs/infra/tls-proof.md), [screenshot](docs/infra/tls-proof.png) | Apex A+ on 17 Dec 2026. New hosts: SSL Labs Pending |
-| 3.3 | Reverse proxy and rate limits | [nginx.conf](infra/app/nginx.conf), [ingress.tf](infra/pilot/ingress.tf), [#189](https://github.com/dystrophyless/earsburning/issues/189) | Code; apex routing live |
-| 3.4 | Registry, orchestration, image scanning | [app.tf](infra/pilot/app.tf), [app_scaling.tf](infra/pilot/app_scaling.tf), [security.yml](.github/workflows/security.yml) | Trivy gate live in CI. Fargate services and autoscaling: code |
-| 3.5 | Traces, metrics, logs, alerts | [observability.tf](infra/pilot/observability.tf), [oncall.tf](infra/pilot/oncall.tf), [postmortem-01](docs/infra/postmortem-01.md), [#195](https://github.com/dystrophyless/earsburning/issues/195), [#208](https://github.com/dystrophyless/earsburning/issues/208) | Code and unit tests. Synthetic alarm timings recorded. Telegram receipt: Pending |
-| 3.6 | IaC, CI/CD, database, queue, backups, drills | [Terraform roots](infra), [deploy-production.yml](.github/workflows/deploy-production.yml), [restore drill](docs/infra/backup-restore-drill.md), [chaos drills](docs/infra/chaos-drills.md) | Validate live in CI. Restore drill and both failure drills executed. First production deploy failed ([#263](https://github.com/dystrophyless/earsburning/issues/263)); rerun Pending |
+| 3.1 | Domain, DNS, mail records | [server.md DNS table](docs/infra/server.md#5-dns-records-namecom) | Live checks on new DNS pending |
+| 3.2 | TLS, HSTS, renewals | [site.conf.template](infra/server/site.conf.template), [compose.yaml](infra/server/compose.yaml) | Offline tests; live check and renewal dry run pending |
+| 3.3 | Reverse proxy and rate limits | [nginx.conf](infra/server/nginx.conf), [site.conf.template](infra/server/site.conf.template) | Offline tests; live check pending |
+| 3.4 | Images, scanning, manual release | [release-images.yml](.github/workflows/release-images.yml), [security.yml](.github/workflows/security.yml), [release.py](infra/server/release.py) | Manual GHCR build and scan; server release pending |
+| 3.5 | Monitoring and log caps | [bootstrap.sh](infra/server/bootstrap.sh), [server.md](docs/infra/server.md#4-external-monitoring) | Journald capped at 500 MB / 14 d; external monitor pending |
+| 3.6 | IaC, backups, restore | [infra/server/aws/](infra/server/aws/), [backup.py](infra/server/backup.py), [restore.py](infra/server/restore.py) | Offline/mock tests; live apply, backup and restore pending |
 
 ### Deliverables
 
@@ -149,10 +136,10 @@ Full table with Issue links: [docs/infra/README.md](docs/infra/README.md#require
 ## Key Engineering Highlights
 
 - **Issue policy enforced by CI.** Every change follows 1 Issue, 1 branch, 1 PR, checked by [Project policy](.github/workflows/issue.yml). On 19 Dec 2026, `gh` listed 140 Issues, none without a label, and 115 merged PRs.
-- **Security gates on every PR.** [Security](.github/workflows/security.yml) runs Trivy on four images, Gitleaks over the full history, Semgrep (Python and TypeScript rules) and Terraform validate. Tool versions are pinned, containers by digest.
-- **Non-root, pinned containers.** The [app](infra/app/Dockerfile) and [PgBouncer](infra/app/Pgbouncerfile) images run as UID 65534 and the [proxy](infra/app/Proxyfile) as the unprivileged nginx user 101, all built from digest-pinned bases.
-- **Read-only AI on-call.** The responder Lambda in [oncall.tf](infra/pilot/oncall.tf) is tested so its IAM policy allows no write actions except its own log stream ([test](infra/pilot/test_oncall_lambda.py)), and the alert Lambda may only invoke it.
-- **Load suite.** The [k6 and Chromium suite](loadtest/README.md) models seven tiers from 1K to 100K users. Measured so far: local 1K runs with 0 failed protocol checks, and the 5K local run aborted on SQLite locking ([report](docs/load-testing/REPORT.md)). AWS results are Pending.
+- **Security gates on every PR.** [Security](.github/workflows/security.yml) runs Trivy on the app and proxy images, Gitleaks over the full history, Semgrep (Python and TypeScript rules) and Terraform validation/tests for `infra/server/aws`. Tool versions are pinned, containers by digest.
+- **Pinned single-server stack.** The [app](infra/server/Dockerfile) runs as UID 65534 with a read-only filesystem; the [proxy](infra/server/Proxyfile) serves the non-recording landing preview and proxies API routes over loopback with overwritten forwarding headers.
+- **Write-only backups.** The IAM backup user in [infra/server/aws/main.tf](infra/server/aws/main.tf) allows only `s3:PutObject` on `db/*` in an encrypted, versioned, Object Lock bucket (14-day retention).
+- **Load suite.** The [k6 and Chromium suite](loadtest/README.md) models seven tiers from 1K to 100K users. Measured so far: local 1K runs with 0 failed protocol checks, and the 5K local run aborted on SQLite locking ([report](docs/load-testing/REPORT.md), historical). The AWS load-test stand is retired.
 - **Phone-triggered delivery.** [#51](https://github.com/dystrophyless/earsburning/issues/51), [#68](https://github.com/dystrophyless/earsburning/issues/68) and [#88](https://github.com/dystrophyless/earsburning/issues/88) started in Telegram and shipped. [#266](https://github.com/dystrophyless/earsburning/issues/266) was run through Intake and is open. Per-feature agent cost ranged from $2 to $100 ([dev summary](presentation/dev-info.md#cost-per-feature-feature)).
 - **Red-team QA.** A skill probed one PR with 32 probes (13 IDOR, 7 SQL injection, 4 XSS, 2 race, 6 rate-limit) ([report](docs/agents/redteam-report.md)).
 - **Honest validation.** Track A was chosen from [office hours](docs/product/office-hours.md). The [15 interviews](docs/product/cusdev-synthesis.md) establish past behavior, not willingness to pay, and the [pilot](docs/product/pilot-results.md) reports no verdict yet.
@@ -173,13 +160,13 @@ Details, method and the operator runbook: [report](docs/load-testing/REPORT.md),
 | --- | --- |
 | [discover/](discover/README.md) | Python server: auth, sources, scoring, fit check, billing, telemetry, migrations |
 | [app/](app/README.md), [design-system/](design-system/README.md) | React and TypeScript app and its design system |
-| [landing/](landing/README.md), [pilot/](pilot) | Landing page and pricing pilot |
-| [infra/](infra) | Terraform roots (`bootstrap`, `cicd`, `pilot`, `standing`), nginx and PgBouncer images, chaos drill |
-| [loadtest/](loadtest/README.md) | k6 protocol, browser and hybrid load suite |
+| [landing/](landing/README.md), [pilot/](pilot) | Earlier landing experiment and non-recording price preview (`pilot/index.html`) |
+| [infra/server/](infra/server/) | Single-server Docker Compose stack, nginx, backup/restore/release scripts and AWS Terraform (`aws/`) |
+| [loadtest/](loadtest/README.md) | Local k6 protocol, browser and hybrid load suite |
 | [orchestrator/](docs/agents/BB.md) | Standalone role-policy CLI (`roles`, `bb-check`), CI sandbox verifier and private diagnostics |
-| [docs/](docs/PROJECT.md) | [Specs](docs/specs), [product research](docs/product), [infrastructure](docs/infra), [agent process](docs/agents), [ADRs](docs/adr) |
+| [docs/](docs/PROJECT.md) | [Specs](docs/specs), [product research](docs/product), [infrastructure](docs/infra/server.md), [agent process](docs/agents), [ADRs](docs/adr) |
 | [presentation/](presentation) | Final presentation and evidence summaries |
-| [.github/workflows/](.github/workflows) | CI, security, DEV and production deploy |
+| [.github/workflows/](.github/workflows) | CI, security and manual image build (`release-images.yml`) |
 
 ## Quickstart
 

@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Public TLS proof for earsburning.app
 
 Qualys SSL Labs completed its assessment on **17 December 2026 at 04:46:56 UTC**. The API returned `READY` with engine `2.4.3` and criteria `2009q`. Both public apex endpoints earned **A+**. The addresses identify the endpoints observed at test time and may rotate. [SSL Labs API result](https://api.ssllabs.com/api/v3/analyze?host=earsburning.app&publish=off&fromCache=on&all=done)

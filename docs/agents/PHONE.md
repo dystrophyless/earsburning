@@ -293,6 +293,4 @@ Live run:
 - [ ] `/cancel` on a temporary request stops its threads.
 - [ ] Merging on the computer while the bridge is off sends the merged message
   at the next start.
-- [ ] Production self-review is blocked: `infra/cicd/main.tf` sets
-  `prevent_self_review = true`, and the `production` environment in GitHub
-  shows it applied.
+- [ ] Production releases stay manual on the server: merging to `main` deploys nothing, `release-images.yml` runs only on `workflow_dispatch` and pushes images without deploying, and the owner triggers `infra/server/release.py` directly ([server guide](../infra/server.md)).
