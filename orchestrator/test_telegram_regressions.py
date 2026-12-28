@@ -1228,5 +1228,28 @@ class BridgeRegressionTest(unittest.TestCase):
         self.assertEqual(open_b2[0].prompt, "After close B?")
 
 
+        # Also test relinked report -> dialog -> answered -> follow-up report with same tag in Chat B.
+        raw_b = _real_codex_interaction(
+            pint_id="pint_b_relink",
+            thread="thr_b",
+            prompt=f"After close B? [q:{shared_tag}]",
+        )
+        self.fake_bb.pending["thr_b"] = [raw_b]
+        self.fake_bb.interactions["pint_b_relink"] = raw_b
+        self.fake_bb.threads["thr_b"]["hasPendingInteraction"] = True
+        questions.poll_dialogs(self.ctx)
+        self._drain()
+        relinked = self.store.open_questions("thr_b")[0]
+        self.assertEqual(relinked.shape, "plugin")
+        self.assertTrue((relinked.data or {}).get("from_report"))
+        questions.close_question(self.ctx, relinked)
+
+        rep_b3 = {**rep_b, "id": "rep-b3", "questions": [{"prompt": "Third question B?", "options": [], "multiSelect": False}]}
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-b3", rep_b3))
+        open_b3 = self.store.open_questions("thr_b")
+        self.assertEqual(len(open_b3), 1)
+        self.assertEqual(open_b3[0].prompt, "Third question B?")
+
+
 if __name__ == "__main__":
     unittest.main()

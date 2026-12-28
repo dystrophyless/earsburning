@@ -638,7 +638,11 @@ def _persist_reported_batch(
         any_comp = any_comp or comp
         evaluated.append((item, consumed))
     records = (
-        [c for c in ctx.store.find_questions_by_tag(tag, chat=thread) if c.shape != "reported"]
+        [
+            c
+            for c in ctx.store.find_questions_by_tag(tag, chat=thread)
+            if c.shape != "reported" and not (c.data or {}).get("from_report")
+        ]
         if tag
         else []
     )
@@ -677,6 +681,7 @@ def _persist_reported_batch(
                 "required": True,
                 "selected": [],
                 "answer": None,
+                "from_report": True,
                 **actions,
             },
             created_at=now,
