@@ -11,7 +11,7 @@ Check that:
 - every acceptance criterion is testable and covered by at least one task;
 - the plan fits the existing architecture, data flow and ADRs;
 - shared interfaces match across task cards and every wave stays importable;
-- task files are disjoint across parallel tasks and dependencies are complete;
+- task files are disjoint across all tasks and dependencies are complete;
 - edge cases, security, privacy egress channels, and data loss are handled;
 - significant decisions have an ADR draft;
 - Issue size stays within the complexity budget (≤16 criteria, ≤6 Dev cards, ≤15 production files, ≤1,200 added production lines) or has a convincing atomicity justification.
