@@ -134,7 +134,7 @@ def _new_record(**values: object) -> dict:
         "project": "",
         "thread": "",
         "issues": [],
-        "superseded": [],  # {"thread", "at"} plus "token" and "provider" for the notification
+        "superseded": [],  # {"thread", "at"} plus "token" and "provider"
         "handovers": [],  # ISO times
         "episode": {"key": None, "resumed_at": None, "retry_at": None},
         "pending": None,  # {"token", "from", "at", "reason", "provider", "tried", "modes"}
@@ -458,17 +458,11 @@ def _outage(
     now: datetime,
     thread_id: str | None = None,
 ) -> bool:
-    """Flag an outage and notify once. Return True if this call notified."""
+    """Flag an outage once. Return True if this call flagged it."""
     if providers["outage_notified"]:
         return False
     providers.update(outage_notified=True, outage_at=_iso(now))
     store.save_providers(providers)
-    _notify(
-        bb,
-        "All providers unavailable",
-        f"Next check at {_iso(_next_try(available, now))}.",
-        thread_id,
-    )
     return True
 
 
@@ -537,9 +531,11 @@ def _replacement_message(record: dict, reason: str) -> str:
         "4. Check the Issue worktree and current GitHub state before any remote write.",
         "5. Never repeat an uncertain remote write or create a second Issue, branch or PR "
         "for the same work.",
-        "6. Count only approvals in messages the owner actually sent. Keep waiting for any "
-        "pending approval or merge.",
-        "7. Continue from the next unfinished step.",
+        "6. Count only approvals and owner decisions in messages the owner actually sent. "
+        "Keep waiting for a pending owner decision. Merge when the merge rule in "
+        "docs/agents/PROCESS.md passes.",
+        '7. Run `bb push-notifications thread "$BB_THREAD_ID" --level input-only`.',
+        "8. Continue from the next unfinished step.",
     ]
     if record.get("phone"):
         lines += [
@@ -587,16 +583,8 @@ class _Run:
             _try(self.bb, "provider-retry", "cancel", old)
             self.move_children(record, old, owner)
             token = entry.get("token")
-            meta = self.store.load_meta()
-            if token and token not in meta["notified"]:
-                meta["notified"].append(token)
-                self.store.save_meta(meta)
-                _notify(
-                    self.bb,
-                    f"Replaced chat for {_label(record)}",
-                    f"New: {owner} ({entry.get('provider')}). Old: {old}.",
-                    owner,
-                )
+            if token:
+                self.record_once(token)
 
     def move_children(self, record: dict, old: str, new: str) -> None:
         try:
@@ -721,12 +709,7 @@ class _Run:
             record["permission"]["ceiling"] = wanted
         self.store.save_record(record)
         if exhausted:
-            self.notify_once(
-                f"tried:{token}",
-                f"Replacement not starting for {_label(record)}",
-                f"Every usable provider was tried. Still retrying for {old}.",
-                old,
-            )
+            self.record_once(f"tried:{token}")
 
         _try(self.bb, "provider-retry", "cancel", old)
         _try(self.bb, "thread", "stop", old)
@@ -759,7 +742,7 @@ class _Run:
         self.adopt(record, thread, [{"id": spawned["id"], "providerId": provider}])
 
     def wait_out_outage(self, record: dict, thread: dict, available: dict) -> None:
-        """Notify once, then retry the existing chat until a provider is usable."""
+        """Flag the outage once, then retry the existing chat until a provider is usable."""
         work, thread_id = record["work"], record["thread"]
         next_try = _next_try(available, self.now)
         line = f"{work}: outage, next try {_iso(next_try)}"
@@ -786,24 +769,24 @@ class _Run:
         self.send_retry(thread, thread_id)
 
     def flag_wait(self, record: dict, available: dict) -> bool:
-        """Notify once that the work waits. Return True if this call notified."""
+        """Flag once that the work waits. Return True if this call flagged it."""
         work, thread_id = record["work"], record["thread"]
         # A phone record can wait while other records still have a provider.
         if record.get("phone") and _usable(self.available(), self.now):
-            return self.notify_once(
-                f"phone-wait:{work}:{record['episode']['key']}",
-                f"Phone work is waiting for {_label(record)}",
-                f"Next check at {_iso(_next_try(available, self.now))}.",
-                thread_id,
-            )
+            return self.record_once(f"phone-wait:{work}:{record['episode']['key']}")
         return _outage(self.bb, self.store, self.providers, available, self.now, thread_id)
 
-    def notify_once(self, key: str, title: str, body: str, thread_id: str) -> bool:
+    def record_once(self, key: str) -> bool:
         meta = self.store.load_meta()
         if key in meta["notified"]:
             return False
         meta["notified"].append(key)
         self.store.save_meta(meta)
+        return True
+
+    def notify_once(self, key: str, title: str, body: str, thread_id: str) -> bool:
+        if not self.record_once(key):
+            return False
         _notify(self.bb, title, body, thread_id)
         return True
 
@@ -827,7 +810,8 @@ class _Run:
         self.notify_once(
             f"cap:{work}:{record['handovers'][-1]}",
             f"Handover cap reached for {_label(record)}",
-            f"Automatic handover stopped for {old}.",
+            "3 replacements in 24h still fail. Options: (1) wait 24h and retry: free, slower; "
+            "(2) cancel: free, work stays unfinished. Recommended: 1. Reply in that chat.",
             old,
         )
         self.store.log_action(self.now, "stopped", work, old)
@@ -1259,7 +1243,7 @@ def _build_parser() -> argparse.ArgumentParser:
     diagnose = sub.add_parser("diagnose", help="Print the recovery decision for a thread")
     diagnose.add_argument("thread")
     diagnose.add_argument("--resumed-at")
-    sub.add_parser("outage", help="Notify once when all three providers are unavailable")
+    sub.add_parser("outage", help="Flag when all three providers are unavailable and print next try time")
     sub.add_parser("status", help="Show records, actions and checkout status")
     check = sub.add_parser("tick", help="Run one watchdog check")
     check.add_argument("--work")

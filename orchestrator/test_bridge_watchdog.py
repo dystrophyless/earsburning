@@ -93,7 +93,7 @@ class HandoverTests(PhoneBase):
         self.tick(1)
         self.assertEqual(self.spawns(), [])
         self.assertEqual(self.bb.did("thread", "stop"), [])
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
         # Antigravity still works for other records, so this is no global outage.
         self.assertFalse(self.store.load_providers()["outage_notified"])
         self.bb.pool = {"accounts": [account("codex"), account("claude")]}

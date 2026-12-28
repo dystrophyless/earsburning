@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Superseded by [ADR 0029](0029-agents-spend-by-task-estimate.md)
 
 ## Context
 

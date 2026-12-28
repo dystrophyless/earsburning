@@ -48,10 +48,13 @@ check keeps the planner and reviewer, Designer and Design Critic, and Dev and
 QA on different models across primary and every fallback route.
 
 For `UI: required`, the [design step](PROCESS.md#design-step) starts after
-specification approval and Issue worktree creation. The Designer works there
-and a fresh read-only Design Critic reviews the result. The orchestrator
-commits the design after explicit owner approval and sends the Issue worktree
-paths in every plan, tasks and revise message.
+Issue creation and Issue worktree creation; the owner does not approve the
+specification. The Designer works there and a fresh read-only Design Critic
+reviews the result. Only `Owner pictures: yes` asks the owner to approve the
+design; otherwise the orchestrator records `Approved by: team` after the Critic
+passes (see [PROCESS.md](PROCESS.md)). The orchestrator commits the approved
+design and sends the Issue worktree paths in every plan, tasks and revise
+message.
 
 ```sh
 python -B -m orchestrator roles     # validate the policy offline before starting roles
@@ -76,9 +79,8 @@ any fallback used in the PR body.
   30 minutes or more away or unknown, or non-limit failure after 15 minutes)
   without asking the owner.
 - When all three providers are unavailable, run
-  `python -B -m orchestrator watch outage` (one notification per outage) and
-  schedule a self-message for the printed retry time (nearest known reset, else
-  30 minutes).
+  `python -B -m orchestrator watch outage` and schedule a self-message for the
+  printed retry time (nearest known reset, else 30 minutes).
 - Background orchestrators are restored the same way by the chat that started
   them, using the recommended session model order above.
 

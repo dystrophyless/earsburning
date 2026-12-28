@@ -36,4 +36,4 @@ Options considered and why they lost.
 What becomes easier, harder or required.
 ```
 
-The ADR is `Proposed` until the PR merges. Mark it `Accepted` in that PR once the owner approves.
+The ADR is `Proposed` until the PR merges. Mark it `Accepted` in that PR once the final review passes.

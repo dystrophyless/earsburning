@@ -55,25 +55,34 @@ Read [the engineering process](docs/agents/PROCESS.md) and follow its
 Start each role as a bb child thread with its model from
 [.bb/roles.json](.bb/roles.json). Each role reads its file in
 [docs/agents/team/](docs/agents/team/). Send the Feature Planner one step per
-message: clarifying questions, specification (which sets the track and UI class),
-and on Tracks `M`/`L` the plan with ADR drafts, then task cards. On Track `S`
-(1–3 files, `UI: none` or text-only `UI: minor`, no restricted areas), skip
-`plan.md`, `tasks.md` and `Spec Reviewer` and run a single Dev thread followed by
-fresh QA. Relay planner questions to the owner, and get the owner's approval of
-the specification before creating the Issue. The orchestrator never writes
+message: clarifying questions, specification (which sets the track, UI class and
+`Owner pictures` value), and on Tracks `M`/`L` the plan with ADR drafts, then
+task cards. On Track `S` (1–3 files, `UI: none` or text-only `UI: minor`, no
+restricted areas), skip `plan.md`, `tasks.md` and plan review and run a single
+Dev thread. Every track ends with fresh QA and a fresh final review on the same
+commit before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
+[Owner decisions](docs/agents/PROCESS.md#owner-decisions),
+[Design pictures](docs/agents/PROCESS.md#design-pictures),
+[When the team is stuck](docs/agents/PROCESS.md#when-the-team-is-stuck),
+[Quiet operation](docs/agents/PROCESS.md#quiet-operation) and
+[Research](docs/agents/PROCESS.md#research). The orchestrator never writes
 specifications, plans or code itself.
 
 Skip the process only when the owner explicitly says to do the work
-yourself. Answer questions, status checks and research directly. If a
-message from the orchestrator says you are a role, read that role file
-and do only that role.
+yourself; the [merge rule](docs/agents/PROCESS.md#merge-rule) still applies.
+Answer questions, status checks and discovery directly. Research with
+experiments, spending or more than one reply follows
+[Research](docs/agents/PROCESS.md#research). If a message from the orchestrator
+says you are a role, read that role file and do only that role.
 
 Only Dev and the Designer edit files as child roles in the Issue worktree.
 Dev edits only its task card's files. The Designer edits only the design files
 listed in its [role](docs/agents/team/designer.md) during the
 [design step](docs/agents/PROCESS.md#design-step). QA checks every
 criterion and returns failures to Dev. Never bypass a failed check, retry
-uncertain remote writes, merge without the owner or promote to production.
+uncertain remote writes or promote to production. Merge only by the
+[merge rule](docs/agents/PROCESS.md#merge-rule); automatic release arrives with
+#384, so merged work is not yet live.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
 
 Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession):
@@ -102,4 +111,4 @@ for role-specific checks and [delivery](docs/agents/PROCESS.md#lifecycle) for pu
 
 ## Paid services
 
-Agents make paid calls only through `python -B -m orchestrator paid-keys run --task ID [--estimate USD --cap USD] -- <command>` and never assign the key variable in their own shell. The 0.50 USD daily OpenRouter limit is a fuse, not an exact ceiling; the prepaid development balance bounds loss, and task caps are enforced by the command. Save paid results as they arrive. Wait for the 00:00 UTC reset when work does not fit (ask the owner once only if urgent, with the amounts). Stop at a task cap or `openrouter_key_limit` / `openrouter_credits` refusal, retry `openrouter_in_flight_budget` as told, never use another key or signed-in browser to change limits or buy anything, and do not enable uncapped native web search. See [PAID_SERVICES.md](docs/agents/PAID_SERVICES.md) for guarantees, rules, the owner list and pending checks.
+Before paid work, estimate the cost of the whole task; proceed up to 1 USD and ask the owner once above 1 USD (or before a next batch that would pass both the estimate and 1 USD). Agents use only the separate development key on a prepaid balance without automatic top-up and save paid results as they arrive. Never use another key or signed-in browser to create keys, change limits or buy anything; see [PAID_SERVICES.md](docs/agents/PAID_SERVICES.md).

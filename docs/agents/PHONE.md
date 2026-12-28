@@ -1,9 +1,14 @@
 # Phone path
 
+> **Paused until #385:** Do not run the bridge until #385 updates its fixed
+> messages to match the current rules in [PROCESS.md](PROCESS.md). The setup
+> and behavior documented below describe the paused implementation.
+
 The owner starts and steers managed work from Telegram. A bridge on the
 owner's laptop opens one bb chat session for the request. That session follows
 the [phone requests rules](PROCESS.md#phone-requests) and talks to the owner in
-the same Telegram chat. Merging and production promotion stay on the computer.
+the same Telegram chat. The team merges by the [merge rule](PROCESS.md) once
+checks, QA and final review pass. Release is not available from a chat.
 
 The path works only while the laptop, bb and the bridge are running. Automated
 tests cover it offline. The [live acceptance checklist](#live-acceptance-checklist)
@@ -71,15 +76,16 @@ kept in `.runtime/bridge/`, which Git ignores.
 1. Send a text or voice message of at most 1500 characters. With no active
    request it opens one session. The bot replies
    `Request accepted: <date> #<number>` with the first 60 characters.
-2. Questions, the specification and other decisions arrive in the same chat.
-   Your next plain message is the answer. A long specification arrives in
-   ordered parts.
-3. Approve a specification or a design by replying with one of `approve`,
-   `approved`, `yes`, `ok`, `да`, `одобряю` or `ок` as the whole message. Any
-   other reply is a change request or a question.
-4. For a visual change, every design screenshot arrives in the chat. Ask for
-   changes or approve. A revised specification or screenshot set needs a new
-   approval.
+2. Product questions, the short "understood" summary, and any decision reserved
+   to the owner arrive in the same chat. Your next plain message is the answer.
+   The owner does not approve the specification; see
+   [PROCESS.md](PROCESS.md#phone-requests).
+3. Approve a requested design picture set (only for `Owner pictures: yes`) or
+   answer an owner-level decision by replying with one of `approve`, `approved`,
+   `yes`, `ok`, `да`, `одобряю` or `ок` as the whole message. Any other reply is
+   a change request or a question.
+4. For `Owner pictures: yes`, every design screenshot arrives in the chat. Ask
+   for changes or approve. A revised screenshot set needs a new approval.
 5. The bot sends fixed progress messages: Issue created, PR opened, checks
    passed or failed, stopped, merged and closed.
 6. While the PR is open and the session and its role threads are idle, a plain
@@ -158,14 +164,17 @@ credentials, email addresses, long random strings, any four dot-joined numbers,
 or `secret` and `api key` outside phrases such as "secret rotation docs". The
 filter can be too strict; rephrase. Rejected text is not stored or forwarded.
 
-Requests to merge, release to production, force push or skip checks, in English
-or Russian, are not forwarded. Do them on the computer.
+In the paused implementation, requests to merge, release to production, force
+push or skip checks, in English or Russian, are not forwarded. Under the
+current rules, the team merges by the [merge rule](PROCESS.md); release is not
+available from a chat.
 
 ## What the filter does not catch
 
 The filter matches patterns, so it misses some secrets and requests. The same
-secret patterns check agent text before it is sent. **Read a specification with
-this in mind before approving it: approval comes before publication.**
+secret patterns check agent text before it is sent. **Do not rely on the filter
+alone:** every publication must be checked for keys, private paths, personal
+addresses, private conversation text and account names before it is sent.
 
 Only these are reliably caught:
 
@@ -281,16 +290,19 @@ Live run:
 
 - [ ] A text request opens exactly one session; the reply names it.
 - [ ] An OGG voice message from Telegram is transcribed, confirmed and used.
-- [ ] A question and its answer, a specification change request and then an
-  approval. No Issue exists before the approval.
+- [ ] A product question and its answer, followed by the "understood" message
+  before Issue creation (no specification approval).
 - [ ] Role threads use the models in `.bb/roles.json` in `auto`; the session
   changes no product files.
-- [ ] For a visual change, all screenshots arrive, and no plan or code starts
-  before approval.
+- [ ] For `Owner pictures: yes`, all screenshots arrive, and no plan or code
+  starts before the owner's decision on the pictures.
 - [ ] A real permission wait sends one notice and continues only after a
   decision on the computer.
 - [ ] A follow-up remark updates the same PR.
 - [ ] `/cancel` on a temporary request stops its threads.
-- [ ] Merging on the computer while the bridge is off sends the merged message
+- [ ] Merging by the team while the bridge is off sends the merged message
   at the next start.
-- [ ] Production releases stay manual on the server: merging to `main` deploys nothing, `release-images.yml` runs only on `workflow_dispatch` and pushes images without deploying, and the owner triggers `infra/server/release.py` directly ([server guide](../infra/server.md)).
+- [ ] Production releases stay manual on the server until #384 and are not
+  available from a chat: merging to `main` deploys nothing, `release-images.yml`
+  runs only on `workflow_dispatch` and pushes images without deploying, and the
+  owner triggers `infra/server/release.py` directly ([server guide](../infra/server.md)).
