@@ -1,6 +1,6 @@
 # ADR 0030: Release automatically by having the server pull from main
 
-Status: Proposed. Issue #384. Supersedes ADR 0026.
+Status: Accepted. Issue #384. Supersedes ADR 0026.
 
 ## Context
 

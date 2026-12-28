@@ -302,7 +302,7 @@ Live run:
 - [ ] `/cancel` on a temporary request stops its threads.
 - [ ] Merging by the team while the bridge is off sends the merged message
   at the next start.
-- [ ] Production releases stay manual on the server until #384 and are not
-  available from a chat: merging to `main` deploys nothing, `release-images.yml`
-  runs only on `workflow_dispatch` and pushes images without deploying, and the
-  owner triggers `infra/server/release.py` directly ([server guide](../infra/server.md)).
+- [ ] Phone requests never trigger or control releases directly: merging to
+  `main` publishes images via `release-images.yml` and the server's automatic
+  releaser applies them once production is set up ([server guide](../infra/server.md));
+  before first setup, merged work is reported as ready, not yet live.

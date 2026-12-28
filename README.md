@@ -61,7 +61,7 @@ flowchart LR
 | Architecture, data model, API | [ARCHITECTURE.md](docs/specs/ARCHITECTURE.md), [DATA_MODEL.md](docs/specs/DATA_MODEL.md), [openapi.yaml](docs/specs/openapi.yaml) |
 | AWS resources (Lightsail, S3, IAM, budget) | [infra/server/aws/](infra/server/aws/) |
 | Reverse proxy, TLS and rate limits | [nginx.conf](infra/server/nginx.conf), [site.conf.template](infra/server/site.conf.template), [Proxyfile](infra/server/Proxyfile) |
-| App stack, release, backup and restore | [compose.yaml](infra/server/compose.yaml), [Dockerfile](infra/server/Dockerfile), [release.py](infra/server/release.py), [backup.py](infra/server/backup.py), [restore.py](infra/server/restore.py) |
+| App stack, release, backup and restore | [compose.yaml](infra/server/compose.yaml), [Dockerfile](infra/server/Dockerfile), [autorelease.py](infra/server/autorelease.py), [release.py](infra/server/release.py), [backup.py](infra/server/backup.py), [restore.py](infra/server/restore.py) |
 
 Locally the same server uses SQLite and refreshes feeds in-process.
 
@@ -69,7 +69,7 @@ Locally the same server uses SQLite and refreshes feeds in-process.
 
 <a id="ai-native-pipeline"></a>
 
-Feature requests flow through role agents in bb with a fresh session per role. Only Dev and the Designer edit files. The team merges after required checks, QA and final review pass. Release is still a manual step until #384, and merged work is not yet live. See the [engineering process](docs/agents/PROCESS.md), the [historical note](docs/agents/HISTORY.md), and [ADR 0002](docs/adr/0002-markdown-orchestrator.md) and [ADR 0015](docs/adr/0015-remove-deterministic-graph.md).
+Feature requests flow through role agents in bb with a fresh session per role. Only Dev and the Designer edit files. The team merges after required checks, QA and final review pass. Every push to `main` publishes images and the server's timer releases them automatically once first production setup is done; until then, merged work is ready, not yet live. See the [engineering process](docs/agents/PROCESS.md), the [historical note](docs/agents/HISTORY.md), and [ADR 0002](docs/adr/0002-markdown-orchestrator.md), [ADR 0015](docs/adr/0015-remove-deterministic-graph.md) and [ADR 0030](docs/adr/0030-server-releases-main-itself.md).
 
 ```mermaid
 flowchart LR
@@ -83,8 +83,8 @@ flowchart LR
     QA -->|pass| PR["Open one PR"]
     PR --> CI["Project policy, Agent checks, Security"]
     CI --> MG["Team merges (merge rule)"]
-    MG --> IMG["release-images.yml (manual until #384)"]
-    IMG --> PROD["release.py on server (manual until #384)"]
+    MG --> IMG["release-images.yml (push to main)"]
+    IMG --> PROD["eb-release.timer + autorelease.py on server"]
 ```
 
 ## Rubric Evidence Map
@@ -122,7 +122,7 @@ Current guide: [docs/infra/server.md](docs/infra/server.md). Previous ECS/ALB/AD
 | 3.1 | Domain, DNS, mail records | [server.md DNS table](docs/infra/server.md#5-dns-records-namecom) | Live checks on new DNS pending |
 | 3.2 | TLS, HSTS, renewals | [site.conf.template](infra/server/site.conf.template), [compose.yaml](infra/server/compose.yaml) | Offline tests; live check and renewal dry run pending |
 | 3.3 | Reverse proxy and rate limits | [nginx.conf](infra/server/nginx.conf), [site.conf.template](infra/server/site.conf.template) | Offline tests; live check pending |
-| 3.4 | Images, scanning, manual release | [release-images.yml](.github/workflows/release-images.yml), [security.yml](.github/workflows/security.yml), [release.py](infra/server/release.py) | Manual GHCR build and scan; server release pending |
+| 3.4 | Images, scanning, automatic release | [release-images.yml](.github/workflows/release-images.yml), [security.yml](.github/workflows/security.yml), [autorelease.py](infra/server/autorelease.py), [release.py](infra/server/release.py) | Automatic GHCR build and scan on push to `main`; server timer configured; first setup pending |
 | 3.5 | Monitoring and log caps | [bootstrap.sh](infra/server/bootstrap.sh), [server.md](docs/infra/server.md#4-external-monitoring) | Journald capped at 500 MB / 14 d; external monitor pending |
 | 3.6 | IaC, backups, restore | [infra/server/aws/](infra/server/aws/), [backup.py](infra/server/backup.py), [restore.py](infra/server/restore.py) | Offline/mock tests; live apply, backup and restore pending |
 
@@ -166,7 +166,7 @@ Details, method and the operator runbook: [report](docs/load-testing/REPORT.md),
 | [orchestrator/](docs/agents/BB.md) | Standalone role-policy CLI (`roles`, `bb-check`), CI sandbox verifier and private diagnostics |
 | [docs/](docs/PROJECT.md) | [Specs](docs/specs), [product research](docs/product), [infrastructure](docs/infra/server.md), [agent process](docs/agents), [ADRs](docs/adr) |
 | [presentation/](presentation) | Final presentation and evidence summaries |
-| [.github/workflows/](.github/workflows) | CI, security and manual image build (`release-images.yml`) |
+| [.github/workflows/](.github/workflows) | CI, security and automatic image build (`release-images.yml`) |
 
 ## Quickstart
 

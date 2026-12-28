@@ -1,6 +1,6 @@
 # ADR 0026. Release from published images by an owner command on the server
 
-Status: Proposed. Issue #377.
+Status: Superseded by [ADR 0030](0030-server-releases-main-itself.md). Issue #377.
 
 ## Context
 
