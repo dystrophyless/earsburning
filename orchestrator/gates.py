@@ -5,11 +5,14 @@ import argparse
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+
+from . import policy
 
 SENSITIVE_EXACT = frozenset({
     "AGENTS.md",
@@ -17,9 +20,15 @@ SENSITIVE_EXACT = frozenset({
     ".bb/roles.json",
     ".gitleaks.toml",
     ".gitleaksignore",
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    ".agents/hooks.json",
+    ".githooks/pre-push",
     "docs/specs/openapi.yaml",
     "orchestrator/checks.py",
+    "orchestrator/dispatch.py",
     "orchestrator/gates.py",
+    "orchestrator/hooks.py",
     "orchestrator/policy.py",
     "orchestrator/Verifier.Dockerfile",
 })
@@ -33,7 +42,7 @@ SENSITIVE_PREFIXES = (
 )
 SENSITIVE_TOKENS = ("auth", "billing", "schema", "contract", "state")
 SAFETY_CONST_HINTS = ("SOURCE_MARK", "SECRET", "TOKEN", "FORBIDDEN", "APPROVAL_MARK")
-SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]+$")
+SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^][A-Za-z0-9._/~^-]*$")
 MAX_D1_PROD_FILES = 3
 MAX_D1_PROD_LINES = 150
 
@@ -307,15 +316,24 @@ def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
     return fakes, tautologies
 
 
-def check_test_quality(repo: Path, base: str = "origin/main") -> list[str]:
+def check_test_quality(
+    repo: Path,
+    base: str = "origin/main",
+    *,
+    include_uncommitted: bool = False,
+) -> list[str]:
     """Flag duplicate Fake* harnesses and safety-constant tautologies in changed tests."""
+    changed_set: set[str] = set()
     try:
-        changed = _changed_files(repo, base, "HEAD", triple=True)
+        changed_set.update(_changed_files(repo, base, "HEAD", triple=True))
     except RuntimeError as exc:
-        return [f"Cannot inspect changed test files against '{base}': {exc}"]
+        if not include_uncommitted:
+            return [f"Cannot inspect changed test files against '{base}': {exc}"]
+    if include_uncommitted:
+        changed_set.update(_uncommitted_files(repo))
     files = [
         rel
-        for rel in changed
+        for rel in sorted(changed_set)
         if rel.endswith(".py") and _is_test_path(rel) and (repo / rel).is_file()
     ]
     fake_locations: dict[str, list[str]] = {}
@@ -400,9 +418,16 @@ def _check_unproven_table(plan_text: str) -> list[str]:
             ):
                 if pos + 2 < len(lines):
                     sep = _parse_table_cells(lines[pos + 1])
-                    row = _parse_table_cells(lines[pos + 2])
                     if sep and all(set(c) <= {"-", ":"} and "-" in c for c in sep):
-                        if len(row) >= 4 and all(row[:4]):
+                        data_rows: list[list[str]] = []
+                        cur = pos + 2
+                        while cur < len(lines):
+                            row = _parse_table_cells(lines[cur])
+                            if not row:
+                                break
+                            data_rows.append(row)
+                            cur += 1
+                        if data_rows and all(len(r) >= 4 and all(r[:4]) for r in data_rows):
                             return []
     return [
         "plan.md mentions Unproven assumptions without a complete "
@@ -615,6 +640,233 @@ def run_check_pr(repo: Path, *, base: str = "origin/main") -> dict:
     return {"ok": not errors, "errors": errors, "checked_issues": sorted(touched_issues)}
 
 
+def _uncommitted_files(repo: Path) -> list[str]:
+    proc = _git(repo, "status", "--porcelain")
+    if proc.returncode != 0:
+        return []
+    files: list[str] = []
+    for line in proc.stdout.splitlines():
+        if len(line) < 4:
+            continue
+        raw = line[3:].strip()
+        if " -> " in raw:
+            raw = raw.split(" -> ", 1)[1].strip()
+        norm = raw.replace("\\", "/")
+        if norm.startswith(".runtime/") or norm == ".runtime":
+            continue
+        files.append(norm)
+    return files
+
+
+def _extract_bb_output(raw: object) -> str:
+    """Extract plain text from bb thread output (--json returns {'output': '...'})."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        for key in ("output", "text", "content"):
+            val = raw.get(key)
+            if isinstance(val, str):
+                return val
+    return json.dumps(raw)
+
+
+def _module_name_for_path(repo: Path, rel: str) -> str | None:
+    path = Path(rel)
+    if path.suffix != ".py" or path.stem == "__main__":
+        return None
+    parts = list(path.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts or not all(p.isidentifier() for p in parts):
+        return None
+    # Verify intermediate directories are Python packages so relative imports resolve.
+    cur = repo
+    for part in parts[:-1]:
+        cur = cur / part
+        if not (cur / "__init__.py").is_file():
+            return None
+    return ".".join(parts)
+
+
+def _check_imports(repo: Path, py_files: list[str]) -> list[str]:
+    modules = [m for rel in py_files if (m := _module_name_for_path(repo, rel))]
+    if not modules:
+        return []
+    env = {**os.environ, "PYTHONPATH": str(repo)}
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import importlib, sys\nfor m in sys.argv[1:]:\n    importlib.import_module(m)\n",
+            *modules,
+        ],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf8",
+        errors="replace",
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout).strip().splitlines()[-6:]
+        return ["Import check failed:\n" + "\n".join(tail)]
+    return []
+
+
+def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) -> dict:
+    """Verify Dev wave stays within allowed files, parses and imports cleanly, and passes ruff."""
+    errors: list[str] = []
+    tasks_path = repo / "docs" / "specs" / "features" / f"issue-{issue}" / "tasks.md"
+    changed = _uncommitted_files(repo)
+
+    if tasks_path.is_file():
+        cards = _parse_task_cards(tasks_path.read_text(encoding="utf8"), issue=issue)
+        selected = [c for c in cards if not task_ids or c["id"] in task_ids]
+        allowed = {f.replace("\\", "/") for c in selected for f in c["files"]}
+        if task_ids and not selected:
+            errors.append(f"Requested task ids not found in tasks.md: {', '.join(task_ids)}")
+        elif allowed:
+            outside = [f for f in changed if f not in allowed]
+            if outside:
+                errors.append(f"Files modified outside wave task cards: {', '.join(outside)}")
+
+    parsed_py: list[str] = []
+    for rel in changed:
+        full = repo / rel
+        if rel.endswith(".py") and full.is_file():
+            try:
+                ast.parse(full.read_text(encoding="utf8"), filename=rel)
+                parsed_py.append(rel)
+            except (OSError, SyntaxError) as exc:
+                errors.append(f"Syntax/compile error in {rel}: {exc}")
+
+    if parsed_py:
+        errors.extend(_check_imports(repo, parsed_py))
+    if parsed_py and shutil.which("ruff"):
+        step = _run_step(repo, "ruff", ["ruff", "check", "--isolated", *parsed_py])
+        if step["exit_code"] != 0:
+            errors.append(f"ruff failed:\n{step['output']}")
+    return {"ok": not errors, "changed_files": changed, "errors": errors}
+
+
+def cleanup_thread(thread_id: str, *, call=policy.command) -> dict:
+    """Cancel pending provider retries, stop, clear queue, and archive a retired thread."""
+    actions: list[str] = []
+    for label, argv in (
+        ("cancel-retry", ("provider-retry", "cancel", thread_id)),
+        ("stop", ("thread", "stop", thread_id)),
+    ):
+        try:
+            call(*argv)
+            actions.append(label)
+        except Exception:
+            pass
+    try:
+        rows = call("thread", "queue", "list", thread_id)
+        items = (
+            rows
+            if isinstance(rows, list)
+            else rows.get("messages", [])
+            if isinstance(rows, dict)
+            else []
+        )
+        for item in items:
+            msg_id = item.get("id") if isinstance(item, dict) else None
+            if msg_id:
+                try:
+                    call("thread", "queue", "delete", thread_id, str(msg_id))
+                    actions.append(f"delete-queue:{msg_id}")
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    try:
+        call("thread", "archive", thread_id)
+        actions.append("archive")
+    except Exception:
+        pass
+    return {"ok": True, "thread_id": thread_id, "actions": actions}
+
+
+def _latest_role_pass(runs: list[dict], roles: tuple[str, ...], call=policy.command) -> dict | None:
+    for run in reversed(runs):
+        if run.get("role") not in roles:
+            continue
+        if run.get("verdict") in ("PASS", "PASS WITH NOTES"):
+            return run
+        tid = run.get("thread_id")
+        if tid:
+            try:
+                out = call("thread", "output", tid)
+                text = _extract_bb_output(out)
+                match = re.search(r"^VERDICT:\s*(PASS WITH NOTES|PASS)\b", text, re.MULTILINE)
+                if match:
+                    return {**run, "verdict": match.group(1)}
+            except Exception:
+                pass
+    return None
+
+
+def _load_gate_runs(repo: Path, issue: int) -> list[dict]:
+    gate_file = repo / ".runtime" / "gates" / f"issue-{issue}.json"
+    if not gate_file.is_file():
+        return []
+    try:
+        data = json.loads(gate_file.read_text(encoding="utf8"))
+        return data.get("runs", []) if isinstance(data, dict) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def audit_run(repo: Path, issue: int, *, call=policy.command, base: str = "origin/main") -> dict:
+    """Audit gate state, git tree, and recorded QA/Review verdicts before merge (0 LLM tokens)."""
+    errors: list[str] = []
+    if _uncommitted_files(repo):
+        errors.append("Worktree has uncommitted changes.")
+    errors.extend(check_test_quality(repo, base=base))
+    errors.extend(validate_planning(repo, issue))
+
+    head_proc = _git(repo, "rev-parse", "HEAD")
+    head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+    if not head_sha:
+        errors.append("Cannot resolve HEAD commit SHA.")
+
+    runs = _load_gate_runs(repo, issue)
+    dev_models = {
+        r.get("model") for r in runs if r.get("role") in ("dev", "dev-critical") and r.get("model")
+    }
+    pm_models = {r.get("model") for r in runs if r.get("role") == "pm" and r.get("model")}
+    plan_pass = _latest_role_pass(runs, ("plan-review", "plan-review-complex"), call=call)
+    if plan_pass and plan_pass.get("model") in pm_models:
+        errors.append(f"plan-review model '{plan_pass.get('model')}' matches PM model")
+
+    qa_pass = _latest_role_pass(runs, ("qa",), call=call)
+    rev_pass = _latest_role_pass(runs, ("final-review",), call=call)
+    d1_stale = 0
+    for label, entry in (("qa", qa_pass), ("final-review", rev_pass)):
+        if entry is None:
+            errors.append(f"Missing verified {label} PASS in .runtime/gates/issue-{issue}.json")
+            continue
+        if entry.get("model") in dev_models:
+            errors.append(f"{label} model '{entry.get('model')}' matches a Dev author model")
+        passed_sha = entry.get("sha") or ""
+        if not passed_sha:
+            errors.append(f"{label} entry in .runtime/gates/issue-{issue}.json is missing a verified SHA")
+        elif head_sha and passed_sha != head_sha:
+            delta = classify_delta(repo, passed_sha, head_sha)
+            if delta["delta_class"] == "D2":
+                errors.append(
+                    f"{label} passed on stale SHA {passed_sha[:7]} (D2 change to {head_sha[:7]})"
+                )
+            elif delta["delta_class"] == "D1":
+                d1_stale += 1
+    if d1_stale == 2:
+        errors.append("Both qa and final-review passed on older SHAs across a D1 change; at least one must verify HEAD")
+    return {"ok": not errors, "head_sha": head_sha, "errors": errors}
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m orchestrator gate", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -633,36 +885,92 @@ def _build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("check-pr", help="Run PR diff test-quality and planning checks")
     pr.add_argument("--base", default="origin/main")
     pr.add_argument("--json", action="store_true")
+
+    wave = sub.add_parser("verify-wave", help="Verify Dev wave files, compilation and lint")
+    wave.add_argument("--issue", type=int, required=True)
+    wave.add_argument("--tasks", default="")
+    wave.add_argument("--json", action="store_true")
+
+    audit = sub.add_parser("audit-run", help="Audit pre-merge verdicts and model distinctness")
+    audit.add_argument("--issue", type=int, required=True)
+    audit.add_argument("--base", default="origin/main")
+    audit.add_argument("--json", action="store_true")
+
+    clean = sub.add_parser("cleanup-thread", help="Cancel retries, stop, clear queue and archive thread")
+    clean.add_argument("thread_id")
+    clean.add_argument("--json", action="store_true")
     return parser
+
+
+def _print_result(result: dict, *, as_json: bool, ok_msg: str, err_prefix: str) -> int:
+    if as_json:
+        print(json.dumps(result, indent=2))
+    elif result.get("errors"):
+        for err in result["errors"]:
+            print(f"{err_prefix}: {err}", file=sys.stderr)
+    else:
+        print(ok_msg)
+    return 0 if result.get("ok") else 1
+
+
+def _cmd_precheck(root: Path, args: argparse.Namespace) -> int:
+    result = run_precheck(root, issue=args.issue, base=args.base, fast=args.fast)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0 if result["ok"] else 1
+    for item in result["checks"]:
+        status = "PASS" if item["exit_code"] == 0 else f"FAIL ({item['exit_code']})"
+        print(f"{item['name']}: {status}")
+        if item["exit_code"] != 0 and item["output"]:
+            print(item["output"], file=sys.stderr)
+    return 0 if result["ok"] else 1
+
+
+def _cmd_delta(root: Path, args: argparse.Namespace) -> int:
+    result = classify_delta(root, args.passed_sha, args.head_sha)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"{result['delta_class']}: {'; '.join(result['reasons'])}")
+    return 1 if result.get("error") else 0
+
+
+def _cmd_cleanup(args: argparse.Namespace) -> int:
+    result = cleanup_thread(args.thread_id)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"Cleaned {result['thread_id']}: {', '.join(result['actions'])}")
+    return 0
 
 
 def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:
     args = _build_parser().parse_args(argv)
     root = repo or Path.cwd()
     if args.cmd == "delta":
-        result = classify_delta(root, args.passed_sha, args.head_sha)
-        if args.json:
-            print(json.dumps(result, indent=2))
-        else:
-            print(f"{result['delta_class']}: {'; '.join(result['reasons'])}")
-        return 1 if result.get("error") else 0
+        return _cmd_delta(root, args)
     if args.cmd == "check-pr":
-        result = run_check_pr(root, base=args.base)
-        if args.json:
-            print(json.dumps(result, indent=2))
-        elif result["errors"]:
-            for err in result["errors"]:
-                print(f"FAIL: {err}", file=sys.stderr)
-        else:
-            print("PR gate checks passed.")
-        return 0 if result["ok"] else 1
-    result = run_precheck(root, issue=args.issue, base=args.base, fast=args.fast)
-    if args.json:
-        print(json.dumps(result, indent=2))
-    else:
-        for item in result["checks"]:
-            status = "PASS" if item["exit_code"] == 0 else f"FAIL ({item['exit_code']})"
-            print(f"{item['name']}: {status}")
-            if item["exit_code"] != 0 and item["output"]:
-                print(item["output"], file=sys.stderr)
-    return 0 if result["ok"] else 1
+        return _print_result(
+            run_check_pr(root, base=args.base),
+            as_json=args.json,
+            ok_msg="PR gate checks passed.",
+            err_prefix="FAIL",
+        )
+    if args.cmd == "verify-wave":
+        task_ids = [t.strip() for t in args.tasks.split(",") if t.strip()]
+        return _print_result(
+            verify_wave(root, args.issue, task_ids=task_ids or None),
+            as_json=args.json,
+            ok_msg="Wave verification passed.",
+            err_prefix="WAVE FAIL",
+        )
+    if args.cmd == "audit-run":
+        return _print_result(
+            audit_run(root, args.issue, base=args.base),
+            as_json=args.json,
+            ok_msg="Audit passed.",
+            err_prefix="AUDIT FAIL",
+        )
+    if args.cmd == "cleanup-thread":
+        return _cmd_cleanup(args)
+    return _cmd_precheck(root, args)
