@@ -132,8 +132,13 @@ def _shape_questions(raw: dict) -> tuple[str, list[Question]]:
     if kind == "user_question":
         questions = _parse_questions(payload.get("questions"), title="")
         return ("user_question", questions) if questions else ("other", [])
-    origin = payload.get("origin") if isinstance(payload.get("origin"), str) else raw.get("origin")
-    if kind in _PLUGIN_KINDS and origin == "ask-user-question":
+    origin = raw.get("origin")
+    is_ask_plugin = (
+        isinstance(origin, dict)
+        and origin.get("kind") == "plugin"
+        and origin.get("pluginId") == "ask-user-question"
+    )
+    if kind in _PLUGIN_KINDS and is_ask_plugin:
         data = payload.get("data")
         raw_qs = data.get("questions") if isinstance(data, dict) else None
         title = _opt_str(payload.get("title")) or ""

@@ -130,44 +130,43 @@ def _deliver_design(ctx: Context, report_id: str, data: dict) -> None:
     ctx.store.queue_once(once_key, rows)
 
 
-def _deliver_one(ctx: Context, report_id: str, data: dict) -> None:
+def _deliver_one(ctx: Context, report_id: str, data: dict) -> bool:
     kind = data.get("kind")
     if kind == "closed":
-        return
+        return True
     if kind == "question":
-        questions.ingest_report(ctx, report_id, data)
-        return
+        return questions.ingest_report(ctx, report_id, data)
     if ctx.store.has_once(f"report:{report_id}"):
-        return
+        return True
     thread = data.get("thread") or ""
     work = data.get("work") or ""
     if kind == "design":
         _deliver_design(ctx, report_id, data)
-        return
+        return True
     if kind == "summary":
         key = f"once:{_owner_key(ctx, data)}:summary:{work}:"
         body = messages.text("summary_header", work=work, text=data.get("text") or "")
         if not ctx.store.once(f"report:{report_id}"):
-            return
+            return True
         _queue_text_rows(
             ctx, key, body, work=work, thread=thread, group=report_id,
             blocked=bool(data.get("blocked")),
         )
-        return
+        return True
     if kind == "result":
         outcome = data.get("outcome") or ""
         template = {"finished": "result_finished", "stopped": "result_stopped", "not-live": "result_not_live"}.get(outcome)
         if template is None:
-            return
+            return True
         key = f"once:{_owner_key(ctx, data)}:result:{work}:{outcome}"
         body = messages.text(template, work=work or "this chat")
         if not ctx.store.once(f"report:{report_id}"):
-            return
+            return True
         _queue_text_rows(
             ctx, key, body, work=work, thread=thread, group=report_id,
             blocked=bool(data.get("blocked")),
         )
-        return
+        return True
     if kind == "message":
         raw_text = data.get("text") or ""
         body = messages.text("message_header", work=work, text=raw_text) if work else raw_text
@@ -175,14 +174,15 @@ def _deliver_one(ctx: Context, report_id: str, data: dict) -> None:
             ctx, f"report:{report_id}", body, work=work, thread=thread, group=report_id,
             blocked=bool(data.get("blocked")),
         )
+    return True
 
 
 def deliver_reports(ctx: Context) -> None:
     """Apply closed reports, then queue every waiting report in id order."""
     questions.apply_closed_reports(ctx)
     for path, data in report.pending(ctx.config.state_dir):
-        _deliver_one(ctx, path.stem, data)
-        report.remove(path)
+        if _deliver_one(ctx, path.stem, data):
+            report.remove(path)
 
 
 def check_stopped(ctx: Context) -> None:
@@ -232,7 +232,7 @@ def drain(ctx: Context) -> None:
 
 def _send(ctx: Context, row: Outbound) -> int:
     chat = ctx.config.owner_id
-    if textsafety.has_private(row.text):
+    if textsafety.has_private(row.text) or textsafety.buttons_have_private(row.buttons):
         safe = messages.text("read_on_computer", work="this chat")
         return ctx.tg.send_text(chat, safe)
     if row.path is None:

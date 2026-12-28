@@ -249,15 +249,27 @@ class Store:
         return new
 
     def next_outbound(self) -> Outbound | None:
-        """Take the oldest queued row and mark it as being sent."""
+        """Take the oldest sendable queued row and mark it as being sent."""
         with self._transaction():
-            row = self._db.execute(
-                "SELECT id, text, path, buttons, chat, question_id, grp "
-                "FROM outbox WHERE status = 'queued' ORDER BY id LIMIT 1"
-            ).fetchone()
-            if row is None:
-                return None
-            self._db.execute("UPDATE outbox SET status = 'sending' WHERE id = ?", (row["id"],))
+            while True:
+                row = self._db.execute(
+                    "SELECT id, text, path, buttons, chat, question_id, grp "
+                    "FROM outbox WHERE status = 'queued' ORDER BY id LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    return None
+                if row["question_id"] is not None:
+                    q_status = self._value(
+                        "SELECT status FROM questions WHERE id = ?", row["question_id"]
+                    )
+                    if q_status is not None and q_status != "open":
+                        self._db.execute(
+                            "UPDATE outbox SET status = 'cancelled' WHERE id = ?",
+                            (row["id"],),
+                        )
+                        continue
+                self._db.execute("UPDATE outbox SET status = 'sending' WHERE id = ?", (row["id"],))
+                break
         return Outbound(
             id=row["id"],
             text=row["text"],
@@ -371,6 +383,13 @@ class Store:
             ).fetchall()
         return [_question_from_row(row) for row in rows]
 
+    def find_questions_by_tag(self, tag: str) -> list[QuestionRecord]:
+        rows = self._db.execute(
+            "SELECT * FROM questions WHERE report_tag = ? ORDER BY created_at, id",
+            (tag,),
+        ).fetchall()
+        return [_question_from_row(row) for row in rows]
+
     def find_question_by_tag(self, tag: str) -> QuestionRecord | None:
         row = self._db.execute(
             "SELECT * FROM questions WHERE report_tag = ? ORDER BY created_at DESC LIMIT 1",
@@ -393,10 +412,20 @@ class Store:
         ).fetchone()
         return None if row is None else _question_from_row(row)
 
-    def set_question_status(self, question_id: str, status: str) -> None:
-        self._db.execute(
-            "UPDATE questions SET status = ? WHERE id = ?", (status, question_id)
+    def cancel_question_outbound(self, question_id: str) -> int:
+        cursor = self._db.execute(
+            "UPDATE outbox SET status = 'cancelled' WHERE question_id = ? AND status = 'queued'",
+            (question_id,),
         )
+        return cursor.rowcount
+
+    def set_question_status(self, question_id: str, status: str) -> None:
+        with self._transaction():
+            self._db.execute(
+                "UPDATE questions SET status = ? WHERE id = ?", (status, question_id)
+            )
+            if status != "open":
+                self.cancel_question_outbound(question_id)
 
     def set_question_message(self, question_id: str, message_id: int) -> None:
         self._db.execute(

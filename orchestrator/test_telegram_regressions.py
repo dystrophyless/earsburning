@@ -1,0 +1,748 @@
+"""Regression tests for Issue #385 review (R1-R4) and QA (F1-F8, N1-N4) findings.
+
+Uses real bb CLI JSON shapes recorded from read-only bb calls and feas385.md.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from orchestrator import watchdog
+from orchestrator.bridge import adapters, outbound, questions, report, router, textsafety
+from orchestrator.bridge.chats import Config, Context
+from orchestrator.bridge.store import QuestionRecord, Store
+
+OWNER = 42
+
+
+def _real_codex_interaction(
+    pint_id: str = "pint_7ae8yqcfj3",
+    thread: str = "thr_exjuv4hpef",
+    *,
+    status: str = "pending",
+    prompt: str = "Which language?",
+    options: list[dict] | None = None,
+) -> dict:
+    opts = options if options is not None else [
+        {"value": "q0o0", "label": "Python", "description": "Use Python."},
+        {"value": "q0o1", "label": "Bash", "description": "Use Bash."},
+    ]
+    return {
+        "id": pint_id,
+        "threadId": thread,
+        "status": status,
+        "statusReason": None,
+        "createdAt": 1798467031096,
+        "expiresAt": 1798468831096,
+        "resolvedAt": 1798467089774 if status == "resolved" else None,
+        "turnId": None,
+        "origin": {
+            "kind": "plugin",
+            "pluginId": "ask-user-question",
+            "rendererId": "ask-user-question",
+        },
+        "payload": {
+            "kind": "plugin",
+            "title": "Language",
+            "data": {
+                "questions": [
+                    {
+                        "id": "q0",
+                        "prompt": prompt,
+                        "shortLabel": "Language",
+                        "multiSelect": False,
+                        "options": opts,
+                        "allowFreeText": True,
+                    }
+                ]
+            },
+            "presentation": {
+                "label": {"pending": "Asking a question", "completed": "Asked"},
+                "icon": {"glyph": "MessageQuestion"},
+            },
+        },
+    }
+
+
+def _real_claude_interaction(
+    pint_id: str = "pint_c1",
+    thread: str = "thr_c1",
+    *,
+    status: str = "pending",
+    prompt: str = "Which color?",
+    options: list[dict] | None = None,
+) -> dict:
+    opts = options if options is not None else [
+        {"value": "toolu_1:question-1:option-1", "label": "Red", "description": "Red"},
+        {"value": "toolu_1:question-1:option-2", "label": "Blue", "description": "Blue"},
+    ]
+    return {
+        "id": pint_id,
+        "threadId": thread,
+        "status": status,
+        "expiresAt": None,
+        "origin": {"kind": "provider"},
+        "payload": {
+            "kind": "user_question",
+            "questions": [
+                {
+                    "id": "toolu_1:question-1",
+                    "prompt": prompt,
+                    "shortLabel": "Color",
+                    "multiSelect": False,
+                    "allowFreeText": True,
+                    "required": True,
+                    "options": opts,
+                }
+            ],
+        },
+    }
+
+
+def _real_thread_row(
+    tid: str,
+    title: str = "Feature work",
+    *,
+    provider: str = "codex",
+    parent: str | None = None,
+    has_pending: bool = False,
+) -> dict:
+    return {
+        "id": tid,
+        "projectId": "proj_1",
+        "environmentId": "env_1",
+        "providerId": provider,
+        "title": title,
+        "status": "idle",
+        "parentThreadId": parent,
+        "archivedAt": None,
+        "deletedAt": None,
+        "hasPendingInteraction": has_pending,
+    }
+
+
+def _real_history_entry(entry_id: str, created_ms: int, text: str) -> dict:
+    return {
+        "id": entry_id,
+        "createdAt": created_ms,
+        "input": [{"type": "text", "text": text, "mentions": []}],
+    }
+
+
+class FakeTg:
+    def __init__(self):
+        self.next_id = 100
+        self.sent: list[tuple[int, str, object]] = []
+        self.edits: list[tuple[int, str, object]] = []
+        self.button_edits: list[tuple[int, object]] = []
+        self.callbacks: list[tuple[str, str | None]] = []
+
+    def send_text(self, chat_id: int, text: str, buttons=None) -> int:
+        mid = self.next_id
+        self.next_id += 1
+        self.sent.append((mid, text, buttons))
+        return mid
+
+    def send_file(self, chat_id: int, path: Path, caption: str) -> int:
+        mid = self.next_id
+        self.next_id += 1
+        self.sent.append((mid, caption, str(path)))
+        return mid
+
+    def edit_text(self, chat_id: int, message_id: int, text: str, buttons=None) -> None:
+        self.edits.append((message_id, text, buttons))
+
+    def edit_buttons(self, chat_id: int, message_id: int, buttons=None) -> None:
+        self.button_edits.append((message_id, buttons))
+
+    def answer_callback(self, callback_id: str, text: str | None = None) -> bool:
+        self.callbacks.append((callback_id, text))
+        return True
+
+
+class FakeBb:
+    def __init__(self):
+        self.calls: list[tuple] = []
+        self.threads: dict[str, dict] = {}
+        self.modes_by_thread: dict[str, str | None] = {}
+        self.pending: dict[str, list[dict]] = {}
+        self.interactions: dict[str, dict] = {}
+        self.history: dict[str, list[dict]] = {}
+        self.provider_fail = False
+        self.tells: list[tuple[str, str]] = []
+        self.spawns: list[tuple] = []
+        self.spawn_n = 0
+
+    def add_thread(
+        self,
+        tid: str,
+        title: str = "Feature work",
+        *,
+        provider: str = "codex",
+        mode: str | None = "auto",
+        parent: str | None = None,
+        has_pending: bool = False,
+    ) -> None:
+        self.threads[tid] = _real_thread_row(
+            tid, title, provider=provider, parent=parent, has_pending=has_pending
+        )
+        self.modes_by_thread[tid] = mode
+
+    def __call__(self, *args, prompt=None, timeout=30):
+        self.calls.append(args)
+        if args[:2] == ("thread", "list"):
+            return list(self.threads.values())
+        if args[:2] == ("provider", "list"):
+            if self.provider_fail:
+                raise RuntimeError("provider list failed")
+            return [
+                {"id": "codex", "capabilities": {"permissionModes": ["accept-edits", "auto", "full"]}},
+                {"id": "claude-code", "capabilities": {"permissionModes": ["accept-edits", "auto", "full"]}},
+                {"id": "acp-antigravity", "capabilities": {"permissionModes": ["accept-edits", "full"]}},
+            ]
+        if args[:2] == ("thread", "show"):
+            tid = args[2]
+            mode = self.modes_by_thread.get(tid)
+            return {
+                "thread": dict(self.threads[tid]),
+                "executionOptions": None if mode is None else {"permissionMode": mode},
+            }
+        if args[:3] == ("thread", "interactions", "list"):
+            return list(self.pending.get(args[3], []))
+        if args[:3] == ("thread", "interactions", "show"):
+            return self.interactions[args[3]]
+        if args[:3] in (("thread", "interactions", "answer"), ("thread", "interactions", "respond")):
+            return {"ok": True}
+        if args[:2] == ("thread", "history"):
+            return list(self.history.get(args[2], []))
+        if args[:2] == ("thread", "tell"):
+            self.tells.append((args[2], prompt or ""))
+            return {"delivery": "sent"}
+        if args[:2] == ("thread", "spawn"):
+            self.spawn_n += 1
+            tid = f"spawn_{self.spawn_n}"
+            self.spawns.append((tid, prompt))
+            self.add_thread(tid, title=f"telegram: {tid} [eb-bridge-tok{self.spawn_n}]")
+            return {"id": tid}
+        if args[:2] == ("pool", "status"):
+            return {"accounts": [{"provider": "codex", "enabled": True, "limitWindows": []}]}
+        raise AssertionError(f"unexpected bb call: {args}")
+
+
+class FakeGh:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+
+    def open_issues(self) -> list[tuple[int, str]]:
+        if self.fail:
+            raise RuntimeError("gh offline")
+        return []
+
+
+def _msg_update(text: str, update_id: int = 1, reply_to: int | None = None) -> dict:
+    msg: dict = {
+        "message_id": update_id,
+        "date": int(time.time()),
+        "from": {"id": OWNER},
+        "chat": {"id": OWNER, "type": "private"},
+        "text": text,
+    }
+    if reply_to is not None:
+        msg["reply_to_message"] = {"message_id": reply_to}
+    return {"update_id": update_id, "message": msg}
+
+
+def _cb_update(data: str, update_id: int = 10, message_id: int = 100) -> dict:
+    return {
+        "update_id": update_id,
+        "callback_query": {
+            "id": f"cb_{update_id}",
+            "from": {"id": OWNER},
+            "data": data,
+            "message": {
+                "message_id": message_id,
+                "chat": {"id": OWNER, "type": "private"},
+            },
+        },
+    }
+
+
+class BridgeRegressionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.config = Config(
+            token="tok",
+            owner_id=OWNER,
+            checkout=self.root,
+            state_dir=self.root / "state",
+            project="proj_1",
+        )
+        self.store = Store(self.config.state_dir / "telegram.db")
+        self.watch = watchdog.Store(self.root / "watch")
+        self.tg = FakeTg()
+        self.fake_bb = FakeBb()
+        self.fake_gh = FakeGh()
+        self.ctx = Context(
+            self.config, self.store, adapters.Bb(self.fake_bb), adapters.Gh(lambda *a: []),
+            self.tg, self.watch,
+        )
+        self.ctx.gh = self.fake_gh
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def _drain(self) -> list[tuple[int, str, object]]:
+        before = len(self.tg.sent)
+        outbound.drain(self.ctx)
+        return self.tg.sent[before:]
+
+    # --- R1 & F4: failed work discovery holds message and /list reports error ---
+    def test_r1_f4_failed_work_lookup_holds_instead_of_spawning_and_list_reports_error(self):
+        self.fake_bb.add_thread("thr_open", "telegram: Open work [eb-bridge-abc123]")
+        self.fake_gh.fail = True
+
+        outcome = router.handle(self.ctx, _msg_update("Follow-up note", update_id=1))
+        self.assertEqual(outcome, "held")
+        self.assertEqual(self.fake_bb.spawns, [])
+        sent = self._drain()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Could not check open work", sent[0][1])
+        buttons = sent[0][2]
+        self.assertEqual([row[0][0] for row in buttons], ["Try again", "New request"])
+
+        # /list also reports error instead of "No open work."
+        self.assertEqual(router.handle(self.ctx, _msg_update("/list", update_id=2)), "work_list_failed")
+        list_sent = self._drain()
+        self.assertIn("Could not load open work", list_sent[0][1])
+        self.assertNotIn("No open work", list_sent[0][1])
+
+        # Once GitHub recovers, pressing "Try again" re-routes and finds the open chat.
+        self.fake_gh.fail = False
+        retry_cb = buttons[0][0][1]
+        self.assertEqual(router.handle(self.ctx, _cb_update(retry_cb, update_id=3, message_id=sent[0][0])), "held")
+        retry_sent = self._drain()
+        self.assertIn("Which work is this for?", retry_sent[0][1])
+        self.assertEqual(self.fake_bb.spawns, [])
+
+        # Pressing "New request" explicitly starts a new chat even while gh fails.
+        self.fake_gh.fail = True
+        self.assertEqual(router.handle(self.ctx, _msg_update("Separate task", update_id=4)), "held")
+        held_sent = self._drain()
+        new_cb = held_sent[0][2][1][0][1]
+        self.assertEqual(
+            router.handle(self.ctx, _cb_update(new_cb, update_id=5, message_id=held_sent[0][0])),
+            "chat_started",
+        )
+        self.assertEqual(len(self.fake_bb.spawns), 1)
+
+    # --- R2: button labels validated before sending and editing keyboards ---
+    def test_r2_private_button_labels_blocked_on_send_and_keyboard_edit(self):
+        # Outbox send with safe text but secret / private path in button label.
+        self.store.queue(
+            "Open work:",
+            buttons=[[("Fix C:\\Users\\alice\\.env", "pw-1")]],
+            group="list_priv",
+        )
+        self.store.queue(
+            "Pick option:",
+            buttons=[[("Use sk-1234567890abcdef", "qo-1")]],
+            group="opt_priv",
+        )
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+        for _mid, text, buttons in sent:
+            self.assertIn("Read it on the computer", text)
+            self.assertIsNone(buttons)
+
+        # toggle_option must never send private button labels via edit_buttons.
+        q = QuestionRecord(
+            id="q_priv",
+            chat="thr_1",
+            interaction_id="pint_p",
+            question_key="q0",
+            shape="plugin",
+            prompt="Safe prompt?",
+            status="open",
+            message_id=777,
+            data={
+                "options": [["o0", "Safe"], ["o1", "C:\\Users\\bob\\key.pem"]],
+                "multi": True,
+                "option_actions": ["a0", "a1"],
+                "done_action": "ad",
+                "selected": [],
+            },
+        )
+        self.store.save_question(q)
+        questions.toggle_option(self.ctx, q.id, 0)
+        self.assertTrue(self.tg.button_edits)
+        self.assertIsNone(self.tg.button_edits[-1][1])
+
+    # --- R3 & F5: closed report closes every question in a reported batch ---
+    def test_r3_f5_closed_report_closes_all_questions_in_batch(self):
+        self.fake_bb.add_thread("thr_1", "Search")
+        code = report.main(
+            ["question", "--work", "Search"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=(
+                b'{"questions":['
+                b'{"prompt":"First choice?","options":["A","B"]},'
+                b'{"prompt":"Second choice?","options":["C","D"]}'
+                b']}'
+            ),
+        )
+        self.assertEqual(code, 0)
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+        q1_id = self.store.message_target(sent[0][0]).question_id
+        q2_id = self.store.message_target(sent[1][0]).question_id
+        q1 = self.store.get_question(q1_id)
+        q2 = self.store.get_question(q2_id)
+        self.assertEqual(q1.report_tag, q2.report_tag)
+
+        # Close via the single batch tag.
+        self.assertEqual(
+            report.main(
+                ["closed", q1.report_tag],
+                state_dir=self.config.state_dir,
+                watch_dir=self.watch.root,
+                thread="thr_1",
+                bb=adapters.Bb(self.fake_bb),
+            ),
+            0,
+        )
+        questions.apply_closed_reports(self.ctx)
+        self.assertEqual(self.store.get_question(q1_id).status, "closed")
+        self.assertEqual(self.store.get_question(q2_id).status, "closed")
+
+        # Replying to the second question must be refused as closed and deliver nothing.
+        outcome = router.handle(self.ctx, _msg_update("C", update_id=10, reply_to=sent[1][0]))
+        self.assertEqual(outcome, "question_closed")
+        self.assertEqual(self.fake_bb.tells, [])
+
+    # --- R4: closing a question cancels queued outbox rows and next_outbound checks status ---
+    def test_r4_closed_question_cancels_queued_outbox_rows(self):
+        self.fake_bb.add_thread("thr_1", "Outage test", has_pending=True)
+        raw = _real_claude_interaction(pint_id="pint_outage", thread="thr_1")
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_outage"] = raw
+
+        # Poll during Telegram outage (do not drain).
+        questions.poll_dialogs(self.ctx)
+        q = self.store.open_questions()[0]
+        # Question closes before drain runs.
+        questions.close_question(self.ctx, q)
+        self.assertEqual(self._drain(), [])
+
+        # Even if a row is inserted directly into outbox for a closed question, next_outbound cancels it.
+        self.store.queue("Stale question", buttons=[[("Red", "qo-x")]], chat="thr_1", question_id=q.id, group=q.id)
+        self.assertIsNone(self.store.next_outbound())
+
+    # --- F1: real Codex ask-user-question shape (no payload.origin) ---
+    def test_f1_real_codex_interaction_shape_relayed_and_answered(self):
+        # Recorded resolved interaction from bb thread interactions show pint_7ae8yqcfj3 thr_exjuv4hpef
+        resolved = _real_codex_interaction(status="resolved")
+        self.fake_bb.interactions["pint_7ae8yqcfj3"] = resolved
+        shown = self.ctx.bb.interaction("pint_7ae8yqcfj3", "thr_exjuv4hpef")
+        self.assertEqual(shown.shape, "plugin")
+        self.assertEqual(shown.questions[0].prompt, "Which language?")
+        self.assertEqual(shown.questions[0].options, [("q0o0", "Python"), ("q0o1", "Bash")])
+
+        # Pending variant is polled and relayed with buttons, never "waiting for permission".
+        self.fake_bb.add_thread("thr_exjuv4hpef", "Codex dialog", provider="codex", has_pending=True)
+        pending = _real_codex_interaction(status="pending")
+        self.fake_bb.pending["thr_exjuv4hpef"] = [pending]
+        self.fake_bb.interactions["pint_7ae8yqcfj3"] = pending
+        questions.poll_dialogs(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Which language?", sent[0][1])
+        self.assertEqual([row[0][0] for row in sent[0][2]], ["Python", "Bash"])
+
+        # Pressing "Bash" submits freeText with source mark and empty selected.
+        bash_cb = sent[0][2][1][0][1]
+        self.assertEqual(
+            router.handle(self.ctx, _cb_update(bash_cb, update_id=1, message_id=sent[0][0])),
+            "question_answered",
+        )
+        respond_calls = [c for c in self.fake_bb.calls if c[:3] == ("thread", "interactions", "respond")]
+        self.assertEqual(len(respond_calls), 1)
+        self.assertIn('"selected": []', respond_calls[0][6])
+        self.assertIn("Bash", respond_calls[0][6])
+        self.assertIn(questions.SOURCE_MARK, respond_calls[0][6])
+
+    # --- F2: poll_dialogs filters on hasPendingInteraction ---
+    def test_f2_poll_dialogs_skips_threads_without_pending_interaction(self):
+        for idx in range(50):
+            self.fake_bb.add_thread(f"thr_idle_{idx}", f"Idle {idx}", has_pending=False)
+        self.fake_bb.add_thread("thr_codex", "Codex chat", provider="codex", has_pending=True)
+        self.fake_bb.add_thread("thr_child", "Role child", parent="thr_codex", has_pending=True)
+        codex_raw = _real_codex_interaction(pint_id="pint_codex", thread="thr_codex")
+        self.fake_bb.pending["thr_codex"] = [codex_raw]
+        self.fake_bb.pending["thr_child"] = [
+            {"id": "pint_perm", "threadId": "thr_child", "status": "pending", "payload": {"kind": "permission"}}
+        ]
+        self.fake_bb.interactions["pint_codex"] = codex_raw
+
+        questions.poll_dialogs(self.ctx)
+        polled = [c[3] for c in self.fake_bb.calls if c[:3] == ("thread", "interactions", "list")]
+        self.assertEqual(sorted(polled), ["thr_child", "thr_codex"])
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+
+    # --- F3: relinking updates buttons/actions and binds option labels ---
+    def test_f3_relink_reordered_or_replaced_options_never_submits_wrong_option(self):
+        self.fake_bb.add_thread("thr_1", "Choice chat", provider="claude-code", has_pending=True)
+        report.main(
+            ["question", "--work", "Choice chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=b'{"questions":[{"prompt":"Pick color?","options":["Red","Blue"]}]}',
+        )
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        mid, _text, old_buttons = sent[0]
+        old_red_cb = old_buttons[0][0][1]
+
+        # Linked dialog opens with REVERSED options [Blue, Red].
+        reordered = _real_claude_interaction(
+            pint_id="pint_rev",
+            thread="thr_1",
+            prompt="Pick color?",
+            options=[
+                {"value": "opt_b", "label": "Blue", "description": ""},
+                {"value": "opt_r", "label": "Red", "description": ""},
+            ],
+        )
+        self.fake_bb.pending["thr_1"] = [reordered]
+        self.fake_bb.interactions["pint_rev"] = reordered
+        questions.poll_dialogs(self.ctx)
+
+        # Keyboard in Telegram is refreshed to [Blue, Red].
+        self.assertTrue(self.tg.button_edits)
+        new_buttons = self.tg.button_edits[-1][1]
+        self.assertEqual([row[0][0] for row in new_buttons], ["Blue", "Red"])
+
+        # Pressing the OLD "Red" button must NOT submit "Blue"!
+        self.assertEqual(router.handle(self.ctx, _cb_update(old_red_cb, update_id=1, message_id=mid)), "ignored")
+        self.assertFalse(any(c[:3] == ("thread", "interactions", "answer") for c in self.fake_bb.calls))
+
+        # Pressing the NEW "Red" button submits "Red".
+        new_red_cb = new_buttons[1][0][1]
+        self.assertEqual(
+            router.handle(self.ctx, _cb_update(new_red_cb, update_id=2, message_id=mid)),
+            "question_answered",
+        )
+        answer_call = next(c for c in self.fake_bb.calls if c[:3] == ("thread", "interactions", "answer"))
+        self.assertIn("Red", answer_call[6])
+        self.assertNotIn("Blue", answer_call[6])
+
+    # --- F6: full-access chat's reported question sends notice only (no buttons) ---
+    def test_f6_full_access_reported_question_sends_notice_only(self):
+        self.fake_bb.add_thread("thr_full", "Full chat", provider="codex", mode="full")
+        code = report.main(
+            ["question", "--work", "Full chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_full",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=b'{"questions":[{"prompt":"Color?","options":["Red","Blue"]}]}',
+        )
+        self.assertEqual(code, 0)
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 1)
+        self.assertIn("not using the automatic safety check", sent[0][1])
+        self.assertIsNone(sent[0][2])
+        self.assertEqual(self.store.open_questions(), [])
+        self.assertEqual(self.store.message_target(sent[0][0]).chat, "thr_full")
+
+        # Also: if a chat switches to full access after reporting, answering does not mark it answered.
+        self.fake_bb.add_thread("thr_flip", "Flip chat", provider="codex", mode="auto")
+        report.main(
+            ["question", "--work", "Flip chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_flip",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=b'{"questions":[{"prompt":"Shape?","options":["Round","Square"]}]}',
+        )
+        outbound.deliver_reports(self.ctx)
+        flip_mid = self._drain()[0][0]
+        flip_q_id = self.store.message_target(flip_mid).question_id
+        self.fake_bb.modes_by_thread["thr_flip"] = "full"
+        self.assertEqual(
+            router.handle(self.ctx, _msg_update("Round", update_id=9, reply_to=flip_mid)),
+            "full_access",
+        )
+        self.assertEqual(self.store.get_question(flip_q_id).status, "open")
+
+    # --- F7: recognizes real bb thread history `input` text blocks ---
+    def test_f7_real_history_input_blocks_recognize_bridge_messages(self):
+        self.fake_bb.add_thread("thr_1", "History test", provider="claude-code", has_pending=True)
+        raw = _real_claude_interaction(pint_id="pint_h", thread="thr_1")
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_h"] = raw
+        questions.poll_dialogs(self.ctx)
+        q = self.store.open_questions()[0]
+
+        self.fake_bb.interactions["pint_h"] = _real_claude_interaction(
+            pint_id="pint_h", thread="thr_1", status="expired"
+        )
+        self.fake_bb.history["thr_1"] = [
+            _real_history_entry("phist_1", (q.created_at + 10) * 1000, "[telegram owner]\ncheck status"),
+        ]
+        res = questions.check_question(self.ctx, q.id)
+        self.assertEqual(res.state, "open")
+        self.assertTrue(res.expired)
+
+        # A real non-bridge computer prompt closes it.
+        self.fake_bb.history["thr_1"].append(
+            _real_history_entry("phist_2", (q.created_at + 20) * 1000, "Ну давай.")
+        )
+        self.assertEqual(questions.check_question(self.ctx, q.id).state, "closed")
+
+    # --- F8: permission and full-access notices are linked to their chat ---
+    def test_f8_permission_and_full_access_notices_linked_to_chat(self):
+        self.fake_bb.add_thread("thr_root", "Root chat", has_pending=True)
+        self.fake_bb.add_thread("thr_full", "Full chat", mode="full", has_pending=True)
+        self.fake_bb.add_thread("thr_child", "Child helper", parent="thr_root", has_pending=True)
+        self.fake_bb.pending["thr_root"] = [
+            {"id": "pint_p1", "threadId": "thr_root", "status": "pending", "payload": {"kind": "permission"}}
+        ]
+        self.fake_bb.pending["thr_child"] = [
+            {"id": "pint_p2", "threadId": "thr_child", "status": "pending", "payload": {"kind": "permission"}}
+        ]
+        self.fake_bb.pending["thr_full"] = [_real_claude_interaction(pint_id="pint_f", thread="thr_full")]
+        self.fake_bb.interactions["pint_f"] = self.fake_bb.pending["thr_full"][0]
+
+        questions.poll_dialogs(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 3)
+        targets = [self.store.message_target(mid).chat for mid, _t, _b in sent]
+        self.assertEqual(targets, ["thr_root", "thr_full", "thr_root"])
+
+        # Replying "yes" to permission notice routes to thr_root via tell, never spawns a new chat!
+        outcome = router.handle(self.ctx, _msg_update("yes", update_id=50, reply_to=sent[0][0]))
+        self.assertEqual(outcome, "sent")
+        self.assertEqual(self.fake_bb.spawns, [])
+        self.assertEqual(self.fake_bb.tells[0][0], "thr_root")
+
+    # --- N1: missed untagged approval / deletion / spending / bypass wordings ---
+    def test_n1_additional_approval_wordings(self):
+        for prompt in (
+            "Drop the old users table?",
+            "Order the larger server?",
+            "Get rid of old accounts?",
+            "Merge PR 12 although QA failed?",
+            "Заказать сервер побольше?",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(textsafety.looks_like_approval(prompt, ["Option A", "Option B"]))
+
+    # --- N2: refused second instance with --supervised exits 1 without stdin thread crash ---
+    def test_n2_single_instance_supervised_exits_1_cleanly(self):
+        script = (
+            "import os, tempfile\n"
+            "from pathlib import Path\n"
+            "from orchestrator import watchdog\n"
+            "from orchestrator.bridge import app\n"
+            "from orchestrator.bridge.chats import Config\n"
+            "tmp = Path(os.environ['EB_TEST_TMP'])\n"
+            "cfg = Config('tok', 1, tmp, tmp, 'proj')\n"
+            "app._check = lambda env: (cfg, object(), object())\n"
+            "raise SystemExit(app.main(['run', '--supervised']))\n"
+        )
+        lock_path = self.root / "bridge.lock"
+        with watchdog._exclusive(lock_path):
+            env = {**os.environ, "EB_TEST_TMP": str(self.root)}
+            proc = subprocess.Popen(
+                [sys.executable, "-B", "-c", script],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                cwd=str(Path(__file__).resolve().parents[1]),
+            )
+            try:
+                returncode = proc.wait(timeout=45)
+                stdout = proc.stdout.read()
+            finally:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
+        self.assertEqual(returncode, 1)
+        self.assertIn(b"bridge: check failed: single_instance", stdout)
+
+    # --- N3: questions longer than 4096 characters are split across Telegram messages ---
+    def test_n3_long_question_is_split_under_4096_with_buttons_on_last_part(self):
+        self.fake_bb.add_thread("thr_1", "Long question", provider="claude-code", has_pending=True)
+        long_prompt = ("Sentence line for the owner.\n" * 200).strip()
+        self.assertGreater(len(long_prompt), 4096)
+        raw = _real_claude_interaction(pint_id="pint_long", thread="thr_1", prompt=long_prompt)
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_long"] = raw
+
+        questions.poll_dialogs(self.ctx)
+        sent = self._drain()
+        self.assertGreater(len(sent), 1)
+        for idx, (mid, text, buttons) in enumerate(sent):
+            self.assertLessEqual(len(text), 4096)
+            self.assertIsNotNone(self.store.message_target(mid).question_id)
+            if idx < len(sent) - 1:
+                self.assertIsNone(buttons)
+            else:
+                self.assertEqual([row[0][0] for row in buttons], ["Red", "Blue"])
+
+    # --- N4: transient provider list failure does not send false full_access notice ---
+    def test_n4_transient_provider_list_failure_defers_dialog_and_report(self):
+        self.fake_bb.add_thread("thr_1", "Auto chat", provider="codex", mode="auto", has_pending=True)
+        raw = _real_codex_interaction(pint_id="pint_n4", thread="thr_1")
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_n4"] = raw
+        report.main(
+            ["question", "--work", "Auto chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=b'{"questions":[{"prompt":"Color?","options":["Red","Blue"]}]}',
+        )
+
+        # First pass fails provider list -> no false full_access notice, report kept on disk.
+        self.fake_bb.provider_fail = True
+        questions.poll_dialogs(self.ctx)
+        outbound.deliver_reports(self.ctx)
+        self.assertEqual(self._drain(), [])
+        self.assertEqual(len(report.pending(self.config.state_dir)), 1)
+
+        # Next pass succeeds -> both real dialog and reported question arrive cleanly.
+        self.fake_bb.provider_fail = False
+        questions.poll_dialogs(self.ctx)
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(len(report.pending(self.config.state_dir)), 0)
+        for _mid, text, buttons in sent:
+            self.assertNotIn("not using the automatic safety check", text)
+            self.assertIsNotNone(buttons)
+
+
+if __name__ == "__main__":
+    unittest.main()

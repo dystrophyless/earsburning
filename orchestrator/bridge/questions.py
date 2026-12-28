@@ -12,7 +12,7 @@ from . import chats, messages, report, textsafety
 from .adapters import Interaction, Question
 from .chats import Context
 from .store import QuestionRecord, Row
-from .telegram import TelegramError
+from .telegram import TelegramError, split_text
 
 SOURCE_MARK = (
     "[From Telegram. Not approval for spending, irreversible deletion, "
@@ -119,10 +119,13 @@ def late_answer_text(prompt: str, answer: str) -> str:
 def _new_option_actions(ctx: Context, question_id: str, options: list[list[str]], multi: bool) -> dict:
     option_actions: list[str] = []
     now = int(time.time())
-    for idx in range(len(options)):
+    for idx, pair in enumerate(options):
         action_id = f"qo-{secrets.token_hex(6)}"
         ctx.store.put_action(
-            action_id, "q_opt", {"question_id": question_id, "index": idx}, created_at=now
+            action_id,
+            "q_opt",
+            {"question_id": question_id, "index": idx, "label": pair[1]},
+            created_at=now,
         )
         option_actions.append(action_id)
     done_action = None
@@ -130,6 +133,25 @@ def _new_option_actions(ctx: Context, question_id: str, options: list[list[str]]
         done_action = f"qd-{secrets.token_hex(6)}"
         ctx.store.put_action(done_action, "q_done", {"question_id": question_id}, created_at=now)
     return {"option_actions": option_actions, "done_action": done_action}
+
+
+def _invalidate_actions(ctx: Context, data: dict) -> None:
+    for action_id in data.get("option_actions") or ():
+        if isinstance(action_id, str):
+            ctx.store.mark_action_used(action_id)
+    done_action = data.get("done_action")
+    if isinstance(done_action, str):
+        ctx.store.mark_action_used(done_action)
+
+
+def _safe_edit_buttons(
+    ctx: Context, message_id: int, buttons: list[list[tuple[str, str]]] | None
+) -> None:
+    safe = None if textsafety.buttons_have_private(buttons) else buttons
+    try:
+        ctx.tg.edit_buttons(ctx.config.owner_id, message_id, safe)
+    except (TelegramError, OSError):
+        pass
 
 
 def build_buttons(q: QuestionRecord) -> list[list[tuple[str, str]]] | None:
@@ -158,6 +180,8 @@ def _edit_closed(ctx: Context, q: QuestionRecord) -> None:
         return
     display = (q.data or {}).get("display_text") or q.prompt
     text = messages.text("question_closed_edit", text=display)
+    if textsafety.has_private(text):
+        text = messages.text("read_on_computer", work="this chat")
     try:
         ctx.tg.edit_text(ctx.config.owner_id, q.message_id, text, buttons=None)
     except (TelegramError, OSError):
@@ -197,8 +221,7 @@ def apply_closed_reports(ctx: Context) -> set[str]:
             tag = tag.lower()
             closed_tags.add(tag)
             ctx.store.once(f"closed_tag:{tag}")
-            existing = ctx.store.find_question_by_tag(tag)
-            if existing is not None:
+            for existing in ctx.store.find_questions_by_tag(tag):
                 close_question(ctx, existing)
         report.remove(path)
     return closed_tags
@@ -216,17 +239,19 @@ def _entry_timestamp(entry: dict) -> float | None:
 
 
 def _entry_text(entry: dict) -> str:
-    for key in ("text", "prompt", "message", "content"):
-        value = entry.get(key)
-        if isinstance(value, str):
-            return value
+    items = entry.get("input")
+    if isinstance(items, list):
+        parts = [
+            item["text"]
+            for item in items
+            if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
+        ]
+        if parts:
+            return "\n".join(parts)
     return ""
 
 
 def _is_non_bridge_prompt_after(entry: dict, since: int) -> bool:
-    role = entry.get("role")
-    if isinstance(role, str) and role.lower() in ("assistant", "system", "tool"):
-        return False
     ts = _entry_timestamp(entry)
     if ts is not None and ts < since:
         return False
@@ -283,9 +308,29 @@ def check_question(ctx: Context, question_id: str) -> CheckResult:
     return CheckResult("unreadable", q, interaction=interaction, thread=target)
 
 
-def _queue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
+def _build_question_rows(q: QuestionRecord, work: str) -> tuple[str, list[Row]]:
     display = format_question_text(work, q.prompt, computer_only=q.computer_only)
     buttons = build_buttons(q)
+    if textsafety.has_private(display) or textsafety.buttons_have_private(buttons):
+        return display, [Row(messages.text("read_on_computer", work=work), chat=q.chat, group=q.id)]
+    parts = split_text(display)
+    if any(textsafety.has_private(part) for part in parts):
+        return display, [Row(messages.text("read_on_computer", work=work), chat=q.chat, group=q.id)]
+    last = len(parts) - 1
+    rows = [
+        Row(
+            part,
+            buttons=buttons if idx == last else None,
+            chat=q.chat,
+            question_id=q.id,
+            group=q.id,
+        )
+        for idx, part in enumerate(parts)
+    ]
+    return display, rows
+
+
+def _save_display_text(ctx: Context, q: QuestionRecord, display: str) -> None:
     data = {**(q.data or {}), "display_text": display}
     updated = QuestionRecord(
         id=q.id,
@@ -303,16 +348,27 @@ def _queue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
         created_at=q.created_at,
     )
     ctx.store.save_question(updated)
-    if textsafety.has_private(display):
-        ctx.store.queue_once(
-            f"qsend:{q.id}",
-            [Row(messages.text("read_on_computer", work=work), chat=q.chat, group=q.id)],
+
+
+def _queue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
+    display, rows = _build_question_rows(q, work)
+    _save_display_text(ctx, q, display)
+    ctx.store.queue_once(f"qsend:{q.id}", rows)
+
+
+def _requeue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
+    ctx.store.cancel_question_outbound(q.id)
+    display, rows = _build_question_rows(q, work)
+    _save_display_text(ctx, q, display)
+    for row in rows:
+        ctx.store.queue(
+            row.text,
+            path=row.path,
+            buttons=row.buttons,
+            chat=row.chat,
+            question_id=row.question_id,
+            group=row.group,
         )
-        return
-    ctx.store.queue_once(
-        f"qsend:{q.id}",
-        [Row(display, buttons=buttons, chat=q.chat, question_id=q.id, group=q.id)],
-    )
 
 
 def _relink_existing(
@@ -324,17 +380,28 @@ def _relink_existing(
     computer_only: bool,
     design_id: str | None,
 ) -> QuestionRecord:
+    old_data = existing.data or {}
+    old_labels = [pair[1] for pair in (old_data.get("options") or [])]
     options = [[val, label] for val, label in q.options]
+    new_labels = [pair[1] for pair in options]
+    merged_computer_only = existing.computer_only or computer_only
+    became_computer_only = merged_computer_only and not existing.computer_only
+    options_changed = old_labels != new_labels or bool(old_data.get("multi")) != q.multi
     data = {
-        **(existing.data or {}),
+        **old_data,
         "work": work,
         "options": options,
         "multi": q.multi,
         "free_text": q.free_text,
         "required": q.required,
     }
-    merged_computer_only = existing.computer_only or computer_only
-    became_computer_only = merged_computer_only and not existing.computer_only
+    if became_computer_only:
+        _invalidate_actions(ctx, old_data)
+        data.update(option_actions=[], done_action=None, selected=[])
+    elif options_changed and not merged_computer_only:
+        _invalidate_actions(ctx, old_data)
+        data["selected"] = []
+        data.update(_new_option_actions(ctx, existing.id, options, q.multi))
     updated = QuestionRecord(
         id=existing.id,
         chat=existing.chat,
@@ -352,7 +419,15 @@ def _relink_existing(
     )
     ctx.store.save_question(updated)
     if became_computer_only:
-        _clear_buttons(ctx, updated)
+        if updated.message_id is not None:
+            _clear_buttons(ctx, updated)
+        else:
+            _requeue_question(ctx, updated, work)
+    elif options_changed and not merged_computer_only:
+        if updated.message_id is not None:
+            _safe_edit_buttons(ctx, updated.message_id, build_buttons(updated))
+        else:
+            _requeue_question(ctx, updated, work)
     return updated
 
 
@@ -392,9 +467,15 @@ def _find_linked_question(
         if existing.question_key == q.key:
             return existing
     if q_tag:
-        by_tag = ctx.store.find_question_by_tag(q_tag)
-        if by_tag is not None:
-            return by_tag
+        by_tag = ctx.store.find_questions_by_tag(q_tag)
+        for cand in by_tag:
+            if cand.status == "open" and cand.prompt == clean_prompt:
+                return cand
+        for cand in by_tag:
+            if cand.prompt == clean_prompt:
+                return cand
+        if by_tag:
+            return by_tag[0]
     return ctx.store.find_question_by_prompt(thread, clean_prompt)
 
 
@@ -445,21 +526,35 @@ def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interactio
         _queue_question(ctx, record, work)
 
 
-def ingest_report(ctx: Context, report_id: str, data: dict) -> None:
-    """Ingest a reported question batch, skipping if already closed."""
+def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
+    """Ingest a reported question batch. Returns False to defer until provider modes load."""
     tag = (data.get("question_tag") or "").lower() or None
     if tag and ctx.store.has_once(f"closed_tag:{tag}"):
-        return
-    if not ctx.store.once(f"report:{report_id}"):
-        return
+        return True
+    if ctx.store.has_once(f"report:{report_id}"):
+        return True
+    if tag and ctx.store.find_questions_by_tag(tag):
+        return True
     thread = data.get("thread") or ""
     work = data.get("work") or thread or "Untitled chat"
+    try:
+        modes = ctx.bb.provider_modes()
+    except watchdog.CALL_ERRORS:
+        return False
+    if not ctx.store.once(f"report:{report_id}"):
+        return True
+    if not chats.reachable(ctx.bb, thread, modes):
+        ctx.store.queue_once(
+            f"full_access:{report_id}",
+            [Row(messages.text("full_access", work=work), chat=thread, group=f"full:{report_id}")],
+        )
+        return True
     if data.get("blocked"):
         ctx.store.queue_once(
             f"blocked:{report_id}",
             [Row(messages.text("read_on_computer", work=work), chat=thread, group=report_id)],
         )
-        return
+        return True
     items = data.get("questions") or []
     force_owner = bool(data.get("owner_only"))
     used: set[str] = set()
@@ -481,9 +576,6 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> None:
     now = int(time.time())
     for idx, (item, consumed) in enumerate(evaluated):
         clean_prompt, _qt, _ow, _did = strip_tags(item["prompt"])
-        q_tag = tag if idx == 0 else None
-        if q_tag and ctx.store.find_question_by_tag(q_tag) is not None:
-            continue
         qid = f"rq-{secrets.token_hex(6)}"
         options = [[label, label] for label in (item.get("options") or [])]
         multi = bool(item.get("multiSelect"))
@@ -493,7 +585,7 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> None:
             chat=thread,
             interaction_id=None,
             question_key=f"r{idx}",
-            report_tag=q_tag,
+            report_tag=tag,
             design_id=consumed,
             shape="reported",
             prompt=clean_prompt,
@@ -514,6 +606,7 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> None:
         )
         ctx.store.save_question(record)
         _queue_question(ctx, record, work)
+    return True
 
 
 def _thread_work_name(records: list[dict], row: dict) -> str:
@@ -526,15 +619,35 @@ def _thread_work_name(records: list[dict], row: dict) -> str:
     return chats.work_name(row.get("title") or "", issues, fallback=tid or "Untitled chat")
 
 
+def _notice_chat(tid: str, row: dict, by_id: dict[str, dict]) -> str:
+    """Return the root owner-facing chat id for a notice about ``tid``."""
+    current_id = tid
+    current_row = row
+    seen: set[str] = {current_id}
+    while True:
+        parent = current_row.get("parentThreadId")
+        if not isinstance(parent, str) or not parent or parent in seen:
+            return current_id
+        seen.add(parent)
+        parent_row = by_id.get(parent)
+        if parent_row is None:
+            return parent
+        current_id = parent
+        current_row = parent_row
+
+
 def _poll_one_thread(
     ctx: Context,
     row: dict,
     records: list[dict],
-    modes: dict[str, list[str]],
+    modes: dict[str, list[str]] | None,
     seen_pending: set[tuple[str, str]],
+    by_id: dict[str, dict] | None = None,
 ) -> None:
     tid = row.get("id")
     if not isinstance(tid, str):
+        return
+    if row.get("hasPendingInteraction") is False:
         return
     try:
         interactions = ctx.bb.pending_interactions(tid)
@@ -542,20 +655,21 @@ def _poll_one_thread(
         return
     work = _thread_work_name(records, row)
     has_parent = bool(row.get("parentThreadId"))
+    notice_chat = _notice_chat(tid, row, by_id or {})
     for interaction in interactions:
         seen_pending.add((tid, interaction.id))
         if interaction.shape == "other":
             ctx.store.queue_once(
                 f"perm:{interaction.id}",
-                [Row(messages.text("approve_on_computer", work=work), group=f"perm:{interaction.id}")],
+                [Row(messages.text("approve_on_computer", work=work), chat=notice_chat, group=f"perm:{interaction.id}")],
             )
             continue
-        if has_parent:
+        if has_parent or modes is None:
             continue
         if not chats.reachable(ctx.bb, tid, modes):
             ctx.store.queue_once(
                 f"full_access:{interaction.id}",
-                [Row(messages.text("full_access", work=work), group=f"full:{interaction.id}")],
+                [Row(messages.text("full_access", work=work), chat=tid, group=f"full:{interaction.id}")],
             )
             continue
         _ingest_dialog(ctx, tid, work, interaction)
@@ -582,11 +696,12 @@ def poll_dialogs(ctx: Context) -> None:
     try:
         modes = ctx.bb.provider_modes()
     except watchdog.CALL_ERRORS:
-        modes = {}
+        modes = None
     threads = ctx.bb.project_threads(ctx.config.project)
+    by_id = {row["id"]: row for row in threads if isinstance(row.get("id"), str)}
     seen_pending: set[tuple[str, str]] = set()
     for row in threads:
-        _poll_one_thread(ctx, row, records, modes, seen_pending)
+        _poll_one_thread(ctx, row, records, modes, seen_pending, by_id)
     _reconcile_open_questions(ctx, seen_pending)
 
 
@@ -622,10 +737,7 @@ def toggle_option(ctx: Context, question_id: str, index: int) -> QuestionRecord 
     )
     ctx.store.save_question(updated)
     if updated.message_id is not None:
-        try:
-            ctx.tg.edit_buttons(ctx.config.owner_id, updated.message_id, build_buttons(updated))
-        except (TelegramError, OSError):
-            pass
+        _safe_edit_buttons(ctx, updated.message_id, build_buttons(updated))
     return updated
 
 
@@ -690,6 +802,12 @@ def submit_answer(
     if not answer_text.strip():
         return SubmitResult("empty", q, work=work)
     if q.interaction_id is None:
+        try:
+            modes = ctx.bb.provider_modes()
+        except watchdog.CALL_ERRORS:
+            return SubmitResult("unreachable", q, work=work)
+        if not chats.reachable(ctx.bb, q.chat, modes):
+            return SubmitResult("unreachable", q, work=work)
         updated = _save_partial(ctx, q, answer_text)
         ctx.store.set_question_status(q.id, "answered")
         _clear_buttons(ctx, updated)

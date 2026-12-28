@@ -59,6 +59,8 @@ class FakeBb:
             if tid in self.fail_show:
                 raise RuntimeError("cannot read thread")
             return self.info[tid]
+        if args[:2] == ("provider", "list"):
+            return [{"id": "codex", "capabilities": {"permissionModes": ["accept-edits", "auto", "full"]}}]
         raise AssertionError(f"unexpected call: {args}")
 
     def add(self, tid: str, title: str = "Feature", *, parent: str | None = None) -> None:

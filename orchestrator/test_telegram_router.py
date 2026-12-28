@@ -659,7 +659,13 @@ class RouterTest(unittest.TestCase):
         # With a computer prompt after question creation -> closed!
         self.bb.interactions["pint_e2"] = _interaction("pint_e2", "chat1", status="expired")
         _rec2, mid2, _opts2, _done2 = self.save_open_question(qid="q-e2", pint_id="pint_e2", created_at=now - 60)
-        self.bb.history["chat1"] = [{"role": "user", "text": "computer answer", "createdAt": now}]
+        self.bb.history["chat1"] = [
+            {
+                "id": "phist_1",
+                "createdAt": now * 1000,
+                "input": [{"type": "text", "text": "computer answer", "mentions": []}],
+            }
+        ]
         self.assertEqual(router.handle(self.ctx, self.msg_update("Red", reply_to=mid2)), "question_closed")
         self.assertEqual(len(self.bb.tells), 1)
 

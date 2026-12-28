@@ -69,10 +69,18 @@ def _codex_interaction(
         "id": pint_id,
         "threadId": thread,
         "status": status,
-        "origin": {"kind": "plugin", "pluginId": "ask-user-question"},
+        "statusReason": None,
+        "createdAt": 1798467031096,
+        "expiresAt": 1798468831096,
+        "resolvedAt": None,
+        "turnId": None,
+        "origin": {
+            "kind": "plugin",
+            "pluginId": "ask-user-question",
+            "rendererId": "ask-user-question",
+        },
         "payload": {
             "kind": "plugin",
-            "origin": "ask-user-question",
             "title": "Layout choice",
             "data": {
                 "questions": [
@@ -85,6 +93,10 @@ def _codex_interaction(
                         "options": opts,
                     }
                 ]
+            },
+            "presentation": {
+                "label": {"pending": "Asking a question", "completed": "Asked"},
+                "icon": {"glyph": "MessageQuestion"},
             },
         },
     }
@@ -508,8 +520,16 @@ class QuestionsTest(unittest.TestCase):
         q3 = self.store.get_question(self.store.message_target(self.tg.sent[-1][0]).question_id)
         self.fake_bb.interactions["pint_3"] = _claude_interaction(pint_id="pint_3", status="expired")
         self.fake_bb.history["thr_1"] = [
-            {"role": "user", "text": "older prompt", "createdAt": (q3.created_at - 10) * 1000},
-            {"role": "user", "text": "[telegram owner]\nhi", "createdAt": (q3.created_at + 5) * 1000},
+            {
+                "id": "phist_1",
+                "createdAt": (q3.created_at - 10) * 1000,
+                "input": [{"type": "text", "text": "older prompt", "mentions": []}],
+            },
+            {
+                "id": "phist_2",
+                "createdAt": (q3.created_at + 5) * 1000,
+                "input": [{"type": "text", "text": "[telegram owner]\nhi", "mentions": []}],
+            },
         ]
         res3 = questions.check_question(self.ctx, q3.id)
         self.assertEqual(res3.state, "open")
@@ -517,7 +537,11 @@ class QuestionsTest(unittest.TestCase):
 
         # Late computer prompt closes expired dialog.
         self.fake_bb.history["thr_1"].append(
-            {"role": "user", "text": "Do serif", "createdAt": (q3.created_at + 20) * 1000}
+            {
+                "id": "phist_3",
+                "createdAt": (q3.created_at + 20) * 1000,
+                "input": [{"type": "text", "text": "Do serif", "mentions": []}],
+            }
         )
         self.assertEqual(questions.check_question(self.ctx, q3.id).state, "closed")
 
@@ -584,10 +608,10 @@ class QuestionsTest(unittest.TestCase):
         self.assertEqual(len(self.tg.sent), 2)
         self.assertIn("Approve this on the computer", self.tg.sent[0][1])
         self.assertIsNone(self.tg.sent[0][2])
-        self.assertIsNone(self.store.message_target(self.tg.sent[0][0]))
+        self.assertEqual(self.store.message_target(self.tg.sent[0][0]).chat, "thr_main")
         self.assertIn("not using the automatic safety check", self.tg.sent[1][1])
         self.assertIsNone(self.tg.sent[1][2])
-        self.assertIsNone(self.store.message_target(self.tg.sent[1][0]))
+        self.assertEqual(self.store.message_target(self.tg.sent[1][0]).chat, "thr_full")
         self.assertEqual(self.store.open_questions(), [])
 
     def test_late_answer_text_contains_mark_and_prompt(self):

@@ -223,16 +223,17 @@ def _run(args: argparse.Namespace) -> int:
         _say(f"check failed: {failed}")
         return failed.code
     config.state_dir.mkdir(parents=True, exist_ok=True)
-    stop_watch = _watch_parent(sys.stdin.buffer) if args.supervised else None
     try:
         with watchdog._exclusive(config.state_dir / "bridge.lock"):
-            _serve(config, tg, bb)
+            stop_watch = _watch_parent(sys.stdin.buffer) if args.supervised else None
+            try:
+                _serve(config, tg, bb)
+            finally:
+                if stop_watch is not None:
+                    stop_watch.set()
     except watchdog.LockBusyError:
         _say("check failed: single_instance")
         return RUNTIME_FAILED
-    finally:
-        if stop_watch is not None:
-            stop_watch.set()
     return 0
 
 

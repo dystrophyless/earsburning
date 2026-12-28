@@ -209,7 +209,7 @@ def _send_work_list(ctx: Context) -> str:
     try:
         items = chats.work_list(ctx)
     except watchdog.CALL_ERRORS:
-        return _reply(ctx, "no_open_work")
+        return _reply(ctx, "work_list_failed")
     if not items:
         return _reply(ctx, "no_open_work")
     now = int(time.time())
@@ -368,6 +368,8 @@ def _hold_for_choice(
     text: str = "",
     photos: list[dict] | None = None,
     media_group_id: str | None = None,
+    prompt_key: str = "choose_target",
+    include_retry: bool = False,
 ) -> tuple[str, str]:
     hold_id = f"m-{secrets.token_hex(6)}"
     now = int(time.time())
@@ -397,6 +399,15 @@ def _hold_for_choice(
             created_at=now,
         )
         buttons.append([(item.label, action_id)])
+    if include_retry:
+        retry_id = f"pt-{secrets.token_hex(6)}"
+        ctx.store.put_action(
+            retry_id,
+            "pick_target",
+            {"hold_id": hold_id, "target_kind": "retry", "thread": None, "issue": None, "label": ""},
+            created_at=now,
+        )
+        buttons.append([(messages.text("try_again_button"), retry_id)])
     new_id = f"pt-{secrets.token_hex(6)}"
     ctx.store.put_action(
         new_id,
@@ -405,7 +416,7 @@ def _hold_for_choice(
         created_at=now,
     )
     buttons.append([(messages.text("new_request_button"), new_id)])
-    ctx.store.queue(messages.text("choose_target"), buttons=buttons)
+    ctx.store.queue(messages.text(prompt_key), buttons=buttons)
     return "held", hold_id
 
 
@@ -420,9 +431,16 @@ def _route_plain(
     try:
         items = _clickable_items(ctx)
     except watchdog.CALL_ERRORS:
-        outcome, thread, label = _spawn_chat(ctx, text=text, photos=photos)
-        state = {"status": "routed", "chat": thread, "work": label} if thread else {}
-        return outcome, state
+        outcome, hold_id = _hold_for_choice(
+            ctx,
+            [],
+            text=text,
+            photos=photos,
+            media_group_id=media_group_id,
+            prompt_key="work_list_failed_hold",
+            include_retry=True,
+        )
+        return outcome, {"status": "held", "hold_id": hold_id}
     if not items:
         outcome, thread, label = _spawn_chat(ctx, text=text, photos=photos)
         state = {"status": "routed", "chat": thread, "work": label} if thread else {}
@@ -806,6 +824,10 @@ def _callback_question(ctx: Context, cb_id: str, action) -> str:
         if not isinstance(index, int) or not (0 <= index < len(options)):
             _answer_cb(ctx, cb_id)
             return "ignored"
+        expected_label = action.data.get("label")
+        if isinstance(expected_label, str) and expected_label != options[index][1]:
+            _answer_cb(ctx, cb_id)
+            return "ignored"
         if data.get("multi"):
             questions.toggle_option(ctx, question_id, index)
             _answer_cb(ctx, cb_id)
@@ -875,7 +897,9 @@ def _callback_pick_target(ctx: Context, cb_id: str, action, msg_id: int | None) 
     photos = hold.data.get("photos") or []
     mgid = hold.data.get("media_group_id")
     target_kind = action.data.get("target_kind")
-    if target_kind == "chat":
+    if target_kind == "retry":
+        outcome, state = _route_plain(ctx, text=text, photos=photos, media_group_id=mgid)
+    elif target_kind == "chat":
         target = action.data.get("thread") or ""
         label = action.data.get("label") or ""
         outcome = _deliver_payload_to_chat(ctx, target, text=text, photos=photos, work=label)

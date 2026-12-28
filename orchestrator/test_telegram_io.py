@@ -160,15 +160,24 @@ def _user_question_raw(
 
 
 def _plugin_raw(
-    interaction_id: str = "int_pl", status: str = "pending", *, origin: str = "ask-user-question"
+    interaction_id: str = "int_pl", status: str = "pending", *, plugin_id: str = "ask-user-question"
 ) -> dict:
     return {
         "id": interaction_id,
         "threadId": "thr_2",
         "status": status,
+        "statusReason": None,
+        "createdAt": 1798467031096,
+        "expiresAt": 1798468831096,
+        "resolvedAt": None,
+        "turnId": None,
+        "origin": {
+            "kind": "plugin",
+            "pluginId": plugin_id,
+            "rendererId": plugin_id,
+        },
         "payload": {
             "kind": "plugin",
-            "origin": origin,
             "title": "Product preferences",
             "data": {
                 "questions": [
@@ -184,6 +193,10 @@ def _plugin_raw(
                         ],
                     }
                 ]
+            },
+            "presentation": {
+                "label": {"pending": "Asking a question", "completed": "Asked"},
+                "icon": {"glyph": "MessageQuestion"},
             },
         },
     }
@@ -258,7 +271,7 @@ class DialogAndAdapterTests(unittest.TestCase):
             _user_question_raw(),
             _plugin_raw(),
             {"id": "int_app", "status": "pending", "payload": {"kind": "approval"}},
-            _plugin_raw("int_other_plugin", origin="some-other-plugin"),
+            _plugin_raw("int_other_plugin", plugin_id="some-other-plugin"),
             {"id": "int_done", "status": "resolved", "payload": {"kind": "user_question"}},
         ]
         found = self.bb.pending_interactions("thr_1")
@@ -358,12 +371,27 @@ class DialogAndAdapterTests(unittest.TestCase):
         self.fake.add("thr_1", title="Work", parentThreadId="thr_p", permissionMode="full")
         self.fake.add("thr_null", title="No mode")
         del self.fake.threads["thr_null"]["permissionMode"]
-        self.fake.history = [{"input": "hi"}]
+        self.fake.history = [
+            {
+                "id": "phist_1",
+                "createdAt": 1798469444463,
+                "input": [{"type": "text", "text": "hi", "mentions": []}],
+            }
+        ]
 
         info = self.bb.thread_info("thr_1")
         self.assertEqual(info, ThreadInfo("thr_1", "codex", "full", "thr_p", False, "Work"))
         self.assertIsNone(self.bb.thread_info("thr_null").permission_mode)
-        self.assertEqual(self.bb.prompt_history("thr_1", limit=10), [{"input": "hi"}])
+        self.assertEqual(
+            self.bb.prompt_history("thr_1", limit=10),
+            [
+                {
+                    "id": "phist_1",
+                    "createdAt": 1798469444463,
+                    "input": [{"type": "text", "text": "hi", "mentions": []}],
+                }
+            ],
+        )
         self.assertEqual(self.bb.transcribe(Path("v.ogg")), "  hello\nworld ")
 
         spawned = self.bb.spawn_session("proj", Path("."), ("codex", "m", "low"), "t", "go")

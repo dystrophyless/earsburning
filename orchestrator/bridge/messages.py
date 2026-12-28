@@ -19,6 +19,9 @@ _TEXTS = {
     "chat_started": "Started chat: {label}",
     "choose_target": "Which work is this for?",
     "new_request_button": "New request",
+    "try_again_button": "Try again",
+    "work_list_failed_hold": "Could not check open work. Nothing was started. "
+                             "Tap Try again after it recovers, or New request to start a new chat.",
     # Voice
     "voice_confirm": "I heard:\n{text}",
     "voice_use_button": "Use",
@@ -53,6 +56,7 @@ _TEXTS = {
     "work_stopped": "{work}: Work stopped; recovery gave up.",
     "work_list_header": "Open work:",
     "no_open_work": "No open work.",
+    "work_list_failed": "Could not load open work. Try again later.",
     "read_on_computer": "{work}: a message could not be sent here. Read it on the computer.",
     # Reports and design
     "design_caption": "Design {index}/{total}: {name}",

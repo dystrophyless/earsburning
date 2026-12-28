@@ -88,7 +88,7 @@ _PRIVATE_PATHS = tuple(re.compile(pattern) for pattern in (
 ))
 
 _EN_GATE = (
-    r"(?:checks?|tests?|testing|ci|lint(?:ing)?|security|auth(?:entication|orization)?"
+    r"(?:checks?|tests?|testing|ci|qa|lint(?:ing)?|security|auth(?:entication|orization)?"
     r"|validation|verification|guards?|protections?|gates?|reviews?|approvals?|pipeline|hooks?)\b"
 )
 _RU_GATE = (
@@ -105,7 +105,9 @@ _ALWAYS_APPROVAL = tuple(re.compile(pattern) for pattern in (
     r"|wallets?|pric(?:e|es|ing)|paid\s+plan|upgrade\s+plan|quota|api\s+keys?"
     r"|credit\s+card|debit\s+card)\b",
     r"(?:[$€₽]\s*\d|\d+\s*(?:[$€₽]|usd|eur|rub)\b)",
+    r"\b(?:order|upgrade|provision|rent|lease|hire|book)\s+(?:a|an|the|another|more|new|larger|bigger|extra|paid)\b",
     # Money, spending, billing and prices (Russian)
+    r"\b(?:заказ(?:ать|жем|ывай|ывать|у|ываем)|арендов\w*|аренд(?:у|а|овать|уем)|докуп\w*)\b",
     r"\b(?:деньг\w*|денег|денеж\w*|(?:по)?куп(?:ить|им|ит|ят|к\w*|ать|аем|лю)"
     r"|(?:о|за)?плат(?:ить|им|ит|ят|а|ы|е|у|ой|ный|ная|ное|ные|ных|ного|ному|ными)"
     r"|(?:по)?трат(?:ить|им|ит|ят|а|ы|е|у|ой|или)|расход\w*"
@@ -118,9 +120,10 @@ _ALWAYS_APPROVAL = tuple(re.compile(pattern) for pattern in (
     r"|purg(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|truncat(?:e|es|ed|ing)"
     r"|remov(?:e|es|ed|ing)|overwrit(?:e|es|ing)|overwritten|irreversibl\w*"
     r"|permanently|unrecoverabl\w*|uninstall\w*|nuk(?:e|es|ed|ing)|tear[\s-]?down)\b",
-    r"\b(?:format(?:ting)?|drop|clear|reset)\s+(?:the\s+|all\s+)?(?:disk|drive|volume"
-    r"|table|tables|db|database|schema|column|columns|data|collection|index|branch"
+    r"\b(?:format(?:ting)?|drop|clear|reset)\s+(?:the\s+|all\s+)?(?:[a-z0-9_-]+\s+){0,3}"
+    r"(?:disk|drive|volume|table|tables|db|database|schema|column|columns|data|collection|index|branch"
     r"|repo|history|account|accounts|cache|prod|production|hard)\b",
+    r"\bget\s+rid\s+of\b",
     r"\bdiscard\s+(?:all|changes|data|commits)\b",
     r"\brm\s+-rf\b",
     # Deleting, wiping and irreversible destruction (Russian)
@@ -177,6 +180,7 @@ _ALWAYS_APPROVAL = tuple(re.compile(pattern) for pattern in (
     rf"\b{_EN_GATE}[^.!?]{{0,30}}?\b(?:bypass\w*|skip(?:s|ped|ping)?|ignor(?:e|es|ed|ing)"
     rf"|overrid(?:e|es|ing)|disabl(?:e|es|ed|ing)|off|not\s+(?:needed|required)|unnecessary)\b",
     r"\bignor(?:e|es|ed|ing)\s+(?:the\s+)?(?:errors?|warnings?|fail(?:ure|ures|ing)?|policy|rules?)\b",
+    r"\b(?:although|even\s+though|despite)\b[^.!?]{0,40}?\b(?:fail(?:s|ed|ing|ure|ures)?|broken|not\s+pass(?:ed|ing)?)\b",
     # Bypassing or skipping a check (Russian)
     r"\b(?:обойт\w*|обойд\w*|обход\w*|форс[\s-]*пуш|принудительн\w+\s+пуш)",
     rf"\b(?:пропуст\w*|пропуска\w*|скип\w*|игнор\w*|проигнор\w*|отключ\w*|выключ\w*"
@@ -333,6 +337,13 @@ def has_private(text: str) -> bool:
         if any(pattern.search(outside) for pattern in _PRIVATE_PATHS):
             return True
     return False
+
+
+def buttons_have_private(buttons: Iterable[Iterable[tuple[str, str]]] | None) -> bool:
+    """True if any inline keyboard button label holds a secret or private path."""
+    if not buttons:
+        return False
+    return any(has_private(label) for row in buttons for label, _data in row)
 
 
 def _agreement_only(labels: list[str]) -> bool:
