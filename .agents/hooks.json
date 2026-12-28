@@ -1,0 +1,23 @@
+{
+  "orchestrator-workflow-gates": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -B ../orchestrator/hooks.py antigravity PreToolUse",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -B ../orchestrator/hooks.py antigravity Stop",
+        "timeout": 30
+      }
+    ]
+  }
+}

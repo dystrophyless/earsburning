@@ -1,0 +1,267 @@
+"""Behavioral tests for orchestrator dispatch, wave/audit/cleanup gates, and provider hooks."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from orchestrator import dispatch, gates, hooks, policy
+
+
+def _git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
+    return proc.stdout.strip()
+
+
+def _init_repo(root: Path) -> str:
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test User")
+    _git(root, "config", "user.email", "test@example.com")
+    (root / "mod_a.py").write_text("X = 1\n", encoding="utf8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "Init")
+    return _git(root, "rev-parse", "HEAD")
+
+
+class DispatchAndGatesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self.base = _init_repo(self.repo)
+        self.folder = self.repo / "docs" / "specs" / "features" / "issue-42"
+        self.folder.mkdir(parents=True)
+        (self.folder / "spec.md").write_text("## Acceptance criteria\n- [ ] One\n", encoding="utf8")
+        (self.folder / "plan.md").write_text("UI: none\n", encoding="utf8")
+        (self.folder / "fixtures").mkdir()
+        (self.folder / "fixtures" / "bb.json").write_text('{"origin":{"kind":"plugin"}}\n', encoding="utf8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_plan_review_and_dev_gates_enforce_tasks_and_pass(self):
+        # Missing tasks.md blocks plan-review.
+        res_block = dispatch.dispatch_role(self.repo, "plan-review", 42, dry_run=True)
+        self.assertFalse(res_block["ok"])
+        self.assertTrue(any("tasks.md" in e for e in res_block["errors"]))
+
+        (self.folder / "tasks.md").write_text(
+            "### core\n- Files: `mod_a.py`\n- Criteria: 1\n"
+            "- Contracts: docs/specs/features/issue-42/fixtures/bb.json\n",
+            encoding="utf8",
+        )
+        # Plan-review dry run succeeds and includes fixtures + Do not start Serena.
+        res_pr = dispatch.dispatch_role(self.repo, "plan-review-complex", 42, dry_run=True)
+        self.assertTrue(res_pr["ok"], res_pr)
+        self.assertEqual(res_pr["spec"]["model"], "gpt-6.3-astra")
+        self.assertEqual(res_pr["spec"]["reasoning"], "high")
+        self.assertIn("fixtures/bb.json", res_pr["prompt"])
+        self.assertIn("Do not edit files", res_pr["prompt"])
+
+        # Dev is blocked before plan-review PASS is recorded.
+        res_dev_blocked = dispatch.dispatch_role(self.repo, "dev-critical", 42, task="core", dry_run=True)
+        self.assertFalse(res_dev_blocked["ok"])
+        self.assertTrue(any("Plan Review PASS" in e for e in res_dev_blocked["errors"]))
+
+        # Record a plan-review PASS on the current planning hash -> dev-critical unlocks.
+        state = {
+            "issue": 42,
+            "runs": [
+                {
+                    "role": "plan-review-complex",
+                    "thread_id": "thr_pr1",
+                    "model": "gpt-6.3-astra",
+                    "planning_hash": dispatch.planning_digest(self.repo, 42),
+                    "verdict": "PASS",
+                }
+            ],
+        }
+        dispatch.save_gate_state(self.repo, 42, state)
+        res_dev = dispatch.dispatch_role(self.repo, "dev-critical", 42, task="core", dry_run=True)
+        self.assertTrue(res_dev["ok"], res_dev)
+        self.assertEqual(res_dev["spec"]["model"], "claude-sonnet-5-6")
+        self.assertIn("fixtures/bb.json", res_dev["prompt"])
+        self.assertIn("Allowed files: mod_a.py", res_dev["prompt"])
+
+    def test_verify_wave_audit_run_and_cleanup_thread(self):
+        (self.folder / "tasks.md").write_text(
+            "### core\n- Files: `mod_a.py`\n- Criteria: 1\n- Contracts: none\n", encoding="utf8"
+        )
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Commit plan for #42")
+
+        # Out-of-scope file fails verify_wave.
+        (self.repo / "stray.py").write_text("Y = 2\n", encoding="utf8")
+        bad_wave = gates.verify_wave(self.repo, 42, task_ids=["core"])
+        self.assertFalse(bad_wave["ok"])
+        self.assertTrue(any("stray.py" in e for e in bad_wave["errors"]))
+        (self.repo / "stray.py").unlink()
+
+        # In-scope valid file passes verify_wave.
+        (self.repo / "mod_a.py").write_text("X = 2\n", encoding="utf8")
+        ok_wave = gates.verify_wave(self.repo, 42, task_ids=["core"])
+        self.assertTrue(ok_wave["ok"], ok_wave)
+        _git(self.repo, "add", "mod_a.py")
+        _git(self.repo, "commit", "-m", "Update mod_a for #42")
+        head = _git(self.repo, "rev-parse", "HEAD")
+
+        # audit_run fails without QA/Review PASS, passes once distinct PASS entries exist.
+        self.assertFalse(gates.audit_run(self.repo, 42, base=self.base)["ok"])
+        # audit_run rejects matching dev/qa models, passes once distinct PASS entries exist.
+        dispatch.save_gate_state(
+            self.repo,
+            42,
+            {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "model": "gemini-helium", "sha": head},
+                    {"role": "qa", "model": "gemini-helium", "sha": head, "verdict": "PASS"},
+                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
+                ],
+            },
+        )
+        same_model = gates.audit_run(self.repo, 42, base=self.base)
+        self.assertFalse(same_model["ok"])
+        self.assertTrue(any("matches a Dev author model" in e for e in same_model["errors"]))
+
+        dispatch.save_gate_state(
+            self.repo,
+            42,
+            {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "model": "gemini-helium", "sha": head},
+                    {"role": "qa", "model": "claude-opus-5-6", "sha": head, "verdict": "PASS"},
+                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
+                ],
+            },
+        )
+        self.assertTrue(gates.audit_run(self.repo, 42, base=self.base)["ok"])
+
+        # Both qa and final-review stale across a D1 prod change -> fails audit_run.
+        (self.repo / "mod_a.py").write_text("X = 3\n", encoding="utf8")
+        _git(self.repo, "add", "mod_a.py")
+        _git(self.repo, "commit", "-m", "Follow-up fix for #42")
+        stale_res = gates.audit_run(self.repo, 42, base=self.base)
+        self.assertFalse(stale_res["ok"])
+        self.assertTrue(any("D1 change" in e for e in stale_res["errors"]))
+
+        # cleanup_thread cancels retry, stops, clears queue, and archives in order.
+        calls: list[tuple[str, ...]] = []
+
+        def fake_bb(*args):
+            calls.append(args)
+            if args[:3] == ("thread", "queue", "list"):
+                return [{"id": "msg_1"}]
+            return {"ok": True}
+
+        res = gates.cleanup_thread("thr_old", call=fake_bb)
+        self.assertTrue(res["ok"])
+        self.assertEqual(
+            calls,
+            [
+                ("provider-retry", "cancel", "thr_old"),
+                ("thread", "stop", "thr_old"),
+                ("thread", "queue", "list", "thr_old"),
+                ("thread", "queue", "delete", "thr_old", "msg_1"),
+                ("thread", "archive", "thr_old"),
+            ],
+        )
+
+
+class HooksTests(unittest.TestCase):
+    def test_pre_tool_blocks_raw_role_spawn_and_formats_all_three_providers(self):
+        raw_cmd = 'bb thread spawn --title "#385 final review" --provider codex'
+        for provider, payload in (
+            ("claude", {"tool_name": "Bash", "tool_input": {"command": raw_cmd}}),
+            ("codex", {"tool_name": "Bash", "tool_input": {"command": raw_cmd}}),
+            ("antigravity", {"toolCall": {"name": "run_command", "args": {"CommandLine": raw_cmd}}}),
+        ):
+            reason = hooks.evaluate_pre_tool(provider, payload, env={})
+            self.assertIsNotNone(reason, provider)
+            self.assertIn("orchestrator dispatch", reason)
+            code, out, err = hooks.format_response(provider, "PreToolUse", reason)
+            if provider == "claude":
+                self.assertEqual(code, 2)
+                self.assertIn("orchestrator dispatch", err)
+            elif provider == "codex":
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out)["decision"], "block")
+            else:
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(out)["decision"], "deny")
+
+        # Allowed when EB_DISPATCH_ACTIVE=1 or ordinary command.
+        self.assertIsNone(
+            hooks.evaluate_pre_tool(
+                "claude",
+                {"tool_name": "Bash", "tool_input": {"command": raw_cmd}},
+                env={"EB_DISPATCH_ACTIVE": "1"},
+            )
+        )
+        self.assertIsNone(
+            hooks.evaluate_pre_tool(
+                "antigravity",
+                {"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}},
+                env={},
+            )
+        )
+
+    def test_write_guards_enforce_readonly_and_allowed_files(self):
+        payload = {"toolCall": {"name": "edit_file", "args": {"Path": "other.py"}}}
+        self.assertIsNotNone(hooks.evaluate_pre_tool("antigravity", payload, env={"EB_ROLE_READONLY": "1"}))
+        self.assertIsNotNone(
+            hooks.evaluate_pre_tool("antigravity", payload, env={"EB_ALLOWED_FILES": "allowed.py"})
+        )
+        ok_payload = {"toolCall": {"name": "edit_file", "args": {"Path": "allowed.py"}}}
+        self.assertIsNone(
+            hooks.evaluate_pre_tool("antigravity", ok_payload, env={"EB_ALLOWED_FILES": "allowed.py"})
+        )
+
+    def test_merge_hook_blocks_unverified_gate_state_and_antigravity_cli_runs_from_dot_agents(self):
+        with TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _init_repo(repo)
+            _git(repo, "checkout", "-b", "issue-42/test-merge")
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": []})
+            payload = {
+                "cwd": str(repo),
+                "tool_name": "Bash",
+                "tool_input": {"command": "gh pr merge 99 --merge"},
+            }
+            reason = hooks.evaluate_pre_tool("claude", payload, env={})
+            self.assertIsNotNone(reason)
+            self.assertIn("Missing verified qa PASS", reason)
+
+        # Verify Antigravity hook script runs from .agents/ cwd as configured in .agents/hooks.json.
+        root = Path(__file__).resolve().parent.parent
+        raw_payload = json.dumps(
+            {
+                "cwd": str(root),
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": 'bb thread spawn --title "#42 dev-critical" --provider claude-code'},
+                },
+            }
+        )
+        proc = subprocess.run(
+            [sys.executable, "-B", "../orchestrator/hooks.py", "antigravity", "PreToolUse"],
+            cwd=root / ".agents",
+            input=raw_payload,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout)["decision"], "deny")
+
+    def test_policy_includes_eight_roles_with_distinct_pairs(self):
+        roles = policy.policy()
+        self.assertIn("dev_critical", roles)
+        self.assertIn("plan_review_complex", roles)
+        self.assertEqual(len(roles), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

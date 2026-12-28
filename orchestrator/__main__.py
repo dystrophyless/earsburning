@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from . import gates, policy, watchdog
+from . import dispatch, gates, hooks, policy, watchdog
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -11,6 +11,10 @@ def main(argv: list[str] | None = None) -> int:
         return watchdog.main(raw[1:])
     if raw and raw[0] == "gate":
         return gates.main(raw[1:])
+    if raw and raw[0] == "dispatch":
+        return dispatch.main(raw[1:])
+    if raw and raw[0] == "hook":
+        return hooks.main(raw[1:])
     if raw and raw[0] == "bridge":
         from .bridge import app  # loaded only for this command
 
