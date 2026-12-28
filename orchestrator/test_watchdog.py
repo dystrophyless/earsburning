@@ -372,7 +372,7 @@ class HandoverTests(Base):
         names = [" ".join(c[: 3 if c[1] == "queue" else 2]) for c in self.bb.calls]
         order = [names.index(n) for n in (
             "provider-retry cancel", "thread stop", "thread queue delete", "thread spawn",
-            "thread update", "push-notifications send",
+            "thread update",
         )]
         self.assertEqual(order, sorted(order))
         spawn = self.bb.did("thread", "spawn")[0]
@@ -384,8 +384,7 @@ class HandoverTests(Base):
         self.assertEqual(self.bb.threads["thr_archived"]["parentThreadId"], "thr_main")
         self.assertTrue(self.bb.threads["thr_main"]["title"].startswith("[replaced] "))
         self.assertEqual(self.bb.did("thread", "archive"), [])
-        self.assertEqual(len(self.bb.notifications), 1)
-        self.assertIn("thr_new1", self.bb.notifications[0])
+        self.assertEqual(self.bb.notifications, [])
         message = self.bb.prompts[0]
         for part in ("thr_main", "#344", "watch check", "bb thread log", "children",
                      "GitHub", "approvals", "next unfinished step"):
@@ -404,7 +403,7 @@ class HandoverTests(Base):
         self.tick()
         self.assertEqual(self.tick(5), [])
         self.assertEqual(self.bb.spawned, 1)
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
 
     def test_treat_as_failed_twice_replaces_once(self):
         work = self.mark()
@@ -443,7 +442,7 @@ class HandoverTests(Base):
         self.assertEqual(self.bb.spawned, 0)
         self.assertEqual(self.record()["thread"], "thr_late")
         self.assertEqual(self.run_cli("check", thread="thr_extra"), 3)
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
 
     def test_failed_child_move_is_swept_later_with_one_notification(self):
         self.mark()
@@ -455,7 +454,7 @@ class HandoverTests(Base):
         self.bb.fail = set()
         self.tick(5)
         self.assertEqual(self.bb.threads["thr_child"]["parentThreadId"], "thr_new1")
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
 
     def test_fourth_handover_stops_and_notifies_once(self):
         self.mark()
@@ -467,10 +466,10 @@ class HandoverTests(Base):
         self.assertEqual(self.tick(10), [])
         self.assertEqual(self.bb.spawned, 3)
         self.assertTrue(self.record()["stopped"])
-        self.assertEqual(len(self.bb.notifications), 4)
+        self.assertEqual(len(self.bb.notifications), 1)
         self.assertEqual(self.run_cli("mark", thread="thr_new3"), 0)
         self.tick(15)
-        self.assertEqual(len(self.bb.notifications), 4)
+        self.assertEqual(len(self.bb.notifications), 1)
 
 
 class OutageTests(Base):
@@ -493,7 +492,7 @@ class OutageTests(Base):
                 for _ in range(2):
                     self.assertEqual(self.run_cli("outage"), 0)
                     self.assertEqual(self.output.strip(), watchdog._iso(expected))
-                self.assertEqual(len(self.bb.notifications), 1)
+                self.assertEqual(self.bb.notifications, [])
 
     def test_tick_notifies_once_then_recovers(self):
         self.mark()
@@ -502,7 +501,7 @@ class OutageTests(Base):
         self.assertEqual(len(self.tick()), 1)
         self.assertEqual(self.tick(5), [])
         self.assertEqual(self.bb.did("thread", "stop"), [])
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
         self.bb.pool = {"accounts": [account("codex"), account("claude")]}
         self.tick(10)
         # Usable pool data alone does not end the outage; a successful turn does.
@@ -598,7 +597,7 @@ class PermissionAndStartTests(Base):
         self.assertEqual(
             providers[:4], ["acp-antigravity", "claude-code", "codex", "acp-antigravity"]
         )
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
 
     def test_pending_record_without_tried_providers_loads(self):
         work = self.mark()
@@ -649,7 +648,7 @@ class LongOutageTests(Base):
                 self.warn(self.now)
         self.assertEqual(self.bb.spawned, 0)
         self.assertEqual(told, 6)
-        self.assertEqual(len(self.bb.notifications), 1)
+        self.assertEqual(self.bb.notifications, [])
         self.assertTrue(self.store.load_providers()["outage_notified"])
         # A turn that succeeds ends the outage.
         self.bb.logs["thr_main"] += [
@@ -680,7 +679,7 @@ class LongOutageTests(Base):
                     self.tick(minute)
                 self.assertEqual(len(self.bb.did("thread", "retry")), 2)
                 self.assertEqual(self.bb.spawned, 0)
-                self.assertEqual(len(self.bb.notifications), 1)
+                self.assertEqual(self.bb.notifications, [])
                 self.assertEqual(self.record()["handovers"], [])
 
 

@@ -69,7 +69,7 @@ Locally the same server uses SQLite and refreshes feeds in-process.
 
 <a id="ai-native-pipeline"></a>
 
-Feature requests flow through role agents in bb with a fresh session per role. Only Dev and the Designer edit files. A human merges and releases. See the [engineering process](docs/agents/PROCESS.md), the [historical note](docs/agents/HISTORY.md), and [ADR 0002](docs/adr/0002-markdown-orchestrator.md) and [ADR 0015](docs/adr/0015-remove-deterministic-graph.md).
+Feature requests flow through role agents in bb with a fresh session per role. Only Dev and the Designer edit files. The team merges after required checks, QA and final review pass. Release is still a manual step until #384, and merged work is not yet live. See the [engineering process](docs/agents/PROCESS.md), the [historical note](docs/agents/HISTORY.md), and [ADR 0002](docs/adr/0002-markdown-orchestrator.md) and [ADR 0015](docs/adr/0015-remove-deterministic-graph.md).
 
 ```mermaid
 flowchart LR
@@ -78,13 +78,13 @@ flowchart LR
     DS --> RV["Consistency review"]
     PM -->|"UI: none / minor"| RV
     RV --> DEV["Dev in Issue worktree<br/>up to 3 parallel tasks"]
-    DEV --> QA["QA + security review<br/>criterion by criterion"]
+    DEV --> QA["QA + final review<br/>same head commit"]
     QA -->|fail| DEV
     QA -->|pass| PR["Open one PR"]
     PR --> CI["Project policy, Agent checks, Security"]
-    CI --> HG{"Human gate"}
-    HG -->|owner approves| IMG["release-images.yml (manual)"]
-    IMG --> PROD["release.py on server (manual)"]
+    CI --> MG["Team merges (merge rule)"]
+    MG --> IMG["release-images.yml (manual until #384)"]
+    IMG --> PROD["release.py on server (manual until #384)"]
 ```
 
 ## Rubric Evidence Map

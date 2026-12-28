@@ -13,4 +13,4 @@ Used by the Designer's self-check, by QA, and as a floor for the Design Critic. 
    - The whole flow works from the keyboard, and focus is visible.
    - Controls have labels, and status changes use live regions.
    - Touch targets are at least 40 px.
-8. **Implemented work only: side-by-side match.** Render the implemented routes in every reachable state at 1440 and 390 and compare them with the approved screenshots in `design/screens/`. Report each difference with a `file:line` fix. A difference the owner did not approve is a failure.
+8. **Implemented work only: side-by-side match.** Render the implemented routes in every reachable state at 1440 and 390 and compare them with the approved screenshots in `design/screens/`. Report each difference with a `file:line` fix. A difference without a recorded design approval (the owner when `Owner pictures: yes`, the team when `no`) is a failure.

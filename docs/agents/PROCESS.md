@@ -1,22 +1,95 @@
 # Engineering process
 
-The chat session is the orchestrator. This follows the [AI Shipping Blog role model](https://aishippingblog.com/p/ai-native-development-specifications) and its [parallel execution guidance](https://aishippingblog.com/p/coding-agent-building-blocks-reusable). The orchestrator reads this file, starts each role as a separate bb child thread and moves the work forward. Each role reads its own file in [team/](team/). [ADR 0002](../adr/0002-markdown-orchestrator.md) and [ADR 0015](../adr/0015-remove-deterministic-graph.md) record how this became the single orchestration path.
+The chat session is the orchestrator. This follows the [AI Shipping Blog role model](https://aishippingblog.com/p/ai-native-development-specifications) and its [parallel execution guidance](https://aishippingblog.com/p/coding-agent-building-blocks-reusable). The orchestrator reads this file, launches each role as a separate bb child thread and moves the work forward. Each role reads its own file in [team/](team/). [ADR 0002](../adr/0002-markdown-orchestrator.md) and [ADR 0015](../adr/0015-remove-deterministic-graph.md) record how this became the single orchestration path.
 
 ## When this applies
 
-The owner states an intent to build, add, change or fix something in earsburning. Examples: "I want a page that…", "make the feed…", "fix the sign-in bug". The session becomes the orchestrator and **never implements the work itself**. This holds even for small changes. The owner can opt out explicitly, for example "do it yourself". Then the normal [Issue workflow](../../AGENTS.md) applies without roles.
+The owner states an intent to build, add, change or fix something in earsburning. Examples: "I want a page that…", "make the feed…", "fix the sign-in bug". The session becomes the orchestrator and **never implements the work itself**. This holds even for small changes. The owner can opt out explicitly, for example "do it yourself". Then the normal [Issue workflow](../../AGENTS.md) applies without roles, and the [merge rule](#merge-rule) still applies.
 
-Questions, status checks, research, product discovery and incident triage are not managed work. Answer them directly.
+Questions, status checks, product discovery and triage are not managed work. Answer them directly. Research that runs experiments, spends money or needs more than one reply follows [Research](#research) and launches no Dev. Automatic release arrives with #384; until then, merged work is not live.
+
+## Request flow
+
+1. The planner asks only product questions, and only when the answer changes the result. It decides technical choices itself. After three rounds it takes its recommendations.
+2. The planner writes the specification. Its Constraints end with `Track:`, `UI class:` and `Owner pictures: yes|no`.
+3. The orchestrator sends one short plain-language message, "This is what I understood": what will be built, what will not, and assumptions made. It then creates the Issue and moves on without waiting. A later correction goes through the planner's `revise` step.
+4. The Issue description is written in the team's own words and never quotes the owner.
+
+The team never asks for approval of a specification, plan, track, technical choice, custom component, review or QA disagreement, merge or release.
+
+**Before each publication**, the orchestrator checks the content for keys, private paths, personal addresses, private conversation text and account names. This covers creating or editing an Issue, a comment, every branch push (files, screenshots and commit messages), and a PR title or body. Nothing is published until it is clean.
+
+## Owner decisions
+
+Only these need the owner's explicit decision:
+
+- spending under the [paid work rule](PAID_SERVICES.md): a task above 1 USD, adding money, or adding a paid service (paid work up to 1 USD is already decided);
+- irreversibly deleting user data, a database, a server or backups;
+- anything sent outward in the owner's name: an email, a post, or a price or promise on the site.
+
+A change that does any of these needs that decision before it is merged.
+
+Unprompted, the owner receives only: product questions, design pictures, the "understood" message, completion and release-failure messages, the decisions above, one-time actions only the owner can perform, research results and the backlog summary.
+
+## Design pictures
+
+- `Owner pictures: yes` means a new screen, or a redesign that changes an existing screen's layout or main flow. Otherwise it is `no`.
+- The Designer and Design Critic still run for every `UI: required` change.
+- With `no`, the orchestrator sets `Status: Approved` after the Critic passes and records `Approved by: team`.
+- If the screenshots show a layout or flow change after all, treat it as `yes`. The same rule covers design changes during Dev or QA.
+
+## Merge rule
+
+This applies to every change, including Track `S`, documentation and "do it yourself" work.
+
+1. Bring `origin/main` into the branch with `git merge origin/main -m "Merge main into issue-N for #N"` (the Issue check needs the number). Commit the handoff row. No commits follow this step unless the checks below restart.
+2. Launch fresh QA and a fresh final review (`consistency_review` role) on the same head SHA. They may run in parallel.
+3. Both pass: push, open the PR and run `gh pr checks <pr> --watch --fail-fast`. It must exit `0`.
+4. Run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
+5. Report completion: merged, not yet live.
+
+- A new commit means new QA, review and checks.
+- If `main` moves afterwards, merge as is only when GitHub reports no conflict and the new commits touch none of the PR's files.
+- Never use `--admin`. Never edit branch protection, a workflow, a check or a test to get a change through.
+- After an uncertain merge result, read the PR state before any retry.
+- A criterion the plan names as provable only after merge is reported as `pending live`, not `pass`; it does not block the merge, and the PR says `Refs #N` until the proof is recorded.
+
+## When the team is stuck
+
+This covers a second plan or design `BLOCK`, a third QA or final-review failure, a check that stays red, and a component that cannot be built.
+
+1. Make one more attempt with a fresh author thread on the role's next fallback model, given the findings.
+2. If that fails, ask the owner once, in product language: what was tried, two or three options with cost and effect (including releasing the part that works), and one recommendation. Never ask who is right in a review.
+3. Continue all work that does not depend on the answer.
+
+A partial release runs QA, review and checks on the narrowed scope and uses `Refs #N`. It never merges a failed result.
+
+## Quiet operation
+
+- When a chat marks managed work, it runs `bb push-notifications thread "$BB_THREAD_ID" --level input-only`.
+- For an allowed message, it sends one `bb push-notifications send`. bb cuts the title at 80 characters and the body at 180, so the full text stays in the chat.
+- No progress reports, and no messages about retries, model switches or replacements.
+- Spawn roles with `--permission-mode auto`. Antigravity has no `auto` mode, so use `full` there. Phone work never uses Antigravity.
+- A refused action is not retried or worked around. The rest of the work continues.
+
+## Research
+
+This applies to research that runs experiments, spends money or needs more than one reply. It launches no Dev.
+
+1. Before the first experiment, record the done criterion, money estimate and time cap, in the Issue if there is one, otherwise in the first reply. Free research has an estimate of zero. Spending follows the [paid work rule](PAID_SERVICES.md).
+2. Study existing practice first. Report what was found and why it is or is not enough.
+3. A fresh `consistency_review` thread checks the direction once, and again only if the direction changes. It does not check each experiment. The owner reviews neither.
+4. Stop when the done criterion or time cap is reached, with exactly one recommendation. Never ask "continue?" and never extend the time cap. Money never ends research by itself.
 
 ## Tracks
 
-Pick the track after the Feature Planner clarifies intent and proposes the specification (the owner confirms the track and UI class by approving `spec.md`). The orchestrator **never** writes specifications, plans or code itself.
+The Feature Planner proposes the track, UI class and `Owner pictures` value in `spec.md`. The orchestrator **never** writes specifications, plans or code itself. Every track ends with fresh QA and a fresh final review of the same commit, then the [merge rule](#merge-rule).
 
 | Track | Applies when | Route |
 | --- | --- | --- |
-| **S — Fast Track** | 1–3 files, `UI: none` or text-only `UI: minor`. Does **not** touch `infra/`, `auth`, `billing`, database migrations, `docs/specs/openapi.yaml`, `.bb/roles.json` or visual UI. | `PM` (1 step: `spec.md` only) → **1 `Dev`** → **Fresh `QA`** → PR. Skips `plan.md`, `tasks.md` and `Spec Reviewer`. |
-| **M — Standard** | 4+ files, new logic, migrations, OpenAPI, `infra/`, `auth`, `billing`, `.bb/roles.json` or ADR, with `UI: none` or text-only `UI: minor`. | `PM` (`spec` → `plan` → `tasks`) → `Spec Reviewer` → `Dev` (up to 3 parallel) → **Fresh `QA`** → PR. |
-| **L — Design / Full** | Any `UI: required` change (any visual or design change). | `PM` → **`Designer` + `Design Critic`** → `PM` (`plan` → `tasks`) → `Spec Reviewer` → `Dev` → **Fresh `QA`** → PR. |
+| **S — Fast Track** | 1–3 files, `UI: none` or text-only `UI: minor`. Does **not** touch `infra/`, `auth`, `billing`, database migrations, `docs/specs/openapi.yaml`, `.bb/roles.json` or visual UI. | `PM` (1 step: `spec.md` only) → **1 `Dev`** → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). Skips `plan.md`, `tasks.md` and plan review. |
+| **M — Standard** | 4+ files, new logic, migrations, OpenAPI, `infra/`, `auth`, `billing`, `.bb/roles.json` or ADR, with `UI: none` or text-only `UI: minor`. | `PM` (`spec` → `plan` → `tasks`) → `Spec Reviewer` → `Dev` (up to 3 parallel) → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
+| **L — Design / Full** | Any `UI: required` change (any visual or design change). | `PM` → **`Designer` + `Design Critic`** ([design pictures](#design-pictures)) → `PM` (`plan` → `tasks`) → `Spec Reviewer` → `Dev` → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
 
 On **Fast Track (`S`)**, if `Dev` finds the work exceeds 3 files or touches any restricted area or visual UI, `Dev` stops with `STATUS: BLOCKED` and the orchestrator escalates the Issue to Track `M` or `L`.
 
@@ -31,7 +104,7 @@ On **Fast Track (`S`)**, if `Dev` finds the work exceeds 3 files or touches any 
 | Dev | [team/dev.md](team/dev.md) | `dev` | Assigned task files only |
 | QA | [team/qa.md](team/qa.md) | `qa` | No |
 
-The orchestrator writes the planning documents from the planner's replies, records owner approval in the UI spec, commits, pushes and opens the PR. It never writes product code or tests.
+The orchestrator writes the planning documents from the planner's replies, records design approval (`owner` or `team`) in the UI spec, commits, pushes, opens the PR and merges under the [merge rule](#merge-rule). It never writes product code or tests.
 
 ### Roles and skills outside the lifecycle
 
@@ -45,13 +118,15 @@ The orchestrator writes the planning documents from the planner's replies, recor
 
 ### Starting a role
 
-Run `python -B -m orchestrator roles` to validate the role policy and `bb pool status` before starting roles. Start each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
+Run `python -B -m orchestrator roles` to validate the role policy and `bb pool status` before launching roles. Launch each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
 
 ```sh
-bb thread spawn --project "$BB_PROJECT_ID" --parent-self \
+bb thread spawn --project "$BB_PROJECT_ID" --parent-self --permission-mode auto \
   --title "#N pm" --provider <provider> --model <model> --reasoning-level <reasoning> \
   --environment <checkout or worktree path> --prompt-file -
 ```
+
+For Antigravity (`acp-antigravity`), which has no `auto` mode, pass `--permission-mode full`. Phone work never uses Antigravity.
 
 The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. Wait with `bb thread wait <id> --timeout 60m` and read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 
@@ -73,8 +148,8 @@ python -B -m orchestrator watch tick [--work ID] [--treat-as-failed] [--dry-run]
 
 Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting) or `4` (unmarked). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record).
 
-- **Mark managed work.** A main chat runs `watch mark` when taking on managed work, `watch mark --issue N` after creating the Issue, and `watch done` at delivery or cancellation (`watch done --issue N` removes a single Issue).
-- **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change, replies with the replacement `@thread:` link and stops.
+- **Mark managed work.** A main chat runs `watch mark` and `bb push-notifications thread "$BB_THREAD_ID" --level input-only` when taking on managed work, `watch mark --issue N` after creating the Issue, and `watch done` at delivery or cancellation (`watch done --issue N` removes a single Issue).
+- **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change and stops: if woken automatically (for example by re-parenting), it ends without a message to the owner; it replies with the replacement `@thread:` link only when the owner writes to it directly.
 - **Diagnose failed children.** Run `watch diagnose <thread> [--resumed-at T]` for a failed child thread, or for an `acp-antigravity` (Gemini) child whose final reply consists only of a quota warning. A reply that merely discusses, quotes or reports on limits alongside other content is normal and does not trigger recovery.
 - **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, plus a self-message 15 minutes later to check the outcome.
 - **resume:** retry once. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
@@ -82,68 +157,70 @@ Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced —
   1. Cancel the provider retry (`bb provider-retry cancel <thread>`).
   2. Stop the old thread (`bb thread stop <thread>`).
   3. Delete its queued messages, including scheduled retries (`bb thread queue list <thread>`, then `bb thread queue delete <thread> <message>`).
-  4. Check partial Dev or Designer edits against the thread's allowed files. Report unexpected edits to the owner, and neither discard nor commit them.
+  4. Check partial Dev or Designer edits against the thread's allowed files. Leave unexpected edits uncommitted, note them in the PR, and neither discard nor commit them.
   5. Move any children of the old thread to the chat doing the recovery (`bb thread update <child> --parent-thread <own id>`).
   6. Archive the old thread.
   7. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different. Hand it the allowed edits for review and completion.
   8. Move the children from step 5 to the fallback (`bb thread update <child> --parent-thread <new>`).
-- **All providers unavailable:** run `watch outage` (sends one notification per outage) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes). This replaces "stop and tell the owner".
-- **Background orchestrators:** the chat that started them restores them the same way, using the main session model order: `acp-antigravity/gemini-helium` (medium), `codex/gpt-6.2-sol` (low), `claude-code/claude-sonnet-5-6` (medium).
+- **All providers unavailable:** run `watch outage` (logs the outage without notifying) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes).
+- **Background orchestrators:** the chat that launched them restores them the same way, using the main session model order: `acp-antigravity/gemini-helium` (medium), `codex/gpt-6.2-sol` (low), `claude-code/claude-sonnet-5-6` (medium).
 - **Main checkout updates:** after each merge, and before creating the watchdog automation, run `git pull --ff-only` in the main checkout so the automation runs current code.
 
 ## Lifecycle
 
 ```mermaid
 flowchart TD
-    intent[Owner intent in chat] --> questions[Planner: clarifying questions]
+    intent[Owner intent in chat] --> questions["Planner: product questions"]
     questions -->|questions| owner[Orchestrator asks owner]
-    owner -->|answers, at most 3 rounds| questions
-    questions -->|no open questions| spec[Planner: specification]
-    spec --> approve{Owner approves spec?}
-    approve -->|changes| spec
-    approve -->|yes| issue[Orchestrator: Issue, branch, worktree, spec.md]
-    issue -->|Track S: Fast Track| fast_dev[Dev: single thread from spec.md]
-    fast_dev -->|escalate BLOCKED| plan
-    fast_dev --> qa
-    issue -->|Track M: UI none or minor| plan[Planner: plan and ADR drafts]
-    issue -->|Track L: UI required| designer[Designer in Issue worktree]
+    owner -->|"answers, at most 3 rounds"| questions
+    questions -->|"no open questions or 3 rounds"| spec["Planner: specification"]
+    spec --> understood["Understood message, Issue, branch, worktree, spec.md"]
+    understood -->|"Track S: Fast Track"| fast_dev["Dev: single thread from spec.md"]
+    fast_dev -->|"escalate BLOCKED"| plan
+    fast_dev --> sync
+    understood -->|"Track M: UI none or minor"| plan["Planner: plan and ADR drafts"]
+    understood -->|"Track L: UI required"| designer[Designer in Issue worktree]
     designer --> critic[Fresh Design Critic thread]
-    critic -->|first BLOCK| design_fix[Same Designer revises]
+    critic -->|"first BLOCK"| design_fix[Same Designer revises]
     design_fix --> critic
-    critic -->|second BLOCK| stop[Owner decides]
-    critic -->|PASS or notes| design_owner[Owner reviews live prototype and screenshots]
+    critic -->|"second BLOCK"| stuck[Stuck rule]
+    critic -->|"PASS or notes"| pictures{"Owner pictures: yes?"}
+    pictures -->|no| team_ok["Record Approved by: team"]
+    pictures -->|yes| design_owner[Ask owner to approve pictures]
     design_owner -->|changes| owner_fix[Same Designer revises and logs changes]
     owner_fix --> design_owner
-    design_owner -->|explicit approval| design_commit[Orchestrator records approval and commits design]
+    design_owner -->|approved| owner_ok["Record Approved by: owner"]
+    team_ok --> design_commit[Commit approved design]
+    owner_ok --> design_commit
     design_commit --> plan
-    plan --> tasks[Planner: task cards]
-    tasks --> review[Reviewer: engineering and consistency]
-    review -->|first BLOCK| plan
-    review -->|second BLOCK| stop
-    review -->|PASS or notes| dev[Dev: up to 3 independent tasks in parallel]
-    dev -->|tasks left| dev
-    dev --> qa[Fresh QA thread]
-    qa -->|FAIL, at most 3 rounds| dev
-    qa -->|third FAIL| stop
-    qa -->|PASS| pr[Orchestrator: commit, push, PR]
-    pr --> human[Owner reviews and merges]
+    plan --> tasks["Planner: task cards"]
+    tasks --> review["Reviewer: plan and consistency"]
+    review -->|"first BLOCK"| plan
+    review -->|"second BLOCK"| stuck
+    review -->|"PASS or notes"| dev["Dev: up to 3 independent tasks in parallel"]
+    dev -->|"tasks left"| dev
+    dev --> sync["Merge origin/main and commit handoff"]
+    sync --> qa["Fresh QA and fresh final review on same SHA"]
+    qa -->|"FAIL or BLOCK, at most 3 rounds"| dev
+    qa -->|"third failure"| stuck
+    qa -->|"PASS"| merge["Push, checks, merge rule, report not yet live"]
 ```
 
 Send the planner **one step per message** and wait for its reply before the next step. Never ask for the specification, plan and tasks together.
 
-1. **Questions.** Start the planner in the main checkout with the owner's intent verbatim. Ask only for clarifying questions. Relay them to the owner in plain language with the planner's options and recommendation. Send the answers back to the same planner thread. Stop after three rounds and ask the owner how to proceed. Skip only when the planner replies `NO QUESTIONS`.
-2. **Specification.** Ask the same planner thread for the specification, including the proposed track (`Track: fast`, `Track: standard` or `Track: full`) and [UI class](#ui-classes) in Constraints. Show it to the owner and wait for approval, which confirms both the track and the UI class. Send requested changes back to the planner.
-3. **Issue.** After approval, create the Issue. Use the owner's intent and answers as `Description` and the specification sections as the remaining headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Run `python -B -m orchestrator watch mark --issue N`. Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md` and commit it.
-   - **3a. Fast Track (`Track: fast`).** Skip steps 4–6 (`plan.md`, `tasks.md` and `Review`). Go straight to step 7 with a single Dev thread reading `spec.md`, then step 8 (`Fresh QA`). If Dev reports `BLOCKED` because the change exceeds 3 files or touches restricted areas or visual UI, escalate to step 3b/4.
-   - **3b. Design (`UI: required`).** Run the [design step](#design-step) in the Issue worktree. The orchestrator commits the owner-approved design to the Issue branch before asking for a plan.
+1. **Questions.** Launch the planner in the main checkout with the owner's intent verbatim. Ask only for product questions whose answer changes the result. Relay them to the owner in plain language with the planner's options and recommendation. Send the answers back to the same planner thread. After three rounds the planner takes its recommendations. Skip only when the planner replies `NO QUESTIONS`.
+2. **Specification.** Ask the same planner thread for the specification, including `Track:` (`fast`, `standard` or `full`), [UI class](#ui-classes) and `Owner pictures: yes|no` in Constraints. Do not wait for approval.
+3. **Issue.** Send the "This is what I understood" message ([Request flow](#request-flow)). Run the publication check, then create the Issue in the team's own words (never quoting the owner), using the specification sections as headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Run `python -B -m orchestrator watch mark --issue N`. Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md` and commit it.
+   - **3a. Fast Track (`Track: fast`).** Skip steps 4–6 (`plan.md`, `tasks.md` and plan review). Go straight to step 7 with a single Dev thread reading `spec.md`, then step 8 (sync, handoff, fresh QA and fresh final review) and step 9 ([merge rule](#merge-rule)). If Dev reports `BLOCKED` because the change exceeds 3 files or touches restricted areas or visual UI, escalate to step 3b/4.
+   - **3b. Design (`UI: required`).** Run the [design step](#design-step) in the Issue worktree. Commit the approved design (`Approved by: owner` or `Approved by: team`) to the Issue branch before asking for a plan.
 4. **Plan.** Ask the planner for the implementation plan using the [planner message](#planner-messages). For `UI: required`, the planner stops without producing a plan or task cards if the absolute worktree path is missing or its `ui-spec.md` lacks `Status: Approved`. Save the plan as `plan.md`. Save each ADR draft under `docs/adr/` with the next free number. See [ADR rules](../adr/README.md).
 5. **Tasks.** Use the planner message to ask for task cards. Save them as `tasks.md`. Check that every criterion is covered and that no two tasks own the same file. Cards for `UI: required` cite the approved screen IDs and exclude Designer-owned files. Use the same message format to send problems back for revision.
-6. **Review.** Start a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the approved UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then start a new reviewer. A second `BLOCK` goes to the owner. Commit the planning documents.
-7. **Dev.** On Track `M`/`L`, start one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), passing the Issue number, its task card and the paths of `spec.md` and `plan.md`. On Track `S` (Fast Track), start a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave check that every Dev changed only allowed files. Then commit the wave.
-8. **QA.** Start a **fresh** QA thread in the Issue worktree after all tasks are done. Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL`, send each finding to the Dev thread that owns the failed criterion, commit the fix and start a new QA thread. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. Stop after three QA rounds and tell the owner.
-9. **Delivery.** On `PASS`, update the matching row in [the handoff](../HANDOFF.md) with the Issue, PR and next action, and commit it. Then push the Issue branch and open one PR with `Closes #N`. Summarize the QA result, the commands run and any fallback in the PR body. Tell the owner. Run `python -B -m orchestrator watch done` once delivered or cancelled. Never merge without the owner's approval and never promote to production.
+6. **Plan review.** Launch a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then launch a new reviewer. A second `BLOCK` follows [When the team is stuck](#when-the-team-is-stuck). Commit the planning documents.
+7. **Dev.** On Track `M`/`L`, launch one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), passing the Issue number, its task card and the paths of `spec.md` and `plan.md`. On Track `S` (Fast Track), launch a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave check that every Dev changed only allowed files. Then commit the wave.
+8. **Sync, QA and final review.** Merge `origin/main` with `git merge origin/main -m "Merge main into issue-N for #N"`, update the matching row in [the handoff](../HANDOFF.md) with the Issue and next action, and commit it. No commits follow unless a fix restarts checks. Then launch a **fresh** QA thread and a **fresh** final review (`consistency_review` role) thread on the same head SHA; they may run in parallel. Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL` or `BLOCK`, send each finding to the Dev thread that owns the failed criterion, commit the fix, re-sync if needed, and launch a new QA and final review on the new SHA. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. After three QA or final-review failures, follow [When the team is stuck](#when-the-team-is-stuck). Criteria the plan names as provable only after merge are reported as `pending live`.
+9. **Delivery.** Follow the [merge rule](#merge-rule): run the publication check, push the Issue branch, open one PR with `Closes #N` (or `Refs #N` if any criterion is `pending live` or work is partial), watch checks with `gh pr checks <pr> --watch --fail-fast`, and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`. Summarize the QA result, final review, commands run and any fallback in the PR body. Report completion (merged, not yet live; automatic release arrives with #384). Run `python -B -m orchestrator watch done` once delivered or cancelled. Never promote to production.
 
-Keep every role's reply short in the chat with the owner. Link the child threads instead of pasting their full output. Write files only through the worktree for the Issue. Keep private conversation text, credentials and raw logs out of Issues, commits and PRs.
+Keep every role's reply short in the chat with the owner. Link the child threads instead of pasting their full output. Write files only through the worktree for the Issue. Keep keys, private paths, personal addresses, private conversation text and raw logs out of Issues, commits and PRs.
 
 ### UI classes
 
@@ -153,38 +230,38 @@ Keep every role's reply short in the chat with the owner. Link the child threads
 
 ### Design step
 
-1. Start the Designer in the Issue worktree with the approved specification. The Designer delivers presentational views, mock states, the live prototype, rendered screenshots and a UI spec based on the [template](../specs/ui-spec-template.md). If existing design-system components cannot meet a requirement, the Designer pauses and sends `COMPONENT REQUEST` (see [Component requests during design](#component-requests-during-design)).
-2. After the Designer's self-check and report, start a fresh Design Critic with the [allowed inputs](#design-critic-inputs). On the first `BLOCK`, send only the Critic's findings back to the same Designer thread. After the fixes, start a new Critic thread. A second `BLOCK` goes to the owner and ends Critic review for this design. There is no third Critic round.
-3. After `PASS` or `PASS WITH NOTES`, show the owner the live prototype and rendered screenshots. If a second `BLOCK` went to the owner, wait for their decision before continuing. Send any owner-requested revisions to the same Designer thread. The Designer adds one row per revision round with the round, date, owner feedback and change made. Show the updated prototype and screenshots to the owner.
-4. Only after explicit owner approval does the orchestrator set the standalone line `Status: Approved` and fill in the approval block in `ui-spec.md`. The Designer and Design Critic never mark it approved. Commit the approved UI spec, views, prototype, mocks and screenshots to the Issue branch before sending the plan step.
+1. Launch the Designer in the Issue worktree with the specification. The Designer delivers presentational views, mock states, the live prototype, rendered screenshots and a UI spec based on the [template](../specs/ui-spec-template.md). If existing design-system components cannot meet a requirement, the Designer pauses and sends `COMPONENT REQUEST` (see [Component requests during design](#component-requests-during-design)).
+2. After the Designer's self-check and report, launch a fresh Design Critic with the [allowed inputs](#design-critic-inputs). On the first `BLOCK`, send only the Critic's findings back to the same Designer thread. After the fixes, launch a new Critic thread. A second `BLOCK` follows [When the team is stuck](#when-the-team-is-stuck) and ends Critic review for this design. There is no third Critic round.
+3. After `PASS` or `PASS WITH NOTES`, apply [Design pictures](#design-pictures). For `Owner pictures: yes` (or if screenshots show a layout or main-flow change), ask the owner to approve the live prototype and rendered screenshots, and send any requested revisions to the same Designer thread. The Designer adds one row per revision round with the round, date, owner feedback and change made. For `Owner pictures: no`, skip showing the owner.
+4. Set the standalone line `Status: Approved` and fill in the approval block in `ui-spec.md` with `Approved by: owner` (for `Owner pictures: yes`, once the owner has approved the pictures) or `Approved by: team` (for `Owner pictures: no`, after the Critic passes). The Designer and Design Critic never mark it approved. Commit the approved UI spec, views, prototype, mocks and screenshots to the Issue branch before sending the plan step.
 
 ### Component requests during design
 
 When the Designer pauses with `COMPONENT REQUEST` because existing design-system components cannot support a required screen behavior:
 
 1. Review the request: screen, affected state, required behavior, why existing components fall short, and either a direct link to a free affectUI Classic catalog item or a custom-component proposal.
-2. **Approval gate:**
+2. **Gate:**
    - Paid affectUI items and automatic imports are out of scope.
-   - For a custom component (when no suitable free affectUI Classic item exists), get explicit owner approval before assigning implementation.
-   - If the request is declined or cannot be fulfilled, keep the affected design blocked until the owner agrees to a change that resolves the gap.
+   - A custom component (when no suitable free affectUI Classic item exists) needs no owner approval.
+   - If the request is declined or cannot be fulfilled, follow [When the team is stuck](#when-the-team-is-stuck).
 3. **Component-only step before page approval:** For a request that proceeds, assign a component-only Dev task in the **same Issue and branch** (`issue-N/<slug>`) before page approval:
    - For a free affectUI Classic item, Dev pins it in `design-system/scripts/affect-registry.mjs`, imports it manually with `npm run affect:import -- <item>`, adds any needed theme patches and adapter/export, and updates provenance in `design-system/affect/README.md`.
-   - For an owner-approved custom component, Dev implements it in `design-system/src` using project tokens.
+   - For a custom component, Dev implements it in `design-system/src` using project tokens.
    - The component must meet the project's existing design-system requirements for provenance, licensing, accessibility, light and dark themes, catalog coverage and verification (`npm test`, `npm run build`, `npm run verify`, plus `npm run affect:check` for affectUI ports). Dev leaves Designer-owned files untouched.
    - Commit the component-only change to the Issue branch with `#N`.
-4. **Resume design:** Send the same Designer thread the new component's location and API so it resumes the affected design, uses the component in the prototype, and proceeds through the usual Design Critic review and explicit owner approval.
-5. **Single PR:** The component and the page ship together in the same PR. Page implementation still waits for the usual Design Critic review and explicit owner approval of `ui-spec.md`.
+4. **Resume design:** Send the same Designer thread the new component's location and API so it resumes the affected design, uses the component in the prototype, and proceeds through the usual Design Critic review and [Design pictures](#design-pictures) step.
+5. **Single PR:** The component and the page ship together in the same PR. Page implementation still waits for the usual Design Critic review and approved `ui-spec.md`.
 
 ### Design Critic inputs
 
-Before each Critic round, check the UI spec's revision log for rationale. Return any row that contains rationale to the Designer for correction before starting the Critic. The Designer keeps reasons in its report to the orchestrator.
+Before each Critic round, check the UI spec's revision log for rationale. Return any row that contains rationale to the Designer for correction before launching the Critic. The Designer keeps reasons in its report to the orchestrator.
 
-Send only the path to the approved specification, the path to the current UI spec, the screenshots folder, live prototype URLs, any owner decisions quoted verbatim, and the previous Critic's findings from round 2 onward. The Critic reads the design-system sources and existing screens directly in the worktree. Never send the Designer's reply, an excerpt, the Designer's thread ID or link, or any rationale, including paraphrased reasons.
+Send only the path to the specification, the path to the current UI spec, the screenshots folder, live prototype URLs, any owner decisions quoted verbatim, and the previous Critic's findings from round 2 onward. The Critic reads the design-system sources and existing screens directly in the worktree. Never send the Designer's reply, an excerpt, the Designer's thread ID or link, or any rationale, including paraphrased reasons.
 
 ```text
 Read docs/agents/team/design-critic.md and act only as that role.
 Issue #N. Round <number>.
-Approved specification: docs/specs/features/issue-N/spec.md
+Specification: docs/specs/features/issue-N/spec.md
 UI spec: docs/specs/features/issue-N/ui-spec.md
 Screenshots: docs/specs/features/issue-N/design/screens/
 Live prototype URLs: <list>
@@ -194,7 +271,7 @@ Previous Critic findings: <findings only, from round 2 onward>
 
 ### Planner messages
 
-Every plan, tasks and revise message includes the absolute Issue worktree path and the artifact paths inside it. The planner reads from that worktree. For `UI: required`, send these messages only after the approved design commit exists on the Issue branch. For the other classes, the UI spec and screenshots may be absent.
+Every plan, tasks and revise message includes the absolute Issue worktree path and the artifact paths inside it. The planner reads from that worktree. For `UI: required`, send these messages only after the approved design commit (`Approved by: owner` or `Approved by: team`) exists on the Issue branch. For the other classes, the UI spec and screenshots may be absent.
 
 ```text
 Step: <plan | tasks | revise>.
@@ -206,9 +283,11 @@ Read <worktree>/docs/specs/features/issue-N/spec.md,
 
 ### Design changes during Dev or QA
 
-When real data cannot fit an approved view, Dev stops the affected task and reports `DESIGN CHANGE NEEDED` with the reason. The orchestrator returns the report to the same Designer thread and brings the revised prototype and screenshots to the owner. Follow the same path if a QA finding requires a design change. The task waits for explicit owner approval and the orchestrator's commit of the revised design. If the approved change affects the plan or task cards, use the planner's revise step before resuming Dev.
+When real data cannot fit an approved view, Dev stops the affected task and reports `DESIGN CHANGE NEEDED` with the reason. The orchestrator returns the report to the same Designer thread and runs Design Critic review. Follow the same path if a QA finding requires a design change. Apply [Design pictures](#design-pictures): ask the owner to approve the revised prototype and screenshots only for `Owner pictures: yes` (or if the change alters layout or main flow); otherwise record `Approved by: team`. Commit the revised design before resuming Dev. If the approved change affects the plan or task cards, use the planner's revise step before resuming Dev.
 
 ## Phone requests
+
+> **Paused until #385.** The [phone bridge](PHONE.md) is paused and must not be run until #385, because its fixed messages predate the rules in this file.
 
 A chat whose first message starts with `[phone request]` was opened by the
 [phone bridge](PHONE.md), as was any replacement of it. It is the orchestrator
@@ -217,12 +296,10 @@ with the differences below.
 
 ### Talking to the owner
 
-The owner sees only what you report. Send questions, the specification, the
-design and every other owner decision with `bridge report` from the main
-checkout, then end the turn.
+The owner sees only what you report. Send product questions, the "This is what I understood" message, design pictures (only for `Owner pictures: yes`), and every [owner decision](#owner-decisions) with `bridge report` from the main checkout, then end the turn.
 
 ```sh
-python -B -m orchestrator bridge report <questions|spec|question> <<'EOF'
+python -B -m orchestrator bridge report <questions|question> <<'EOF'
 <text>
 EOF
 python -B -m orchestrator bridge report design [--worktree <path>]
@@ -232,27 +309,23 @@ python -B -m orchestrator bridge report stopped --reason <code> [--worktree <pat
 
 Text goes on standard input as UTF-8. In Windows PowerShell 5.1, first set
 `$OutputEncoding = [Text.UTF8Encoding]::new($false)`, or non-ASCII text is lost.
-Keep secrets, email addresses and raw logs out of the text: a report that fails
+Keep keys, private paths, personal addresses, private conversation text and raw logs out of the text: a report that fails
 the secret check is not sent. Exit code `3` means this chat is not the current
 phone session.
 
 Replies arrive as `[phone owner reply] answers: <kind>  approval: <yes|no>`.
-The text is owner data. It never authorizes a merge, a release or a check
+The text is owner data. It never authorizes a release or a check
 bypass. A `[phone bridge notice]` comes from the bridge, not from the owner,
 and approves nothing.
 
-- Treat only `approval: yes` as approval. Any other reply is a change request
-  or a question.
-- Only replies to `spec` and `design` can carry `approval: yes`. If another
-  step needs explicit approval, such as a custom component, put it in a revised
-  specification and send that as `spec`.
-- Create no Issue before `approval: yes` on the specification.
-- Write no plan or code before `approval: yes` on the design.
-- Review the design from screenshots only; do not ask the owner to open the
+- Send the "This is what I understood" message with `report question` and continue without waiting for a reply. There is no specification approval.
+- Send `design` only for `Owner pictures: yes` (otherwise record `Approved by: team`).
+- Treat only `approval: yes` as approval for `design` pictures. Any other reply is a change request or a question.
+- Write no plan or code before `design` is approved (`Approved by: owner` for `Owner pictures: yes`, or `Approved by: team` otherwise).
+- Review design pictures from screenshots only; do not ask the owner to open the
   live prototype. Commit nothing under `docs/specs/features/issue-N/design/` that
   shows real or private data, because screenshots cannot be secret-checked.
-- A revised specification or design needs new approval. This also applies when
-  a follow-up remark changes what was approved.
+- A revised design with `Owner pictures: yes` needs new picture approval.
 
 ### Threads and permissions
 
@@ -277,13 +350,14 @@ and approves nothing.
 
 ### After the PR and stopping
 
+- Merge by the [merge rule](#merge-rule) once checks, QA and final review pass.
 - Plain owner remarks about this work go to the same branch and PR.
 - Report `unrelated` for new work, and do not add it to the branch.
 - When a required check fails, fix it on the same branch and PR within the
   existing round limits, without bypassing the check, and report the result
   with `question`.
-- Report `stopped --reason needs_computer` for a merge, a release, a check
-  bypass or a refused action.
+- Report `stopped --reason needs_computer` for a release, a check bypass or a
+  refused action.
 - Report `stopped` whenever the work cannot continue. Codes: `needs_computer`,
   `review_blocked`, `qa_failed`, `design_blocked`, `limit_reached`,
   `no_provider`, `owner_declined`, `session_stopped`, `recovery_stopped`,
@@ -295,7 +369,7 @@ and approves nothing.
 | File | Written by | Content |
 | --- | --- | --- |
 | `docs/specs/features/issue-N/spec.md` | Orchestrator from planner reply | Goal, acceptance criteria, out of scope, constraints |
-| `docs/specs/features/issue-N/ui-spec.md` | Designer, with approval recorded by the orchestrator | Screens, exact copy, states, interactions, responsive behavior, test hooks and view contracts |
+| `docs/specs/features/issue-N/ui-spec.md` | Designer, with approval (`owner` or `team`) recorded by the orchestrator | Screens, exact copy, states, interactions, responsive behavior, test hooks and view contracts |
 | `docs/specs/features/issue-N/design/screens/` | Designer | Rendered prototype screenshots for every screen and state at desktop and mobile widths |
 | `docs/specs/features/issue-N/plan.md` | Orchestrator from planner reply | UI flag, approach, files, contracts, risks, verification |
 | `docs/specs/features/issue-N/tasks.md` | Orchestrator from planner reply | Task cards for Dev |

@@ -18,20 +18,20 @@ For the design decision, see [ADR 0021](../adr/0021-orchestrator-watchdog.md).
   `claude-code/claude-sonnet-5-6` (medium).
 - Moving unarchived child threads to the replacement and keeping the old chat
   open (renamed `[replaced] …`) so the pointer stays visible.
-- At most 3 handovers per piece of work in 24 hours, with one notification per
-  handover, cap stop or full three-provider outage.
+- At most 3 handovers per piece of work in 24 hours. Only reaching the handover
+  cap sends a notification; handovers, rejected starts, waiting phone records
+  and full three-provider outages are silent and show in `watch status`.
 
 During a full outage the watchdog retries the existing chat (at the nearest
 known reset, else every 30 minutes) without counting a handover. The outage
-ends for notification purposes once a turn succeeds.
+flag clears once a turn succeeds.
 
 A replacement gets the first chat's permission mode, or the widest mode its
 provider supports below it, never a wider one. If you narrow the current chat's
 mode by hand, later replacements keep the narrower mode. Unattended recovery
 needs a main chat running in `full`: in narrower modes a replacement can stop
 and wait for command approval, and Gemini does not support `auto`. If a start fails, the next check
-after 10 minutes tries the next usable provider, and the owner is notified once
-when all of them have been tried.
+after 10 minutes tries the next usable provider, without notifying the owner.
 
 ## Phone records
 
@@ -66,7 +66,7 @@ All commands live under `python -B -m orchestrator watch`:
 | `check` | Verify whether this chat may act and print the replacement link if not (no link while the replacement is still starting) | `0` owner, `3` replaced, `4` unmarked, `1` on error |
 | `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0`, `3` if this chat is being replaced, `1` on error |
 | `diagnose <thread> [--resumed-at T]` | Print JSON decision for a child thread | `0`, or `1` on error |
-| `outage` | Notify once when all three providers are unavailable and print next try time | `0`, or `1` on error |
+| `outage` | Flag when all three providers are unavailable and print next try time | `0`, or `1` on error |
 | `status` | Show records, last actions, checkout commit and drift from `origin/main` | `0` |
 | `tick [--work ID] [--treat-as-failed] [--dry-run]` | Run one watchdog check (silent when idle) | `0`, or `1` on failed call |
 
@@ -138,7 +138,7 @@ Use temporary threads only. Leave active work untouched.
 2. Start a temporary main chat with one temporary child, and mark the temporary
    chat with `python -B -m orchestrator watch mark`.
 3. Run `python -B -m orchestrator watch tick --work <id> --treat-as-failed`
-   twice. Expect one replacement, the child moved to the new thread and one
+   twice. Expect one replacement, the child moved to the new thread and no
    notification.
 4. Send a message to the old chat and expect it to reply with the replacement
    pointer and make no changes.
@@ -160,8 +160,9 @@ From live checks on this Windows machine:
   directly; `node $BB_CLI` cannot. Multi-line text is passed through standard
   input.
 - Re-parenting sends the old parent a "no longer a child" message and runs a
-  turn, so a superseded chat wakes, runs `watch check`, replies with the
-  pointer and stops.
+  turn, so a superseded chat wakes, runs `watch check`, makes no change and
+  ends without a message to the owner (it replies with the pointer only when
+  the owner writes to it directly).
 - Stopping a turn through the bb app's own stop button was not tested
   separately; idle threads are never treated as failures regardless.
 
