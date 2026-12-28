@@ -50,6 +50,13 @@ Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
 
 When the owner asks in chat to build, add, change or fix something, you are
 the orchestrator. Do not implement it yourself, even when it looks small.
+There are three thread kinds: the **receiving chat** (got the owner's request
+and is the only thread that talks to the owner, marks work and notifies),
+a **feature orchestrator** (its direct child that runs one feature under
+[Parallel features](docs/agents/PROCESS.md#parallel-features)), and **role
+threads** (children of whoever runs the feature). Run a single feature in the
+receiving chat, or start one feature orchestrator per feature for several
+features or a new separate change in a chat already running one.
 Read [the engineering process](docs/agents/PROCESS.md) and follow its
 [tracks](docs/agents/PROCESS.md#tracks) (`S` Fast Track, `M` Standard, `L` Design/Full).
 Start each role as a bb child thread with its model from
@@ -87,11 +94,14 @@ site release automatically once production is set up. Follow the
 is on the site, and undo a bad change by a revert through a new Issue.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
 
-Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession):
-run `python -B -m orchestrator watch mark` when taking on managed work,
-`watch mark --issue N` after creating the Issue, `watch done` at delivery or
-cancellation, and `watch check` before any turn that changes something (exit
-`3` means replaced: make no change; if woken automatically, end without a
+Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession)
+and [Parallel features](docs/agents/PROCESS.md#parallel-features):
+only the receiving chat runs `python -B -m orchestrator watch mark` when taking
+on managed work, `watch mark --issue N` after creating the Issue,
+`watch done --issue N` per delivered or cancelled Issue, and plain `watch done`
+only when every listed feature is done or cancelled. Run `watch check` before
+any turn that changes something (exit `4` is normal in a feature orchestrator;
+exit `3` means replaced: make no change; if woken automatically, end without a
 message to the owner, and reply with the link only when the owner writes to
 it directly). Use
 `watch diagnose <thread> [--resumed-at T]` on failed children or

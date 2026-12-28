@@ -81,8 +81,11 @@ any fallback used in the PR body.
 - When all three providers are unavailable, run
   `python -B -m orchestrator watch outage` and schedule a self-message for the
   printed retry time (nearest known reset, else 30 minutes).
-- Background orchestrators are restored the same way by the chat that started
-  them, using the recommended session model order above.
+- Feature orchestrators are restored the same way by the receiving chat,
+  using the main session model order above (with a permission mode no wider
+  than the receiving chat's; Antigravity only when that mode is `full`). Role
+  threads keep `auto`, and `full` on Antigravity (never Antigravity in phone
+  or Telegram work). See [Parallel features](PROCESS.md#parallel-features).
 
 Never run a role in the orchestrator session or with project defaults. See
 [recovery, marking and supersession](PROCESS.md#recovery-marking-and-supersession)
