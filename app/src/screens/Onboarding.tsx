@@ -133,6 +133,7 @@ export function OnboardingScreen({ email }: { email: string }) {
   const chipsRef = useRef<HTMLDivElement>(null);
   const [draftSource, setDraftSource] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [saveFailure, setSaveFailure] = useState<string>();
   const [payments, setPayments] = useState(false);
   useEffect(() => {
@@ -334,6 +335,7 @@ export function OnboardingScreen({ email }: { email: string }) {
   const limitMessage = `You can track at most ${COMPETITORS_MAX} competitors. Remove one to add another.`;
 
   const selectCompetitor = (item: CompetitorSuggestion) => {
+    if (savingRef.current || saving) return;
     if (selectedCompetitors.length >= COMPETITORS_MAX && !selectedCompetitors.some((c) => sameCompetitor(c, item))) {
       refuseCompetitor(limitMessage);
       return;
@@ -344,12 +346,14 @@ export function OnboardingScreen({ email }: { email: string }) {
   };
 
   const unselectCompetitor = (item: SelectedCompetitor) => {
+    if (savingRef.current || saving) return;
     setSelectedCompetitors((prev) => prev.filter((c) => !sameCompetitor(c, item)));
     if (!item.typed) setSuggestions((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
     markEdited();
   };
 
   const addTypedCompetitor = () => {
+    if (savingRef.current || saving) return;
     const name = tidyName(competitorInput);
     const error = competitorNameError(competitorInput, profile.product, selectedCompetitors.map((c) => c.name));
     if (error) {
@@ -398,7 +402,7 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const submitProfile = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving) return;
+    if (savingRef.current || saving) return;
     const valid = validateProductFields();
     if (!valid) {
       setStep(2);
@@ -411,6 +415,7 @@ export function OnboardingScreen({ email }: { email: string }) {
       return;
     }
     const website = lastSubmittedUrl.current;
+    savingRef.current = true;
     setSaveFailure(undefined);
     setSaving(true);
     try {
@@ -431,12 +436,14 @@ export function OnboardingScreen({ email }: { email: string }) {
       toast({ text: "Profile saved. Collecting posts from your sources…" });
       navigate("/feed", { replace: true, force: true });
     } catch (e) {
+      savingRef.current = false;
       setSaveFailure(e instanceof Error ? e.message : "Couldn't save your profile. Try again.");
       setSaving(false);
     }
   };
 
   const goBack = (target: 1 | 2) => {
+    if (savingRef.current || saving) return;
     setSaveFailure(undefined);
     setCheckFailed(false);
     setStep(target);
@@ -605,14 +612,14 @@ export function OnboardingScreen({ email }: { email: string }) {
                   {competitorSearchStatus === "failed" && (
                     <Notice tone="info" title="Competitor search didn't finish">You can still start your feed.</Notice>
                   )}
-                  <div className="onboarding-groups">
+                  <fieldset className="onboarding-groups" disabled={saving}>
                     {competitorSearchStatus !== "empty" && competitorSearchStatus !== "failed" && (
                       <div className="onboarding-group" role="group" aria-labelledby={`${uid}-suggested-label`}>
                         <span className="field-label" id={`${uid}-suggested-label`}>Suggested</span>
                         {suggestions.length > 0 ? (
                           <div className="onboarding-chips" data-competitor-group="suggested">
                             {suggestions.map((item) => (
-                              <SuggestionChip key={item.name} onClick={() => selectCompetitor(item)}>
+                              <SuggestionChip key={item.name} disabled={saving} onClick={() => selectCompetitor(item)}>
                                 {item.name}
                               </SuggestionChip>
                             ))}
@@ -653,11 +660,17 @@ export function OnboardingScreen({ email }: { email: string }) {
                       <div className="onboarding-add">
                         <TextField
                           ref={competitorField}
+                          className="onboarding-add-field"
                           label="Add a competitor"
                           value={competitorInput}
                           error={competitorError}
+                          disabled={saving}
                           autoComplete="off"
-                          onChange={(e) => { setCompetitorInput(e.target.value); setCompetitorError(undefined); }}
+                          onChange={(e) => {
+                            if (savingRef.current || saving) return;
+                            setCompetitorInput(e.target.value);
+                            setCompetitorError(undefined);
+                          }}
                           onKeyDown={(e) => {
                             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                               e.preventDefault();
@@ -665,10 +678,10 @@ export function OnboardingScreen({ email }: { email: string }) {
                             }
                           }}
                         />
-                        <Button variant="secondary" type="button" onClick={addTypedCompetitor}>Add</Button>
+                        <Button variant="secondary" type="button" disabled={saving} onClick={addTypedCompetitor}>Add</Button>
                       </div>
                     </div>
-                  </div>
+                  </fieldset>
                 </Card>
                 <TrayFoot>
                   <Button variant="ghost" icon="back" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>

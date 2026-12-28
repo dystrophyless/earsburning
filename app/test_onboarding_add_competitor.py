@@ -36,11 +36,11 @@ class AddCompetitorTest(TestCase):
             return playwright.chromium.launch()
 
     @contextmanager
-    def _s3(self, *, status="found", items=None, viewport=None, product=PRODUCT):
+    def _s3(self, *, status="found", items=None, viewport=None, product=PRODUCT, on_save=None):
         with sync_playwright() as playwright, closing(self._launch(playwright)) as browser:
-            yield self._open_s3(browser, status, items, viewport, product)
+            yield self._open_s3(browser, status, items, viewport, product, on_save)
 
-    def _open_s3(self, browser, status, items, viewport, product=PRODUCT):
+    def _open_s3(self, browser, status, items, viewport, product=PRODUCT, on_save=None):
         page = browser.new_page(viewport=viewport or {"width": 1280, "height": 900})
         payload = draft_payload(
             details={"product": product, "description": "Finds Reddit buyer threads."},
@@ -65,8 +65,11 @@ class AddCompetitorTest(TestCase):
                 route.fulfill(json=payload)
             elif path == "/api/discover/profile":
                 self.saves.append(route.request.post_data_json)
-                state["has_product"] = True
-                route.fulfill(json={"profile": None, "model": True, "sources": ["reddit"]})
+                if on_save is not None:
+                    on_save(route, state)
+                else:
+                    state["has_product"] = True
+                    route.fulfill(json={"profile": None, "model": True, "sources": ["reddit"]})
             elif path.startswith("/") and not path.startswith("/api/"):
                 route.continue_()
             else:
@@ -254,6 +257,91 @@ class AddCompetitorTest(TestCase):
             page.keyboard.press("Enter")
             error = page.locator(".field-error")
             expect(error).to_have_count(1)
-            described = field.get_attribute("aria-describedby")
-            self.assertIn(error.get_attribute("id"), described.split())
+            error_text = error.inner_text().strip()
+            self.assertTrue(error_text)
+            expect(field).to_have_attribute("aria-invalid", "true")
+            described_ids = (field.get_attribute("aria-describedby") or "").split()
+            self.assertTrue(described_ids)
+            matches_error = page.evaluate(
+                "ids => { const err = document.querySelector('.field-error'); return Boolean(err && ids.some((id) => document.getElementById(id)?.contains(err))); }",
+                described_ids,
+            )
+            self.assertTrue(matches_error, f"aria-describedby={described_ids!r} does not reference .field-error")
+            described_text = page.evaluate(
+                "ids => ids.map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join(' ')",
+                described_ids,
+            )
+            self.assertIn(error_text, described_text)
             self.assertEqual(self.saves, [])
+
+    def test_long_name_wraps_without_overflow_on_mobile(self):
+        long_name = "x" * 80
+        with self._s3(viewport={"width": 390, "height": 844}) as page:
+            self._add(page, long_name)
+            selected = page.locator('[data-competitor-group="selected"]')
+            expect(selected.get_by_text(long_name)).to_be_visible()
+            overflow = page.evaluate("() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth })")
+            self.assertLessEqual(overflow["scroll"], overflow["inner"], overflow)
+            field_box = page.get_by_label("Add a competitor").bounding_box()
+            self.assertIsNotNone(field_box)
+            self.assertGreater(field_box["width"], 180)
+            remove = selected.get_by_role("button", name=f"Remove {long_name}")
+            remove_box = remove.bounding_box()
+            save = page.get_by_role("button", name="Save and start my feed")
+            save_box = save.bounding_box()
+            self.assertIsNotNone(remove_box)
+            self.assertIsNotNone(save_box)
+            self.assertGreaterEqual(remove_box["x"], 0)
+            self.assertLessEqual(remove_box["x"] + remove_box["width"], 390)
+            self.assertGreaterEqual(save_box["x"], 0)
+            self.assertLessEqual(save_box["x"] + save_box["width"], 390)
+            remove.click()
+            expect(page.get_by_text("Selected · 0")).to_be_visible()
+            self._add(page, long_name)
+            save.click()
+            expect(page).to_have_url(self.origin + "/feed")
+            self.assertEqual(self.saves[0]["competitors"], [{"text": long_name, "source": "founder"}])
+
+    def test_edits_blocked_during_in_flight_save(self):
+        held = []
+
+        def on_save(route, state):
+            if len(held) == 0:
+                held.append(route)
+            else:
+                state["has_product"] = True
+                route.fulfill(json={"profile": None, "model": True, "sources": ["reddit"]})
+
+        with self._s3(on_save=on_save) as page:
+            self._add(page, "Syften")
+            field = page.get_by_label("Add a competitor")
+            add_btn = page.get_by_role("button", name="Add", exact=True)
+            suggestion = page.locator('[data-competitor-group="suggested"]').get_by_role("button", name="GummySearch")
+            remove = page.locator('[data-competitor-group="selected"]').get_by_role("button", name="Remove Syften")
+            page.get_by_role("button", name="Save and start my feed").click()
+            expect(page.get_by_role("button", name="Saving…")).to_be_visible()
+            self.assertEqual(len(held), 1)
+            expect(field).to_be_disabled()
+            expect(add_btn).to_be_disabled()
+            expect(suggestion).to_be_disabled()
+            expect(remove).to_be_disabled()
+            suggestion.click(force=True)
+            remove.click(force=True)
+            add_btn.click(force=True)
+            expect(page.get_by_text("Selected · 1")).to_be_visible()
+            expect(page.locator('[data-competitor-group="selected"]').get_by_text("Syften")).to_be_visible()
+            expect(suggestion).to_be_visible()
+            held[0].fulfill(status=500, json={"error": "Temporary save failure"})
+            expect(page.get_by_role("alert")).to_contain_text("Temporary save failure")
+            expect(field).to_be_enabled()
+            expect(add_btn).to_be_enabled()
+            expect(suggestion).to_be_enabled()
+            expect(remove).to_be_enabled()
+            suggestion.click()
+            page.get_by_role("button", name="Save and start my feed").click()
+            expect(page).to_have_url(self.origin + "/feed")
+            self.assertEqual(self.saves[0]["competitors"], [{"text": "Syften", "source": "founder"}])
+            self.assertEqual(
+                self.saves[1]["competitors"],
+                [{"text": "Syften", "source": "founder"}, {"text": "GummySearch", "source": "founder"}],
+            )
