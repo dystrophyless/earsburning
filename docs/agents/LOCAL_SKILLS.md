@@ -4,10 +4,10 @@ Run these commands from the checkout that contains this document. They work inde
 
 ```sh
 python scripts/setup-skills.py
-python -B -m unittest orchestrator.test_local_skills
+python -B -m unittest orchestrator.test_local_skills_bundle
 ```
 
-The default command verifies the tracked files with Python 3.11+ and no network, plugins or model calls. The tests repeat this from a temporary copy with an empty home and executable search path. They also exercise missing checkers and stale entries. The two project helpers run directly from [eb-groom-issue](../../.agents/skills/eb-groom-issue/SKILL.md) and [eb-qa-evidence](../../.agents/skills/eb-qa-evidence/SKILL.md).
+The default command verifies the tracked files with Python 3.11+ and no network, plugins or model calls. The tests repeat this from a temporary copy with an empty home and executable search path. They also exercise missing checkers and stale entries for the tracked project skill [eb-redteam-qa](../../.agents/skills/eb-redteam-qa/SKILL.md).
 
 ## Select one workflow when relevant
 
@@ -26,4 +26,4 @@ The installer verifies the pinned source in `.claude/skills/gstack`, requests th
 
 Start a fresh session after setup. Select exactly the relevant local file in `.agents/skills/gstack-<name>/SKILL.md` using `office-hours`, `plan-ceo-review`, `plan-design-review` or `plan-eng-review` for `<name>`. In a shell running the product workflows, set `GSTACK_ROOT` to the absolute path of `.agents/skills/gstack` and `GSTACK_STATE_ROOT` to the absolute path of `.runs/gstack-home/.gstack` to keep local state there. If verification fails, inspect the local installation before use. Avoid falling back to a personal skill installation.
 
-Runtime setup does not provision accounts, credentials, bb provider access, phone integration or deployment permissions. The repository's [delivery constraints](DELIVERY.md) still apply.
+Runtime setup does not provision accounts, credentials, bb provider access, phone integration or deployment permissions. The repository's [engineering process](PROCESS.md) and [Issue workflow](../../AGENTS.md) still apply.

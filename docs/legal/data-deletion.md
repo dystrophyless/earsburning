@@ -1,14 +1,14 @@
 # Delete your earsburning data
 
-Effective 18 December 2026.
+Effective 25 December 2026.
 
 ## If you have an earsburning account
 
 1. Email privacy@earsburning.app from the address you signed up with. Use the subject "Delete my account".
 2. We confirm the request by email.
-3. Within 30 days we delete your account, sessions, product profile, saved phrases, collected posts and feed decisions. We then send a confirmation.
+3. Within 30 days we delete your account, sessions, product profile, saved phrases, collected posts and feed decisions, including from any database copies saved on the server by a restore. We then send a confirmation.
 
-Database backups age out within 7 days and service logs within 14 days.
+Database backups are deleted within 17 days and service logs within 14 days.
 
 ## If you connected Threads to earsburning
 

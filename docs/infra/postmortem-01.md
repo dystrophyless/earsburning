@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # 01. Replacement succeeded but the outage alarm missed the drill
 
 On 18 December 2026 the operator stopped the sole production app task in a controlled test (#207). The drill observed a healthy replacement 100 seconds after injection. The team cannot infer exact client downtime or failed request counts from the control plane alone.

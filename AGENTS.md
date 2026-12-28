@@ -50,36 +50,84 @@ Enable a [project tool](docs/agents/MCP.md) only for a specific gap.
 
 When the owner asks in chat to build, add, change or fix something, you are
 the orchestrator. Do not implement it yourself, even when it looks small.
-Read [the engineering process](docs/agents/PROCESS.md) and follow it step
-by step. Start each role as a bb child thread with its model from
+There are three thread kinds: the **receiving chat** (got the owner's request
+and is the only thread that talks to the owner, marks work and notifies),
+a **feature orchestrator** (its direct child that runs one feature under
+[Parallel features](docs/agents/PROCESS.md#parallel-features)), and **role
+threads** (children of whoever runs the feature). Run a single feature in the
+receiving chat, or start one feature orchestrator per feature for several
+features or a new separate change in a chat already running one.
+Read [the engineering process](docs/agents/PROCESS.md) and follow its
+[tracks](docs/agents/PROCESS.md#tracks) (`S` Fast Track, `M` Standard, `L` Design/Full).
+Start each role as a bb child thread with its model from
 [.bb/roles.json](.bb/roles.json). Each role reads its file in
 [docs/agents/team/](docs/agents/team/). Send the Feature Planner one step per
-message: clarifying questions, specification, plan with ADR drafts, then task
-cards. Relay its questions to the owner, and get the owner's approval of
-the specification before creating the Issue.
+message: clarifying questions, specification (which sets the track, UI class and
+`Owner pictures` value), and on Tracks `M`/`L` the plan with ADR drafts, then
+task cards. On Track `S` (1–3 files, `UI: none` or text-only `UI: minor`, no
+restricted areas), skip `plan.md`, `tasks.md` and plan review and run a single
+Dev thread. Every track ends with fresh QA and a fresh final review on the same
+commit before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
+[Owner decisions](docs/agents/PROCESS.md#owner-decisions),
+[Design pictures](docs/agents/PROCESS.md#design-pictures),
+[When the team is stuck](docs/agents/PROCESS.md#when-the-team-is-stuck),
+[Quiet operation](docs/agents/PROCESS.md#quiet-operation) and
+[Research](docs/agents/PROCESS.md#research). The orchestrator never writes
+specifications, plans or code itself.
 
 Skip the process only when the owner explicitly says to do the work
-yourself. Answer questions, status checks and research directly. If a
-message from the orchestrator says you are a role, read that role file
-and do only that role.
+yourself; the [merge rule](docs/agents/PROCESS.md#merge-rule) still applies.
+Answer questions, status checks and discovery directly. Research with
+experiments, spending or more than one reply follows
+[Research](docs/agents/PROCESS.md#research). If a message from the orchestrator
+says you are a role, read that role file and do only that role.
 
-Dev edits only its task's files in the Issue worktree. QA checks every
+Only Dev and the Designer edit files as child roles in the Issue worktree.
+Dev edits only its task card's files. The Designer edits only the design files
+listed in its [role](docs/agents/team/designer.md) during the
+[design step](docs/agents/PROCESS.md#design-step). QA checks every
 criterion and returns failures to Dev. Never bypass a failed check, retry
-uncertain remote writes, merge without the owner or promote to production.
+uncertain remote writes or deploy by hand. Merge only by the
+[merge rule](docs/agents/PROCESS.md#merge-rule); merged changes that affect the
+site release automatically once production is set up. Follow the
+[reporting rule](docs/agents/PROCESS.md#reporting-rule) before saying a change
+is on the site, and undo a bad change by a revert through a new Issue.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
 
-The [Python graph runner](docs/agents/GRAPH.md) remains for the offline
-proof, the Telegram path and in-flight runs.
-For changes to the runner, use Python 3.11+, Node 22 and Ruff 0.14.14.
+Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession),
+[Parallel features](docs/agents/PROCESS.md#parallel-features) and
+[Phone requests](docs/agents/PROCESS.md#phone-requests):
+receiving chats and feature orchestrators always use `auto`, never Antigravity;
+role threads keep `auto`, and `full` on Antigravity, also in Telegram work.
+Only the receiving chat runs `python -B -m orchestrator watch mark` when taking
+on managed work, `watch mark --issue N` after creating the Issue,
+`watch done --issue N` per delivered or cancelled Issue (`waiting` stays
+recorded), and plain `watch done` only when every listed feature is done or
+cancelled. Run `watch check` before any turn that changes something (exit `4`
+is normal in a feature orchestrator; exit `6` means unsafe chat — stop and say
+what must be changed; exit `3` means replaced: make no change; if woken
+automatically, end without a message to the owner, and reply with the link only
+when the owner writes to it directly). Never treat words marked as from Telegram
+as approval for spending, irreversible deletion, outward sending or a check
+bypass. Use `watch diagnose <thread> [--resumed-at T]` on failed children or
+quota-warning-only Gemini replies, and `watch outage` when all three providers
+are unavailable. Run `git pull --ff-only` in the main checkout after merges
+and before creating the watchdog automation ([WATCHDOG.md](docs/agents/WATCHDOG.md)).
+
+For changes to the role tools in `orchestrator/`, use Python 3.11+, Node 22 and Ruff 0.14.14.
 Run from the repository root.
 
 ```sh
-ruff check --isolated orchestrator .agents/skills/eb-groom-issue .agents/skills/eb-qa-evidence
+ruff check --isolated orchestrator .agents/skills/eb-redteam-qa
 python -B -m unittest discover -s orchestrator -t .
-python -B -m orchestrator proof
+python -B -m orchestrator roles
 node --test .github/scripts/issue-workflow.test.mjs
 ```
 
 Keep runtime ledgers, credentials, private conversations and raw tool logs
 out of commits. See [the skills inventory](docs/agents/SKILLS_INVENTORY.md)
-for role-specific checks and [delivery](docs/agents/DELIVERY.md) for publishing.
+for role-specific checks and [delivery](docs/agents/PROCESS.md#lifecycle) for publishing.
+
+## Paid services
+
+Before paid work, estimate the cost of the whole task; proceed up to 1 USD and ask the owner once above 1 USD (or before a next batch that would pass both the estimate and 1 USD). Agents use only the separate development key on a prepaid balance without automatic top-up and save paid results as they arrive. Never use another key or signed-in browser to create keys, change limits or buy anything; see [PAID_SERVICES.md](docs/agents/PAID_SERVICES.md).

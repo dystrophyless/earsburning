@@ -9,7 +9,7 @@ import signal
 from functools import partial
 from threading import Event, Thread
 
-from . import migrate, reddit_collect, scoring
+from . import access, migrate, reddit_collect, scoring
 from .__main__ import SOURCES, check_tokens, collection_sources, make_fit_check
 from .feed import Store
 from .work_queue import WorkQueue
@@ -19,6 +19,8 @@ LOG = logging.getLogger(__name__)
 
 
 def collect(path, options, account, product):
+    if access.payments_on(os.environ) and not access.Access(path, None, os.environ).allows(account):
+        return
     store = Store(path, account=account)
     current = store.current()
     if current is not None and current != product:
@@ -96,7 +98,7 @@ def main():
     if unknown:
         raise SystemExit("Unknown collection sources: " + ",".join(unknown))
     try:
-        check_tokens(names, os.environ)
+        check_tokens(names, os.environ, path)
     except ValueError as error:
         raise SystemExit(str(error)) from None
     # Threads and X share one daily budget and phrase queue with every other collector.
