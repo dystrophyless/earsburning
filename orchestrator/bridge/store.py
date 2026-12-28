@@ -404,14 +404,6 @@ class Store:
         ).fetchall()
         return [_question_from_row(row) for row in rows]
 
-    def find_question_by_prompt(self, chat: str, prompt: str) -> QuestionRecord | None:
-        row = self._db.execute(
-            "SELECT * FROM questions WHERE status = 'open' AND chat = ? AND prompt = ? "
-            "ORDER BY created_at DESC LIMIT 1",
-            (chat, prompt),
-        ).fetchone()
-        return None if row is None else _question_from_row(row)
-
     def cancel_question_outbound(self, question_id: str) -> int:
         cursor = self._db.execute(
             "UPDATE outbox SET status = 'cancelled' WHERE question_id = ? AND status = 'queued'",

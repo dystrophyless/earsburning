@@ -135,13 +135,11 @@ class StoreTest(unittest.TestCase):
         self.store.save_question(q)
         self.store.set_question_message(q.id, 99)
         self.assertEqual(self.store.find_question_by_tag("q-abc123").id, q.id)
-        self.assertEqual(self.store.find_question_by_prompt("thr_1", "Which layout?").id, q.id)
         self.assertEqual(self.store.find_questions_by_interaction("pint_1")[0].message_id, 99)
         self.assertTrue(self.store.design_used("d-111111"))
         self.assertFalse(self.store.design_used("d-222222"))
         self.store.set_question_status(q.id, "closed")
         self.assertEqual(self.store.open_questions(), [])
-        self.assertIsNone(self.store.find_question_by_prompt("thr_1", "Which layout?"))
 
         self.store.put_hold("h1", "voice", {"text": "hi"}, created_at=1)
         self.store.put_hold("t1", "spawn", {"token": "abc"}, created_at=2)

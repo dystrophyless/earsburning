@@ -837,7 +837,7 @@ class BridgeRegressionTest(unittest.TestCase):
         self.assertIn("Which density?", sent_after[0][1])
 
     # --- Round 2 / QA G1: reworded dialog with shared batch tag never steals wrong question ---
-    def test_g1_reworded_dialog_matches_by_options_and_never_steals_wrong_question(self):
+    def test_g1_reworded_dialog_never_matches_by_options_or_steals_wrong_question(self):
         self.fake_bb.add_thread("thr_1", "G1 chat", provider="codex", has_pending=True)
         tag = "q-aabbcc"
         questions.ingest_report(
@@ -875,7 +875,12 @@ class BridgeRegressionTest(unittest.TestCase):
         layout_q = self.store.get_question(self.store.message_target(layout_mid).question_id)
         accent_q = self.store.get_question(self.store.message_target(accent_mid).question_id)
         self.assertIsNone(layout_q.interaction_id)
-        self.assertEqual(accent_q.interaction_id, "pint_g1")
+        # Same options are not enough: the reworded question is sent as a new one.
+        self.assertIsNone(accent_q.interaction_id)
+        self.assertEqual(
+            [q.prompt for q in self.store.find_questions_by_interaction("pint_g1")],
+            ["Choose accent colour"],
+        )
 
         # Replying "Grid" to the layout message goes via tell (reported), NEVER submits as accent answer.
         self.assertEqual(router.handle(self.ctx, _msg_update("Grid", update_id=1, reply_to=layout_mid)), "sent")
@@ -898,6 +903,77 @@ class BridgeRegressionTest(unittest.TestCase):
         questions.poll_dialogs(self.ctx)
         self.assertEqual(len(self.store.find_questions_by_interaction("pint_g1_new")), 1)
         self.assertEqual(self.store.find_questions_by_interaction("pint_g1_new")[0].prompt, "Choose font?")
+
+    # --- Round 3: questions with identical options are never confused ---
+    def _layout_report(self) -> str:
+        code = report.main(
+            ["question", "--work", "Layout chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=(
+                b'{"questions":[{"prompt":"Mobile layout?","options":["Grid","List"]},'
+                b'{"prompt":"Desktop layout?","options":["Grid","List"]}]}'
+            ),
+        )
+        self.assertEqual(code, 0)
+        return report.pending(self.config.state_dir)[0][1]["question_tag"]
+
+    def _layout_dialog(self, tag: str, prompt: str) -> None:
+        raw = _real_codex_interaction(
+            pint_id="pint_layout",
+            thread="thr_1",
+            prompt=f"[q:{tag}] {prompt}",
+            options=[
+                {"value": "q0o0", "label": "Grid", "description": ""},
+                {"value": "q0o1", "label": "List", "description": ""},
+            ],
+        )
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_layout"] = raw
+        questions.poll_dialogs(self.ctx)
+
+    def _assert_desktop_answer_only_reaches_desktop(self, sent: list) -> None:
+        self.assertEqual(len(sent), 2)
+        mobile = next(mid for mid, text, _b in sent if "Mobile layout?" in text)
+        desktop = next(mid for mid, text, _b in sent if "Desktop layout?" in text)
+        router.handle(self.ctx, _msg_update("Grid", update_id=1, reply_to=mobile))
+        self.assertFalse(any(c[:3] == ("thread", "interactions", "respond") for c in self.fake_bb.calls))
+        router.handle(self.ctx, _msg_update("List", update_id=2, reply_to=desktop))
+        responds = [c for c in self.fake_bb.calls if c[:3] == ("thread", "interactions", "respond")]
+        self.assertEqual(len(responds), 1)
+        self.assertIn("List", str(responds[0]))
+        self.assertNotIn("Grid", str(responds[0]))
+
+    def test_r3_identical_options_dialog_before_report(self):
+        self.fake_bb.add_thread("thr_1", "Layout chat", has_pending=True)
+        tag = self._layout_report()
+        self._layout_dialog(tag, "Desktop layout?")
+        outbound.deliver_reports(self.ctx)
+        self._assert_desktop_answer_only_reaches_desktop(self._drain())
+
+    def test_r3_identical_options_report_before_dialog(self):
+        self.fake_bb.add_thread("thr_1", "Layout chat", has_pending=True)
+        tag = self._layout_report()
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self._layout_dialog(tag, "Desktop layout?")
+        self.assertEqual(self._drain(), [])
+        self._assert_desktop_answer_only_reaches_desktop(sent)
+
+    def test_r3_reworded_question_after_answer_never_takes_the_other_one(self):
+        self.fake_bb.add_thread("thr_1", "Layout chat", has_pending=True)
+        tag = self._layout_report()
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        mobile = next(mid for mid, text, _b in sent if "Mobile layout?" in text)
+        desktop = next(mid for mid, text, _b in sent if "Desktop layout?" in text)
+        router.handle(self.ctx, _msg_update("Grid", update_id=1, reply_to=mobile))
+        self._layout_dialog(tag, "Layout on phones?")
+        other = self.store.get_question(self.store.message_target(desktop).question_id)
+        self.assertIsNone(other.interaction_id)
+        self.assertEqual(len(self._drain()), 1)
 
     # --- Round 2 / QA G2: failed thread show defers report and dialog instead of dropping ---
     def test_g2_failed_thread_show_defers_report_and_dialog_without_false_notice(self):

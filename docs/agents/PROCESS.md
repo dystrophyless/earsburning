@@ -491,7 +491,7 @@ python -B -m orchestrator bridge report design   --work NAME --issue N [--worktr
 ### Questions and approval safety
 
 - Ask the owner only with the question dialog. If the model has no dialog, use `bridge report question`.
-- A question held in `open questions` is reported at once with `bridge report question`. Put its `[q:q-xxxxxx]` id in the later dialog prompt so it is not sent twice, and do not re-ask it if it was already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`.
+- A question held in `open questions` is reported at once with `bridge report question`. Put its `[q:q-xxxxxx]` id in the later dialog prompt so it is not sent twice, repeat the reported wording exactly (a reworded question may be sent again, and the dialog then waits for an answer to the new message), and do not re-ask it if it was already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`.
 - Treat an expired dialog as still unanswered.
 - Ask spending, irreversible deletion, outward-sending and check-bypass questions alone, tagged `[owner-only]`.
 - Tag a picture approval prompt with `[design:d-xxxxxx]`, using the id printed by `bridge report design`.

@@ -452,40 +452,86 @@ def _relink_existing(
     return updated
 
 
-def _norm_labels(labels: list[str]) -> tuple[str, ...]:
-    return tuple(" ".join(label.split()).casefold() for label in labels if label.strip())
+def _norm_prompt(prompt: str) -> str:
+    return " ".join(prompt.split()).casefold()
 
 
-def _record_labels(record: QuestionRecord) -> tuple[str, ...]:
-    options = (record.data or {}).get("options") or []
-    return _norm_labels([pair[1] for pair in options if len(pair) >= 2 and isinstance(pair[1], str)])
+def _exact_matches(prompts: list[str], records: list[QuestionRecord]) -> dict[int, QuestionRecord]:
+    """Map prompt indexes to records whose wording is unique on both sides."""
+    wanted = [_norm_prompt(prompt) for prompt in prompts]
+    stored = [_norm_prompt(record.prompt) for record in records]
+    return {
+        idx: records[stored.index(prompt)]
+        for idx, prompt in enumerate(wanted)
+        if wanted.count(prompt) == 1 and stored.count(prompt) == 1
+    }
 
 
-def _unique_match(
-    candidates: list[QuestionRecord], clean_prompt: str, norm_opts: tuple[str, ...]
-) -> QuestionRecord | None:
-    prompt_matches = [c for c in candidates if c.prompt == clean_prompt]
-    if len(prompt_matches) == 1:
-        return prompt_matches[0]
-    if norm_opts:
-        opt_matches = [c for c in candidates if _record_labels(c) == norm_opts]
-        if len(opt_matches) == 1:
-            return opt_matches[0]
-    return None
+def _claim(
+    links: list[QuestionRecord | None], idx: int, record: QuestionRecord, interaction_id: str
+) -> None:
+    """Link one dialog question to a record that no other question holds."""
+    taken = any(link is not None and link.id == record.id for link in links)
+    if links[idx] is None and not taken and record.interaction_id != interaction_id:
+        links[idx] = record
+
+
+def _reserve_exact(
+    ctx: Context,
+    thread: str,
+    interaction_id: str,
+    links: list[QuestionRecord | None],
+    stripped: list[tuple[str, str | None]],
+    tagged: dict[str, list[QuestionRecord]],
+) -> None:
+    """Claim exact wording matches: within each tag first, then among open questions."""
+    for tag, records in tagged.items():
+        positions = [idx for idx, (_prompt, other) in enumerate(stripped) if other == tag]
+        matches = _exact_matches([stripped[idx][0] for idx in positions], records)
+        for pos, record in matches.items():
+            _claim(links, positions[pos], record, interaction_id)
+    open_records = [c for c in ctx.store.open_questions() if c.chat == thread]
+    matches = _exact_matches([prompt for prompt, _tag in stripped], open_records)
+    for idx, record in matches.items():
+        prompt, tag = stripped[idx]
+        if _norm_prompt(prompt) not in {_norm_prompt(c.prompt) for c in tagged.get(tag, ())}:
+            _claim(links, idx, record, interaction_id)
+
+
+def _link_dialog(ctx: Context, thread: str, interaction: Interaction) -> list[QuestionRecord | None]:
+    """Return the stored record for each dialog question, or None for a new question.
+
+    Options are never compared: a duplicate message is acceptable, but a link to a
+    different question would submit the owner's answer to it.
+    """
+    stripped = [strip_tags(q.prompt)[:2] for q in interaction.questions]
+    own = {r.question_key: r for r in ctx.store.find_questions_by_interaction(interaction.id)}
+    links = [own.get(q.key) for q in interaction.questions]
+    tags = [tag for _prompt, tag in stripped]
+    tagged = {
+        tag: [c for c in ctx.store.find_questions_by_tag(tag) if c.chat == thread]
+        for tag in tags
+        if tag
+    }
+    # Every exact match in the whole dialog is reserved before the fallback.
+    _reserve_exact(ctx, thread, interaction.id, links, stripped, tagged)
+    # A tag from a one-question report names that question even when it is reworded.
+    for tag, records in tagged.items():
+        if tags.count(tag) == 1 and len(records) == 1 and records[0].shape == "reported":
+            _claim(links, tags.index(tag), records[0], interaction.id)
+    return links
 
 
 def _dialog_safety(
-    ctx: Context, thread: str, interaction: Interaction
+    ctx: Context,
+    thread: str,
+    interaction: Interaction,
+    links: list[QuestionRecord | None],
 ) -> tuple[bool, list[str | None]]:
     used: set[str] = set()
-    claimed_ids: set[str] = set()
     any_computer_only = False
     consumed_ids: list[str | None] = []
-    for q in interaction.questions:
-        clean_prompt, q_tag, _owner, _did = strip_tags(q.prompt)
-        existing = _find_linked_question(ctx, thread, interaction, q, clean_prompt, q_tag, claimed_ids)
-        if existing is not None:
-            claimed_ids.add(existing.id)
+    for q, existing in zip(interaction.questions, links):
         existing_design = existing.design_id if existing is not None else None
         labels = [label for _val, label in q.options]
         comp_only, consumed = _evaluate_question_safety(
@@ -506,54 +552,15 @@ def _dialog_safety(
     return any_computer_only, consumed_ids
 
 
-def _find_linked_question(
-    ctx: Context,
-    thread: str,
-    interaction: Interaction,
-    q: Question,
-    clean_prompt: str,
-    q_tag: str | None,
-    claimed_ids: set[str],
-) -> QuestionRecord | None:
-    for existing in ctx.store.find_questions_by_interaction(interaction.id):
-        if existing.question_key == q.key:
-            return existing
-    if q_tag:
-        by_tag = ctx.store.find_questions_by_tag(q_tag)
-        eligible = [
-            c for c in by_tag
-            if c.chat == thread and c.id not in claimed_ids and c.interaction_id != interaction.id
-        ]
-        norm_opts = _norm_labels([label for _val, label in q.options])
-        open_eligible = [c for c in eligible if c.status == "open"]
-        matched = _unique_match(open_eligible, clean_prompt, norm_opts)
-        if matched is None:
-            matched = _unique_match(eligible, clean_prompt, norm_opts)
-        if matched is not None:
-            return matched
-        if len(by_tag) == 1 and len(eligible) == 1:
-            return eligible[0]
-    by_prompt = ctx.store.find_question_by_prompt(thread, clean_prompt)
-    if (
-        by_prompt is not None
-        and by_prompt.id not in claimed_ids
-        and by_prompt.interaction_id != interaction.id
-    ):
-        return by_prompt
-    return None
-
-
 def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interaction) -> None:
-    dialog_computer_only, consumed_ids = _dialog_safety(ctx, thread, interaction)
-    claimed_ids: set[str] = set()
+    links = _link_dialog(ctx, thread, interaction)
+    dialog_computer_only, consumed_ids = _dialog_safety(ctx, thread, interaction, links)
     now = int(time.time())
-    for q, consumed_design in zip(interaction.questions, consumed_ids):
+    for q, existing, consumed_design in zip(interaction.questions, links, consumed_ids):
         clean_prompt, q_tag, _owner, _did = strip_tags(q.prompt)
         if q_tag and ctx.store.has_once(f"closed_tag:{q_tag}"):
             continue
-        existing = _find_linked_question(ctx, thread, interaction, q, clean_prompt, q_tag, claimed_ids)
         if existing is not None:
-            claimed_ids.add(existing.id)
             if existing.status == "open" and (
                 existing.interaction_id != interaction.id or existing.question_key != q.key
             ):
@@ -640,20 +647,18 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
         )
         any_comp = any_comp or comp
         evaluated.append((item, consumed))
-    existing_by_tag = ctx.store.find_questions_by_tag(tag) if tag else []
-    matched_ids: set[str] = set()
+    records = [c for c in ctx.store.find_questions_by_tag(tag) if c.chat == thread] if tag else []
+    prompts = [strip_tags(item["prompt"])[0] for item, _consumed in evaluated]
+    # Items a dialog already relayed. Anything less certain is sent, even if twice.
+    relayed = _exact_matches(prompts, records)
+    if len(prompts) == 1 and len(records) == 1:
+        relayed = {0: records[0]}
     now = int(time.time())
     for idx, (item, consumed) in enumerate(evaluated):
-        clean_prompt, _qt, _ow, _did = strip_tags(item["prompt"])
+        if idx in relayed:
+            continue
+        clean_prompt = prompts[idx]
         raw_options = list(item.get("options") or [])
-        if existing_by_tag:
-            candidates = [
-                c for c in existing_by_tag if c.chat == thread and c.id not in matched_ids
-            ]
-            matched = _unique_match(candidates, clean_prompt, _norm_labels(raw_options))
-            if matched is not None:
-                matched_ids.add(matched.id)
-                continue
         qid = f"rq-{secrets.token_hex(6)}"
         options = [[label, label] for label in raw_options]
         multi = bool(item.get("multiSelect"))
