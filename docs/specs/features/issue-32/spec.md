@@ -12,7 +12,7 @@ Maintainers need the repository's secret scan to pass on public history. Four ve
 - [ ] In a disposable copy using the updated ignore list, the same scan detects an unrelated synthetic finding and exits unsuccessfully.
 - [ ] The synthetic value is not a real credential and does not appear in the repository, any pushed ref or any published evidence.
 - [ ] Scan output used as evidence is fully redacted and contains no matched values.
-- [ ] Apart from this Issue's planning documents, `.gitleaksignore` is the only changed file.
+- [ ] The only changed files are `.gitleaksignore` and two documentation exceptions: the required row in `docs/HANDOFF.md` and this Issue's `spec.md`.
 
 ## Out of scope
 
@@ -24,7 +24,7 @@ Maintainers need the repository's secret scan to pass on public history. Four ve
 
 ## Constraints
 
-- Use the same scanner version and scan command as the existing CI check, including full redaction and scanning of all refs.
+- Use Gitleaks 8.24.3, the version pinned by CI, and the same scan command as the existing CI check, including full redaction and scanning of all refs.
 - If the baseline does not report exactly four findings, or any finding does not match an existing entry by path, rule and line, stop and report the mismatch without adding exceptions.
 - Do not bypass, disable or weaken any required check.
 - Keep the positive control local and disposable.
