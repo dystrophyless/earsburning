@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -m orchestrator hook claude PreToolUse",
+            "command": "python -B -S orchestrator/hooks.py claude PreToolUse",
             "timeout": 30
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -m orchestrator hook claude Stop",
+            "command": "python -B -S orchestrator/hooks.py claude Stop",
             "timeout": 30
           }
         ]

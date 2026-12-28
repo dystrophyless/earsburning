@@ -65,7 +65,7 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertFalse(res_dev_blocked["ok"])
         self.assertTrue(any("Plan Review PASS" in e for e in res_dev_blocked["errors"]))
 
-        # Record a plan-review PASS on the current planning hash -> dev-critical unlocks.
+        # Record a plan-review run without cached verdict -> resolved from real bb --json {"output": ...} dict.
         state = {
             "issue": 42,
             "runs": [
@@ -74,16 +74,27 @@ class DispatchAndGatesTests(unittest.TestCase):
                     "thread_id": "thr_pr1",
                     "model": "gpt-6.3-astra",
                     "planning_hash": dispatch.planning_digest(self.repo, 42),
-                    "verdict": "PASS",
                 }
             ],
         }
         dispatch.save_gate_state(self.repo, 42, state)
-        res_dev = dispatch.dispatch_role(self.repo, "dev-critical", 42, task="core", dry_run=True)
+
+        def fake_bb(*args):
+            if args == ("thread", "output", "thr_pr1"):
+                return {"output": "All invariants checked.\nVERDICT: PASS\n"}
+            if args == ("thread", "output", "thr_prev"):
+                return {"output": "1. [blocker] Fix edge case\n"}
+            return {}
+
+        res_dev = dispatch.dispatch_role(
+            self.repo, "dev-critical", 42, task="core", prev_thread="thr_prev", dry_run=True, call=fake_bb
+        )
         self.assertTrue(res_dev["ok"], res_dev)
         self.assertEqual(res_dev["spec"]["model"], "claude-sonnet-5-6")
         self.assertIn("fixtures/bb.json", res_dev["prompt"])
         self.assertIn("Allowed files: mod_a.py", res_dev["prompt"])
+        self.assertIn("1. [blocker] Fix edge case", res_dev["prompt"])
+        self.assertNotIn('{"output":', res_dev["prompt"])
 
     def test_verify_wave_audit_run_and_cleanup_thread(self):
         (self.folder / "tasks.md").write_text(
@@ -99,6 +110,12 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertTrue(any("stray.py" in e for e in bad_wave["errors"]))
         (self.repo / "stray.py").unlink()
 
+        # Broken import inside an allowed file fails verify_wave importability check.
+        (self.repo / "mod_a.py").write_text("import nonexistent_module_xyz_999\nX = 2\n", encoding="utf8")
+        bad_import = gates.verify_wave(self.repo, 42, task_ids=["core"])
+        self.assertFalse(bad_import["ok"])
+        self.assertTrue(any("Import check failed" in e for e in bad_import["errors"]), bad_import)
+
         # In-scope valid file passes verify_wave.
         (self.repo / "mod_a.py").write_text("X = 2\n", encoding="utf8")
         ok_wave = gates.verify_wave(self.repo, 42, task_ids=["core"])
@@ -107,8 +124,45 @@ class DispatchAndGatesTests(unittest.TestCase):
         _git(self.repo, "commit", "-m", "Update mod_a for #42")
         head = _git(self.repo, "rev-parse", "HEAD")
 
-        # audit_run fails without QA/Review PASS, passes once distinct PASS entries exist.
+        # audit_run fails without QA/Review PASS and fails closed when sha is missing.
         self.assertFalse(gates.audit_run(self.repo, 42, base=self.base)["ok"])
+        dispatch.save_gate_state(
+            self.repo,
+            42,
+            {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "model": "gemini-helium", "sha": head},
+                    {"role": "qa", "model": "claude-opus-5-6", "verdict": "PASS"},
+                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
+                ],
+            },
+        )
+        missing_sha = gates.audit_run(self.repo, 42, base=self.base)
+        self.assertFalse(missing_sha["ok"])
+        self.assertTrue(any("missing a verified SHA" in e for e in missing_sha["errors"]), missing_sha)
+
+        # audit_run resolves uncached PASS verdicts from real bb --json {"output": ...} responses.
+        dispatch.save_gate_state(
+            self.repo,
+            42,
+            {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "model": "gemini-helium", "sha": head},
+                    {"role": "qa", "thread_id": "thr_qa", "model": "claude-opus-5-6", "sha": head},
+                    {"role": "final-review", "thread_id": "thr_fr", "model": "gpt-6.3-astra", "sha": head},
+                ],
+            },
+        )
+        self.assertTrue(
+            gates.audit_run(
+                self.repo,
+                42,
+                base=self.base,
+                call=lambda *a: {"output": "Verified cleanly.\nVERDICT: PASS\n"},
+            )["ok"]
+        )
         # audit_run rejects matching dev/qa models, passes once distinct PASS entries exist.
         dispatch.save_gate_state(
             self.repo,
@@ -237,6 +291,11 @@ class HooksTests(unittest.TestCase):
 
         # Verify Antigravity hook script runs from .agents/ cwd as configured in .agents/hooks.json.
         root = Path(__file__).resolve().parent.parent
+        ag_cfg = json.loads((root / ".agents" / "hooks.json").read_text(encoding="utf8"))
+        stop_handlers = ag_cfg["orchestrator-workflow-gates"]["Stop"]
+        self.assertIsInstance(stop_handlers, list)
+        self.assertEqual(stop_handlers[0]["type"], "command")
+
         raw_payload = json.dumps(
             {
                 "cwd": str(root),
@@ -247,7 +306,7 @@ class HooksTests(unittest.TestCase):
             }
         )
         proc = subprocess.run(
-            [sys.executable, "-B", "../orchestrator/hooks.py", "antigravity", "PreToolUse"],
+            [sys.executable, "-B", "-S", "../orchestrator/hooks.py", "antigravity", "PreToolUse"],
             cwd=root / ".agents",
             input=raw_payload,
             capture_output=True,
@@ -255,6 +314,44 @@ class HooksTests(unittest.TestCase):
             check=True,
         )
         self.assertEqual(json.loads(proc.stdout)["decision"], "deny")
+
+    def test_git_push_gitleaks_and_dev_stop_uncommitted_fakes_across_providers(self):
+        # git push blocked when gitleaks reports a leak.
+        for provider, payload in (
+            ("claude", {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}),
+            ("codex", {"tool_name": "Bash", "tool_input": {"command": "git push -u origin issue-42"}}),
+            ("antigravity", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git push"}}}),
+        ):
+            reason = hooks.evaluate_pre_tool(
+                provider,
+                payload,
+                env={},
+                gitleaks_fn=lambda _cwd: "Blocked git push: gitleaks detected a potential secret.",
+            )
+            self.assertIsNotNone(reason, provider)
+            self.assertIn("gitleaks", reason)
+
+        # Dev Stop catches uncommitted duplicate Fake* harnesses for dev and dev-critical.
+        with TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            base = _init_repo(repo)
+            (repo / "test_alpha.py").write_text("class FakeClient:\n    pass\n", encoding="utf8")
+            (repo / "test_beta.py").write_text("class FakeClient:\n    pass\n", encoding="utf8")
+            for role_name in ("dev", "dev-critical"):
+                reason = hooks.evaluate_stop(
+                    "claude", {"cwd": str(repo)}, env={"EB_ROLE": role_name}, base=base
+                )
+                self.assertIsNotNone(reason, role_name)
+                self.assertIn("FakeClient", reason)
+            # Stop response formatting across all 3 providers.
+            self.assertEqual(hooks.format_response("claude", "Stop", "fix")[0], 2)
+            self.assertEqual(json.loads(hooks.format_response("codex", "Stop", "fix")[1])["decision"], "block")
+            self.assertEqual(
+                json.loads(hooks.format_response("antigravity", "Stop", "fix")[1])["decision"], "continue"
+            )
+            self.assertEqual(
+                json.loads(hooks.format_response("antigravity", "Stop", None)[1])["decision"], "allow"
+            )
 
     def test_policy_includes_eight_roles_with_distinct_pairs(self):
         roles = policy.policy()

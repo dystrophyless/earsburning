@@ -122,7 +122,7 @@ def _has_plan_pass(
         if tid:
             try:
                 out = call("thread", "output", tid)
-                text = out if isinstance(out, str) else json.dumps(out)
+                text = gates._extract_bb_output(out)
                 parsed = _parse_verdict(text)
                 if parsed in ("PASS", "PASS WITH NOTES"):
                     run["verdict"] = parsed
@@ -333,7 +333,7 @@ def dispatch_role(
     if prev_thread:
         try:
             raw_out = call("thread", "output", prev_thread)
-            prev_out = raw_out if isinstance(raw_out, str) else json.dumps(raw_out)
+            prev_out = gates._extract_bb_output(raw_out)
         except Exception:
             prev_out = None
 
@@ -366,7 +366,10 @@ def dispatch_role(
     if not project_id:
         return {"ok": False, "errors": ["BB_PROJECT_ID is not set"]}
 
-    thread_id = spawn_fn(repo, title, spec, prompt, project_id=project_id)
+    if spawn_fn is _spawn_bb:
+        thread_id = _spawn_bb(repo, title, spec, prompt, project_id=project_id, call=call)
+    else:
+        thread_id = spawn_fn(repo, title, spec, prompt, project_id=project_id)
     entry = {
         "role": role,
         "task": task,

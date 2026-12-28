@@ -5,6 +5,7 @@ import argparse
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -315,15 +316,24 @@ def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
     return fakes, tautologies
 
 
-def check_test_quality(repo: Path, base: str = "origin/main") -> list[str]:
+def check_test_quality(
+    repo: Path,
+    base: str = "origin/main",
+    *,
+    include_uncommitted: bool = False,
+) -> list[str]:
     """Flag duplicate Fake* harnesses and safety-constant tautologies in changed tests."""
+    changed_set: set[str] = set()
     try:
-        changed = _changed_files(repo, base, "HEAD", triple=True)
+        changed_set.update(_changed_files(repo, base, "HEAD", triple=True))
     except RuntimeError as exc:
-        return [f"Cannot inspect changed test files against '{base}': {exc}"]
+        if not include_uncommitted:
+            return [f"Cannot inspect changed test files against '{base}': {exc}"]
+    if include_uncommitted:
+        changed_set.update(_uncommitted_files(repo))
     files = [
         rel
-        for rel in changed
+        for rel in sorted(changed_set)
         if rel.endswith(".py") and _is_test_path(rel) and (repo / rel).is_file()
     ]
     fake_locations: dict[str, list[str]] = {}
@@ -648,8 +658,65 @@ def _uncommitted_files(repo: Path) -> list[str]:
     return files
 
 
+def _extract_bb_output(raw: object) -> str:
+    """Extract plain text from bb thread output (--json returns {'output': '...'})."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        for key in ("output", "text", "content"):
+            val = raw.get(key)
+            if isinstance(val, str):
+                return val
+    return json.dumps(raw)
+
+
+def _module_name_for_path(repo: Path, rel: str) -> str | None:
+    path = Path(rel)
+    if path.suffix != ".py" or path.stem == "__main__":
+        return None
+    parts = list(path.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts or not all(p.isidentifier() for p in parts):
+        return None
+    # Verify intermediate directories are Python packages so relative imports resolve.
+    cur = repo
+    for part in parts[:-1]:
+        cur = cur / part
+        if not (cur / "__init__.py").is_file():
+            return None
+    return ".".join(parts)
+
+
+def _check_imports(repo: Path, py_files: list[str]) -> list[str]:
+    modules = [m for rel in py_files if (m := _module_name_for_path(repo, rel))]
+    if not modules:
+        return []
+    env = {**os.environ, "PYTHONPATH": str(repo)}
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import importlib, sys\nfor m in sys.argv[1:]:\n    importlib.import_module(m)\n",
+            *modules,
+        ],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf8",
+        errors="replace",
+        timeout=60,
+    )
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout).strip().splitlines()[-6:]
+        return ["Import check failed:\n" + "\n".join(tail)]
+    return []
+
+
 def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) -> dict:
-    """Verify Dev wave stays within allowed files, parses cleanly, and passes ruff."""
+    """Verify Dev wave stays within allowed files, parses and imports cleanly, and passes ruff."""
     errors: list[str] = []
     tasks_path = repo / "docs" / "specs" / "features" / f"issue-{issue}" / "tasks.md"
     changed = _uncommitted_files(repo)
@@ -665,17 +732,20 @@ def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) ->
             if outside:
                 errors.append(f"Files modified outside wave task cards: {', '.join(outside)}")
 
+    parsed_py: list[str] = []
     for rel in changed:
         full = repo / rel
         if rel.endswith(".py") and full.is_file():
             try:
                 ast.parse(full.read_text(encoding="utf8"), filename=rel)
+                parsed_py.append(rel)
             except (OSError, SyntaxError) as exc:
                 errors.append(f"Syntax/compile error in {rel}: {exc}")
 
-    py_files = [rel for rel in changed if rel.endswith(".py") and (repo / rel).is_file()]
-    if py_files and shutil.which("ruff"):
-        step = _run_step(repo, "ruff", ["ruff", "check", "--isolated", *py_files])
+    if parsed_py:
+        errors.extend(_check_imports(repo, parsed_py))
+    if parsed_py and shutil.which("ruff"):
+        step = _run_step(repo, "ruff", ["ruff", "check", "--isolated", *parsed_py])
         if step["exit_code"] != 0:
             errors.append(f"ruff failed:\n{step['output']}")
     return {"ok": not errors, "changed_files": changed, "errors": errors}
@@ -730,7 +800,7 @@ def _latest_role_pass(runs: list[dict], roles: tuple[str, ...], call=policy.comm
         if tid:
             try:
                 out = call("thread", "output", tid)
-                text = out if isinstance(out, str) else json.dumps(out)
+                text = _extract_bb_output(out)
                 match = re.search(r"^VERDICT:\s*(PASS WITH NOTES|PASS)\b", text, re.MULTILINE)
                 if match:
                     return {**run, "verdict": match.group(1)}
@@ -782,7 +852,9 @@ def audit_run(repo: Path, issue: int, *, call=policy.command, base: str = "origi
         if entry.get("model") in dev_models:
             errors.append(f"{label} model '{entry.get('model')}' matches a Dev author model")
         passed_sha = entry.get("sha") or ""
-        if head_sha and passed_sha and passed_sha != head_sha:
+        if not passed_sha:
+            errors.append(f"{label} entry in .runtime/gates/issue-{issue}.json is missing a verified SHA")
+        elif head_sha and passed_sha != head_sha:
             delta = classify_delta(repo, passed_sha, head_sha)
             if delta["delta_class"] == "D2":
                 errors.append(

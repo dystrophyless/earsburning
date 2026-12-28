@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -m orchestrator hook codex PreToolUse"
+            "command": "python -B -S orchestrator/hooks.py codex PreToolUse"
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -B -m orchestrator hook codex Stop"
+            "command": "python -B -S orchestrator/hooks.py codex Stop"
           }
         ]
       }
