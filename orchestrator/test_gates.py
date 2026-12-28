@@ -97,6 +97,37 @@ class DeltaClassifierTests(unittest.TestCase):
         head_many = _commit(self.repo, "Touch 4 prod files")
         self.assertEqual(gates.classify_delta(self.repo, self.base, head_many)["delta_class"], "D2")
 
+        # Invalid SHA must fail closed as D2 with an error (never D0).
+        bad = gates.classify_delta(self.repo, "deadbeef" * 5, "HEAD")
+        self.assertEqual(bad["delta_class"], "D2")
+        self.assertIn("error", bad)
+
+        # Deleting a non-Python test line and deleting one duplicate-named Python method in a second class -> D2.
+        _git(self.repo, "reset", "--hard", self.base)
+        (self.repo / "foo.test.mjs").write_text("test('a', () => {});\ntest('b', () => {});\n", encoding="utf8")
+        (self.repo / "test_dup.py").write_text(
+            "class A:\n    def test_x(self):\n        pass\nclass B:\n    def test_x(self):\n        pass\n",
+            encoding="utf8",
+        )
+        mid = _commit(self.repo, "Add JS and dual-class Python tests")
+        (self.repo / "foo.test.mjs").write_text("test('a', () => {});\n", encoding="utf8")
+        head_js = _commit(self.repo, "Delete JS test line")
+        self.assertEqual(gates.classify_delta(self.repo, mid, head_js)["delta_class"], "D2")
+
+        _git(self.repo, "reset", "--hard", mid)
+        (self.repo / "test_dup.py").write_text("class A:\n    def test_x(self):\n        pass\n", encoding="utf8")
+        head_cls = _commit(self.repo, "Delete class B duplicate test name")
+        self.assertEqual(gates.classify_delta(self.repo, mid, head_cls)["delta_class"], "D2")
+
+        # AST-identical change to verification code (orchestrator/checks.py) is D2, never D0.
+        _git(self.repo, "reset", "--hard", self.base)
+        (self.repo / "orchestrator").mkdir(exist_ok=True)
+        (self.repo / "orchestrator" / "checks.py").write_text("X = 1\n", encoding="utf8")
+        c1 = _commit(self.repo, "Add checks.py")
+        (self.repo / "orchestrator" / "checks.py").write_text("# comment\nX = 1\n", encoding="utf8")
+        c2 = _commit(self.repo, "Comment checks.py")
+        self.assertEqual(gates.classify_delta(self.repo, c1, c2)["delta_class"], "D2")
+
 
 class TestQualityAndPlanningGateTests(unittest.TestCase):
     def setUp(self):
@@ -109,14 +140,18 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
 
     def test_ast_quality_catches_duplicate_fakes_and_safety_constant_tautology(self):
         (self.repo / "test_one.py").write_text(
-            "class FakeBb:\n    pass\n\ndef test_a(self):\n    self.assertIn(mod.SOURCE_MARK, msg)\n",
+            "from mod import SOURCE_MARK as SM\nclass FakeBb:\n    pass\n\n"
+            "def test_a(self):\n    self.assertIn(mod.SOURCE_MARK, msg)\n    self.assertIn(SM, msg)\n",
             encoding="utf8",
         )
         (self.repo / "test_two.py").write_text("class FakeBb:\n    pass\n", encoding="utf8")
-        _commit(self.repo, "Add duplicate fakes and tautology")
+        _commit(self.repo, "Add duplicate fakes and tautologies")
         errors = gates.check_test_quality(self.repo, base=self.base)
         self.assertTrue(any("Duplicate fake class 'FakeBb'" in e for e in errors), errors)
-        self.assertTrue(any("SOURCE_MARK" in e for e in errors), errors)
+        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 2, errors)
+        # Unresolvable base must fail closed (never silently pass).
+        bad_base = gates.check_test_quality(self.repo, base="nonexistent-ref")
+        self.assertTrue(bad_base)
 
     def test_planning_validator_catches_missing_tasks_overlap_uncovered_and_unowned_unproven(self):
         folder = self.repo / "docs" / "specs" / "features" / "issue-999"
@@ -124,16 +159,18 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         (folder / "spec.md").write_text(
             "## Goal\nG\n## Acceptance criteria\n- [ ] One\n- [ ] Two\n", encoding="utf8"
         )
+        # Header-only Unproven table with no filled row must still fail.
         (folder / "plan.md").write_text(
-            "UI: none\n## Risks\n- Unproven: check early\n", encoding="utf8"
+            "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n",
+            encoding="utf8",
         )
         # Missing tasks.md
         errs_missing = gates.validate_planning(self.repo, 999)
         self.assertTrue(any("tasks.md" in e for e in errs_missing), errs_missing)
 
-        # Overlapping files, uncovered criterion 2, missing fixture, unowned unproven
+        # Overlapping files, uncovered criterion 2, relative missing fixture, incomplete Unproven table
         (folder / "tasks.md").write_text(
-            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: docs/specs/features/issue-999/fixtures/a.json\n"
+            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: `fixtures/missing.json`\n"
             "### b\n- Files: `x.py`\n- Criteria: 1\n- Contracts: none\n",
             encoding="utf8",
         )
@@ -145,13 +182,13 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
 
         # Fix everything -> clean pass
         (folder / "fixtures").mkdir()
-        (folder / "fixtures" / "a.json").write_text("{}\n", encoding="utf8")
+        (folder / "fixtures" / "missing.json").write_text("{}\n", encoding="utf8")
         (folder / "plan.md").write_text(
             "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n| x | a | wave 1 | reject |\n",
             encoding="utf8",
         )
         (folder / "tasks.md").write_text(
-            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: docs/specs/features/issue-999/fixtures/a.json\n"
+            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: `fixtures/missing.json`\n"
             "### b\n- Files: `y.py`\n- Criteria: 2\n- Contracts: none\n",
             encoding="utf8",
         )
@@ -170,6 +207,13 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertFalse(data["ok"])
         self.assertEqual(data["checked_issues"], [777])
+
+        # Unresolvable base fails closed with exit 1.
+        out2 = io.StringIO()
+        with contextlib.redirect_stdout(out2):
+            code2 = gates.main(["check-pr", "--base", "origin/does-not-exist", "--json"], repo=self.repo)
+        self.assertEqual(code2, 1)
+        self.assertFalse(json.loads(out2.getvalue())["ok"])
 
 
 if __name__ == "__main__":

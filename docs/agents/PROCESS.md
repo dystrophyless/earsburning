@@ -105,13 +105,13 @@ This applies to research that runs experiments, spends money or needs more than 
 
 ## Tracks
 
-The Feature Planner proposes the track, UI class and `Owner pictures` value in `spec.md`. The orchestrator **never** writes specifications, plans or code itself. Every track ends with fresh QA and a fresh final review of the same commit, then the [merge rule](#merge-rule).
+The Feature Planner proposes the track, UI class and `Owner pictures` value in `spec.md`. The orchestrator **never** writes specifications, plans or code itself. Every track runs local `gate precheck` and green Draft PR CI before fresh QA and final review on the same commit (with `gate delta` sequential re-verification on round 2+), then completes under the [merge rule](#merge-rule).
 
 | Track | Applies when | Route |
 | --- | --- | --- |
-| **S — Fast Track** | 1–3 files, `UI: none` or text-only `UI: minor`. Does **not** touch `infra/`, `auth`, `billing`, database migrations, `docs/specs/openapi.yaml`, `.bb/roles.json` or visual UI. | `PM` (1 step: `spec.md` only) → **1 `Dev`** → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). Skips `plan.md`, `tasks.md` and plan review. |
-| **M — Standard** | 4+ files, new logic, migrations, OpenAPI, `infra/`, `auth`, `billing`, `.bb/roles.json` or ADR, with `UI: none` or text-only `UI: minor`. | `PM` (`spec` → `plan` → `tasks`) → `Spec Reviewer` → `Dev` (up to 3 parallel) → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
-| **L — Design / Full** | Any `UI: required` change (any visual or design change). | `PM` → **`Designer` + `Design Critic`** ([design pictures](#design-pictures)) → `PM` (`plan` → `tasks`) → `Spec Reviewer` → `Dev` → merge `origin/main` & commit handoff → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
+| **S — Fast Track** | 1–3 files, `UI: none` or text-only `UI: minor`. Does **not** touch `infra/`, `auth`, `billing`, database migrations, `docs/specs/openapi.yaml`, `.bb/roles.json` or visual UI. | `PM` (1 step: `spec.md` only) → **1 `Dev`** → merge `origin/main`, commit handoff, `gate precheck` & Draft PR CI → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). Skips `plan.md`, `tasks.md` and plan review. |
+| **M — Standard** | 4+ files, new logic, migrations, OpenAPI, `infra/`, `auth`, `billing`, `.bb/roles.json` or ADR, with `UI: none` or text-only `UI: minor`. | `PM` (`spec` → `plan` → `tasks`) → `Spec Reviewer` → `Dev` (up to 3 parallel) → merge `origin/main`, commit handoff, `gate precheck` & Draft PR CI → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
+| **L — Design / Full** | Any `UI: required` change (any visual or design change). | `PM` → **`Designer` + `Design Critic`** ([design pictures](#design-pictures)) → `PM` (`plan` → `tasks`) → `Spec Reviewer` → `Dev` → merge `origin/main`, commit handoff, `gate precheck` & Draft PR CI → **Fresh `QA` + Fresh final review** → [merge rule](#merge-rule). |
 
 On **Fast Track (`S`)**, if `Dev` finds the work exceeds 3 files or touches any restricted area or visual UI, `Dev` stops with `STATUS: BLOCKED` and the orchestrator escalates the Issue to Track `M` or `L`.
 

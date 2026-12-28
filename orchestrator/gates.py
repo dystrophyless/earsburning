@@ -12,20 +12,28 @@ import subprocess
 import sys
 
 SENSITIVE_EXACT = frozenset({
+    "AGENTS.md",
+    ".bb/AGENTS.md",
     ".bb/roles.json",
     ".gitleaks.toml",
     ".gitleaksignore",
     "docs/specs/openapi.yaml",
+    "orchestrator/checks.py",
     "orchestrator/gates.py",
     "orchestrator/policy.py",
+    "orchestrator/Verifier.Dockerfile",
 })
 SENSITIVE_PREFIXES = (
     ".github/",
+    ".bb/skills/",
+    "docs/agents/",
+    "docs/specs/",
     "infra/",
     "discover/migrations/",
 )
-SENSITIVE_TOKENS = ("auth", "billing")
+SENSITIVE_TOKENS = ("auth", "billing", "schema", "contract", "state")
 SAFETY_CONST_HINTS = ("SOURCE_MARK", "SECRET", "TOKEN", "FORBIDDEN", "APPROVAL_MARK")
+SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]+$")
 MAX_D1_PROD_FILES = 3
 MAX_D1_PROD_LINES = 150
 
@@ -60,13 +68,29 @@ def _is_doc_path(rel: str) -> bool:
     return norm.endswith(".md") or norm.startswith("docs/")
 
 
-def _changed_files(repo: Path, base: str, head: str = "HEAD", *, triple: bool = True) -> list[str]:
-    spec = f"{base}...{head}" if triple else f"{base}"
-    args = ["diff", "--name-only", spec] if triple else ["diff", "--name-only", base, head]
+def _changed_status(
+    repo: Path, base: str, head: str = "HEAD", *, triple: bool = True
+) -> list[tuple[str, str]]:
+    """Return [(status, rel_path)] without rename detection; fail closed on Git errors."""
+    args = (
+        ["diff", "--name-status", "--no-renames", f"{base}...{head}"]
+        if triple
+        else ["diff", "--name-status", "--no-renames", base, head]
+    )
     proc = _git(repo, *args)
     if proc.returncode != 0:
-        return []
-    return [line.strip().replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()]
+        detail = (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"
+        raise RuntimeError(f"git {' '.join(args)} failed: {detail}")
+    rows: list[tuple[str, str]] = []
+    for line in proc.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            rows.append((parts[0].strip(), parts[1].strip().replace("\\", "/")))
+    return rows
+
+
+def _changed_files(repo: Path, base: str, head: str = "HEAD", *, triple: bool = True) -> list[str]:
+    return [rel for _status, rel in _changed_status(repo, base, head, triple=triple)]
 
 
 def _show_file(repo: Path, rev: str, rel: str) -> str | None:
@@ -87,6 +111,17 @@ def _python_ast_equal(old_src: str | None, new_src: str | None) -> bool:
     )
 
 
+def _collect_test_methods(node: ast.AST, prefix: str, out: set[str]) -> None:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ClassDef):
+            next_prefix = f"{prefix}.{child.name}" if prefix else child.name
+            _collect_test_methods(child, next_prefix, out)
+        elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if child.name.startswith("test_"):
+                qual = f"{prefix}.{child.name}" if prefix else child.name
+                out.add(qual)
+
+
 def _test_methods(src: str | None) -> set[str]:
     if not src:
         return set()
@@ -95,37 +130,55 @@ def _test_methods(src: str | None) -> set[str]:
     except SyntaxError:
         return set()
     names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-            names.add(node.name)
+    _collect_test_methods(tree, "", names)
     return names
 
 
-def _deleted_tests(repo: Path, passed_sha: str, head_sha: str, files: list[str]) -> list[str]:
-    removed: list[str] = []
-    for rel in files:
-        if not rel.endswith(".py") or not _is_test_path(rel):
-            continue
-        old_methods = _test_methods(_show_file(repo, passed_sha, rel))
-        new_methods = _test_methods(_show_file(repo, head_sha, rel))
-        for name in sorted(old_methods - new_methods):
-            removed.append(f"{rel}:{name}")
-    return removed
-
-
-def _numstat(repo: Path, passed_sha: str, head_sha: str) -> dict[str, int]:
-    proc = _git(repo, "diff", "--numstat", passed_sha, head_sha)
-    counts: dict[str, int] = {}
+def _numstat(repo: Path, passed_sha: str, head_sha: str) -> dict[str, tuple[int, int]]:
+    proc = _git(repo, "diff", "--numstat", "--no-renames", passed_sha, head_sha)
     if proc.returncode != 0:
-        return counts
+        detail = (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"
+        raise RuntimeError(f"git diff --numstat failed: {detail}")
+    counts: dict[str, tuple[int, int]] = {}
     for line in proc.stdout.splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
             continue
         added = int(parts[0]) if parts[0].isdigit() else 1000
         deleted = int(parts[1]) if parts[1].isdigit() else 1000
-        counts[parts[2].replace("\\", "/")] = added + deleted
+        counts[parts[2].replace("\\", "/")] = (added, deleted)
     return counts
+
+
+def _deleted_tests(
+    repo: Path,
+    passed_sha: str,
+    head_sha: str,
+    rows: list[tuple[str, str]],
+    stats: dict[str, tuple[int, int]],
+) -> list[str]:
+    removed: list[str] = []
+    for status, rel in rows:
+        if not _is_test_path(rel):
+            continue
+        if status == "D":
+            removed.append(f"{rel} (file deleted)")
+            continue
+        if rel.endswith(".py"):
+            old_methods = _test_methods(_show_file(repo, passed_sha, rel))
+            new_methods = _test_methods(_show_file(repo, head_sha, rel))
+            for name in sorted(old_methods - new_methods):
+                removed.append(f"{rel}:{name}")
+        else:
+            _added, deleted = stats.get(rel, (0, 0))
+            if deleted > 0:
+                removed.append(f"{rel} ({deleted} non-Python test lines deleted)")
+    return removed
+
+
+def _has_merge_between(repo: Path, passed_sha: str, head_sha: str) -> bool:
+    proc = _git(repo, "rev-list", "--merges", f"{passed_sha}..{head_sha}")
+    return proc.returncode == 0 and bool(proc.stdout.strip())
 
 
 def _is_mechanical_file(repo: Path, passed_sha: str, head_sha: str, rel: str) -> bool:
@@ -141,12 +194,26 @@ def _is_mechanical_file(repo: Path, passed_sha: str, head_sha: str, rel: str) ->
 
 def classify_delta(repo: Path, passed_sha: str, head_sha: str = "HEAD") -> dict:
     """Deterministically classify tree diff between passed_sha and head_sha into D0/D1/D2."""
-    files = _changed_files(repo, passed_sha, head_sha, triple=False)
-    stats = _numstat(repo, passed_sha, head_sha)
+    try:
+        rows = _changed_status(repo, passed_sha, head_sha, triple=False)
+        stats = _numstat(repo, passed_sha, head_sha)
+    except RuntimeError as exc:
+        return {
+            "delta_class": "D2",
+            "error": str(exc),
+            "reasons": [f"git diff failed (fail-closed): {exc}"],
+            "changed_files": [],
+            "prod_files": [],
+            "test_files": [],
+            "doc_files": [],
+            "prod_lines": 0,
+        }
+
+    files = [rel for _st, rel in rows]
     test_files = [f for f in files if _is_test_path(f)]
     doc_files = [f for f in files if _is_doc_path(f) and not _is_test_path(f)]
     prod_files = [f for f in files if not _is_test_path(f) and not _is_doc_path(f)]
-    prod_lines = sum(stats.get(f, 0) for f in prod_files)
+    prod_lines = sum(stats.get(f, (0, 0))[0] + stats.get(f, (0, 0))[1] for f in prod_files)
 
     if not files:
         return {
@@ -155,6 +222,7 @@ def classify_delta(repo: Path, passed_sha: str, head_sha: str = "HEAD") -> dict:
             "changed_files": [],
             "prod_files": [],
             "test_files": [],
+            "doc_files": [],
             "prod_lines": 0,
         }
 
@@ -162,13 +230,15 @@ def classify_delta(repo: Path, passed_sha: str, head_sha: str = "HEAD") -> dict:
     sensitive = [f for f in files if _is_sensitive(f)]
     if sensitive:
         reasons.append(f"sensitive paths touched: {', '.join(sensitive)}")
-    removed_tests = _deleted_tests(repo, passed_sha, head_sha, files)
+    removed_tests = _deleted_tests(repo, passed_sha, head_sha, rows, stats)
     if removed_tests:
         reasons.append(f"existing tests deleted: {', '.join(removed_tests)}")
     if len(prod_files) > MAX_D1_PROD_FILES:
         reasons.append(f"{len(prod_files)} production files changed (>{MAX_D1_PROD_FILES})")
     if prod_lines > MAX_D1_PROD_LINES:
         reasons.append(f"{prod_lines} production lines changed (>{MAX_D1_PROD_LINES})")
+    if prod_files and _has_merge_between(repo, passed_sha, head_sha):
+        reasons.append("merge commit touched production files between passed_sha and head_sha")
 
     if reasons:
         delta_class = "D2"
@@ -193,6 +263,28 @@ def classify_delta(repo: Path, passed_sha: str, head_sha: str = "HEAD") -> dict:
     }
 
 
+def _imported_safety_names(tree: ast.AST) -> dict[str, str]:
+    """Map locally imported alias -> original constant name when it looks like a safety constant."""
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if any(hint in alias.name.upper() for hint in SAFETY_CONST_HINTS):
+                    local = alias.asname or alias.name
+                    names[local] = alias.name
+    return names
+
+
+def _needle_safety_const(needle: ast.AST, imported_safety: dict[str, str]) -> str | None:
+    if isinstance(needle, ast.Attribute) and any(
+        hint in needle.attr.upper() for hint in SAFETY_CONST_HINTS
+    ):
+        return needle.attr
+    if isinstance(needle, ast.Name) and needle.id in imported_safety:
+        return imported_safety[needle.id]
+    return None
+
+
 def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
     fakes: list[str] = []
     tautologies: list[str] = []
@@ -200,27 +292,30 @@ def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
         tree = ast.parse(path.read_text(encoding="utf8"))
     except (OSError, SyntaxError):
         return fakes, tautologies
+    imported_safety = _imported_safety_names(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name.startswith("Fake"):
             fakes.append(node.name)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if node.func.attr in ("assertIn", "assertNotIn") and node.args:
-                needle = node.args[0]
-                if isinstance(needle, ast.Attribute) and any(
-                    hint in needle.attr.upper() for hint in SAFETY_CONST_HINTS
-                ):
+                const_name = _needle_safety_const(node.args[0], imported_safety)
+                if const_name:
                     tautologies.append(
                         f"{rel}:{node.lineno}: {node.func.attr} uses implementation constant "
-                        f"'{needle.attr}' instead of an independent expected literal"
+                        f"'{const_name}' instead of an independent expected literal"
                     )
     return fakes, tautologies
 
 
 def check_test_quality(repo: Path, base: str = "origin/main") -> list[str]:
     """Flag duplicate Fake* harnesses and safety-constant tautologies in changed tests."""
+    try:
+        changed = _changed_files(repo, base, "HEAD", triple=True)
+    except RuntimeError as exc:
+        return [f"Cannot inspect changed test files against '{base}': {exc}"]
     files = [
         rel
-        for rel in _changed_files(repo, base, "HEAD", triple=True)
+        for rel in changed
         if rel.endswith(".py") and _is_test_path(rel) and (repo / rel).is_file()
     ]
     fake_locations: dict[str, list[str]] = {}
@@ -239,7 +334,23 @@ def check_test_quality(repo: Path, base: str = "origin/main") -> list[str]:
     return errors
 
 
-def _parse_task_cards(text: str) -> list[dict]:
+def _extract_contract_refs(val: str, issue: int) -> list[str]:
+    if val.lower() == "none":
+        return []
+    prefix = f"docs/specs/features/issue-{issue}/"
+    refs: list[str] = []
+    for token in re.findall(r"`([^`]+)`|([A-Za-z0-9_./-]+)", val):
+        raw = (token[0] or token[1]).strip().rstrip(".,;:")
+        if not raw:
+            continue
+        if raw.startswith("docs/specs/features/issue-"):
+            refs.append(raw)
+        elif raw == "contracts.md" or raw.startswith("fixtures/"):
+            refs.append(prefix + raw)
+    return refs
+
+
+def _parse_task_cards(text: str, issue: int = 0) -> list[dict]:
     cards: list[dict] = []
     current: dict | None = None
     for line in text.splitlines():
@@ -260,12 +371,15 @@ def _parse_task_cards(text: str) -> list[dict]:
             current["criteria"].extend(int(n) for n in re.findall(r"\b(\d+)\b", crit_match.group(1)))
         contract_match = re.match(r"^-\s+Contracts:\s*(.+)$", line)
         if contract_match:
-            val = contract_match.group(1).strip()
-            if val.lower() != "none":
-                current["contracts"].extend(
-                    re.findall(r"docs/specs/features/issue-\d+/[A-Za-z0-9_./-]+", val)
-                )
+            current["contracts"].extend(_extract_contract_refs(contract_match.group(1).strip(), issue))
     return cards
+
+
+def _parse_table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    if not stripped.startswith("|") or not stripped.endswith("|"):
+        return []
+    return [cell.strip() for cell in stripped[1:-1].split("|")]
 
 
 def _check_unproven_table(plan_text: str) -> list[str]:
@@ -273,11 +387,27 @@ def _check_unproven_table(plan_text: str) -> list[str]:
         return []
     lines = plan_text.splitlines()
     for idx, line in enumerate(lines):
-        if "unproven" in line.lower():
-            window = "\n".join(lines[idx : idx + 15]).lower()
-            if "| unknown" in window and "owner" in window:
-                return []
-    return ["plan.md mentions Unproven assumptions without a structured '| Unknown | Owner | ... |' table"]
+        if "unproven" not in line.lower():
+            continue
+        for pos in range(idx, min(idx + 12, len(lines))):
+            header = [c.lower() for c in _parse_table_cells(lines[pos])]
+            if (
+                len(header) >= 4
+                and any("unknown" in c for c in header)
+                and any("owner" in c for c in header)
+                and any("verify" in c for c in header)
+                and any("fallback" in c for c in header)
+            ):
+                if pos + 2 < len(lines):
+                    sep = _parse_table_cells(lines[pos + 1])
+                    row = _parse_table_cells(lines[pos + 2])
+                    if sep and all(set(c) <= {"-", ":"} and "-" in c for c in sep):
+                        if len(row) >= 4 and all(row[:4]):
+                            return []
+    return [
+        "plan.md mentions Unproven assumptions without a complete "
+        "'| Unknown | Owner | Verify before | Fallback |' table with at least one filled row"
+    ]
 
 
 def validate_planning(repo: Path, issue: int) -> list[str]:
@@ -298,7 +428,7 @@ def validate_planning(repo: Path, issue: int) -> list[str]:
     plan_text = plan_path.read_text(encoding="utf8")
     errors.extend(_check_unproven_table(plan_text))
 
-    cards = _parse_task_cards(tasks_path.read_text(encoding="utf8"))
+    cards = _parse_task_cards(tasks_path.read_text(encoding="utf8"), issue=issue)
     if not cards:
         errors.append(f"No '### <task-id>' cards found in {tasks_path.relative_to(repo).as_posix()}")
         return errors
@@ -338,26 +468,29 @@ def _run_step(repo: Path, name: str, argv: list[str]) -> dict:
     return {"name": name, "exit_code": proc.returncode, "output": "\n".join(tail)}
 
 
-def _optional_quality_steps(repo: Path) -> list[dict]:
+def _optional_quality_steps(repo: Path, base: str) -> list[dict]:
     results: list[dict] = []
     if shutil.which("gitleaks") and (repo / ".gitleaks.toml").is_file():
-        results.append(
-            _run_step(
-                repo,
-                "gitleaks",
-                [
+        if not SAFE_REF_RE.fullmatch(base):
+            results.append({"name": "gitleaks", "exit_code": 1, "output": f"Invalid base ref: {base}"})
+        else:
+            results.append(
+                _run_step(
+                    repo,
                     "gitleaks",
-                    "git",
-                    "--config",
-                    ".gitleaks.toml",
-                    "--log-opts=origin/main..HEAD",
-                    "--redact=100",
-                    "--exit-code",
-                    "1",
-                    ".",
-                ],
+                    [
+                        "gitleaks",
+                        "git",
+                        "--config",
+                        ".gitleaks.toml",
+                        f"--log-opts={base}..HEAD",
+                        "--redact=100",
+                        "--exit-code",
+                        "1",
+                        ".",
+                    ],
+                )
             )
-        )
     if importlib.util.find_spec("xenon"):
         results.append(
             _run_step(
@@ -424,11 +557,19 @@ def run_precheck(
                 ["ruff", "check", "--isolated", "orchestrator", ".agents/skills/eb-redteam-qa"],
             )
         )
+    else:
+        results.append({"name": "ruff", "exit_code": 1, "output": "Mandatory tool 'ruff' not found on PATH"})
+
     results.append(_run_step(repo, "roles", [sys.executable, "-B", "-m", "orchestrator", "roles"]))
-    if shutil.which("node") and (repo / ".github/scripts/issue-workflow.test.mjs").is_file():
-        results.append(
-            _run_step(repo, "issue-workflow", ["node", "--test", ".github/scripts/issue-workflow.test.mjs"])
-        )
+    if (repo / ".github/scripts/issue-workflow.test.mjs").is_file():
+        if shutil.which("node"):
+            results.append(
+                _run_step(repo, "issue-workflow", ["node", "--test", ".github/scripts/issue-workflow.test.mjs"])
+            )
+        else:
+            results.append(
+                {"name": "issue-workflow", "exit_code": 1, "output": "Mandatory tool 'node' not found on PATH"}
+            )
     if not fast:
         results.append(
             _run_step(
@@ -437,7 +578,7 @@ def run_precheck(
                 [sys.executable, "-B", "-m", "unittest", "discover", "-s", "orchestrator", "-t", "."],
             )
         )
-    results.extend(_optional_quality_steps(repo))
+    results.extend(_optional_quality_steps(repo, base))
 
     tq_errors = check_test_quality(repo, base=base)
     results.append(
@@ -455,12 +596,20 @@ def run_precheck(
 
 def run_check_pr(repo: Path, *, base: str = "origin/main") -> dict:
     """Run CI-safe PR diff checks: AST test quality and touched planning docs."""
+    try:
+        changed = _changed_files(repo, base, "HEAD", triple=True)
+    except RuntimeError as exc:
+        return {"ok": False, "errors": [f"Cannot inspect PR diff against '{base}': {exc}"], "checked_issues": []}
     errors = check_test_quality(repo, base=base)
     touched_issues: set[int] = set()
-    for rel in _changed_files(repo, base, "HEAD", triple=True):
-        match = re.match(r"^docs/specs/features/issue-(\d+)/(?:plan|tasks)\.md$", rel)
+    for rel in changed:
+        match = re.match(
+            r"^docs/specs/features/issue-(\d+)/(?:spec|plan|tasks|contracts)\.md$|"
+            r"^docs/specs/features/issue-(\d+)/fixtures/",
+            rel,
+        )
         if match:
-            touched_issues.add(int(match.group(1)))
+            touched_issues.add(int(match.group(1) or match.group(2)))
     for issue_num in sorted(touched_issues):
         errors.extend(validate_planning(repo, issue_num))
     return {"ok": not errors, "errors": errors, "checked_issues": sorted(touched_issues)}
@@ -496,7 +645,7 @@ def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:
             print(json.dumps(result, indent=2))
         else:
             print(f"{result['delta_class']}: {'; '.join(result['reasons'])}")
-        return 0
+        return 1 if result.get("error") else 0
     if args.cmd == "check-pr":
         result = run_check_pr(root, base=args.base)
         if args.json:

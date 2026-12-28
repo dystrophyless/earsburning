@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Lint Python
         run: pipx run --spec ruff==0.14.14 ruff check --isolated orchestrator .agents/skills/eb-*/scripts scripts/*.py discover landing infra/server docs/specs/check_openapi.py
