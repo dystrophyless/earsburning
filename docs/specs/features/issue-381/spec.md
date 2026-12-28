@@ -2,11 +2,14 @@
 The owner does not want agents to spend unreasonable money on paid APIs, or to be asked about each call. Agents use paid services only inside a hard limit enforced by the provider.
 
 ## Acceptance criteria
-- [ ] Agents can use a paid service only through a separate development key whose limit the provider itself enforces; all such limits together are at most 1 USD per day by default.
+- [ ] Agents can use a paid service only through a separate development key whose limit the provider itself enforces; all such limits together are at most 0.50 USD per day by default.
 - [ ] A call beyond the limit is refused by the provider, and agents do not switch to another key or ask the owner to approve individual calls within the limit.
 - [ ] A paid service that cannot enforce such a limit is unavailable to agents.
 - [ ] Agents can reach no uncapped paid key, and earlier uncapped keys that were within their reach are revoked or replaced without interrupting the live site.
 - [ ] Only the owner changes a limit, and the owner has short plain instructions for doing so.
+- [ ] Before paid work starts, the team records an estimated cost and a cap for that task, and stops the task at its cap.
+- [ ] Paid work whose estimate exceeds what is left of the daily limit is not started: it waits for the reset, or, if it is urgent, the owner is asked with the amount.
+- [ ] Results of paid calls already made are saved as they arrive, so a refused call does not lose them.
 
 ## Out of scope
 - Changes to what the product itself does, apart from finishing already open work under [F].
