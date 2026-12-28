@@ -324,4 +324,12 @@
   .arch-form-body {
     padding: var(--space-lg);
   }
+  .tray-foot.arch-feed-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tray-foot.arch-feed-foot .arch-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

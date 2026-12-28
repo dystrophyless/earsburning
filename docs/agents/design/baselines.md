@@ -16,7 +16,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Captures:** [Desktop 1440 px](baselines/catalog-discover-feed--desktop.png) · [Mobile 390 px](baselines/catalog-discover-feed--mobile.png)
 - **Visual choices worth reusing:**
   - Single-column feed (`AppShell` 232 px sidebar on desktop, top bar + bottom nav on mobile) with no split detail panel.
-  - Compact `36 px` visual / `44 px` target toolbar combining folder menu, underlined time tabs with counts, sort menu, and preferences button.
+  - Compact toolbar combining folder menu, underlined Classic `Tabs` with counts (registry height), sort menu, and preferences button (`36 px` visual / `44 px` touch target on non-Classic buttons).
   - Gray tray (`--tray`, 20 px radius) framing each white post card (`--surface`, 16 px radius): metadata and Match badge on the tray head, semibold title + `16/24` reading excerpt inside the card, quiet actions (`Skip`, `Reply`) on the tray foot.
 
 ### 2. Product setup — Catalog prototype (`Settings and forms`)
@@ -27,7 +27,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Captures:** [Desktop 1440 px](baselines/catalog-product--desktop.png) · [Mobile 390 px](baselines/catalog-product--mobile.png)
 - **Visual choices worth reusing:**
   - Centered `720 px` form column with one `h1` and calm section-per-tray grouping.
-  - Section heading and one-line explanation sit on the gray tray; editable fields (`TextField`, `Select`, repeatable phrase rows) live inside the white card with `field-border` edges.
+  - Section heading and one-line explanation sit on the gray tray; editable fields (`TextField`, `SelectField`, repeatable phrase rows) live inside the white card with pinned Classic edges (no 3:1 requirement; `field-border` remains only for the dashed suggestion chip and the catalog's native select).
   - Single primary Save action anchored cleanly in the sticky Save bar with status text ("Saved" / "Unsaved changes").
 
 ### 3. Account settings — Catalog prototype (`Settings and forms`)
@@ -48,7 +48,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Captures:** [Desktop 1440 px](baselines/catalog-sign-in--desktop.png) · [Mobile 390 px](baselines/catalog-sign-in--mobile.png)
 - **Visual choices worth reusing:**
   - Signed-out focus: lowercase `earsburning` logo above one centered `440 px` white card on `--subtle`, with no sidebar and no decorative illustration.
-  - Generous vertical breathing room, full-width matte primary button (`primary` near-black, never red), and clear secondary navigation link below.
+  - Heading `Welcome back` with muted lead `Sign in to your account`, Email and Password fields using pinned Classic edges and the Classic eye toggle (`Show password` / `Hide password`), a full-width matte `Sign in` primary button (`primary` near-black, never red), and the `Don't have an account? Sign up` footer link below.
 
 ### 5. Brand Signals — App screen (`Dashboard and metrics`, partial)
 
@@ -68,8 +68,8 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Label:** App screen
 - **Captures:** [Desktop 1440 px](baselines/app-billing-plans--desktop.png) · [Mobile 390 px](baselines/app-billing-plans--mobile.png)
 - **Visual choices worth reusing:**
-  - Calm side-by-side plan comparison cards on desktop that stack cleanly to one column at `390 px`.
-  - Clear pricing typography, scannable feature rows, matte buttons without pills or gradients, and restrained visual hierarchy between tiers.
+  - Fixed three-column comparison table (feature label, Starter, Pro) with a back link and centered `Choose your plan` heading. Starter and Pro remain side by side at both `1440 px` and `390 px` (feature-label icons appear on desktop and are hidden on mobile).
+  - Tabular numeric limits (`tnum`) in both tiers. The rendered table reuses the pilot landing pricing styles in `app/src/app.css`: the Pro column has an orange `#ff956a` border, warm tint, and soft peach vertical gradients in its header and footer, and footer actions use pill-shaped controls (`border-radius: 999px`: muted `Current plan` pill for Starter, dark `Choose Pro` pill for Pro). Note that these pills, gradients, and side-by-side mobile columns differ from the general `DESIGN.md` matte/stacking rules.
 
 ### 7. Billing overview — App screen (`Detail and landing` / account summary)
 

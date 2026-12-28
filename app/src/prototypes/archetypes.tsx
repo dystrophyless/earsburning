@@ -353,7 +353,7 @@ function FeedArchetype() {
             <h2 className="arch-feed-title">{p.title}</h2>
             <p className="arch-feed-body">{p.body}</p>
           </Card>
-          <TrayFoot>
+          <TrayFoot className="arch-feed-foot">
             <span className="t-meta tnum">{p.foot}</span>
             <div className="arch-actions">
               <Button variant="ghost" size="sm">Skip</Button>
@@ -423,7 +423,7 @@ function LandingArchetype() {
       <main>
         <section className="arch-hero-section">
           <div className="arch-hero-copy">
-            <Badge tone="active" dot>Public conversations, checked against your facts</Badge>
+            <p className="t-meta" style={{ margin: 0 }}>Public conversations, checked against your facts</p>
             <h1 className="arch-hero-title">Find people asking for a tool like yours, and answer in your own words.</h1>
             <p className="arch-hero-lead">
               earsburning watches Reddit and Hacker News, checks every buyer requirement against your saved product facts, and lets you reply calmly without automation spam.
