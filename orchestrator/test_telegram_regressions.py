@@ -1156,10 +1156,11 @@ class BridgeRegressionTest(unittest.TestCase):
         finally:
             self.store.queue_once = original_queue
 
-        # Crash rolled back the once-key, all QuestionRecord rows, and all queued rows.
+        # Crash rolled back the once-key, all QuestionRecord rows, option actions, and queued rows.
         self.assertFalse(self.store.has_once("report:rep-crash-1"))
         self.assertEqual(self.store.open_questions("thr_1"), [])
         self.assertIsNone(self.store.next_outbound())
+        self.assertEqual(self.store._value("SELECT COUNT(*) FROM actions"), 0)
 
         # Retry after recovery ingests the complete batch cleanly.
         self.assertTrue(questions.ingest_report(self.ctx, "rep-crash-1", payload))
@@ -1216,22 +1217,15 @@ class BridgeRegressionTest(unittest.TestCase):
         self.assertEqual(outcome, "sent")
         self.assertEqual(self.store.open_questions("thr_b"), [])
 
-        # A new report with the same tag is suppressed in Chat A, but accepted in an unrelated Chat C.
-        self.fake_bb.add_thread("thr_c", "Chat C", provider="codex", mode="auto")
+        # A follow-up report with the same tag is suppressed in Chat A, but accepted in Chat B.
         rep_a2 = {**rep_a, "id": "rep-a2", "questions": [{"prompt": "After close A?", "options": [], "multiSelect": False}]}
-        rep_c1 = {
-            "id": "rep-c1",
-            "kind": "question",
-            "thread": "thr_c",
-            "work": "Chat C",
-            "question_tag": shared_tag,
-            "questions": [{"prompt": "Question C?", "options": [], "multiSelect": False}],
-        }
+        rep_b2 = {**rep_b, "id": "rep-b2", "questions": [{"prompt": "After close B?", "options": [], "multiSelect": False}]}
         self.assertTrue(questions.ingest_report(self.ctx, "rep-a2", rep_a2))
-        self.assertTrue(questions.ingest_report(self.ctx, "rep-c1", rep_c1))
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-b2", rep_b2))
         self.assertEqual(self.store.open_questions("thr_a"), [])
-        self.assertEqual(len(self.store.open_questions("thr_c")), 1)
-        self.assertEqual(self.store.open_questions("thr_c")[0].prompt, "Question C?")
+        open_b2 = self.store.open_questions("thr_b")
+        self.assertEqual(len(open_b2), 1)
+        self.assertEqual(open_b2[0].prompt, "After close B?")
 
 
 if __name__ == "__main__":

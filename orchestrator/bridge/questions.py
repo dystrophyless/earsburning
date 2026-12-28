@@ -637,7 +637,11 @@ def _persist_reported_batch(
         )
         any_comp = any_comp or comp
         evaluated.append((item, consumed))
-    records = ctx.store.find_questions_by_tag(tag, chat=thread) if tag else []
+    records = (
+        [c for c in ctx.store.find_questions_by_tag(tag, chat=thread) if c.shape != "reported"]
+        if tag
+        else []
+    )
     prompts = [strip_tags(item["prompt"])[0] for item, _consumed in evaluated]
     # Items a dialog already relayed. Anything less certain is sent, even if twice.
     relayed = _exact_matches(prompts, records)
