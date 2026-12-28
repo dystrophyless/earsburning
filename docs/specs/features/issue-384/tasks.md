@@ -1,40 +1,50 @@
 ### release-prepare
-- Goal: Give `release()` in `infra/server/release.py` an optional server-configuration step, used later by the automatic releaser.
-  - New keyword parameter: `prepare: Callable[[], None] | None = None`. With `None`, the commands run, messages and exit codes (`0`, `1`, `2`, `3`) stay as they are, including for the manual command.
-  - Call `prepare()` once, under the lock already held, after the pre-release backup and before `up -d --wait postgres` and migration. On a release with no previous version, call it at the same point.
-  - If it raises `common.Refused`, the release returns `2`.
-  - If `prepare` was called, even if it raised, and the outcome is not `0`, call it exactly once more after the checkout is restored, so the previous configuration comes back. On a rollback, do this after the previous containers are started and checked, so the site returns first. A failure in this second call is printed without command output and does not change the exit code.
-  - `prepare` is never called if the backup fails or anything earlier refuses the release.
+- Goal: Change `release()` in `infra/server/release.py` in two ways, for use by the automatic releaser.
+  - **Recorded release first:** under the lock already held, after the target is confirmed on `origin/main`, and only if `common.current_release(settings)` returns a commit: delete `<repo_dir>/.git/index.lock` if present and run `git checkout --force --detach <recorded commit>`. If it fails, return `2`. Every later restore and rollback returns to that commit, never to whatever HEAD an interrupted run left. With no recorded release, behavior stays as it is.
+  - **New keyword parameter** `prepare: Callable[[], None] | None = None`:
+    - Call it once, after the pre-release backup and before `up -d --wait postgres` and migration. On a release with no previous version, call it at the same point.
+    - If it raises `common.Refused`, return `2`.
+    - If it was called, even if it raised, and the outcome is not `0`, call it exactly once more after the checkout is restored. On a rollback, do this after the previous containers are started and checked. A failure in this second call is printed without command output and does not change the exit code.
+    - Never call it if the backup fails or anything earlier refuses the release.
+  - Exit codes `0`, `1`, `2`, `3` and existing messages stay.
 - Files: `infra/server/release.py`, `infra/server/test_release_prepare.py`
 - Depends: none
 - Criteria: 2, 3, 5, 6
-- Tests: Success calls `prepare` once, after the backup and before migration. A failed backup calls neither `prepare`, migrate nor `up`. A failed health check calls it a second time after the checkout is restored, with exit `1` unchanged even if that call raises. A raising first call returns `2`.
+- Tests: Success calls `prepare` once, after the backup and before migration. A failed backup calls neither `prepare`, migrate nor `up`. With HEAD left on an interrupted target and a failing health check, the checkout and containers return to the recorded commit, `prepare` runs twice and the exit stays `1`. A raising first call returns `2`.
 
 ### releaser
 - Goal: Create `infra/server/autorelease.py`, one timer tick that releases the head of `main` without anyone acting. Use only the standard library and the existing `common`, `backup` and `release` modules.
   - **Where it runs:** the code runs from `/opt/earsburning-releaser`, a copy kept at the head of `main`. It releases into the live checkout, so `main()` uses `dataclasses.replace(common.load_settings(), repo_dir=Path("/opt/earsburning"))`.
   - **Interface:** `tick(settings, run=subprocess.run, release_fn=release.release, notify=send_alert) -> int`, returning `0` when the tick completed, whatever the release outcome.
+  - **Never** write to any file in `settings.config_dir`, and do not change the live checkout's Git state. `release()` does that.
+  - **`recover`:** a saved value meaning the last release did not settle. It is `"broken"` after a failed rollback, and `"interrupted"` while a release runs or if it was cut off.
   - **Steps:**
     1. Do nothing if `common.current_release(settings)` is `None`.
     2. Fetch `origin main` in `settings.repo_dir`. The target is `origin/main`.
-    3. Do not release if the target is already handled. Mark it handled without releasing if `git diff --name-only <running> <target>` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and `test_*.py`) or a file ending in `.dockerignore`. Both cases still refresh the status. Never filter out a migration or server file.
-    4. Run `common.compose(settings, target, "pull", "app", "proxy")`. If it fails, wait, so no backup is taken.
-    5. In the live checkout, remove a stale `.git/index.lock` and run `git reset --hard`.
-    6. For each `*.env.example` in `common.SERVER_DIR`, append to the matching file in `settings.config_dir` every key that is absent there and has a non-empty default. Never change an existing line, even an empty one, and keep mode `0600`.
-    7. Call `release_fn(target, settings, run=run, prepare=...)`. Pass `prepare` only if the diff touches `infra/server/bootstrap.sh`, or a `*.service`, `*.timer` or `*.env.example` file there; otherwise pass `None`. `prepare` runs `bash <settings.repo_dir>/infra/server/bootstrap.sh` and raises `common.Refused` on a non-zero exit.
+    3. If the target is already handled, refresh the status and stop.
+    4. Only if `recover` is unset: if `git diff --name-only <running> <target>` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and `test_*.py`) or a file ending in `.dockerignore`, mark the target handled with state `live`. With `recover` set, always release, even on an empty diff. Never filter out a migration or server file.
+    5. Run `common.compose(settings, target, "pull", "app", "proxy")`. If it fails, wait, so no backup is taken.
+    6. Save `recover` before releasing: keep `"broken"` if set, else `"interrupted"`. Then call `release_fn(target, settings, run=run, prepare=...)`. Pass `prepare` if `recover` was already set before this attempt, or the diff touches `infra/server/bootstrap.sh` or a `*.service` or `*.timer` file there; otherwise pass `None`. `prepare` runs `bash <settings.repo_dir>/infra/server/bootstrap.sh` and raises `common.Refused` on a non-zero exit.
   - **Outcomes:**
-    - `0`, or nothing to release: state `live`, target handled.
-    - `1`: state `failed`, handled, email that the previous version is back.
-    - `3`: state `broken`, handled, email **in the same tick** that the site needs attention.
-    - `2`, or a failed fetch, diff or pull: state `waiting`. Try on each tick for 6 attempts, then every 12th tick (hourly). Email once at the sixth attempt. A new target resets the count.
-    - Unexpected exception: `failed` if `common.healthy(settings, running)` passes, else `broken`. Email and mark handled.
-  - **State:** `<state_dir>/autorelease.json` holds the handled target, attempt and tick counts, the last status and any unsent email.
+    - `0`: clear `recover`, state `live`, handled.
+    - `1`: clear `recover`, state `failed`, handled, email that the previous version is back.
+    - `3`: `recover = "broken"`, state `broken`, handled, email **in the same tick** that the site needs attention.
+    - `2`, or a failed fetch, diff or pull: put `recover` back to its value before this tick, state `waiting`. Try on each tick for 6 attempts, then every 12th tick (hourly). Email once at the sixth attempt. A different target resets the count.
+    - Unexpected exception: if `common.healthy(settings, running)` passes, state `failed` and `recover = "interrupted"`, else `broken` for both. Email and mark handled.
+  - While `recover` is `"broken"`, the reported state stays `broken`, including during waiting. Only results `0` and `1` clear it.
+  - **State:** `<state_dir>/autorelease.json` holds the handled target, `recover`, attempt and tick counts, the last status and any unsent email. Replace it atomically.
   - **Status:** `<state_dir>/public/release.json` with keys `live`, `target`, `state`, `reason`, `at`. Replace it atomically, mode `0644`, directory `0755` (set both explicitly, the service umask is `0077`). `live` is always read from `common.current_release` after the attempt. `reason` is fixed text, never command output, paths or configuration values.
   - **Email:** `send_alert(settings, subject, text) -> bool` posts to `https://api.resend.com/emails` with `RESEND_API_KEY` and `EB_MAIL_FROM` from `app.env`, to `EB_ACME_EMAIL` from `server.env`, with `User-Agent: earsburning-release`. It never raises or prints a secret. Each problem is emailed once. An unsent email is retried on the next tick.
 - Files: `infra/server/autorelease.py`, `infra/server/test_autorelease.py`
 - Depends: release-prepare
 - Criteria: 1, 2, 3, 4, 5, 6
-- Tests: A new target is released once, and unrelated changes or an unreleased server release nothing. Results `1` and `3` set the status, email once and are not retried, and an unsent email is retried. Waiting backs off and emails once, and a failed pull calls no release. `live` follows `release.env`, not the target. Env defaults are added without overwriting, and `prepare` is passed only for host-configuration changes.
+- Tests:
+  - A new target is released once; unrelated changes and an unreleased server release nothing.
+  - Results `1` and `3` set the status, email once and are not retried; an unsent email is retried.
+  - After `3`, a new target with an empty diff is still released; a `2` keeps the state `broken`, and only a `0` makes it `live`.
+  - A tick cut off during release leaves `recover` set, so the next tick releases despite an empty diff and passes `prepare`.
+  - Waiting backs off and emails once, and a failed pull calls no release.
+  - Env files are unchanged after a backup refusal and a rollback.
 
 ### server-setup
 - Goal: Install the timer that updates the releaser copy and runs it.
@@ -42,18 +52,20 @@
     ```ini
     WorkingDirectory=/opt/earsburning-releaser
     ExecStartPre=-/bin/rm -f /opt/earsburning-releaser/.git/index.lock
-    ExecStartPre=/usr/bin/git fetch --quiet origin main
-    ExecStartPre=/usr/bin/git reset --quiet --hard origin/main
+    ExecStartPre=-/usr/bin/git fetch --quiet origin main
+    ExecStartPre=-/usr/bin/git reset --quiet --hard origin/main
     ExecStart=/usr/bin/python3 /opt/earsburning-releaser/infra/server/autorelease.py
     ```
+    The `-` prefixes matter: a failed fetch must still start the releaser, which counts and reports the failure.
   - `[Unit]` uses `After=docker.service network-online.target` and `Wants=docker.service network-online.target`. Do **not** use `Requires=docker.service`: a Docker upgrade during a release would then stop the releaser.
   - `eb-release.timer`: `OnBootSec=5min`, `OnUnitInactiveSec=5min`, `Unit=eb-release.service`, `WantedBy=timers.target`.
   - `bootstrap.sh`: create `/var/lib/earsburning/public` with `install -d -m 0755`. If `/opt/earsburning-releaser/.git` is missing, clone it from the `origin` URL of `/opt/earsburning`. Install both units, run `daemon-reload` and `systemctl enable --now eb-release.timer`.
-  - The releaser runs `bootstrap.sh` from inside `eb-release.service`, so the script stays safe to re-run and never starts, stops or restarts that service. Keep LF line endings and the existing journald lines that `test_bootstrap.py` pins.
+  - The releaser runs `bootstrap.sh` from inside `eb-release.service`, so the script stays safe to re-run, never starts, stops or restarts that service, and never changes a non-empty env value. Keep LF line endings and the journald lines that `test_bootstrap.py` pins.
+  - Do not change any `*.env.example`. Pin their keys and default values in the new test: a new or changed setting belongs in `compose.yaml` or code.
 - Files: `infra/server/eb-release.service`, `infra/server/eb-release.timer`, `infra/server/bootstrap.sh`, `infra/server/test_release_units.py`
 - Depends: none
 - Criteria: 1, 5, 6
-- Tests: The unit and timer lines above are pinned, with no `Requires=`. `bootstrap.sh` creates the public directory, clones only when missing, installs and enables the timer, and never controls the service.
+- Tests: The unit and timer lines above are pinned, with no `Requires=`. `bootstrap.sh` creates the public directory, clones only when missing, installs and enables the timer, and never controls the service. The env templates match the pinned keys and defaults.
 
 ### status-page
 - Goal: Serve the release status at `https://<domain>/release.json`.
@@ -78,13 +90,13 @@
 ### process-docs
 - Goal: Update the team's instructions for automatic release.
   - **Reporting rule**, in `PROCESS.md`: after merging a change that affects the site, check `https://earsburning.app/release.json` for up to 30 minutes.
-    - Say "on the site" only if `git merge-base --is-ancestor <merge commit> <live>` succeeds.
+    - Say "on the site" only if `git merge-base --is-ancestor <merge commit> <live>` succeeds and the state is not `broken`.
     - If the address does not exist yet, before first setup, say "ready, not yet live".
     - If the change does not appear, or the state is `failed` or `broken`, say so, check the image build and fix it with a new Issue.
     - If a site that was set up cannot be reached, tell the owner it needs attention.
-  - Replace every "not yet live until #384" statement, including the intro, merge rule step 5, delivery step 9, the diagram, `SKILL.md` and `AGENTS.md`. Agents still never deploy by hand. Rollback of a bad change is a revert through a new Issue.
-  - **Deleting user data:** before merging a change that deletes it (migration, code or server file), ask the owner in plain words and record the answer. No release filter catches it afterwards. In `reviewer.md`, make the existing final-review `BLOCK` on this cover those three sources.
-  - State that a change needing a new secret is planned as a one-time owner action before merge, and that `infra/server/aws` changes are not released automatically.
+  - Replace every "not yet live until #384" statement, including the intro, merge rule step 5, delivery step 9, the diagram, `SKILL.md` and `AGENTS.md`. Agents still never deploy by hand. A bad change is undone by a revert through a new Issue.
+  - **Deleting user data:** before merging a change that deletes it (migration, code or server file), ask the owner in plain words and record the answer. No release filter catches it afterwards. In `reviewer.md`, make the existing final-review `BLOCK` cover those three sources.
+  - **Settings:** a new or changed setting goes in `compose.yaml` or code, not in `*.env.example`. A new secret is planned as a one-time owner action before merge, and its template and pinned test change together. `infra/server/aws` changes are not released automatically.
   - `orchestrator/test_owner_rules.py` and `test_watchdog_rules.py` must still pass. Do not use their banned phrases, such as "owner decides" or "owner approves".
 - Files: `docs/agents/PROCESS.md`, `docs/agents/team/reviewer.md`, `.bb/skills/eb-workflow/SKILL.md`, `AGENTS.md`
 - Depends: none
@@ -97,8 +109,9 @@
     - Merges publish images and the server releases them within minutes. The manual `release.py` command is used for the first release only.
     - `bootstrap.sh` also creates the releaser copy and timer.
     - Describe the steps, `release.json` states, emails and retry timing.
-    - A broken releaser is fixed by merging a fix. A broken release unit or host needs server repair. Undo a bad change by merging a revert; database changes stay.
-    - A new secret blocks releases until the owner issues it. `infra/server/aws` is not released.
+    - A broken releaser is fixed by merging a fix. A broken release unit, host or database needs server repair. Undo a bad change by merging a revert; database changes stay.
+    - Once a release is recorded, local edits in the live checkout are discarded.
+    - Settings live in `compose.yaml` or code; env templates seed first setup. A new secret blocks releases until the owner types it in. `infra/server/aws` is not released.
     - Add the one-time setup list from the plan, with making both image packages public after the first build.
     - Add pending live checks: a small merge appears in `release.json`; one test email, sent with a documented command that calls `autorelease.send_alert`, arrives; no server key or AWS session remains on the laptop.
   - **`README.md`, `docs/PROJECT.md`, `docs/HANDOFF.md`, `docs/agents/PHONE.md`:** replace "manual until #384" wording, including the README diagram and tables. Keep the phone bridge paused.

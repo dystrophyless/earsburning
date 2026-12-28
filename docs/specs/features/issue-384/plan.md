@@ -13,7 +13,9 @@ The server pulls releases itself. Merging to `main` is the team's only release a
 
 Releases go one at a time. Changes merged close together go out in one release. There is no hold list and no owner command after first setup.
 
-**A broken releaser recovers by merging a fix.** The releaser's code always comes from the head of `main`, not from the released version. If it crashes, the next tick after the fix is merged runs the fixed code. Only the small systemd unit that fetches and starts it has to keep working, and a test pins it.
+**A broken releaser recovers by merging a fix.** Its code always comes from the head of `main`, not from the released version. Only the small systemd unit that starts it has to keep working, and a test pins it.
+
+**Settings are versioned.** A new or changed setting goes in `compose.yaml` or code, so it is applied with the release and rolls back with it. The `*.env.example` files only seed first setup and hold secrets' names. The releaser never edits the server's env files, and a test pins the templates.
 
 ## Files
 
@@ -21,14 +23,14 @@ Releases go one at a time. Changes merged close together go out in one release. 
 | --- | --- |
 | `.github/workflows/release-images.yml` | Add `push: branches: [main]`. Use `REF: ${{ inputs.ref \|\| github.sha }}`. No new permissions or secrets. |
 | `infra/server/autorelease.py` (new) | One tick: find the target, release it, publish status, email the owner. |
-| `infra/server/release.py` | Add an optional `prepare` step for server configuration. |
+| `infra/server/release.py` | Start from the recorded release, and add an optional `prepare` step. |
 | `infra/server/eb-release.service`, `eb-release.timer` (new) | Update the releaser copy and run it every 5 minutes. |
 | `infra/server/bootstrap.sh` | Create the releaser copy at `/opt/earsburning-releaser` if missing and `/var/lib/earsburning/public` (`0755`). Install and enable the release timer. |
 | `infra/server/compose.yaml` | Mount `${EB_STATE_DIR:-/var/lib/earsburning}/public:/usr/share/nginx/status:ro` into `proxy`. |
 | `infra/server/site.conf.template` | Add `location = /release.json` with `no-store` and HSTS. |
-| `infra/server/test_autorelease.py` (new) | Offline tests for the tick, `prepare` and the unit files. |
+| `infra/server/test_*.py` (new files only) | Offline tests for the release steps, the tick, units, status page and workflow. |
 | `docs/infra/server.md` | Automatic release, status file, recovery and first setup. |
-| `docs/agents/PROCESS.md`, `docs/agents/team/reviewer.md`, `.bb/skills/eb-workflow/SKILL.md`, `AGENTS.md` | Reporting rule. Plain-language owner decision before merging anything that deletes user data, and a final-review `BLOCK` without it. |
+| `docs/agents/PROCESS.md`, `docs/agents/team/reviewer.md`, `.bb/skills/eb-workflow/SKILL.md`, `AGENTS.md` | Reporting rule, settings rule, and the owner decision before merging anything that deletes user data. |
 | `README.md`, `docs/PROJECT.md`, `docs/HANDOFF.md`, `docs/agents/PHONE.md` | Remove statements that releases are manual. |
 
 The orchestrator also marks ADR 0026 `Superseded by 0030`. No existing test changes.
@@ -43,51 +45,59 @@ Type=oneshot
 TimeoutStartSec=1h
 WorkingDirectory=/opt/earsburning-releaser
 ExecStartPre=-/bin/rm -f /opt/earsburning-releaser/.git/index.lock
-ExecStartPre=/usr/bin/git fetch --quiet origin main
-ExecStartPre=/usr/bin/git reset --quiet --hard origin/main
+ExecStartPre=-/usr/bin/git fetch --quiet origin main
+ExecStartPre=-/usr/bin/git reset --quiet --hard origin/main
 ExecStart=/usr/bin/python3 /opt/earsburning-releaser/infra/server/autorelease.py
 ```
+
+A failed fetch or reset does not stop the run. The existing releaser code runs, its own fetch fails, and the attempt is counted and reported.
 
 Timer: `OnBootSec=5min`, `OnUnitInactiveSec=5min`, `WantedBy=timers.target`.
 
 ### `infra/server/release.py`
 
-`release(..., prepare: Callable[[], None] | None = None) -> int`. Exit codes and the manual command stay the same.
+`release(..., prepare: Callable[[], None] | None = None) -> int`. Exit codes stay the same.
 
+- **Recorded release first.** Under the lock, once the target is confirmed on `origin/main`, and if `release.env` records a release: remove a stale `.git/index.lock` and run `git checkout --force --detach <recorded commit>`. If that fails, return `2`. Every later restore and rollback returns to that commit, so an interrupted run cannot become the "previous version". This applies to the manual command too.
 - `prepare` runs after the pre-release backup and before postgres and migration.
 - If it raises `common.Refused`, the release returns `2`.
-- If it ran and the outcome is not `0`, it runs once more after the checkout is restored, so the previous configuration comes back. A failure in this second run does not change the exit code.
+- If it ran and the outcome is not `0`, it runs once more after the checkout is restored, so the previous configuration comes back. On rollback this happens after the previous containers are up and checked. A failure here does not change the exit code.
 
 ### `infra/server/autorelease.py`
 
 `tick(settings, run=subprocess.run, release_fn=release.release, notify=send_alert) -> int`
 
-`settings.repo_dir` is the live checkout `/opt/earsburning`, not the releaser copy. The tick:
+`settings.repo_dir` is the live checkout `/opt/earsburning`, not the releaser copy.
+
+A saved `recover` value means the last release did not settle. It is `broken` after a failed rollback, and `interrupted` while a release is running or if it was cut off.
+
+The tick:
 
 1. Does nothing if there is no `release.env`. The first release is part of setup.
 2. Reads `origin/main` as the target.
-3. Skips a release if the target was already handled, or if `running..target` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and tests) or a `.dockerignore` file. It still refreshes the status.
-4. Pulls the images. If they are not ready, it waits, so no backup is taken.
-5. In the live checkout, removes a stale `.git/index.lock` and runs `git reset --hard`, so an interrupted run cannot block later ones.
-6. Appends to the server's env files any key that is missing and has a non-empty default in the target's `*.env.example`. It never changes existing values.
-7. Calls `release_fn`. If `running..target` touches `bootstrap.sh`, a `*.service`, `*.timer` or `*.env.example` file, `prepare` runs `bash /opt/earsburning/infra/server/bootstrap.sh` from the checked-out target.
+3. Stops, after refreshing the status, if the target was already handled.
+4. If `recover` is unset and `running..target` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and tests) or a `.dockerignore` file, marks the target handled. **With `recover` set, it releases even if the diff is empty.**
+5. Pulls the images. If they are not ready, it waits, so no backup is taken.
+6. Saves `recover` (keeping `broken` if already set), then calls `release_fn`. `prepare` runs `bash /opt/earsburning/infra/server/bootstrap.sh`. It is passed if `recover` was already set, or `running..target` touches `bootstrap.sh`, a `*.service` or a `*.timer` file.
 
 | Outcome | Status | What happens |
 | --- | --- | --- |
-| Returns 0, or nothing affects the site | `live` | Mark handled. |
-| Returns 1 | `failed` | Previous version restored. Email, do not retry this target. |
-| Returns 3 | `broken` | Email **in the same run**: the site needs attention. |
-| Fetch or pull fails, or returns 2 | `waiting` | Retry each tick 6 times, then hourly. Email once at the sixth. |
-| Unexpected exception | `broken` or `failed` | `broken` unless the previous version passes the health check. |
+| Returns 0, or nothing affects the site | `live` | Clear `recover`, mark handled. |
+| Returns 1 | `failed` | Previous version restored and healthy. Clear `recover`, mark handled, email. |
+| Returns 3 | `broken` | `recover = broken`, mark handled, email **in the same run**: the site needs attention. |
+| Fetch or pull fails, or returns 2 | `waiting` | Put `recover` back as it was. Retry each tick 6 times, then hourly. Email once at the sixth. |
+| Unexpected exception | `failed` or `broken` | `failed` if the running version passes the health check, keeping `recover = interrupted`. Otherwise `broken`. Email. |
 
-- **State:** `<state>/autorelease.json` holds the handled target, try count and which email was sent.
+While `recover` is `broken`, the status stays `broken`, whatever a retry returns. Only results 0 and 1, both ending in a passed health check, clear it.
+
+- **State:** `<state>/autorelease.json` holds the handled target, `recover`, try counts and unsent email.
 - **Status:** `<state>/public/release.json` (`0644`, replaced atomically) has `live`, `target`, `state`, `reason` and `at`. `live` comes from `release.env`, which is written only after a passed health check. `reason` is fixed text, never command output.
 - **Email:** Resend's HTTP API with `RESEND_API_KEY` and `EB_MAIL_FROM`, sent to `EB_ACME_EMAIL`, with an explicit `User-Agent`. A failed send is retried next tick. No new keys or services.
 
 ### Reporting rule for chats
 
 After merging a change that affects the site, check `https://earsburning.app/release.json` for up to 30 minutes.
-- Say **"on the site"** only if `git merge-base --is-ancestor <merge commit> <live>` succeeds.
+- Say **"on the site"** only if `git merge-base --is-ancestor <merge commit> <live>` succeeds and the state is not `broken`.
 - If the address does not exist yet, say **"ready, not yet live"**.
 - If the change does not appear, or the state is `failed` or `broken`, say so. Check the image build and fix it with a new Issue.
 - If a site that was set up cannot be reached, tell the owner it needs attention.
@@ -95,11 +105,12 @@ After merging a change that affects the site, check `https://earsburning.app/rel
 ## Risks and edge cases
 
 - **Merged code has full server rights.** A faulty change can damage the server or database, as the owner has accepted. The backup is taken before server configuration or migrations are applied, and the server cannot delete backups.
-- **Rollback does not undo everything.** It restores images, Compose file and server configuration. Database changes stay, and packages or files added by `bootstrap.sh` are not removed.
-- **Cannot fix itself:** a merged change that breaks the release units or the host. CI tests pin the unit lines. Beyond that, the server needs repair.
-- **A broken releaser sends no email.** The chat sees that its change never appears and fixes it.
-- **A new secret** has no default, so releases wait until the owner issues it. Plan such a change as a one-time owner action before merging.
-- **Cloud resources (`infra/server/aws`) are not part of release.** Neither the server nor the team has a cloud credential. Changing them is a separate owner decision.
+- **Rollback does not undo everything.** It restores images, Compose file and host configuration. Database changes stay, and packages or files added by `bootstrap.sh` are not removed.
+- **Cannot fix itself:** a merged change that breaks the release units or the host, or a database that is down so no backup can be taken. The server then needs repair.
+- **A releaser that crashes sends no email.** The chat sees that its change never appears and fixes it.
+- **Local edits** in the server's live checkout are discarded once a release is recorded.
+- **A new secret** must be typed in by the owner, so releases wait until then. Plan it as a one-time owner action before merging.
+- **Cloud resources (`infra/server/aws`) are not part of release.** Neither the server nor the team has a cloud credential.
 - **Build or scan failure:** no images, so the old version stays and the owner is emailed after about 30 minutes.
 - **Releases cause short downtime,** so changes that do not affect the site restart nothing.
 - **Email depends on the server.** The external uptime monitor independently reports a dead site.
@@ -110,10 +121,10 @@ After merging a change that affects the site, check `https://earsburning.app/rel
 | --- | --- | --- |
 | 1 | One release per target, backup before migration, health check after. A held lock waits. Unrelated changes restart nothing. | Merge a small change and see it in `release.json`. |
 | 2 | A failing backup runs no `prepare`, migration or `up`. | None needed. |
-| 3 | Results 1 and 3 set status, email once and do not retry. An unsent email is retried. | Trigger one test email. |
+| 3 | Results 1 and 3 set status, email once and do not retry. After 3, an empty-diff revert still releases and `broken` clears only on a passed health check. | Trigger one test email. |
 | 4 | `live` changes only after a passed health check. The reporting rule is reviewed. | `release.json` answers over HTTPS. |
-| 5 | The workflow uses no secrets. Server-file changes run `prepare`, and rollback reapplies the previous ones. Existing Terraform tests keep the server's key upload-only. | Owner confirms no server key or AWS session remains on the laptop. |
-| 6 | No migration or server file is filtered out. Env defaults are added without overwriting. The process and reviewer rules on deleting user data are reviewed. | None needed. |
+| 5 | The workflow uses no secrets. Host-file changes run `prepare`, and rollback reapplies the previous ones. Existing Terraform tests keep the server's key upload-only. | Owner confirms no server key or AWS session remains on the laptop. |
+| 6 | No migration or server file is filtered out. Templates are pinned and env files are never edited. An interrupted run followed by a failed health check restores the recorded version. The data-deletion rule is reviewed. | None needed. |
 
 The live checks are `pending live`, so the PR says `Refs #384` until they are recorded.
 
