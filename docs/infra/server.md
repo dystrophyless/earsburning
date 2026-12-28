@@ -29,7 +29,7 @@ POSIX shell:
 eval "$(aws configure export-credentials --profile earsburning --format env)"
 ```
 
-The exported credentials are short-lived: run the export command again if Terraform reports they expired. Never save or paste exported credentials.
+The exported credentials are short-lived: run the export command again if Terraform reports they expired. Never save or paste exported credentials. After each setup session, run `aws logout` (and `aws sso logout` if used) so no unattended AWS sign-in stays on the laptop.
 
 Do not use the root user or create an administrator access key.
 
@@ -70,7 +70,7 @@ In IAM, open the `earsburning-backup` user (which allows only `s3:PutObject` on 
 
 ## 3. Prepare the server
 
-SSH to the server as `ubuntu`, clone the repository to `/opt/earsburning`, and run `bootstrap.sh` as root:
+SSH to the server as `ubuntu` through the Lightsail browser console, or with a passphrase-protected SSH key that is not loaded into an SSH agent so no unattended SSH access stays on the laptop. Clone the repository to `/opt/earsburning`, and run `bootstrap.sh` as root:
 
 ```sh
 sudo git clone <repository-url> /opt/earsburning
@@ -79,7 +79,7 @@ sudo bash /opt/earsburning/infra/server/bootstrap.sh
 
 `bootstrap.sh` is safe to re-run and prints no secrets. It installs `docker.io`, `docker-compose-v2` and `git`, enables Docker, creates a 2 GB swap file, caps journald at `500M` and `14day`, creates `/etc/earsburning` (`0700`) and `/var/lib/earsburning/backups` (`0700`), copies missing env templates with mode `0600`, generates matching random `PGPASSWORD` and `POSTGRES_PASSWORD` values plus `EB_LOG_KEY`, derives `EB_IMAGE_REPO` from the `origin` remote (`ghcr.io/<owner>/<repo>` in lowercase), and enables `eb-backup.timer` (daily at `20:00 UTC`, `Persistent=true`).
 
-Fill the remaining empty values in `/etc/earsburning/*.env` (`0600`):
+Fill the remaining empty values in `/etc/earsburning/*.env` (`0600`). Live keys (`RESEND_API_KEY`, `OPENROUTER_API_KEY`) must be new keys typed straight into the server at first setup, never kept on the laptop or in the browser (see [PAID_SERVICES.md](../agents/PAID_SERVICES.md)):
 
 | File | Keys | Notes |
 | --- | --- | --- |
@@ -256,6 +256,7 @@ Every item below is **pending** until verified on the real server with recorded 
 - [ ] **23:** $20 monthly budget (credits and refunds excluded) is active, and a test email from `budget_probe_usd` has been received.
 - [ ] **29:** Mail to `privacy@earsburning.app` arrives; mail to an unused address does not.
 - [ ] **30:** Received sign-up code email passes SPF or DKIM together with DMARC.
+- [ ] **SSH (#381):** `ssh -o BatchMode=yes ubuntu@<host> true` is refused from the laptop (no unattended SSH access remains).
 
 ### Estimated monthly cost
 

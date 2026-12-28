@@ -4,8 +4,10 @@
     OPENROUTER_API_KEY=... python docs/product/decider/pilot.py score
 
 `score` fetches public Ask HN posts by ID, asks the model two typed questions
-per product-thread pair and rewrites scores.csv. `evaluate` prints metrics
-from scores.csv. Post text is fetched at run time and never stored.
+per product-thread pair, writes and flushes each row to scores.partial.csv next
+to scores.csv, skips pairs already saved there on restart, and replaces
+scores.csv only when every pair is done. `evaluate` prints metrics from
+scores.csv. Post text is fetched at run time and never stored.
 """
 import csv
 import html
@@ -79,19 +81,33 @@ def decide(key, product, text):
 
 def score():
     key = os.environ["OPENROUTER_API_KEY"]
-    pairs = list(csv.DictReader(PAIRS.open(encoding="utf-8")))
+    with PAIRS.open(encoding="utf-8", newline="") as f:
+        pairs = list(csv.DictReader(f))
+    partial = SCORES.with_name("scores.partial.csv")
+    done = set()
+    has_header = partial.exists() and partial.stat().st_size > 0
+    if has_header:
+        with partial.open(encoding="utf-8", newline="") as f:
+            done = {(r["product"], r["thread_id"]) for r in csv.DictReader(f)}
     texts = {}
-    with SCORES.open("w", newline="", encoding="utf-8") as f:
+    with partial.open("a", newline="", encoding="utf-8") as f:
         out = csv.writer(f, lineterminator="\n")
-        out.writerow(["product", "thread_id", "eligible", "p_request", "p_fit"])
+        if not has_header:
+            out.writerow(["product", "thread_id", "eligible", "p_request", "p_fit"])
+            f.flush()
         for row in pairs:
             thread_id = re.search(r"id=(\d+)", row["thread"])[1]
+            if (row["product"], thread_id) in done:
+                continue
             if thread_id not in texts:
                 texts[thread_id] = post(thread_id)
             answers = decide(key, row["product"], texts[thread_id])
             out.writerow([row["product"], thread_id, row["eligible"],
                           f"{answers['request']['probabilities']['request']:.4f}", f"{answers['fit']['noul']:.4f}"])
+            f.flush()
+            done.add((row["product"], thread_id))
             time.sleep(3)
+    os.replace(partial, SCORES)
 
 
 def evaluate():

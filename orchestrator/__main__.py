@@ -13,6 +13,10 @@ def main(argv: list[str] | None = None) -> int:
         from .bridge import app  # loaded only for this command
 
         return app.main(raw[1:])
+    if raw and raw[0] == "paid-keys":
+        from . import paid_keys  # loaded only for this command
+
+        return paid_keys.run(raw[1:])
     parser = argparse.ArgumentParser(prog="python -m orchestrator", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("roles", help="Validate and list the repository role policy offline")
