@@ -1,6 +1,6 @@
 # ADR 0032. Telegram relays to ordinary chats through a program run by a bb plugin
 
-Status: Proposed. Issue #385. Supersedes [ADR 0024](0024-telegram-bridge-to-bb.md). Changes the replacement permission rules of [ADR 0021](0021-orchestrator-watchdog.md) and [ADR 0031](0031-parallel-feature-orchestrators.md).
+Status: Accepted. Issue #385. Supersedes [ADR 0024](0024-telegram-bridge-to-bb.md). Changes the replacement permission rules of [ADR 0021](0021-orchestrator-watchdog.md) and [ADR 0031](0031-parallel-feature-orchestrators.md).
 
 ## Context
 

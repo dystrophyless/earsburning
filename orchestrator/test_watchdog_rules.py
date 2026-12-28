@@ -11,7 +11,6 @@ AGENTS_MD = ROOT / "AGENTS.md"
 WATCHDOG_MD = ROOT / "docs" / "agents" / "WATCHDOG.md"
 
 MODEL_ORDER = (
-    "`acp-antigravity/gemini-helium` (medium)",
     "`codex/gpt-6.2-sol` (low)",
     "`claude-code/claude-sonnet-5-6` (medium)",
 )

@@ -1,241 +1,290 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import path from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { apply, createGuard, decide } from "./guard.js";
+import { createSupervisor, defaultCheckoutDir } from "./guard.js";
 
-const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function fakeKv() {
-  const kv = {
-    value: undefined,
-    writes: 0,
-    failing: false,
-    async get() {
-      await wait();
-      return structuredClone(kv.value);
+function fakeChild({ onEnd, onKill } = {}) {
+  const child = new EventEmitter();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.heartbeats = "";
+  child.stdinEnded = false;
+  child.killed = 0;
+
+  child.stdin.on("data", (chunk) => {
+    child.heartbeats += String(chunk);
+  });
+  child.stdin.on("finish", () => {
+    child.stdinEnded = true;
+    onEnd?.(child);
+  });
+  child.kill = () => {
+    child.killed += 1;
+    onKill?.(child);
+    return true;
+  };
+  child.finish = (code, signal = null) => {
+    child.stdout.end();
+    child.stderr.end();
+    child.emit("exit", code, signal);
+    child.emit("close", code, signal);
+  };
+  return child;
+}
+
+function harness(initialSettings = { botToken: "tok-secret-123", ownerId: "42" }, extra = {}) {
+  let settings = initialSettings;
+  const listeners = new Set();
+  const notices = [];
+  const spawns = [];
+  const children = [];
+  const spawnFactory = extra.spawnFactory ?? (() => fakeChild({ onEnd: (child) => child.finish(0) }));
+
+  const supervisor = createSupervisor({
+    getSettings: async () => settings,
+    onSettingsChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-    async set(key, value) {
-      await wait();
-      if (kv.failing) throw new Error("disk full");
-      kv.value = structuredClone(value);
-      kv.writes += 1;
+    needsConfiguration: (message) => notices.push(message),
+    spawnProcess: (command, args, options) => {
+      const child = spawnFactory(spawns.length);
+      spawns.push({ command, args, options });
+      children.push(child);
+      return child;
+    },
+    env: { PATH: "/usr/bin" },
+    heartbeatMs: extra.heartbeatMs ?? 20,
+    stopTimeoutMs: extra.stopTimeoutMs ?? 40,
+    ...extra.options,
+  });
+
+  return {
+    supervisor,
+    notices,
+    spawns,
+    children,
+    listenerCount: () => listeners.size,
+    updateSettings(next) {
+      settings = next;
+      for (const listener of [...listeners]) listener(next);
     },
   };
-  return kv;
 }
 
-const ctx = (threadId, extra = {}) => ({
-  threadId,
-  title: "",
-  projectId: "proj",
-  parentThreadId: null,
-  senderThreadId: null,
-  initiator: "agent",
-  permissionMode: "auto",
-  environmentPath: null,
-  ...extra,
-});
-const child = (threadId, extra) => ctx(threadId, { parentThreadId: "root", ...extra });
-const userTyped = (threadId) => ctx(threadId, { initiator: "user" });
-
-async function setup(limit = 2) {
-  const kv = fakeKv();
-  const guard = createGuard(kv);
-  await guard.rpc("begin", { token: "t1", limit, project: "proj" });
-  await guard.rpc("bind", {
-    token: "t1", work: "w-1", thread: "root", issue: 7,
-    worktree: "D:\\Repo\\.worktrees\\issue-7",
+test("spawns supervised bridge directly in checkout with settings env", async () => {
+  const h = harness({ botToken: "tok-secret-123", ownerId: "42" }, {
+    spawnFactory: () => fakeChild(),
   });
-  return { kv, guard };
-}
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
 
-const action = async (guard, context) => (await guard.dispatch(context)).action;
-const statusOf = (guard) => guard.rpc("status", { token: "t1" });
-const end = (guard, cancelled, released) =>
-  guard.rpc("end", { token: "t1", cancelled, released });
+  await delay(10);
+  assert.equal(h.spawns.length, 1);
+  const spawn = h.spawns[0];
+  assert.equal(spawn.command, "python");
+  assert.deepEqual(spawn.args, ["-B", "-m", "orchestrator", "bridge", "run", "--supervised"]);
+  assert.equal(spawn.options.detached, false);
+  assert.deepEqual(spawn.options.stdio, ["pipe", "pipe", "pipe"]);
+  const expectedCwd = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+  assert.equal(spawn.options.cwd, expectedCwd);
+  assert.equal(defaultCheckoutDir(), expectedCwd);
+  assert.equal(spawn.options.env.EB_TELEGRAM_BOT_TOKEN, "tok-secret-123");
+  assert.equal(spawn.options.env.EB_TELEGRAM_OWNER_ID, "42");
+  assert.equal(spawn.options.env.PATH, "/usr/bin");
 
-test("concurrent first dispatches at the last slot allow exactly one", async () => {
-  const { guard } = await setup(1);
-  const results = await Promise.all([action(guard, child("a")), action(guard, child("b"))]);
-  assert.deepEqual(results.sort(), ["proceed", "reject"]);
-  const state = await statusOf(guard);
-  assert.equal(state.counted, 1);
-  assert.equal(state.limitHit, true);
-  assert.deepEqual(state.rejected, [{ thread: "b", reason: "limit" }]);
+  controller.abort();
+  h.children[0].finish(0);
+  await run;
+  assert.equal(h.listenerCount(), 0);
 });
 
-test("the slot is saved before the decision resolves", async () => {
-  const { kv, guard } = await setup();
-  await guard.dispatch(child("a"));
-  assert.deepEqual(kv.value.requests.t1.counted, ["a"]);
-});
-
-test("a failed write rejects a tree thread and the queue keeps working", async () => {
-  const { kv, guard } = await setup();
-  kv.failing = true;
-  assert.equal(await action(guard, child("a")), "reject");
-  assert.equal(await action(guard, userTyped("other")), "proceed");
-  await assert.rejects(guard.rpc("begin", { token: "t2", limit: 1, project: "proj" }));
-  kv.failing = false;
-  assert.equal(await action(guard, child("a")), "proceed");
-});
-
-test("a failed read rejects known tree threads only", async () => {
-  const { kv, guard } = await setup();
-  kv.get = async () => { throw new Error("locked"); };
-  assert.equal(await action(guard, child("a")), "reject");
-  assert.equal(await action(guard, userTyped("other")), "proceed");
-});
-
-test("an end running beside a dispatch is not overwritten", async () => {
-  const { kv, guard } = await setup();
-  await Promise.all([guard.dispatch(child("a")), end(guard, true, false)]);
-  assert.equal(kv.value.requests.t1.cancelled, true);
-  assert.deepEqual(kv.value.requests.t1.counted, ["a"]);
-});
-
-test("a thread is counted once", async () => {
-  const { kv, guard } = await setup(1);
-  await guard.dispatch(child("a"));
-  const writes = kv.writes;
-  assert.equal(await action(guard, child("a")), "proceed");
-  assert.equal(await action(guard, ctx("a", { initiator: "system" })), "proceed");
-  assert.equal(kv.writes, writes);
-  assert.equal((await statusOf(guard)).counted, 1);
-});
-
-test("threads are attributed by parent, sender, title and worktree", async () => {
-  const { guard } = await setup(10);
-  await guard.dispatch(child("a"));
-  await guard.dispatch(ctx("b", { senderThreadId: "a" }));
-  await guard.dispatch(ctx("c", { title: "#7 Dev" }));
-  await guard.dispatch(ctx("d", { environmentPath: "d:/repo/.worktrees/issue-7/" }));
-  await guard.dispatch(ctx("next", { title: "#7 orchestrator [eb-w-1-abcd]", initiator: "user" }));
-  await guard.dispatch(ctx("chat", { title: "phone request [eb-bridge-t1]", initiator: "user" }));
-  const state = await statusOf(guard);
-  assert.equal(state.counted, 4);
-  assert.deepEqual(state.threads.sort(), ["a", "b", "c", "chat", "d", "next", "root"]);
-});
-
-test("unrelated threads proceed without a write", async () => {
-  const { kv, guard } = await setup();
-  const writes = kv.writes;
-  for (const context of [
-    userTyped("x"),
-    ctx("x", { title: "#70 Dev" }),
-    ctx("x", { title: "notes on #7 ", initiator: "user", permissionMode: "full" }),
-    ctx("x", { initiator: "user", environmentPath: "D:/Repo/.worktrees/issue-70" }),
-    ctx("x", { parentThreadId: "elsewhere", senderThreadId: "elsewhere" }),
-  ]) {
-    assert.equal(await action(guard, context), "proceed");
-  }
-  assert.equal(kv.writes, writes);
-});
-
-test("a spawn without parent or sender is linked by title or worktree and limited", async () => {
-  // bb reports every `bb thread spawn` as initiator "user" with no sender.
-  const links = [{ title: "#7 Dev" }, { environmentPath: "D:/Repo/.worktrees/issue-7" }];
-  for (const [first, second] of [links, [...links].reverse()]) {
-    const { guard } = await setup(1);
-    const spawn = (threadId, link) => ctx(threadId, { initiator: "user", ...link });
-    assert.equal(await action(guard, spawn("a", first)), "proceed");
-    assert.equal(await action(guard, spawn("b", second)), "reject");
-    const state = await statusOf(guard);
-    assert.equal(state.counted, 1);
-    assert.equal(state.limitHit, true);
-    assert.deepEqual(state.rejected, [{ thread: "b", reason: "limit" }]);
-  }
-});
-
-test("an Issue title links a chat only inside the bound project", async () => {
-  const { guard } = await setup(1);
-  const chat = (threadId, extra) =>
-    ctx(threadId, { title: "#7 Dev", initiator: "user", ...extra });
-  assert.equal(await action(guard, chat("a")), "proceed");
-  for (const projectId of ["other", null, undefined]) {
-    const elsewhere = chat(`in-${projectId}`, { projectId, permissionMode: "full" });
-    assert.equal(await action(guard, elsewhere), "proceed");
-    assert.equal(await action(guard, { ...elsewhere, permissionMode: "auto" }), "proceed");
-  }
-  assert.equal(await action(guard, chat("b")), "reject");
-  const state = await statusOf(guard);
-  assert.deepEqual(state.threads.sort(), ["a", "b", "root"]);
-});
-
-test("a tree thread without automatic review is rejected", async () => {
-  const { guard } = await setup();
-  assert.equal(await action(guard, child("a", { permissionMode: "full" })), "reject");
-  assert.equal(await action(guard, ctx("root", { permissionMode: "accept-edits" })), "reject");
-  const state = await statusOf(guard);
-  assert.equal(state.counted, 0);
-  assert.equal(state.rejected[0].reason, "mode");
-});
-
-test("a cancelled tree rejects everything, then only the user in an old chat", async () => {
-  const { guard } = await setup();
-  await guard.dispatch(child("a"));
-  await end(guard, true, false);
-  assert.equal(await action(guard, userTyped("root")), "reject");
-  assert.equal(await action(guard, child("a")), "reject");
-
-  await end(guard, true, true);
-  assert.equal(await action(guard, userTyped("root")), "proceed");
-  assert.equal(await action(guard, ctx("root", { initiator: "system" })), "reject");
-  assert.equal(await action(guard, userTyped("a")), "reject");
-  const replacement = ctx("late", { title: "#7 orchestrator [eb-w-1-ffff]", initiator: "user" });
-  assert.equal(await action(guard, replacement), "reject");
-  assert.equal(await action(guard, replacement), "reject");
-  assert.equal((await statusOf(guard)).rejected.at(-1).reason, "cancelled");
-});
-
-test("a cancelled Issue can be resumed on the computer, but not by the old tree", async () => {
-  const { guard } = await setup();
-  await guard.dispatch(child("a"));
-  const resumed = (threadId) => ctx(threadId, {
-    title: "#7 Dev",
-    parentThreadId: "computer",
-    senderThreadId: "computer",
-    environmentPath: "D:/Repo/.worktrees/issue-7",
+test("sends periodic newline heartbeats while running", async () => {
+  const h = harness(undefined, {
+    heartbeatMs: 15,
+    spawnFactory: () => fakeChild(),
   });
-  const late = ctx("late", { title: "#7 orchestrator [eb-w-1-ffff]", initiator: "system" });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
 
-  for (const released of [false, true]) {
-    await end(guard, true, released);
-    assert.equal(await action(guard, userTyped("computer")), "proceed");
-    assert.equal(await action(guard, resumed(`role-${released}`)), "proceed");
-    assert.equal(await action(guard, late), "reject");
-    for (const parentThreadId of ["root", "a", "late"]) {
-      const descendant = { ...resumed(`from-${parentThreadId}`), parentThreadId };
-      assert.equal(await action(guard, descendant), "reject");
-    }
-    assert.equal(await action(guard, ctx("sent", { senderThreadId: "a" })), "reject");
-  }
+  await delay(65);
+  assert.ok(h.children[0].heartbeats.length >= 2);
+  assert.match(h.children[0].heartbeats, /^\n+$/);
+
+  controller.abort();
+  h.children[0].finish(0);
+  await run;
 });
 
-test("ending deletes a finished request and keeps twenty tombstones", () => {
-  let state;
-  const run = (method, payload) => ({ state } = apply(state, method, payload));
-  run("begin", { token: "done", limit: 1, project: "proj" });
-  run("end", { token: "done", cancelled: false, released: false });
-  assert.deepEqual(state.requests, {});
-  for (let n = 0; n < 21; n += 1) {
-    run("begin", { token: `c${n}`, limit: 1, project: "proj" });
-    run("end", { token: `c${n}`, cancelled: true, released: true });
-  }
-  assert.equal(Object.keys(state.requests).length, 20);
-  assert.equal(state.requests.c0, undefined);
-  assert.deepEqual(run("end", { token: "nope", cancelled: true, released: false }).result, { ok: true });
+test("clean abort closes stdin and does not kill a cooperative child", async () => {
+  const h = harness(undefined, {
+    stopTimeoutMs: 100,
+    spawnFactory: () => fakeChild({ onEnd: (child) => setTimeout(() => child.finish(0), 5) }),
+  });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  controller.abort();
+  await run;
+  assert.equal(h.children[0].stdinEnded, true);
+  assert.equal(h.children[0].killed, 0);
+  assert.deepEqual(h.notices, []);
 });
 
-test("apply and decide leave their input state unchanged", () => {
-  const { state } = apply(undefined, "begin", { token: "t1", limit: 1, project: "proj" });
-  const before = structuredClone(state);
-  apply(state, "end", { token: "t1", cancelled: true, released: false });
-  decide(state, ctx("chat", { title: "[eb-bridge-t1]" }));
-  assert.deepEqual(state, before);
-  assert.throws(() => apply(state, "begin", { token: "t2", limit: 0, project: "proj" }));
-  for (const project of [undefined, "", 7]) {
-    assert.throws(() => apply(state, "begin", { token: "t2", limit: 1, project }));
-  }
-  assert.throws(() => apply(state, "toString", { token: "t1" }));
+test("abort kills child after timeout when stdin close is ignored", async () => {
+  const h = harness(undefined, {
+    stopTimeoutMs: 25,
+    spawnFactory: () => fakeChild({ onKill: (child) => child.finish(null, "SIGTERM") }),
+  });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  controller.abort();
+  await run;
+  assert.equal(h.children[0].stdinEnded, true);
+  assert.equal(h.children[0].killed, 1);
+});
+
+test("crash throws using last check failed line across split chunks", async () => {
+  const h = harness(undefined, { spawnFactory: () => fakeChild() });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  const child = h.children[0];
+  child.stdout.write("bridge: check failed: first_problem\n");
+  child.stderr.write("ordinary log\nbridge: check ");
+  child.stderr.write("failed: bb_connection\r\n");
+  child.finish(1);
+
+  await assert.rejects(run, { message: "Telegram is not connected: bb_connection" });
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.listenerCount(), 0);
+});
+
+test("exit without check failed line throws exit code message", async () => {
+  const h = harness(undefined, { spawnFactory: () => fakeChild() });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  h.children[0].finish(1);
+
+  await assert.rejects(run, { message: "Telegram is not connected: exit code 1" });
+});
+
+test("exit 2 reports needsConfiguration and waits until settings change", async () => {
+  let secondReady = false;
+  const h = harness({ botToken: "bad-tok", ownerId: "42" }, {
+    spawnFactory: (index) => fakeChild({
+      onEnd: (child) => child.finish(0),
+      ...(index === 1 ? { onKill: (child) => child.finish(null, "SIGTERM") } : {}),
+    }),
+  });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  h.children[0].stderr.write("bridge: check failed: bot_token\n");
+  h.children[0].finish(2);
+
+  await delay(30);
+  assert.deepEqual(h.notices, ["Telegram is not connected: bot_token"]);
+  assert.equal(h.spawns.length, 1);
+
+  h.updateSettings({ botToken: "good-tok", ownerId: "42" });
+  await delay(20);
+  secondReady = h.spawns.length === 2;
+  assert.equal(secondReady, true);
+  assert.equal(h.spawns[1].options.env.EB_TELEGRAM_BOT_TOKEN, "good-tok");
+
+  controller.abort();
+  await run;
+});
+
+test("missing setting reports needsConfiguration and starts when configured", async () => {
+  const h = harness({ botToken: "", ownerId: "42" }, { spawnFactory: () => fakeChild() });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(20);
+  assert.equal(h.spawns.length, 0);
+  assert.deepEqual(h.notices, ["Telegram is not connected: missing botToken"]);
+
+  h.updateSettings({ botToken: "new-tok", ownerId: "42" });
+  await delay(20);
+  assert.equal(h.spawns.length, 1);
+  assert.equal(h.spawns[0].options.env.EB_TELEGRAM_BOT_TOKEN, "new-tok");
+
+  controller.abort();
+  h.children[0].finish(0);
+  await run;
+});
+
+test("settings change while running stops old child and restarts with new env", async () => {
+  const h = harness({ botToken: "old-tok", ownerId: "1" }, {
+    spawnFactory: () => fakeChild({ onEnd: (child) => child.finish(0) }),
+  });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  assert.equal(h.spawns.length, 1);
+  h.updateSettings({ botToken: "new-tok", ownerId: "2" });
+
+  await delay(20);
+  assert.equal(h.children[0].stdinEnded, true);
+  assert.equal(h.spawns.length, 2);
+  assert.equal(h.spawns[1].options.env.EB_TELEGRAM_BOT_TOKEN, "new-tok");
+  assert.equal(h.spawns[1].options.env.EB_TELEGRAM_OWNER_ID, "2");
+
+  controller.abort();
+  await run;
+});
+
+test("token never appears in needsConfiguration or thrown error messages", async () => {
+  const token = "123456:ABC-SECRET-TOKEN";
+  const h = harness({ botToken: token, ownerId: "42" }, { spawnFactory: () => fakeChild() });
+  const controller = new AbortController();
+  const run = h.supervisor.start(controller.signal);
+
+  await delay(10);
+  h.children[0].stderr.write(`bridge: check failed: rejected ${token}\n`);
+  h.children[0].finish(2);
+
+  await delay(20);
+  assert.equal(h.notices.length, 1);
+  assert.equal(h.notices[0].includes(token), false);
+  assert.match(h.notices[0], /^Telegram is not connected:/);
+
+  h.updateSettings({ botToken: token, ownerId: "43" });
+  await delay(20);
+  h.children[1].stdout.write(`bridge: check failed: crash ${token}`);
+  h.children[1].finish(1);
+
+  await assert.rejects(run, (error) => {
+    assert.equal(error.message.includes(token), false);
+    assert.match(error.message, /^Telegram is not connected:/);
+    return true;
+  });
+});
+
+test("already aborted signal exits without spawning", async () => {
+  const h = harness();
+  const controller = new AbortController();
+  controller.abort();
+
+  await h.supervisor.start(controller.signal);
+  assert.equal(h.spawns.length, 0);
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.listenerCount(), 0);
 });

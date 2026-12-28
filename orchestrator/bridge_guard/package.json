@@ -8,8 +8,8 @@
     "bbPluginSdk": ">=0.6.161"
   },
   "bb": {
-    "name": "earsburning phone guard",
-    "description": "Limits the role threads of phone-started earsburning work.",
+    "name": "earsburning Telegram bridge",
+    "description": "Starts and stops the local Telegram relay with bb.",
     "branding": {
       "icon": "Limitation"
     },

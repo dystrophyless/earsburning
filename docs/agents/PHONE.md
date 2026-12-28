@@ -1,43 +1,33 @@
-# Phone path
+# Telegram relay (phone path)
 
-> **Paused until #385:** Do not run the bridge until #385 updates its fixed
-> messages to match the current rules in [PROCESS.md](PROCESS.md). The setup
-> and behavior documented below describe the paused implementation.
+Telegram behaves as a relay to ordinary bb chats on the owner's laptop. There is
+no separate phone mode, no daily request limit, no helper chat limit, no
+dispatch guard hook and no `/cancel` command. A Telegram request opens an
+ordinary receiving chat in `auto` (never Antigravity) that follows the
+[phone requests rules](PROCESS.md#phone-requests).
 
-The owner starts and steers managed work from Telegram. A bridge on the
-owner's laptop opens one bb chat session for the request. That session follows
-the [phone requests rules](PROCESS.md#phone-requests) and talks to the owner in
-the same Telegram chat. The team merges by the [merge rule](PROCESS.md) once
-checks, QA and final review pass. Release is not available from a chat.
+The relay works only while the laptop and bb are running. Automated tests cover
+it offline. Live checks for the installed plugin and a real Telegram bot are
+still pending ([live acceptance checklist](#live-acceptance-checklist)).
 
-The path works only while the laptop, bb and the bridge are running. Automated
-tests cover it offline. The [live acceptance checklist](#live-acceptance-checklist)
-is still pending.
+## One-time actions for the owner
 
-## Set up the laptop
+1. Create a Telegram bot of your own (for example with `@BotFather`) and press
+   **Start** in a private chat with it.
+2. Open the **earsburning Telegram bridge** plugin settings in bb and enter:
+   - **Bot token** (`botToken`, secret): the token from BotFather;
+   - **Owner Telegram ID** (`ownerId`): the numeric Telegram ID of the one
+     allowed account.
 
-You need:
+Keep the bot token and Telegram ID out of the repository, logs and chats.
 
-- bb with voice transcription configured;
-- `gh` logged in with access to the repository;
-- Python 3.11+;
-- a bb project whose source is the main checkout;
-- a Telegram bot of your own, with your chat with it opened and started.
+## Team setup and reload
 
-Set these variables in the terminal that runs the bridge. Keep their values out
-of the repository, logs and chats.
+You need Python 3.11+, bb with voice transcription configured, `gh` logged in
+with access to the repository, and a bb project whose source is the main
+checkout.
 
-| Variable | Value |
-| --- | --- |
-| `EB_TELEGRAM_BOT_TOKEN` | The bot token |
-| `EB_TELEGRAM_OWNER_ID` | The numeric Telegram ID of the one allowed account |
-| `EB_BRIDGE_REQUESTS_PER_DAY` | Optional, default `3` |
-| `EB_BRIDGE_ROLE_THREADS` | Optional, default `25` |
-
-The limits can also be passed as `--requests-per-day` and `--role-threads`,
-which override the variables. Both must be positive whole numbers.
-
-Update the main checkout, then install the guard plugin from it:
+Update the main checkout, then install the plugin from it:
 
 ```sh
 git pull --ff-only
@@ -45,264 +35,206 @@ bb plugin install <main checkout>/orchestrator/bridge_guard
 bb plugin list
 ```
 
-`eb-bridge-guard` must show as running. After a later pull that changes the
-plugin, run `bb plugin reload eb-bridge-guard`.
+The plugin (`eb-bridge-guard`, displayed as **earsburning Telegram bridge**)
+starts and stops the relay with bb.
 
-The plugin checks every message dispatched in this bb, not only phone work. If
-ordinary chats are refused because of it, run
-`bb plugin disable eb-bridge-guard`. The bridge accepts no phone request while
-the plugin is not running.
-
-## Start and stop
-
-Run from the main checkout in an ordinary terminal:
+After any later `git pull --ff-only` in the main checkout that changes
+`orchestrator/` (the bridge code as well as the plugin folder), reload the
+plugin so the running child process picks up the new code:
 
 ```sh
-python -B -m orchestrator bridge run
+bb plugin reload eb-bridge-guard
 ```
 
-The bridge checks, in order, `limits`, `telegram_token`, `allowed_account`,
-`bb_connection` and `github`. On a failure it prints
-`bridge: check failed: <name>`, exits with code `2` and never polls Telegram.
-Only one bridge can run at a time (`single_instance`). It prints
-`bridge: running` when ready, and warns if the guard plugin is not running.
+The plugin runs no dispatch hook, so it never refuses or archives ordinary bb
+chats.
 
-Stop it with Ctrl+C. Stopping the bridge does not stop sessions or role
-threads. Reports they send meanwhile are delivered at the next start. State is
-kept in `.runtime/bridge/`, which Git ignores.
+## Start, stop and limits
 
-## Message flow
+The plugin background service (`telegram-bridge`) supervises the relay:
 
-1. Send a text or voice message of at most 1500 characters. With no active
-   request it opens one session. The bot replies
-   `Request accepted: <date> #<number>` with the first 60 characters.
-2. Product questions, the short "understood" summary, and any decision reserved
-   to the owner arrive in the same chat. Your next plain message is the answer.
-   The owner does not approve the specification; see
-   [PROCESS.md](PROCESS.md#phone-requests).
-3. Approve a requested design picture set (only for `Owner pictures: yes`) or
-   answer an owner-level decision by replying with one of `approve`, `approved`,
-   `yes`, `ok`, `да`, `одобряю` or `ок` as the whole message. Any other reply is
-   a change request or a question.
-4. For `Owner pictures: yes`, every design screenshot arrives in the chat. Ask
-   for changes or approve. A revised screenshot set needs a new approval.
-5. The bot sends fixed progress messages: Issue created, PR opened, checks
-   passed or failed, stopped, merged and closed.
-6. While the PR is open and the session and its role threads are idle, a plain
-   message is a remark about this work. Fixes go to the same branch and PR.
-7. The request ends when the PR is merged or closed, when work stops before a
-   PR exists, or with `/cancel`. Then you can send a new one.
+- Spawns `python -B -m orchestrator bridge run --supervised` directly (not
+  detached, piped stdio) with `cwd` set to the main checkout, two folders above
+  the plugin folder.
+- Passes `EB_TELEGRAM_BOT_TOKEN` and `EB_TELEGRAM_OWNER_ID` from the plugin
+  settings in the child's environment and never logs them.
+- Writes a heartbeat newline to stdin every 10 s. The child calls `os._exit(0)`
+  on stdin EOF or after 45 s without a line, so if bb crashes or is
+  force-closed it stops within one minute.
+- On stop or abort, closes stdin, waits 3 s, then kills the child.
+- Uses an OS file lock (`single_instance`) so two bridges cannot run at once.
+- When `botToken` or `ownerId` is missing, or the bridge exits with code `2`
+  (missing/rejected token or invalid owner ID), the plugin calls
+  `bb.status.needsConfiguration("Telegram is not connected: <name>")` and waits
+  for a settings change or abort.
+- On any other unexpected exit (for example `bb_connection`, `single_instance`
+  or an unreachable Telegram), the plugin throws
+  `Telegram is not connected: <name>` so bb restarts it with backoff.
 
-An approval counts only for the latest version that was delivered in full, and
-only if you sent it after that delivery.
+**Lifecycle limits:**
 
-While a request is active, no second session opens. If the session is not
-waiting for a reply and there is no idle open PR, your message gets
-`A request is already in progress` and is not forwarded.
+- Closing the bb desktop window may leave the bb server running, which keeps
+  the Telegram relay running until the server itself stops.
+- Stopping the plugin or bb stops only the relay, not active chats or role
+  threads. Reports written while the relay is off stay in
+  `.runtime/bridge/reports/` and are sent on the next start.
+- After a pull that changes `orchestrator/`, the running child keeps the old
+  code until the team runs `bb plugin reload eb-bridge-guard`.
+- State lives in `.runtime/bridge/telegram.db` and `.runtime/bridge/photos/`
+  (ignored by Git).
+- While the laptop is off or bb is stopped, Telegram keeps undelivered updates
+  for at most 24 hours. Older messages are lost.
 
-If recovery replaces the session, messages follow the replacement.
+## Relay behavior
+
+- Only messages, photos and button presses from the configured owner in the
+  private chat are accepted. Everything else, including forwards, is ignored.
+- Only owner-facing bb chats (no parent) in the earsburning project exchange
+  questions, reports and messages with Telegram. Role threads and feature
+  orchestrators never receive Telegram messages.
+- Ordinary chat output and progress are never copied to Telegram. Chats send
+  explicit `bridge report` messages (`summary`, `result`, `message`,
+  `question`, `closed` and `design` screenshots); see
+  [PROCESS.md](PROCESS.md#talking-through-telegram).
+- `summary` and `result` are sent once per `(watch work id or thread, kind,
+  work, outcome)`. A watchdog record with `stopped` set sends one message that
+  recovery gave up.
+- When a chat is replaced by recovery, replies and new messages follow the
+  replacement.
+
+### Starting requests and routing
+
+- `/list` shows open work with buttons:
+  - chats with an open watchdog record;
+  - unarchived chats started from Telegram or holding an open question;
+  - open Issues with an `issue-N/` branch and no such chat, labeled as nobody
+    working on them;
+  - one count line for other open Issues.
+- Other commands show a short help message.
+- A reply to a bot message goes to that message's chat (following replacement).
+- A plain message with no open work starts a new receiving chat in `auto`
+  (never Antigravity) using the first usable provider from the session order
+  that offers `auto`. Its title carries a unique `[eb-bridge-<token>]` marker.
+  If the spawn result is unclear, the relay adopts a chat only when exactly one
+  title matches that token; otherwise it reports an unconfirmed start and does
+  not spawn again.
+- A plain message with open work is held. The bot offers one button per item
+  plus **New request**, and nothing is delivered or started until a press.
+- Writing to an Issue that has no active chat starts a chat that continues that
+  Issue.
+- A `queued` delivery tells the owner the chat will read it after its open
+  question; if that chat is later replaced, the owner is told the message may
+  not have arrived. Failed or uncertain deliveries are reported and never
+  repeated automatically.
 
 ### Voice messages
 
-A voice message can be up to 120 seconds and 20 MB. The bot sends back the
-recognized text. Reply `yes` or `да` (any of the words above works) to use it.
-Nothing is opened or forwarded before that. The confirmation word is not an
-approval: to approve by voice, say the approval word and then confirm it.
+A voice message can be up to 120 seconds and 20 MB. The relay transcribes it
+with the voice service configured in bb, checks length (at most 1500
+characters) and secrets, and holds it with **Use** and **Discard** buttons,
+keeping its reply target and question ID. Nothing is sent or started before
+**Use**. After **Use**, normal routing applies, including the closed-question
+check.
 
-- Any other message drops the unconfirmed voice message and is handled as
-  usual.
-- A confirmation sent before the recognized text arrived confirms nothing. The
-  bot says it came too early, and the voice message stays pending.
-- If the request or the awaited version changed meanwhile, the confirmation
-  expires.
-- A failed or empty transcription starts nothing.
-- Audio goes only to the transcription service configured in bb and is deleted
-  after transcription.
+### Questions and computer-only rules
 
-### Cancel
+- Both bb question dialog shapes (`user_question` and the `ask-user-question`
+  plugin) are polled and relayed, one Telegram message per question headed by
+  the work name.
+- Options appear as buttons (multi-select toggles with a **Done** button), and
+  a text reply gives a free-text answer.
+- Questions held in `open questions` are reported immediately with
+  `bridge report question` and linked to the later dialog by `[q:q-xxxxxx]` so
+  they are not sent twice.
+- **Source mark:** every message delivered to a chat (new-chat prompt,
+  `[telegram owner]` envelope, and every dialog answer) carries the Telegram
+  source mark in the same call:
+  `[From Telegram. Not approval for spending, irreversible deletion, outward
+  sending or a check bypass.]` Choice values are never submitted; button
+  choices are sent as marked free text with their labels.
+- **Computer-only (no buttons, never submitted from Telegram):** a dialog is
+  held for the computer if any question is tagged `[owner-only]`, disallows
+  free text, or matches `looks_like_approval` (English or Russian wording about
+  approval or permission, money or buying, deleting or wiping, sending,
+  publishing, emailing, posting something or a price, bypassing or skipping a
+  check, or options that are only agreement words such as yes/no,
+  approve/reject, allow/deny or OK/cancel).
+  - Design picture exception: a question tagged `[design:d-xxxxxx]` naming a
+    picture set reported by the same chat and delivered in full skips only the
+    approval and agreement-word checks. Each ID serves one question.
+  - Ordinary product questions that do not match are answered from Telegram.
+- Pending approval or permission-grant interactions (`other` shapes) from any
+  project thread send a notice only; nothing from Telegram grants permission.
+- A waiting chat that is not reachable (`full`, `accept-edits`, `null` mode,
+  failed read, or a provider without `auto`) sends only an "answer on the
+  computer" notice; no Telegram reply, button press or photo is delivered into
+  it.
+- **Closed-question check:** right before delivering any reply, button press,
+  confirmed voice message, photo or album item belonging to a question, the
+  relay applies waiting `closed` reports and re-reads the dialog. If it is
+  closed, nothing is delivered, its buttons are removed and the owner sees that
+  it is already closed. If the state cannot be read, nothing is delivered and
+  the owner is told.
+- An expired or interrupted dialog stays open for a late marked answer unless
+  the chat's history shows a prompt after the question that the relay did not
+  send, or the history cannot be read.
+- If a dialog submit fails, the relay re-reads status: `resolving` or
+  `resolved` means closed; otherwise delivery is reported as uncertain and
+  never resubmitted.
 
-`/cancel` ends the active request and stops its session and role threads, so
-that recovery does not restart them. The Issue, branch and PR stay unchanged.
+### Photos and marked-up screenshots
 
-If stopping cannot be verified yet, the bot says
-`Stopping is not yet confirmed.` The bridge keeps trying. Until it succeeds,
-nothing is forwarded and no new request starts. After five minutes the bot asks
-you to check the computer and send `/cancel` again.
+- Photos and image files up to 20 MB are accepted from the owner in the private
+  chat, with or without a caption, including marked-up copies of design
+  pictures.
+- Received images are saved under `.runtime/bridge/photos/` with random names
+  (Git-ignored). Never commit them, attach them to Issues or PRs, or send them
+  outward.
+- Photos are delivered with `tell --image` using the same routing rules. Items
+  in one album share a target.
+- When replying to an open dialog question, the relay calls `tell --image`
+  first, then submits a marked dialog answer saying to see the attached
+  picture plus any caption. For a computer-only dialog, only `tell --image` is
+  sent.
+- Photos from anyone else and forwarded images are ignored.
 
-`/start` and other commands return a short help text.
+### Input and output safety checks
 
-## Limits
+- Owner text is rejected if it exceeds 1500 characters or looks like it holds
+  a secret or private path. Outgoing text is checked for secrets and absolute
+  private paths before sending.
+- Mentioning release, deploy or merge does **not** cause a message to be
+  refused.
+- Pattern checks are heuristics and can miss values or produce false matches;
+  do not rely on them alone. Never send secrets, private paths, personal
+  addresses, private conversation text or raw logs.
 
-- **Requests per day:** 3 by default, counted by the laptop's local date. A
-  failed start counts too.
-- **Role threads per request:** 25 by default, including follow-ups and
-  replacement role threads. Session chats are not counted. A thread over the
-  limit does not start working, the bridge archives it and the work stops.
-- **Permission mode:** the session and its role threads use bb's automatic
-  permission review, never full access. Antigravity has no such mode and is not
-  used.
-- **Permission waits:** the bot says once to approve on the computer. No
-  Telegram reply can approve it.
-- **No progress:** after about 30 idle minutes with no PR and nothing awaited,
-  the bot says to check the computer.
+## Crashes and restarts
 
-While a phone request is active, a chat you start on the computer in its Issue
-worktree, or titled `#N ` (the Issue number) inside this project, counts toward
-the limit and must use auto mode. Otherwise it is rejected and the bridge
-archives it; over the limit, the phone work also stops. `/cancel` also stops a
-computer chat that was counted, and it stays refused afterwards. A thread
-started without a parent, outside that worktree and without that title is not
-counted. "Send now" on an already queued message skips the guard.
-
-## What the bridge refuses
-
-The bridge silently ignores other accounts, groups, bots and forwards.
-
-It does not use a message that looks like it holds a secret or private data:
-tokens, keys, passwords, bearer credentials, private keys, URLs with
-credentials, email addresses, long random strings, any four dot-joined numbers,
-or `secret` and `api key` outside phrases such as "secret rotation docs". The
-filter can be too strict; rephrase. Rejected text is not stored or forwarded.
-
-In the paused implementation, requests to merge, release to production, force
-push or skip checks, in English or Russian, are not forwarded. Under the
-current rules, the team merges by the [merge rule](PROCESS.md); release is not
-available from a chat.
-
-## What the filter does not catch
-
-The filter matches patterns, so it misses some secrets and requests. The same
-secret patterns check agent text before it is sent. **Do not rely on the filter
-alone:** every publication must be checked for keys, private paths, personal
-addresses, private conversation text and account names before it is sent.
-
-Only these are reliably caught:
-
-- keys and tokens in the usual full format of GitHub, GitLab, `sk-`, Stripe,
-  Slack, Google, AWS and Telegram bots, and JWTs;
-- bearer credentials, private key blocks, URLs with credentials (including
-  Slack and Discord webhooks) and email addresses;
-- an unbroken run of 32 or more Latin letters and digits that has both;
-- a password, token, key or secret word followed directly by `:` or `=` and a
-  value made of letters or digits, such as `password: hunter2`,
-  `password = "hunter2"` or `пароль: hunter2`.
-
-Everything else may get through, so do not rely on the filter for it. Common
-cases:
-
-- no `:` or `=`: `password hunter2`, `password is hunter2`,
-  `password - hunter2`;
-- extra words or punctuation between the key word and `:`. Some such values are
-  caught and others are not: `password for db: «Swordfish»` and
-  `password, for db: hunter2` get through. So does a key word in curly quotes,
-  `“password”: hunter2`;
-- a key word the filter does not know: `passcode: swordfish`, `PIN: 1234`;
-- a password in a table cell;
-- a rare random string, or a random token inside a web address path;
-- a release or merge request that uses no action word the filter knows. The
-  backstop is the phone session's rule to stop with `needs_computer`.
-
-It also refuses some harmless messages, which you must rephrase. Examples:
-
-- anything that mentions deploy or release, even about their docs;
-- a value with a digit after a key word, such as
-  `the token lifetime in config: 30 minutes`;
-- very long abbreviated code names.
-
-## Fixed replies
-
-| Reply starts with | Meaning |
-| --- | --- |
-| `This message waited while the bridge was off.` | Sent with a message that was queued before this start |
-| `A request is already in progress.` | Not treated as an answer |
-| `Not ready yet.` | State could not be read, or a session is starting or being replaced |
-| `That request has ended.` | The message was written for the previous request |
-| `This reply came before the latest version was ready.` | It approves and answers nothing |
-| `The voice confirmation expired.` / `The unconfirmed voice message was dropped.` | The voice text was not used |
-| `The voice message could not be transcribed.` | Nothing was started |
-| `The message is too long.` / `The message looks like it holds private data` | Rejected by the checks |
-| `Merging, release, force push and check bypass` | Do it on the computer |
-| `Only text and voice messages are supported.` | Photos, files and other types |
-| `Send a short text or voice message` | Help |
-| `The daily request limit is reached.` / `The role thread limit` | A limit |
-| `No suitable model provider is available.` / `The bridge guard plugin is not running.` | Fix on the computer |
-| `The session start could not be confirmed.` | Check the computer before sending again |
-| `Issue created:` / `PR opened:` / `Checks passed:` / `Checks failed:` | Progress with a link |
-| `Work stopped:` | The reason the work stopped. With an open PR the request stays active |
-| `PR merged:` / `PR closed without merging:` | The request ended |
-| `No progress for a while.` | Check the computer |
-| `Request cancelled.` / `There is no active request to cancel.` | Result of `/cancel` |
-| `Stopping is not yet confirmed.` / `Stopping could not be confirmed.` | The request is still ending |
-| `An action is waiting for permission.` / `A question is waiting.` | Act on the computer |
-| `A message could not be sent here.` | Agent text failed the secret check, or a version could not be delivered in full. Read it on the computer |
-| `That looks like new work.` | Send it after this request ends or after `/cancel` |
-| `A message may not have been delivered.` | It will not be resent |
-| `The bridge was interrupted.` | See below |
-
-## When to send a message again
-
-Send it again after `Not ready yet`, `That request has ended`,
-`The voice confirmation expired` or
-`This reply came before the latest version was ready`. These say the message was
-not delivered.
-
-After `A request is already in progress`, send it again later. After
-`The unconfirmed voice message was dropped`, record the voice message again if
-you still want it.
-
-## Losses and crashes
-
-Telegram keeps undelivered messages for at most 24 hours. Older messages sent
-while the laptop, bb or the bridge was off are lost. Those still held are
-handled once, in order, at the next start.
-
-The bridge never replays or resends anything. After a crash it may say it was
-interrupted. Then:
-
-- a message of yours that was being handled may be lost; check the chat or the
-  computer before sending it again;
-- a message from the bridge that was being sent may be missing. If it was part
-  of a specification, question or screenshot set, replies to that version are
-  refused. Ask the session on the computer to send it again, or `/cancel`.
-
-The same applies after `A message may not have been delivered`.
+On restart, the relay marks interrupted sends and update claims uncertain and
+never replays or resends them. Questions that are still open are delivered,
+questions already closed are dropped, and messages already delivered (including
+once-only `summary` and `result` reports) are not repeated.
 
 ## Live acceptance checklist
 
-This checklist is pending. The AI & Agent Systems Engineer runs it with
-evidence.
+These checks are pending live verification after merge:
 
-Smoke tests of the guard plugin, using temporary threads only:
-
-- [ ] Install the plugin and see it running in `bb plugin list`.
-- [ ] Put `{"token":"smoke","limit":1,"project":"<project id>"}` in a temporary
-  file, using the earsburning id from `bb status`, and run
-  `bb plugin rpc call eb-bridge-guard begin --input-file <file> --json`.
-- [ ] Start a temporary chat titled `smoke [eb-bridge-smoke]` in `auto` mode.
-  From it, spawn two threads with `--parent-self`, both in `auto`. The second is
-  over the limit and is rejected.
-- [ ] Call `status` with `{"token":"smoke"}`: one thread is counted, the limit
-  is hit and the second thread is listed as rejected.
-- [ ] Call `end` with `{"token":"smoke","cancelled":false,"released":false}`
-  and archive the temporary threads.
-
-Live run:
-
-- [ ] A text request opens exactly one session; the reply names it.
-- [ ] An OGG voice message from Telegram is transcribed, confirmed and used.
-- [ ] A product question and its answer, followed by the "understood" message
-  before Issue creation (no specification approval).
-- [ ] Role threads use the models in `.bb/roles.json` in `auto`; the session
-  changes no product files.
-- [ ] For `Owner pictures: yes`, all screenshots arrive, and no plan or code
-  starts before the owner's decision on the pictures.
-- [ ] A real permission wait sends one notice and continues only after a
-  decision on the computer.
-- [ ] A follow-up remark updates the same PR.
-- [ ] `/cancel` on a temporary request stops its threads.
-- [ ] Merging by the team while the bridge is off sends the merged message
-  at the next start.
-- [ ] Phone requests never trigger or control releases directly: merging to
-  `main` publishes images via `release-images.yml` and the server's automatic
-  releaser applies them once production is set up ([server guide](../infra/server.md));
-  before first setup, merged work is reported as ready, not yet live.
+- [ ] Install the plugin from the main checkout and confirm it starts with bb,
+  shows running in `bb plugin list`, and stops when bb stops or is
+  force-closed (within one minute).
+- [ ] Confirm missing or invalid plugin settings show
+  `Telegram is not connected: ...` in bb and clear after fixing the settings.
+- [ ] After the owner completes the one-time actions above, send a text request
+  and confirm it opens one `auto` receiving chat; confirm replies, `/list` and
+  routing with two open chats work as documented.
+- [ ] Confirm a voice message is transcribed and held until **Use**.
+- [ ] Confirm both dialog shapes deliver with buttons and free text, and an
+  ordinary question answered on the computer is reported closed in Telegram.
+- [ ] Confirm a design picture set arrives with `[design:d-xxxxxx]` and can be
+  answered, and a photo (including a marked-up screenshot) reaches the target
+  chat via `tell --image`.
+- [ ] Confirm a spending, deletion, outward-sending or permission prompt arrives
+  as computer-only with no approving button.
+- [ ] Confirm merged work is reported as ready, not yet live, until first
+  production setup ([server guide](../infra/server.md)) is complete.

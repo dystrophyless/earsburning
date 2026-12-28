@@ -1,6 +1,6 @@
 # ADR 0024. Phone requests use a local Telegram bridge and a bb dispatch guard
 
-Status: Accepted. Issue #317.
+Status: Superseded by [ADR 0032](0032-telegram-relay-to-ordinary-chats.md). Issue #317.
 
 ## Context
 
