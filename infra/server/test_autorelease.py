@@ -1113,6 +1113,97 @@ class AutoreleaseTests(unittest.TestCase):
         self.assertEqual(passed_settings.config_dir, self.settings.config_dir)
         self.assertEqual(passed_settings.state_dir, self.settings.state_dir)
 
+    def test_broken_survives_unexpected_exception_with_passing_health_check(self) -> None:
+        self._record_release(RUNNING_SHA)
+        alerts: list[str] = []
+
+        def notify(s, subj, text):
+            alerts.append(subj)
+            return True
+
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=TARGET_SHA),
+            release_fn=lambda *a, **k: 3,
+            notify=notify,
+        )
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        with mock.patch.object(common, "healthy", return_value=True):
+            autorelease.tick(
+                self.settings,
+                run=self._git_runner(target=THIRD_SHA),
+                release_fn=boom,
+                notify=notify,
+            )
+        self.assertEqual(self._read_state()["recover"], "broken")
+        self.assertEqual(self._read_status()["state"], "broken")
+        self.assertEqual(alerts[-1], "earsburning site needs attention")
+
+    def test_repeatedly_killed_runs_count_attempts_email_once_and_back_off(self) -> None:
+        self._record_release(RUNNING_SHA)
+        attempts = 0
+        alerts: list[str] = []
+
+        def killed(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            raise SystemExit(143)
+
+        def notify(s, subj, text):
+            alerts.append(subj)
+            return True
+
+        def tick() -> None:
+            try:
+                autorelease.tick(
+                    self.settings,
+                    run=self._git_runner(target=TARGET_SHA),
+                    release_fn=killed,
+                    notify=notify,
+                )
+            except SystemExit:
+                pass
+
+        for _ in range(7):
+            tick()
+        self.assertEqual(alerts, ["earsburning release waiting"])
+        self.assertEqual(attempts, 6)
+        for _ in range(11):
+            tick()
+        self.assertEqual(attempts, 7)
+        self.assertEqual(len(alerts), 1)
+
+    def test_failed_host_restore_with_result_2_keeps_unsettled_marker(self) -> None:
+        self._record_release(RUNNING_SHA)
+
+        def fake_run(cmd, **kwargs):
+            if cmd[0] == "bash":
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+            return self._git_runner(diff_files=["infra/server/bootstrap.sh"])(cmd, **kwargs)
+
+        def real_release(sha, settings, run=None, prepare=None):
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                return release.release(
+                    sha,
+                    settings,
+                    run=run,
+                    check=lambda *a, **k: True,
+                    take_backup=lambda *a, **k: "db/ok.dump",
+                    prepare=prepare,
+                )
+
+        autorelease.tick(
+            self.settings,
+            run=fake_run,
+            release_fn=real_release,
+            notify=lambda *a: True,
+        )
+        self.assertEqual(self._read_status()["state"], "waiting")
+        self.assertEqual(self._read_state()["recover"], "interrupted")
+
 
 if __name__ == "__main__":
     unittest.main()

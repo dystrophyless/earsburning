@@ -165,16 +165,17 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 2. If a release is already recorded, delete `/opt/earsburning/.git/index.lock` if present and run `git checkout --force --detach <recorded commit>`. **Once a release is recorded, local edits in `/opt/earsburning` are discarded.** Later restores and rollbacks return to that recorded commit rather than whatever HEAD an interrupted run left.
 3. Check out `<target>`, pull both images (`app` and `proxy`), take a pre-release backup (if a release is already recorded), run `prepare` if passed, start `postgres`, run `migrate`, issue the TLS certificate if missing (`certbot certonly --standalone`), start `app`, `proxy` and `certbot`, and check `https://<domain>/healthz` via `127.0.0.1:443` with the running container matching `<target>`.
 4. On success, write `/var/lib/earsburning/release.env` (`0600`) and prune older images from this repository (keeping current and previous).
-5. If `prepare` ran (even if it raised) and the outcome is not `0`, run `prepare` once more after restoring the checkout (and on rollback, after the previous containers are started and checked). On rollback, a failure in this second call returns `3` so the owner gets the attention alert (never "previous version restored"). On earlier refusal paths, it logs a warning without command output and keeps exit `2`.
+5. If `prepare` ran (even if it raised) and the outcome is not `0`, run `prepare` once more after restoring the checkout (and on rollback, after the previous containers are started and checked). On rollback, a failure in this second call returns `3` so the owner gets the attention alert (never "previous version restored"). On earlier refusal paths, it logs a warning without command output and keeps exit `2`; the automatic releaser then keeps `recover` set, so the next attempt runs `prepare` again.
+6. If the checkout of the previous commit fails, `prepare` is not run again, because it would apply the failed target's host configuration. The exit code is `3` on rollback (the previous containers are still started if possible), on a first release, and on a refusal after `prepare` ran. A refusal before `prepare` keeps exit `2` and logs a warning; the next release checks out the recorded commit first.
 
 `release.py` exit codes:
 
 | Code | Meaning |
 | --- | --- |
 | `0` | Released and healthy. |
-| `2` | Busy (lock held) or refused before switching services; running version unchanged and checkout restored. |
+| `2` | Busy (lock held) or refused before switching services; running version unchanged. A failed checkout restore is logged as a warning. |
 | `1` | New version failed; previous version restored and healthy (or on the first release, `app` is stopped). |
-| `3` | New version failed and restoring the previous version or its host configuration also failed; inspect immediately. |
+| `3` | Restoring the previous version, its checkout or its host configuration failed, or a failed first release could not stop `app`; inspect immediately. |
 
 ### Status file (`release.json`)
 
@@ -185,15 +186,16 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 | State | When it is set | `recover` and handling | Email |
 | --- | --- | --- | --- |
 | `live` | Exit `0`. | Cleared; target marked handled. | None. |
-| `failed` | Exit `1` (previous version restored and healthy), or unexpected exception while the running version still passes the health check. | Cleared on exit `1`; kept as `"interrupted"` on unexpected exception; target marked handled. | Sent once. |
-| `broken` | Exit `3` (rollback failed), or unexpected exception with failing health check. | Set to `"broken"`; target marked handled. While `"broken"`, reported state stays `broken` (including during waiting) until an attempt returns `0` or `1`. | Sent in the same tick. |
-| `waiting` | Fetch failed, diff failed or exit `2` (for example busy lock, missing key/secret, failed pull, backup or `prepare`). | Restored to its value before the tick; target retried. | Sent once at attempt 6. |
+| `failed` | Exit `1` (previous version restored and healthy), or unexpected exception while the running version still passes the health check and the state is not already `broken`. | Cleared on exit `1`; kept as `"interrupted"` on unexpected exception; target marked handled. | Sent once. |
+| `broken` | Exit `3` (rollback failed), unexpected exception with failing health check, or any unexpected exception while already `"broken"`. | Set to `"broken"`; target marked handled. While `"broken"`, reported state stays `broken` (including during waiting) until an attempt returns `0` or `1`. | Sent in the same tick. |
+| `waiting` | Fetch failed, diff failed or exit `2` (for example busy lock, missing key/secret, failed pull, backup or `prepare`). | Restored to its value before the tick, or `"interrupted"` if restoring the host configuration failed; target retried. | Sent once at attempt 6. |
 
 ### Alert emails and retry timing
 
 - `autorelease.send_alert()` posts to `https://api.resend.com/emails` with `User-Agent: earsburning-release`, using `RESEND_API_KEY` and `EB_MAIL_FROM` from `/etc/earsburning/app.env` and sending to `EB_ACME_EMAIL` from `/etc/earsburning/server.env`. It never raises or prints secrets.
 - Each problem is emailed once. Unsent alerts are kept in `pending_alerts` in `autorelease.json` until sent (a later alert never overwrites or drops an earlier one) and are retried on the next tick.
 - Waiting retries on every tick (5 minutes) for `6` attempts, then every `12`th tick (hourly). A different target commit resets the wait counter.
+- A run killed during a release (for example by `TimeoutStartSec`) is counted as an attempt on the next tick, so it also backs off and emails at attempt 6.
 
 ### Recovery and rollback
 

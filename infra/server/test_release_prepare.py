@@ -547,6 +547,75 @@ class ReleasePrepareTests(unittest.TestCase):
         self.assertIn("index.lock", err)
         self.assertEqual(prepare_calls, 0)
 
+    def _failing_restore_run(self, events: list[str], fail_action: list[str] | None = None):
+        """Every checkout back to the recorded commit fails after the target checkout."""
+        at_target = False
+
+        def fake_run(cmd, **kwargs):
+            nonlocal at_target
+            if cmd[:4] == ["git", "-C", str(self.repo_dir), "checkout"]:
+                events.append(f"checkout:{cmd[-1]}")
+                if cmd[-1] == TARGET_SHA:
+                    at_target = True
+                elif at_target:
+                    return subprocess.CompletedProcess(cmd, 128, stdout="", stderr="SECRET_GIT")
+            elif "compose" in cmd and _compose_action(cmd) == fail_action:
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        return fake_run
+
+    def test_failed_rollback_checkout_returns_3_without_rerunning_target_bootstrap(self) -> None:
+        self._record_release(RECORDED_SHA)
+        events: list[str] = []
+        rc, _out, err = self._run_release(
+            TARGET_SHA,
+            run=self._failing_restore_run(events),
+            check=lambda settings, tag, run=None: tag == RECORDED_SHA,
+            take_backup=lambda *a, **k: "db/ok.dump",
+            prepare=lambda: events.append("prepare"),
+        )
+        self.assertEqual(rc, 3)
+        self.assertEqual(events.count("prepare"), 1)
+        self.assertNotIn("restored and healthy", err)
+        self.assertNotIn("SECRET_GIT", err)
+
+    def test_failed_checkout_restore_after_prepare_on_refusal_returns_3(self) -> None:
+        self._record_release(RECORDED_SHA)
+        events: list[str] = []
+        rc, _out, _err = self._run_release(
+            TARGET_SHA,
+            run=self._failing_restore_run(events, ["run", "--rm", "--no-deps", "migrate"]),
+            check=lambda *a, **k: True,
+            take_backup=lambda *a, **k: "db/ok.dump",
+            prepare=lambda: events.append("prepare"),
+        )
+        self.assertEqual(rc, 3)
+        self.assertEqual(events.count("prepare"), 1)
+
+    def test_failed_checkout_restore_before_prepare_warns_and_returns_2(self) -> None:
+        self._record_release(RECORDED_SHA)
+        rc, _out, err = self._run_release(
+            TARGET_SHA,
+            run=self._failing_restore_run([], ["pull", "app", "proxy"]),
+            check=lambda *a, **k: True,
+        )
+        self.assertEqual(rc, 2)
+        self.assertIn("git checkout of the previous commit failed", err)
+
+    def test_first_release_that_cannot_stop_app_returns_3(self) -> None:
+        def fake_run(cmd, **kwargs):
+            failed = "compose" in cmd and _compose_action(cmd) == ["stop", "app"]
+            return subprocess.CompletedProcess(cmd, int(failed), stdout="", stderr="")
+
+        rc, _out, err = self._run_release(
+            TARGET_SHA,
+            run=fake_run,
+            check=lambda *a, **k: False,
+        )
+        self.assertEqual(rc, 3)
+        self.assertNotIn("app stopped", err)
+
 
 if __name__ == "__main__":
     unittest.main()

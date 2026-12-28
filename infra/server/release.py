@@ -53,13 +53,22 @@ def _current_head(repo_dir: Path, run: Callable[..., Any]) -> str:
     return (commit.stdout or "").strip() if commit.returncode == 0 else ""
 
 
-def _restore_checkout(repo_dir: Path, head: str, run: Callable[..., Any]) -> None:
+def _restore_checkout(repo_dir: Path, head: str, run: Callable[..., Any]) -> bool:
+    """Check out head again; False means the tree still holds the failed target."""
     if not head:
-        return
+        return True
     if SHA_RE.match(head):
-        _git(repo_dir, run, "checkout", "--detach", head)
+        restored = _git(repo_dir, run, "checkout", "--detach", head)
     else:
-        _git(repo_dir, run, "checkout", head)
+        restored = _git(repo_dir, run, "checkout", head)
+    if restored.returncode != 0:
+        print(
+            "release warning: git checkout of the previous commit failed "
+            f"(exit {restored.returncode})",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def _compose_quiet(
@@ -167,8 +176,9 @@ def _rollback_or_stop(
     prev_head: str,
     run: Callable[..., Any],
     check: Callable[..., bool],
-) -> tuple[int, str]:
-    _restore_checkout(settings.repo_dir, prev_head or (previous or ""), run)
+) -> tuple[int, str, bool]:
+    """Return the exit code, the message and whether the checkout was restored."""
+    checkout_ok = _restore_checkout(settings.repo_dir, prev_head or (previous or ""), run)
     if previous:
         restored = _compose_quiet(
             settings,
@@ -180,18 +190,24 @@ def _rollback_or_stop(
             "proxy",
             "certbot",
         )
-        if restored.returncode == 0 and check(settings, previous, run=run):
+        if checkout_ok and restored.returncode == 0 and check(settings, previous, run=run):
             return (
                 1,
                 f"release failed for {sha}; previous version {previous} restored and healthy",
+                checkout_ok,
             )
         return (
             3,
             f"release failed for {sha}; restoring previous version {previous} also failed",
+            checkout_ok,
         )
 
-    _compose_quiet(settings, sha, run, "stop", "app")
-    return (1, f"first release failed for {sha}; app stopped")
+    stopped = _compose_quiet(settings, sha, run, "stop", "app")
+    if stopped.returncode != 0:
+        return (3, f"first release failed for {sha}; the app could not be stopped", checkout_ok)
+    if not checkout_ok:
+        return (3, f"first release failed for {sha}; the checkout was not restored", checkout_ok)
+    return (1, f"first release failed for {sha}; app stopped", checkout_ok)
 
 
 def _rerun_prepare(prepare: Callable[[], None]) -> bool:
@@ -239,6 +255,19 @@ def release(
             prepare_called = False
             return _rerun_prepare(prepare)
         return True
+
+    def _refuse(reason: str) -> int:
+        """Undo a release refused before the services were switched."""
+        if not _restore_checkout(settings.repo_dir, prev_head, run) and prepare_called:
+            # The tree still holds the target, so prepare would apply it again.
+            print(
+                f"release failed for {sha}; host configuration was not restored: {reason}",
+                file=sys.stderr,
+            )
+            return 3
+        _rerun_prepare_once()
+        print(f"release refused: {reason}", file=sys.stderr)
+        return 2
 
     try:
         if not SHA_RE.match(sha):
@@ -309,17 +338,13 @@ def release(
 
         pulled = _compose_quiet(settings, sha, run, "pull", "app", "proxy")
         if pulled.returncode != 0:
-            _restore_checkout(settings.repo_dir, prev_head, run)
-            print(f"release refused: image pull failed (exit {pulled.returncode})", file=sys.stderr)
-            return 2
+            return _refuse(f"image pull failed (exit {pulled.returncode})")
 
         if previous:
             try:
                 take_backup(settings, run, backup.http_ping, backup.utc_now)
             except Exception as exc:
-                _restore_checkout(settings.repo_dir, prev_head, run)
-                print(f"release refused: pre-release backup failed: {exc}", file=sys.stderr)
-                return 2
+                return _refuse(f"pre-release backup failed: {exc}")
 
         if prepare is not None:
             prepare_called = True
@@ -327,23 +352,14 @@ def release(
 
         db_up = _compose_quiet(settings, sha, run, "up", "-d", "--wait", "postgres")
         if db_up.returncode != 0:
-            _restore_checkout(settings.repo_dir, prev_head, run)
-            _rerun_prepare_once()
-            print(f"release refused: postgres startup failed (exit {db_up.returncode})", file=sys.stderr)
-            return 2
+            return _refuse(f"postgres startup failed (exit {db_up.returncode})")
 
         migrated = _compose_quiet(settings, sha, run, "run", "--rm", "--no-deps", "migrate")
         if migrated.returncode != 0:
-            _restore_checkout(settings.repo_dir, prev_head, run)
-            _rerun_prepare_once()
-            print(f"release refused: migration failed (exit {migrated.returncode})", file=sys.stderr)
-            return 2
+            return _refuse(f"migration failed (exit {migrated.returncode})")
 
         if not _ensure_certificate(settings, sha, server_env, run):
-            _restore_checkout(settings.repo_dir, prev_head, run)
-            _rerun_prepare_once()
-            print("release refused: TLS certificate check or issuance failed", file=sys.stderr)
-            return 2
+            return _refuse("TLS certificate check or issuance failed")
 
         started = _compose_quiet(
             settings,
@@ -356,7 +372,12 @@ def release(
             "certbot",
         )
         if started.returncode != 0 or not check(settings, sha, run=run):
-            rc, message = _rollback_or_stop(settings, sha, previous, prev_head, run, check)
+            rc, message, checkout_ok = _rollback_or_stop(
+                settings, sha, previous, prev_head, run, check
+            )
+            if not checkout_ok:
+                # prepare would apply the failed target's host configuration again.
+                prepare_called = False
             prepare_restored = _rerun_prepare_once()
             if not prepare_restored:
                 if rc == 3:
@@ -378,8 +399,7 @@ def release(
         return 0
     except common.Refused as exc:
         if checked_out:
-            _restore_checkout(settings.repo_dir, prev_head, run)
-        _rerun_prepare_once()
+            return _refuse(str(exc))
         print(f"release refused: {exc}", file=sys.stderr)
         return 2
     finally:

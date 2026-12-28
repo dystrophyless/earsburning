@@ -46,6 +46,7 @@ def _default_state() -> dict[str, Any]:
         "wait_attempts": 0,
         "wait_ticks": 0,
         "wait_alerted": False,
+        "in_flight": None,
         "pending_alerts": [],
     }
 
@@ -404,6 +405,12 @@ def tick(
     state = _load_state(settings)
     _retry_pending_alerts(state, settings, notify)
 
+    # A run killed inside release (such as by the unit timeout) never returned.
+    cut_off = state.get("in_flight")
+    if cut_off:
+        state["in_flight"] = None
+        _record_wait(state, settings, notify, cut_off)
+
     if _should_skip_wait(state, FETCH_WAIT_KEY):
         state["wait_ticks"] = int(state.get("wait_ticks", 0)) + 1
         _save_and_publish(
@@ -454,18 +461,30 @@ def tick(
     use_prepare = bool(prev_recover) or any(
         _needs_prepare(path) for path in (changed_files or ())
     )
-    prepare_fn = _make_prepare(settings, run) if use_prepare else None
+    prepare_fn: Callable[[], None] | None = None
+    host_unsettled = False
+    if use_prepare:
+        bootstrap = _make_prepare(settings, run)
+
+        def prepare_fn() -> None:
+            nonlocal host_unsettled
+            host_unsettled = True
+            bootstrap()
+            host_unsettled = False
 
     state["recover"] = (
         RECOVER_BROKEN if prev_recover == RECOVER_BROKEN else RECOVER_INTERRUPTED
     )
     state["target"] = target
+    state["in_flight"] = target
     _save_state(settings, state)
 
     try:
         rc = release_fn(target, settings, run=run, prepare=prepare_fn)
     except Exception:
-        if _is_healthy(settings, running, run):
+        state["in_flight"] = None
+        healthy = _is_healthy(settings, running, run)
+        if healthy and prev_recover != RECOVER_BROKEN:
             state["recover"] = RECOVER_INTERRUPTED
             state["handled"] = target
             state["handled_state"] = "failed"
@@ -496,13 +515,20 @@ def tick(
                 "release stopped unexpectedly; site needs attention"
             )
             _clear_wait(state)
+            if healthy:
+                detail = (
+                    f". Version {running[:12]} passed health check, but an earlier "
+                    "failed rollback is not yet repaired."
+                )
+            else:
+                detail = f" and previous version {running[:12]} failed health check."
             _send_or_queue_alert(
                 state,
                 settings,
                 notify,
                 "earsburning site needs attention",
-                f"Release of {target[:12]} stopped unexpectedly and previous version "
-                f"{running[:12]} failed health check. The site needs attention.",
+                f"Release of {target[:12]} stopped unexpectedly{detail} "
+                "The site needs attention.",
             )
             _save_and_publish(
                 settings,
@@ -513,6 +539,7 @@ def tick(
             )
         return 0
 
+    state["in_flight"] = None
     if rc == 0:
         state["recover"] = None
         state["handled"] = target
@@ -563,7 +590,10 @@ def tick(
             "rollback failed; site needs attention",
         )
     else:
-        state["recover"] = prev_recover
+        # A failed bootstrap restore leaves the host unsettled: keep the marker.
+        state["recover"] = prev_recover or (
+            RECOVER_INTERRUPTED if host_unsettled else None
+        )
         _record_wait(state, settings, notify, target)
         _save_and_publish(settings, state, target, "waiting", "waiting to retry")
 
