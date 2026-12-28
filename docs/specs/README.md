@@ -3,8 +3,8 @@
 The Feature Planner works in separate steps, one per orchestrator message: clarifying questions, specification, plan and tasks. See [the engineering process](../agents/PROCESS.md) and [the planner role](../agents/team/pm.md). The orchestrator saves each accepted reply under `docs/specs/features/issue-N/`. Keep private examples, chat text, credentials and operator notes out of all files.
 
 1. **spec.md** has exactly four level-two headings: Goal, Acceptance criteria, Out of scope and Constraints. Goal names the user, problem and intended outcome. Acceptance criteria contains one independently testable checkbox per line. Preserve original checkboxes verbatim and include meaningful negative cases. Out of scope lists exclusions. Constraints captures common rules, compatibility and security and ends with `Track:` (`Track: fast`, `Track: standard` or `Track: full`), `UI class:` (`UI class: none`, `UI class: minor` or `UI class: required`) and `Owner pictures: yes|no`. The owner does not approve the specification; see the [request flow](../agents/PROCESS.md). On **Fast Track** (`Track: fast`: 1–3 files, `UI: none` or text-only `UI: minor`, no `infra/`, `auth`, `billing`, migrations, OpenAPI or `.bb/roles.json`), `plan.md` and `tasks.md` are skipped and a single Dev thread implements directly from `spec.md`.
-2. **plan.md** starts with `UI: none`, `UI: minor` or `UI: required`, matching the specification's UI class. It explains the chosen approach, files, contracts, risks and verification. For `UI: required`, the planner needs the absolute Issue worktree path and a `ui-spec.md` there with the standalone line `Status: Approved`. If either is missing, the planner stops without producing a plan or task cards. Significant decisions get an [ADR](../adr/README.md) in the same step.
-3. **tasks.md** has one `### <task-id>` section per task with Goal, Files, Depends, Criteria and Tests. Files are disjoint and every criterion is covered. For `UI: required`, task goals reference approved screen IDs and Dev cards exclude Designer-owned files. Up to three ready tasks run together.
+2. **plan.md** starts with `UI: none`, `UI: minor` or `UI: required`, matching the specification's UI class. It explains the chosen approach, files, contracts, applicable state/security/performance invariants, a structured `Unproven` table (owner, verify-before, fallback), and verification. External CLI/API formats are recorded as sanitized raw samples in `docs/specs/features/issue-N/fixtures/` with `contracts.md`. Keep each Issue within the complexity budget (≤16 criteria, ≤6 Dev cards, ≤15 production files, ≤1,200 added production lines) or justify atomicity. For `UI: required`, the planner needs the absolute Issue worktree path and a `ui-spec.md` there with the standalone line `Status: Approved`. If either is missing, the planner stops without producing a plan or task cards. Significant decisions get an [ADR](../adr/README.md) in the same step.
+3. **tasks.md** has one `### <task-id>` section per task with Goal, Files, Depends, Criteria, Contracts and Verification. Parallel tasks have disjoint files, every criterion is covered, every wave stays importable, and external contracts link to fixtures rather than prose paraphrase. Prefer extending existing tests and a shared harness over isolated per-card mock files. For `UI: required`, task goals reference approved screen IDs and Dev cards exclude Designer-owned files. Up to three ready tasks run together.
 
 ## UI design
 
@@ -37,10 +37,15 @@ No ADR needed: the change stays inside the existing drafts module.
 ````markdown
 ### save
 - Goal: Validate before writing in drafts.py and return the stored revision
-- Files: drafts.py, test_drafts_new.py
+- Files: drafts.py, test_drafts.py
 - Depends: none
 - Criteria: 1, 2
-- Tests: Save a valid draft, then reject an invalid edit without advancing its revision
+- Contracts: none
+- Verification:
+  - Existing evidence to reuse: test_drafts.py temporary store fixture
+  - Failure or invariant to prove: invalid edit must not advance stored revision
+  - Minimal behavioral scenario: save a valid draft, then reject an invalid edit against the temporary store
+  - Real boundary / fixture required: real temporary SQLite/file store
 ````
 
 ## Delivery
