@@ -2,13 +2,15 @@
 import argparse
 import sys
 
-from . import policy, watchdog
+from . import gates, policy, watchdog
 
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
     if raw and raw[0] == "watch":
         return watchdog.main(raw[1:])
+    if raw and raw[0] == "gate":
+        return gates.main(raw[1:])
     if raw and raw[0] == "bridge":
         from .bridge import app  # loaded only for this command
 

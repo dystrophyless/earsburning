@@ -1,0 +1,220 @@
+"""Behavioral tests for orchestrator.gates against real temporary Git repositories."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+
+from orchestrator import gates
+
+
+def _git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _init_repo(root: Path) -> str:
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test User")
+    _git(root, "config", "user.email", "test@example.com")
+    (root / "docs").mkdir(parents=True, exist_ok=True)
+    (root / "docs" / "HANDOFF.md").write_text("# Handoff\nrow1\n", encoding="utf8")
+    (root / "app_mod.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf8")
+    (root / "test_app.py").write_text(
+        "import unittest\n\nclass AppTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(1 + 1, 2)\n",
+        encoding="utf8",
+    )
+    _git(root, "add", ".")
+    _git(root, "commit", "-m", "Initial commit")
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _commit(repo: Path, message: str) -> str:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+class DeltaClassifierTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self.base = _init_repo(self.repo)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_d0_for_handoff_and_ast_identical_formatting(self):
+        (self.repo / "docs" / "HANDOFF.md").write_text("# Handoff\nrow1\nrow2\n", encoding="utf8")
+        (self.repo / "app_mod.py").write_text(
+            "# comment only\ndef add(a,  b):\n    return (a + b)\n", encoding="utf8"
+        )
+        head = _commit(self.repo, "Format and update handoff")
+        result = gates.classify_delta(self.repo, self.base, head)
+        self.assertEqual(result["delta_class"], "D0")
+
+    def test_d1_for_small_prod_fix_and_test_only_change(self):
+        (self.repo / "test_app.py").write_text(
+            "import unittest\n\nclass AppTest(unittest.TestCase):\n"
+            "    def test_add(self):\n        self.assertEqual(2 + 2, 4)\n",
+            encoding="utf8",
+        )
+        head1 = _commit(self.repo, "Adjust test literal")
+        self.assertEqual(gates.classify_delta(self.repo, self.base, head1)["delta_class"], "D1")
+
+        (self.repo / "app_mod.py").write_text("def add(a, b):\n    return a + b + 0\n", encoding="utf8")
+        head2 = _commit(self.repo, "Small prod fix")
+        self.assertEqual(gates.classify_delta(self.repo, self.base, head2)["delta_class"], "D1")
+
+    def test_d2_for_sensitive_path_or_deleted_test_or_many_files(self):
+        (self.repo / ".github" / "workflows").mkdir(parents=True)
+        (self.repo / ".github" / "workflows" / "ci.yml").write_text("name: ci\n", encoding="utf8")
+        head_ci = _commit(self.repo, "Touch CI")
+        self.assertEqual(gates.classify_delta(self.repo, self.base, head_ci)["delta_class"], "D2")
+
+        _git(self.repo, "reset", "--hard", self.base)
+        (self.repo / "test_app.py").write_text(
+            "import unittest\n\nclass AppTest(unittest.TestCase):\n    pass\n", encoding="utf8"
+        )
+        head_del = _commit(self.repo, "Delete test method")
+        res_del = gates.classify_delta(self.repo, self.base, head_del)
+        self.assertEqual(res_del["delta_class"], "D2")
+        self.assertTrue(any("deleted" in r for r in res_del["reasons"]))
+
+        _git(self.repo, "reset", "--hard", self.base)
+        for idx in range(4):
+            (self.repo / f"mod_{idx}.py").write_text(f"X = {idx}\n", encoding="utf8")
+        head_many = _commit(self.repo, "Touch 4 prod files")
+        self.assertEqual(gates.classify_delta(self.repo, self.base, head_many)["delta_class"], "D2")
+
+        # Invalid SHA must fail closed as D2 with an error (never D0).
+        bad = gates.classify_delta(self.repo, "deadbeef" * 5, "HEAD")
+        self.assertEqual(bad["delta_class"], "D2")
+        self.assertIn("error", bad)
+
+        # Deleting a non-Python test line and deleting one duplicate-named Python method in a second class -> D2.
+        _git(self.repo, "reset", "--hard", self.base)
+        (self.repo / "foo.test.mjs").write_text("test('a', () => {});\ntest('b', () => {});\n", encoding="utf8")
+        (self.repo / "test_dup.py").write_text(
+            "class A:\n    def test_x(self):\n        pass\nclass B:\n    def test_x(self):\n        pass\n",
+            encoding="utf8",
+        )
+        mid = _commit(self.repo, "Add JS and dual-class Python tests")
+        (self.repo / "foo.test.mjs").write_text("test('a', () => {});\n", encoding="utf8")
+        head_js = _commit(self.repo, "Delete JS test line")
+        self.assertEqual(gates.classify_delta(self.repo, mid, head_js)["delta_class"], "D2")
+
+        _git(self.repo, "reset", "--hard", mid)
+        (self.repo / "test_dup.py").write_text("class A:\n    def test_x(self):\n        pass\n", encoding="utf8")
+        head_cls = _commit(self.repo, "Delete class B duplicate test name")
+        self.assertEqual(gates.classify_delta(self.repo, mid, head_cls)["delta_class"], "D2")
+
+        # AST-identical change to verification code (orchestrator/checks.py) is D2, never D0.
+        _git(self.repo, "reset", "--hard", self.base)
+        (self.repo / "orchestrator").mkdir(exist_ok=True)
+        (self.repo / "orchestrator" / "checks.py").write_text("X = 1\n", encoding="utf8")
+        c1 = _commit(self.repo, "Add checks.py")
+        (self.repo / "orchestrator" / "checks.py").write_text("# comment\nX = 1\n", encoding="utf8")
+        c2 = _commit(self.repo, "Comment checks.py")
+        self.assertEqual(gates.classify_delta(self.repo, c1, c2)["delta_class"], "D2")
+
+
+class TestQualityAndPlanningGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self.base = _init_repo(self.repo)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_ast_quality_catches_duplicate_fakes_and_safety_constant_tautology(self):
+        (self.repo / "test_one.py").write_text(
+            "from mod import SOURCE_MARK as SM\nclass FakeBb:\n    pass\n\n"
+            "def test_a(self):\n    self.assertIn(mod.SOURCE_MARK, msg)\n    self.assertIn(SM, msg)\n",
+            encoding="utf8",
+        )
+        (self.repo / "test_two.py").write_text("class FakeBb:\n    pass\n", encoding="utf8")
+        _commit(self.repo, "Add duplicate fakes and tautologies")
+        errors = gates.check_test_quality(self.repo, base=self.base)
+        self.assertTrue(any("Duplicate fake class 'FakeBb'" in e for e in errors), errors)
+        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 2, errors)
+        # Unresolvable base must fail closed (never silently pass).
+        bad_base = gates.check_test_quality(self.repo, base="nonexistent-ref")
+        self.assertTrue(bad_base)
+
+    def test_planning_validator_catches_missing_tasks_overlap_uncovered_and_unowned_unproven(self):
+        folder = self.repo / "docs" / "specs" / "features" / "issue-999"
+        folder.mkdir(parents=True)
+        (folder / "spec.md").write_text(
+            "## Goal\nG\n## Acceptance criteria\n- [ ] One\n- [ ] Two\n", encoding="utf8"
+        )
+        # Header-only Unproven table with no filled row must still fail.
+        (folder / "plan.md").write_text(
+            "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n",
+            encoding="utf8",
+        )
+        # Missing tasks.md
+        errs_missing = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("tasks.md" in e for e in errs_missing), errs_missing)
+
+        # Overlapping files, uncovered criterion 2, relative missing fixture, incomplete Unproven table
+        (folder / "tasks.md").write_text(
+            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: `fixtures/missing.json`\n"
+            "### b\n- Files: `x.py`\n- Criteria: 1\n- Contracts: none\n",
+            encoding="utf8",
+        )
+        errs = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("Unproven" in e for e in errs), errs)
+        self.assertTrue(any("both 'a' and 'b'" in e for e in errs), errs)
+        self.assertTrue(any("missing contract artifact" in e for e in errs), errs)
+        self.assertTrue(any("not covered" in e for e in errs), errs)
+
+        # Fix everything -> clean pass
+        (folder / "fixtures").mkdir()
+        (folder / "fixtures" / "missing.json").write_text("{}\n", encoding="utf8")
+        (folder / "plan.md").write_text(
+            "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n| x | a | wave 1 | reject |\n",
+            encoding="utf8",
+        )
+        (folder / "tasks.md").write_text(
+            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: `fixtures/missing.json`\n"
+            "### b\n- Files: `y.py`\n- Criteria: 2\n- Contracts: none\n",
+            encoding="utf8",
+        )
+        self.assertEqual(gates.validate_planning(self.repo, 999), [])
+
+    def test_cli_check_pr_json_reports_failure_and_success(self):
+        folder = self.repo / "docs" / "specs" / "features" / "issue-777"
+        folder.mkdir(parents=True)
+        (folder / "spec.md").write_text("## Acceptance criteria\n- [ ] A\n", encoding="utf8")
+        (folder / "plan.md").write_text("UI: none\n", encoding="utf8")
+        _commit(self.repo, "Add plan without tasks")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gates.main(["check-pr", "--base", self.base, "--json"], repo=self.repo)
+        self.assertEqual(code, 1)
+        data = json.loads(out.getvalue())
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["checked_issues"], [777])
+
+        # Unresolvable base fails closed with exit 1.
+        out2 = io.StringIO()
+        with contextlib.redirect_stdout(out2):
+            code2 = gates.main(["check-pr", "--base", "origin/does-not-exist", "--json"], repo=self.repo)
+        self.assertEqual(code2, 1)
+        self.assertFalse(json.loads(out2.getvalue())["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

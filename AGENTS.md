@@ -66,8 +66,10 @@ message: clarifying questions, specification (which sets the track, UI class and
 `Owner pictures` value), and on Tracks `M`/`L` the plan with ADR drafts, then
 task cards. On Track `S` (1–3 files, `UI: none` or text-only `UI: minor`, no
 restricted areas), skip `plan.md`, `tasks.md` and plan review and run a single
-Dev thread. Every track ends with fresh QA and a fresh final review on the same
-commit before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
+Dev thread. Every track runs `python -B -m orchestrator gate precheck` and a
+green Draft PR CI before fresh QA and final review on the same commit, with
+deterministic `gate delta` (D0/D1/D2) sequential re-verification on round 2+
+and contract-compatibility checks when `main` moves before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
 [Owner decisions](docs/agents/PROCESS.md#owner-decisions),
 [Design pictures](docs/agents/PROCESS.md#design-pictures),
 [When the team is stuck](docs/agents/PROCESS.md#when-the-team-is-stuck),
@@ -121,6 +123,7 @@ Run from the repository root.
 ruff check --isolated orchestrator .agents/skills/eb-redteam-qa
 python -B -m unittest discover -s orchestrator -t .
 python -B -m orchestrator roles
+python -B -m orchestrator gate precheck --fast
 node --test .github/scripts/issue-workflow.test.mjs
 ```
 

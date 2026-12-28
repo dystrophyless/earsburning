@@ -170,7 +170,18 @@ class Store:
         self._db.close()
 
     @contextmanager
-    def _transaction(self) -> Iterator[None]:
+    def transaction(self) -> Iterator[None]:
+        if self._db.in_transaction:
+            self._db.execute("SAVEPOINT nested_tx")
+            try:
+                yield
+                self._db.execute("RELEASE SAVEPOINT nested_tx")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK TO SAVEPOINT nested_tx")
+                    self._db.execute("RELEASE SAVEPOINT nested_tx")
+                raise
+            return
         self._db.execute("BEGIN IMMEDIATE")
         try:
             yield
@@ -179,6 +190,8 @@ class Store:
             if self._db.in_transaction:
                 self._db.execute("ROLLBACK")
             raise
+
+    _transaction = transaction
 
     def _value(self, sql: str, *params):
         row = self._db.execute(sql, params).fetchone()
@@ -383,11 +396,18 @@ class Store:
             ).fetchall()
         return [_question_from_row(row) for row in rows]
 
-    def find_questions_by_tag(self, tag: str) -> list[QuestionRecord]:
-        rows = self._db.execute(
-            "SELECT * FROM questions WHERE report_tag = ? ORDER BY created_at, id",
-            (tag,),
-        ).fetchall()
+    def find_questions_by_tag(self, tag: str, *, chat: str | None = None) -> list[QuestionRecord]:
+        if chat is None:
+            rows = self._db.execute(
+                "SELECT * FROM questions WHERE report_tag = ? ORDER BY created_at, id",
+                (tag,),
+            ).fetchall()
+        else:
+            rows = self._db.execute(
+                "SELECT * FROM questions WHERE report_tag = ? AND chat = ? "
+                "ORDER BY created_at, id",
+                (tag, chat),
+            ).fetchall()
         return [_question_from_row(row) for row in rows]
 
     def find_question_by_tag(self, tag: str) -> QuestionRecord | None:
