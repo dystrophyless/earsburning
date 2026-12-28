@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Part 3 infrastructure: requirements and evidence
 
 This page maps each Part 3 requirement of the course to its code, documentation and evidence. **Code** means merged Terraform, workflows or application code that passes CI. **Live** means the evidence was observed on AWS or the public internet. Update the status column in the PR that records new evidence.

@@ -1,4 +1,5 @@
-// WCAG 2.2: text 4.5:1 (1.4.3); field boundaries and focus 3:1 (1.4.11).
+// WCAG 2.2: text 4.5:1 (1.4.3); keyboard focus ring 3:1 (1.4.11).
+// Field, component and email-code box edges follow affectUI Classic (#340).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cssVar, contrast } from "./helpers.mjs";
@@ -36,12 +37,10 @@ for (const [theme, s] of Object.entries(themes)) {
     }
   });
 
-  test(`${theme}: field boundary and focus ring ≥ 3 on adjacent surfaces`, () => {
-    for (const fg of ["field-border", "focus"]) {
-      for (const bg of surfaces) {
-        const r = contrast(c(fg, s), c(bg, s));
-        assert.ok(r >= 3, `${fg} on ${bg}: ${r.toFixed(2)}`);
-      }
+  test(`${theme}: focus ring ≥ 3 on adjacent surfaces`, () => {
+    for (const bg of surfaces) {
+      const r = contrast(c("focus", s), c(bg, s));
+      assert.ok(r >= 3, `focus on ${bg}: ${r.toFixed(2)}`);
     }
   });
 

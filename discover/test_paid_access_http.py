@@ -9,7 +9,6 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
-from threading import Thread
 from unittest.mock import patch
 
 from discover import billing as billing_module
@@ -23,9 +22,15 @@ from discover.model import ModelError
 from discover.profile import ProfileStore
 from discover.test_access_state import FakeClock
 from discover.test_free_check_run import BatchFit, post
+from discover.test_support import cheap_hashing, serve
 
-SECRET = "whsec_test"
+SECRET_KEY = os.urandom(24)
+SECRET = "whsec_" + base64.b64encode(SECRET_KEY).decode("ascii")
 FROZEN = "Your feed is paused. Choose a plan to make changes."
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def hit(key):
@@ -67,6 +72,9 @@ class HttpBilling(Billing):
             raise billing_module.BillingError("Billing provider unavailable")
         return self.rows.get(account, [])
 
+    def checkout_sessions(self, account, *, since=None):
+        raise billing_module.BillingError("Billing provider unavailable")
+
     def invoices(self, account):
         return []
 
@@ -105,7 +113,7 @@ class HttpBilling(Billing):
 
 def signed(body):
     event_id, stamp = "evt_1", str(int(time.time()))
-    digest = hmac.digest(SECRET.encode(), f"{event_id}.{stamp}.".encode() + body, "sha256")
+    digest = hmac.digest(SECRET_KEY, f"{event_id}.{stamp}.".encode() + body, "sha256")
     return {"webhook-id": event_id, "webhook-timestamp": stamp,
             "webhook-signature": "v1," + base64.b64encode(digest).decode(), "Content-Type": "application/json"}
 
@@ -136,9 +144,7 @@ class PaidCase(unittest.TestCase):
         app = handler(Store(self.path), "Planner", auth=self.auth, options=options, model=self.model,
                       billing=self.billing, access=self.access, free_checks=self.checks if self.payments else None)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
+        serve(self, self.server)
         self.options = options
 
     def user(self, name="alice"):

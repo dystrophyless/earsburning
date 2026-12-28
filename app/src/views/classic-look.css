@@ -1,0 +1,572 @@
+/* Issue #340 preview layer: tokens only. Restores affectUI Classic registry variables
+ * alongside the approved earsburning exceptions (font, functional/status colors,
+ * 4.5:1 muted/placeholder text, 16px coarse-pointer inputs, autofill fill, and
+ * pointer-vs-keyboard focus gating).
+ */
+
+/* Reset non-exception registry tokens to initial so affect-registry.css Classic fallbacks apply. */
+html.eb-classic,
+.eb-classic {
+  --aui-border: initial;
+  --aui-border-strong: initial;
+  --aui-surface: initial;
+  --aui-overlay: initial;
+  --aui-subtle: initial;
+  --aui-ink: initial;
+  --aui-radius: initial;
+  --aui-radius-lg: initial;
+  --aui-radius-sm: initial;
+  --aui-shadow-popover: initial;
+  --aui-ease: initial;
+
+  /* Approved exceptions: font, accessible muted/placeholder text, functional colors, focus ring. */
+  --aui-font: var(--font);
+  --aui-focus: var(--focus);
+  --aui-muted: var(--text-muted);
+  --aui-placeholder: var(--text-muted);
+  --aui-danger: var(--error);
+  --aui-danger-soft: var(--error-tint);
+  --aui-red: var(--error);
+  --aui-success: var(--success);
+  --aui-success-soft: var(--success-tint);
+  --aui-info: var(--info);
+  --aui-info-soft: var(--info-tint);
+  --aui-warning: var(--cooling);
+  --aui-warning-soft: var(--cooling-tint);
+}
+
+/* Keep Classic text colors on inputs and field text without affect-theme.css overrides. */
+.eb-classic .ui-tf .ui-tf__input,
+.eb-classic .ui-ta .ui-ta__input {
+  font-size: var(--fs);
+}
+.eb-classic .ui-tf .ui-tf__input {
+  line-height: normal;
+}
+.eb-classic .ui-ta .ui-ta__input {
+  line-height: var(--lh);
+}
+
+/* Restore Classic heights on narrow fine-pointer viewports (override 44px max-width media query). */
+@media (max-width: 680px) and (pointer: fine) {
+  .eb-classic .ui-tf[data-size="md"],
+  .eb-classic .ui-sel[data-size="md"] {
+    --h: var(--control-input);
+  }
+}
+
+/* Restore Classic heights on segmented options, toggle items and account menu items. */
+.eb-classic .ui-seg__opt {
+  min-height: 0;
+}
+.eb-classic .ui-tgl[data-size="md"] {
+  --ui-tgl-h: calc(var(--control-sm) - var(--space-2xs));
+}
+@media (pointer: coarse) {
+  .eb-classic .ui-tf[data-size],
+  .eb-classic .ui-sel[data-size] {
+    --fs: var(--type-reading-size);
+  }
+  .eb-classic .ui-tgl[data-size="md"] {
+    --ui-tgl-h: var(--control-input);
+  }
+}
+.eb-classic .ui-pm--account .ui-pm__item {
+  min-height: 0;
+}
+
+/* Keep functional error edge/wash solid in both themes, never faded to neutral focus grey. */
+.eb-classic .ui-tf,
+.eb-classic .ui-ta,
+.eb-classic .ui-sel {
+  --ui-tf-danger-edge: var(--error);
+  --ui-tf-danger-edge-focus: var(--error);
+  --ui-tf-danger-wash: var(--error-tint);
+  --ui-ta-danger-edge: var(--error);
+  --ui-ta-danger-edge-focus: var(--error);
+  --ui-ta-danger-wash: var(--error-tint);
+  --ui-sel-danger-edge: var(--error);
+  --ui-sel-danger-wash: var(--error-tint);
+}
+.eb-classic .ui-dm {
+  --ui-dm-danger-glow: var(--error-tint);
+}
+
+/* Keep Classic error states legible and prevent animation fade-in on messages. */
+.eb-classic :is(.ui-tf__message, .ui-ta__message, .ui-sel__message) {
+  animation: none;
+}
+
+/* Keep approved status badge colors while keeping Classic shape, size, padding, radius and dot. */
+.eb-classic .ui-bdg {
+  --ui-bdg-neutral-bg: var(--closed-tint);
+  --ui-bdg-neutral-fg: var(--closed);
+  --ui-bdg-neutral-dot: var(--closed);
+  --ui-bdg-purple-bg: var(--closed-tint);
+  --ui-bdg-purple-fg: var(--closed);
+}
+.eb-classic .ui-bdg.badge-active {
+  --bg: var(--brand-tint);
+  --fg: var(--brand-text);
+  --dot: var(--brand);
+}
+.eb-classic .ui-bdg__dot[data-live]::after {
+  animation: none;
+  content: none;
+}
+
+/* Keep full-box autofill fill matching Classic field surface with zero inner gaps or edge shift. */
+.eb-classic .ui-tf__input:-webkit-autofill,
+.eb-classic .ui-tf__input:-webkit-autofill:hover,
+.eb-classic .ui-tf__input:-webkit-autofill:focus,
+.eb-classic .ui-tf__input:autofill {
+  -webkit-box-shadow: 0 0 0 100vmax var(--ui-tf-surface) inset;
+  box-shadow: 0 0 0 100vmax var(--ui-tf-surface) inset;
+  -webkit-text-fill-color: var(--ui-tf-ink);
+  caret-color: var(--ui-tf-ink);
+  transition: background-color 9999s ease-out 0s;
+}
+.eb-classic .ui-tf[data-readonly] .ui-tf__input:-webkit-autofill,
+.eb-classic .ui-tf[data-disabled] .ui-tf__input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 100vmax var(--ui-tf-readonly) inset;
+  box-shadow: 0 0 0 100vmax var(--ui-tf-readonly) inset;
+}
+
+/* Pointer focus shows Classic edge only; keyboard focus keeps the 2px solid focus ring. */
+html.eb-classic:not([data-focus-source="pointer"]) :is(.ui-tf__box, .ui-ta__box):has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html.eb-classic[data-focus-source="pointer"] :is(.ui-tf__box, .ui-ta__box):has(:focus-visible) {
+  outline: none;
+}
+html.eb-classic :is(.ui-sel__field, .ui-sel__trigger, .ui-seg__opt, .ui-tgl__item, .ui-dm__item, .ui-pm__item, .ui-tf__action, .ui-ta__expand, .menu-trigger, .hint):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html.eb-classic[data-focus-source="pointer"] :is(.ui-sel__field, .ui-sel__trigger):focus-visible {
+  outline: none;
+}
+
+/* Keep focus ring room inside scrolling containers. */
+.eb-classic .ui-seg .ui-seg__scroller,
+.eb-classic .ui-seg[data-variant="underline"] .ui-seg__scroller {
+  padding: max(var(--ui-seg-pad), var(--space-xs));
+}
+.eb-classic .ui-tgl[data-variant="tray"] {
+  padding: max(var(--ui-tgl-pad), var(--space-xs));
+  scroll-padding-inline: var(--space-xs);
+}
+.eb-classic .ui-tgl[data-variant] .ui-tgl__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 2;
+}
+.eb-classic .ui-dm__list {
+  padding: var(--space-xs);
+}
+.eb-classic .ui-dm__glow {
+  inset-inline: var(--space-xs);
+}
+.eb-classic .ui-pm__items {
+  padding: var(--space-xs);
+  scroll-padding: var(--space-xs);
+}
+
+/* Keep email-code boxes matched to Classic field ring tokens with accessible text/link contrast. */
+.eb-classic .ui-otp {
+  --ui-otp-bg: var(--eb-otp-bg, var(--subtle));
+  --ui-otp-card: var(--eb-otp-card, var(--surface));
+  --ui-otp-line: var(--eb-otp-line, var(--border));
+  --ui-otp-line-strong: var(--eb-otp-line-strong, var(--border));
+  --ui-otp-muted: var(--text-muted);
+  --ui-otp-faint: var(--text-muted);
+  --ui-otp-danger: var(--error);
+  --ui-otp-danger-line: var(--error);
+  --ui-otp-success: var(--success);
+  --ui-otp-accent: var(--ink);
+  --ui-otp-focus: var(--focus);
+}
+
+/* Keep disabled fields immune to focus edge and ring; keep read-only fill and rest edge. */
+.eb-classic :is(.ui-tf, .ui-ta)[data-disabled] :is(.ui-tf__box, .ui-ta__box):has(:focus-visible),
+.eb-classic :is(.ui-tf, .ui-ta)[data-disabled] :is(.ui-tf__box, .ui-ta__box):focus-within {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--ui-tf-line, var(--ui-ta-line));
+}
+.eb-classic :is(.ui-tf, .ui-ta)[data-readonly] :is(.ui-tf__box, .ui-ta__box):has(:focus-visible),
+.eb-classic :is(.ui-tf, .ui-ta)[data-readonly] :is(.ui-tf__box, .ui-ta__box):focus-within {
+  box-shadow: 0 0 0 1px var(--ui-tf-line, var(--ui-ta-line));
+}
+.eb-classic .ui-tf:is([data-readonly], [data-disabled]) .ui-tf__box {
+  background: var(--ui-tf-readonly);
+  box-shadow: 0 0 0 1px var(--ui-tf-line);
+}
+.eb-classic .ui-ta:is([data-readonly], [data-disabled]) .ui-ta__box {
+  background: var(--ui-ta-readonly);
+  box-shadow: 0 0 0 1px var(--ui-ta-line);
+}
+.eb-classic .ui-sel[data-disabled] .ui-sel__trigger {
+  background: var(--ui-sel-readonly);
+  box-shadow: 0 0 0 1px var(--ui-sel-line);
+  outline: none;
+}
+
+/* Deterministic static preview modifiers used in prototype states only. */
+.eb-classic [data-preview-state="hover"] .ui-tf__box {
+  box-shadow: 0 0 0 1px var(--ui-tf-edge), var(--shadow-card);
+}
+.eb-classic [data-preview-state="hover"] .ui-ta__box {
+  box-shadow: 0 0 0 1px var(--ui-ta-edge), var(--shadow-card);
+}
+.eb-classic [data-preview-state="hover"] .ui-sel__trigger {
+  box-shadow: 0 0 0 1px var(--ui-sel-edge), var(--shadow-card);
+}
+
+.eb-classic [data-preview-state="mouse-focus"] .ui-tf__box {
+  box-shadow: 0 0 0 1px var(--ui-tf-edge-focus), var(--shadow-card);
+  outline: none;
+}
+.eb-classic [data-preview-state="mouse-focus"] .ui-ta__box {
+  box-shadow: 0 0 0 1px var(--ui-ta-edge-focus), var(--shadow-card);
+  outline: none;
+}
+.eb-classic [data-preview-state="mouse-focus"] .ui-sel__trigger {
+  box-shadow: 0 0 0 1px var(--ui-sel-edge-open), var(--shadow-card);
+  outline: none;
+}
+
+.eb-classic [data-preview-state="keyboard-focus"] .ui-tf__box {
+  box-shadow: 0 0 0 1px var(--ui-tf-edge-focus), var(--shadow-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.eb-classic [data-preview-state="keyboard-focus"] .ui-ta__box {
+  box-shadow: 0 0 0 1px var(--ui-ta-edge-focus), var(--shadow-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.eb-classic [data-preview-state="keyboard-focus"] .ui-sel__trigger {
+  box-shadow: 0 0 0 1px var(--ui-sel-edge-open), var(--shadow-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.eb-classic [data-preview-state="error-mouse-focus"] .ui-tf__box {
+  background: var(--ui-tf-danger-wash);
+  box-shadow: 0 0 0 1px var(--ui-tf-danger-edge-focus), var(--shadow-card);
+  outline: none;
+}
+.eb-classic [data-preview-state="error-mouse-focus"] .ui-ta__box {
+  background: var(--ui-ta-danger-wash);
+  box-shadow: 0 0 0 1px var(--ui-ta-danger-edge-focus), var(--shadow-card);
+  outline: none;
+}
+.eb-classic [data-preview-state="error-keyboard-focus"] .ui-tf__box {
+  background: var(--ui-tf-danger-wash);
+  box-shadow: 0 0 0 1px var(--ui-tf-danger-edge-focus), var(--shadow-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.eb-classic [data-preview-state="error-keyboard-focus"] .ui-ta__box {
+  background: var(--ui-ta-danger-wash);
+  box-shadow: 0 0 0 1px var(--ui-ta-danger-edge-focus), var(--shadow-card);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Full-box autofill simulation matching native inset box-shadow fill without gaps. */
+.eb-classic [data-preview-state="autofill"] .ui-tf__box {
+  background: var(--ui-tf-surface);
+  box-shadow: 0 0 0 1px var(--ui-tf-line), var(--shadow-card);
+}
+.eb-classic [data-preview-state="autofill"] .ui-tf__input {
+  box-shadow: 0 0 0 100vmax var(--ui-tf-surface) inset;
+  color: var(--ui-tf-ink);
+}
+
+/* Auth header, field and button spacing (shared by S1, S2 and S3). */
+.eb-classic .classic-auth .auth-card {
+  gap: 0;
+}
+.eb-classic .classic-auth .auth-title {
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: var(--type-h1-track);
+  font-weight: 500;
+  color: var(--ink);
+}
+.eb-classic .classic-auth .auth-lead {
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-2xl);
+  color: var(--text-muted);
+}
+.eb-classic .classic-auth .form {
+  gap: var(--space-lg);
+}
+.eb-classic .classic-auth-submit {
+  margin-top: var(--space-sm);
+}
+.eb-classic .classic-auth-pw-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 0 var(--space-2xs);
+}
+.eb-classic .classic-auth-pw-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.eb-classic .classic-auth .auth-footer {
+  color: var(--text-muted);
+}
+.eb-classic .classic-auth .auth-footer .link {
+  color: var(--ink);
+}
+
+/* Constrain auth, settings, tabs and field wrappers inside 320px and 390px viewports without widening max-width. */
+.eb-classic .auth-main,
+.eb-classic .auth-card,
+.eb-classic .form,
+.eb-classic [data-preview-state],
+.eb-classic .classic-stack,
+.eb-classic .classic-matrix,
+.eb-classic .classic-matrix > *,
+.eb-classic .settings-row,
+.eb-classic .seg-host,
+.eb-classic .ui-seg,
+.eb-classic .ui-tf,
+.eb-classic .ui-ta,
+.eb-classic .ui-sel,
+.eb-classic .ui-tf__box,
+.eb-classic .ui-tf__input {
+  min-width: 0;
+}
+.eb-classic [data-preview-state],
+.eb-classic .classic-stack,
+.eb-classic .classic-matrix,
+.eb-classic .classic-matrix > *,
+.eb-classic .settings-row,
+.eb-classic .seg-host,
+.eb-classic .ui-seg,
+.eb-classic .ui-tf,
+.eb-classic .ui-ta,
+.eb-classic .ui-sel,
+.eb-classic .ui-tf__box,
+.eb-classic .ui-tf__input {
+  max-width: 100%;
+}
+.eb-classic .ui-tf__input {
+  width: 0;
+}
+
+/* Preview layout helpers using tokens only. */
+.classic-matrix {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-lg);
+}
+@media (min-width: 600px) {
+  .classic-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.classic-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.classic-stack {
+  display: grid;
+  gap: var(--space-md);
+}
+.classic-popover-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+@media (min-width: 600px) {
+  .classic-popover-stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.classic-menu-demo {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-md);
+  min-width: 0;
+}
+.classic-menu-demo .profile-compact .menu-trigger {
+  width: 100%;
+  min-height: var(--target-min);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  justify-content: flex-start;
+}
+.classic-menu-demo .profile-compact .ui-pm {
+  inset: calc(100% + var(--space-xs)) auto auto 0;
+}
+.classic-menu-room {
+  min-height: calc(var(--space-section) + var(--space-section) + var(--space-3xl));
+  align-items: flex-start;
+}
+.classic-tip-room {
+  min-height: calc(var(--space-section) - var(--space-lg));
+  align-items: flex-start;
+}
+.toast-region.classic-static-toast {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  width: 100%;
+  z-index: 1;
+}
+
+/* Feed preferences (S6): Classic native checkbox and numeric text field with percent suffix. */
+.eb-classic .classic-pref-wrap {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--subtle);
+}
+.eb-classic .classic-pref-dialog {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+@media (min-width: 520px) {
+  .eb-classic .classic-pref-dialog {
+    width: calc(var(--list) + var(--space-3xl) + var(--space-2xl));
+    max-width: 100%;
+  }
+}
+.eb-classic .classic-pref-dialog .source-options label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: var(--target-min);
+  padding: 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--eb-otp-card, var(--surface));
+  box-shadow: 0 0 0 1px var(--eb-otp-line, var(--border)), var(--shadow-card);
+  color: var(--ink);
+  font-size: var(--type-meta-size);
+  cursor: pointer;
+}
+.eb-classic .classic-pref-dialog .source-options label:hover {
+  box-shadow: 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options label:has(:checked) {
+  background: var(--selected-row);
+  box-shadow: 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  order: 1;
+  flex: none;
+  margin: 0 0 0 auto;
+  width: var(--space-lg);
+  height: var(--space-lg);
+  border: 0;
+  border-radius: calc(var(--radius-xs) - var(--space-2xs) / 2);
+  background: var(--eb-otp-card, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--eb-classic-edge, var(--field-border)), var(--shadow-card);
+  cursor: pointer;
+  transition: background-color var(--dur-control) var(--ease-out), box-shadow var(--dur-control) var(--ease-out);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:hover:not(:checked) {
+  box-shadow: inset 0 0 0 1px var(--eb-otp-line-strong, var(--field-border)), var(--shadow-card);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:checked {
+  background: var(--primary);
+  box-shadow: none;
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 5px;
+  height: 9px;
+  border-right: 1.75px solid var(--on-primary);
+  border-bottom: 1.75px solid var(--on-primary);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+.eb-classic .classic-pref-dialog .source-options input[type="checkbox"]:focus-visible,
+.eb-classic [data-preview-state="checkbox-focus"] input[type="checkbox"] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.eb-classic .classic-score-tf {
+  width: calc(var(--space-3xl) + var(--space-3xl));
+  max-width: 100%;
+}
+.eb-classic .classic-score-tf .ui-tf__input {
+  font-variant-numeric: tabular-nums;
+}
+.eb-classic .classic-score-tf .ui-tf__affix[data-side="end"] {
+  margin-inline-start: 0;
+  padding-inline-end: var(--space-xs);
+}
+.eb-classic .classic-score-tf .ui-tf__box:has(> .ui-tf__affix) .ui-tf__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
+.eb-classic .classic-pref-dialog .score-row {
+  align-items: start;
+}
+.eb-classic .classic-pref-dialog .score-presets {
+  align-self: start;
+  box-sizing: border-box;
+  height: var(--control-input);
+}
+@media (pointer: coarse) {
+  .eb-classic .classic-pref-dialog .score-presets {
+    height: var(--control-md);
+  }
+}
+.eb-classic .classic-invite-selected .ui-tf__input::selection {
+  background: var(--selection);
+  color: var(--ink);
+}
+.eb-classic .classic-invite-selected .ui-tf__box {
+  background: var(--ui-tf-readonly);
+  box-shadow: 0 0 0 1px var(--ui-tf-line);
+}
+.eb-classic .classic-invite-field .ui-tf__affix[data-side="end"] {
+  overflow: visible;
+  max-width: none;
+  margin-inline-start: 0;
+  padding: 0;
+}
+.eb-classic .classic-invite-field .ui-tf__box:has(> .ui-tf__affix) .ui-tf__input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
+.eb-classic .classic-invite-field .ui-tf__action:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+html.eb-classic:not([data-focus-source="pointer"]) .classic-invite-field .ui-tf__box:has(.ui-tf__action:focus-visible) {
+  outline: none;
+}
+@media (pointer: coarse) {
+  .eb-classic .classic-invite-field .ui-tf__action:focus-visible {
+    outline-offset: -2px;
+  }
+}

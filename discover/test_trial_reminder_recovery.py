@@ -6,7 +6,12 @@ from urllib.error import HTTPError, URLError
 from unittest.mock import patch
 
 from discover.mailer import RESEND_URL, MailAmbiguous, MailDefinite, MailLookupUnavailable, ResendMailer
+from discover.test_support import cheap_hashing
 from discover.test_trial_reminder import ReminderFixture
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class TrialReminderRecoveryTests(ReminderFixture, unittest.TestCase):

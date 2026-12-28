@@ -2,7 +2,7 @@
 
 Experiment `suite-v2` on [earsburning.app](https://earsburning.app), deployed for #36 and recorded for #183. The offer is Starter $19/month or Pro $39/month, optional X at $29 and extra products at $15 each, with $0 due. See the [operations record](../infra/pilot.md) and the [PRD measures](../specs/PRD.md#measurement-and-decisions).
 
-**Snapshot:** aggregate report from `python pilot/ops.py report`, last recorded event 17 Dec 2026 18:41 UTC+5. The window opened with the first qualified visit on 17 Dec 2026 09:48 UTC+5 and ends on 31 Dec 2026 09:48 UTC+5. The cohort is capped at 100 qualified visitors.
+**Snapshot:** aggregate report from `python pilot/ops.py report`, last recorded event 17 Dec 2026 18:41 UTC+5. The window opened with the first qualified visit on 17 Dec 2026 09:48 UTC+5 and was scheduled to end on 31 Dec 2026 09:48 UTC+5. Counting ended before 31 December 2026 because the old data is unreachable; only the figures already recorded here remain. The cohort was capped at 100 qualified visitors.
 
 ## Invitations
 
@@ -49,5 +49,6 @@ By plan: Starter 3, Pro 3. With X: 2. With extra products: 1. One visitor later 
 ## Next
 
 1. Record the cohort for each of the 20 hand-distributed links privately and restate the funnel for founders only.
-2. Re-run the report after the window closes on 31 Dec 2026 and export aggregates before invitations expire 30 days after issuance.
-3. Count email replies by hand and report them separately from page events.
+2. Count email replies by hand and report them separately from page events.
+
+No further report will be run for this window because counting ended before 31 December 2026 and the old data is unreachable.

@@ -1,8 +1,8 @@
 import { platformName } from "./platforms";
 import { fitOf, passesMinimum } from "./fit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Gauge } from "lucide-react";
-import { Button, IconButton } from "../ui";
+import { Button, IconButton, TextField } from "../ui";
 import type { Conversation } from "./fixtures";
 import { PlatformLogo } from "./platforms";
 import { matchBand } from "./PostMetrics";
@@ -40,6 +40,7 @@ export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox,
   onSave: (next: Preferences) => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const scoreErrorId = `${useId()}-score-error`;
   const [score, setScore] = useState(String(value.minimum));
   const [selected, setSelected] = useState(value.sources);
   const minimum = Number(score);
@@ -67,7 +68,8 @@ export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox,
             onClick={() => { if (!all) setSelected(sources); }}>
             {all ? "All selected" : "Select all"}
           </button>
-          <div className="source-options">
+          {/* Share the Classic field color variables with the native checkboxes. */}
+          <div className="source-options ui-tf">
             {sources.map(source => (
               <label key={source}>
                 <input type="checkbox" checked={selected.includes(source)} onChange={e =>
@@ -84,10 +86,17 @@ export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox,
             {valid && selected.length > 0 && <><strong>{count} of {inbox.length}</strong><span> posts<span> match</span></span></>}
           </span>
           <div className="score-row">
-            <label className="score-field">
-              <input inputMode="numeric" aria-label="Minimum match score" aria-invalid={!valid}
-                value={score} onChange={e => setScore(e.target.value)} onFocus={e => e.target.select()} />%
-            </label>
+            <TextField
+              className="score-field"
+              inputMode="numeric"
+              aria-label="Minimum match score"
+              aria-invalid={!valid}
+              aria-describedby={valid ? undefined : scoreErrorId}
+              trailing={<span aria-hidden="true">%</span>}
+              value={score}
+              onChange={e => setScore(e.currentTarget.value)}
+              onFocus={e => e.currentTarget.select()}
+            />
             <div className="score-presets" role="group" aria-label="Score presets">
               {[0, 50, 70, 85, 95].map(n => (
                 <button key={n} className="hit" type="button" aria-pressed={valid && minimum === n}
@@ -95,7 +104,7 @@ export function FeedPreferences({ productName, sources = DEFAULT_SOURCES, inbox,
               ))}
             </div>
             <div className="score-result" role="status">
-              {!valid ? <span>Use whole numbers, 0 to 100.</span> :
+              {!valid ? <span id={scoreErrorId}>Use whole numbers, 0 to 100.</span> :
                 !selected.length ? <span>Select a source.</span> :
                 <span className={`metric match match-${minimum > 0 ? band : "any"}`}>
                   <Gauge size={16} aria-hidden="true" />{minimum > 0 ? label : "Any match"}

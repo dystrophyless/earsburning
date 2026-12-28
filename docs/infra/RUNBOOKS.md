@@ -1,3 +1,5 @@
+History: describes the retired AWS setup. Current guide: [server.md](server.md).
+
 # Pilot incident runbooks
 
 Use the Frankfurt (`eu-central-1`) pilot resources described in [pilot operations](pilot.md). The ECS cluster, service, ALB, target group and DynamoDB table are named `earsburning-pilot`. The application and ADOT collector are both essential containers. The ALB checks `/healthz` on port 8766, and the application's health check reads DynamoDB.
@@ -36,13 +38,15 @@ Record incident times in UTC, along with the last change, release and affected r
 
 ## Production SLOs and alerts
 
-Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard, the alarms below and the alert path: alarm -> SNS topic `earsburning-prod-alerts` -> Lambda `earsburning-prod-alerts` -> the team Telegram bot. Alarms also notify on recovery (`OK`). All alarms use 60-second periods, so a breach reaches the phone in under two minutes after its evaluation window.
+Production is the `earsburning-app` service behind the pilot ALB (#195). Terraform in `infra/pilot/observability.tf` creates the `earsburning-prod` CloudWatch dashboard and the regional alarms below. They use 60-second periods and send ALARM and OK through SNS topic `earsburning-prod-alerts` to Lambda `earsburning-prod-alerts` and the team Telegram bot. The external outage alarm uses 10-second periods, as described below.
 
 | SLO | Target | Alarm | Fires when |
 | --- | --- | --- | --- |
 | Availability | at least one healthy app target at all times; 99.5% monthly | `earsburning-prod-down` | `HealthyHostCount` minimum < 1 for 1 minute (missing data counts as down) |
-| Errors | 5xx below 5% of requests | `earsburning-prod-5xx` | (target 5xx + ALB 5xx) / requests > 5% for 2 of 2 minutes |
+| Errors | 5xx below 5% of handled requests | `earsburning-prod-5xx` | (app 5xx + load-balancer 5xx) / (app responses plus load-balancer 5xx) > 5% for 2 of 2 minutes |
 | Latency | p95 `TargetResponseTime` at most 1 s | `earsburning-prod-p95-latency` | p95 > 1 s for 3 of 3 minutes |
+
+The load balancer is shared, so load-balancer 5xx for other sites on it also count towards the Errors rate. An administrator must apply the `earsburning-prod-5xx` alarm and the dashboard with Terraform, because the deploy workflow does not.
 
 Alarms exist only while `app_release` is set. The dashboard shows requests per minute, p50/p95/p99 latency, 5xx counts and rate, healthy targets and running tasks, database connections and the app's own latency metric from ADOT.
 
@@ -66,7 +70,7 @@ aws cloudwatch set-alarm-state --region eu-central-1 --alarm-name earsburning-pr
 
 If no message arrives within two minutes, check the Lambda's `/aws/lambda/earsburning-prod-alerts` log group for secret or Telegram errors, then the SNS subscription.
 
-**AI on-call hook.** Set the Terraform variable `oncall_hook_url` to an HTTPS endpoint of the read-only on-call responder. The Lambda POSTs `{"alarm": <CloudWatch alarm JSON>}` to it before alerting and appends the returned `summary` to the Telegram message. A failing or slow hook (20 s timeout) never blocks the alert.
+**AI on-call hook.** Keep the Terraform variable `oncall_hook_url` empty in production. The optional HTTP fallback runs only when the relay's `ONCALL_HOOK_URL` is set and can delay Telegram delivery. Production uses the direct Lambda invocation described below.
 
 **Respond.** For `earsburning-prod-down` follow the task crash and failed deploy runbooks above with the `earsburning-app` service and `/earsburning/app` logs. For 5xx or latency, find the failing paths and trace ids in the JSON logs, correlate with the last release and database connections, and roll back with the previous `app_release` if the release is the cause.
 
@@ -84,9 +88,13 @@ aws lambda invoke --region eu-central-1 --function-name earsburning-prod-oncall 
 
 Or run the full path with the `aws cloudwatch set-alarm-state` command above and look for the `On-call summary:` section in Telegram. If it is missing, read `/aws/lambda/earsburning-prod-oncall` for a timeout or permission error.
 
+### External outage probe
+
+`earsburning-prod-unreachable` in `us-east-1` uses the [external 10-second probe](chaos-drills.md#external-outage-detector). **ALARM** means the app host is unreachable or unmonitored because the probe stopped reporting. Check the public health endpoint and ECS/ALB health, then check `AppHealthz` coverage and the probe Lambda's errors, throttles and logs. **OK** means probes succeed. Both states go through `earsburning-prod-alerts-us-east-1` to the existing Telegram relay. The alarm description labels the possible states, so the recovery message describes success without claiming an active outage. The #310 rollout finished on 21 Dec 2026, and this is the only configuration.
+
 ## Chaos drills
 
-Controlled failure drills (task kill, upstream 503) with procedure, rollback and results: [chaos drills](chaos-drills.md).
+See procedures, rollback and results for the task-kill, upstream-503 and full-outage drills. [Chaos drills](chaos-drills.md)
 
 ## X, Threads, LinkedIn and G2 through Monid
 
@@ -117,12 +125,30 @@ DEV first:
 
 1. Set the value of `earsburning/dev/monid-key` to the Monid API key as a plain string, out of band and never in a logged command line.
 2. Apply `infra/standing` with `reddit` added to `sources` (for example `sources = "hn,reddit"`) and, if needed, `monid_daily_usd`. The web container runs the Reddit collector because DEV has no work queue.
-3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit request failed source=monid reason=key` means the secret is empty or unreadable, and `reason=budget` means the daily cap is spent.
+3. Check after 15 minutes with `python -m discover.reddit_collect status --db <DEV database>`: each confirmed product shows `state` `ready` and `source` `monid`, and `sources` shows `monid` `ready`. In the logs, `reddit provider key fault reason=key_missing` means the secret is empty or unreadable, and `reddit provider paused reason=daily_limit` means the daily limit cannot fit the next request. The info lines are confirmed visible only in the production worker, so on DEV check the `monid:hold` row in the status output (see Pauses and key faults below).
 
 Production, after the first production release:
 
 1. Set the value of `earsburning/prod/monid-key` the same way.
 2. Apply `infra/pilot` with `reddit_enabled = true` and, if needed, `monid_daily_usd`. Collection sources then include `reddit`; the SQS worker runs the Reddit collector and refreshes each product whose posts changed. The web container does not collect Reddit when a queue is configured.
 3. Run the same status check in a one-off task.
+
+Pauses and key faults (Issue #350). The scheduler logs these lines only when the state changes, and the state survives restarts:
+
+| Log line | Level | When checking resumes |
+| --- | --- | --- |
+| `reddit provider paused reason=limit_zero` | Info | Once a higher `monid_daily_usd` is deployed. |
+| `reddit provider paused reason=daily_limit` | Info | At 00:00 UTC, or once a raised limit is deployed. |
+| `reddit provider paused reason=wallet_empty` | Info | One check at most every hour. |
+| `reddit provider key fault reason=key_missing` or `reason=key_rejected` | Warning | One check at most every hour. |
+| `reddit provider resumed previous=<cause>` | Info | Collection has resumed. |
+
+The scheduler no longer writes `reddit request failed source=monid reason=key` or `reason=budget` for a pause or key fault. The manual `once` command still does, and it also shows the AWS lookup error type.
+
+While a hold is active, `python -m discover.reddit_collect status --db <database>` also prints a `monid:hold` source row. Its `failures` value is the daily limit in micro-dollars, not a count.
+
+When Reddit is a source, `monid_key_rejected` is raised at most once per UTC day across startup and collection. If the database cannot record the claim, the log shows `monid key alert claim failed` instead, and the event is raised after the next successful claim. `source_secret_missing` is still raised on every start. Social sources are unchanged.
+
+After a release, the production worker log must show no `AmbiguousColumn` warnings for one hour.
 
 Disable: remove `reddit` from `sources` or set `reddit_enabled = false` and apply. Posts already collected stay in the feeds. To pause spending without an apply, set `monid_daily_usd` to 0.

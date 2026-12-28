@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { applyTheme, readTheme, SettingsPage, SettingsSection, Button, useFeedback, type ThemeChoice } from "@ds";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { applyTheme, readTheme, SettingsPage, SettingsSection, TextField, useFeedback, type ThemeChoice } from "@ds";
+import { Tooltip } from "@ds/ui/affect/tooltip";
 import { ApiError, api } from "../api";
 import { useSession } from "../session";
 
@@ -49,19 +51,73 @@ export function SettingsScreen({ email }: { email: string }) {
       }}
     />
     {invite && <div className="page page-narrow">
-      <SettingsSection title="Invite a friend" description="Share this link to invite someone to earsburning.">
-        <input aria-label="Invite link" readOnly value={invite} onFocus={event => event.target.select()}
-          style={{ width: "100%", marginBottom: 12 }} />
-        <Button onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(invite);
-            toast({ text: "Invite link copied." });
-          } catch {
-            toast({ text: "Select the link above and copy it manually." });
-          }
-        }}>Copy invite link</Button>
-      </SettingsSection>
+      <InviteSection link={invite} />
     </div>}
     </>
+  );
+}
+
+function InviteSection({ link }: { link: string }) {
+  const { toast } = useFeedback();
+  const field = useRef<HTMLInputElement>(null);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  const [copied, setCopied] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTipOpen(true);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      field.current?.select();
+      toast({ text: "Select the link above and copy it manually." });
+    }
+  };
+
+  return (
+    <SettingsSection title="Invite a friend" description="Share this link to invite someone to earsburning.">
+      <div className="invite-field">
+        <TextField
+          ref={field}
+          label="Invite link"
+          readOnly
+          value={link}
+          onFocus={(event) => event.currentTarget.select()}
+          data-testid="settings-invite-link"
+          trailing={
+            <Tooltip
+              content={copied ? "Copied" : "Copy invite link"}
+              side="top"
+              align="end"
+              offset={8}
+              open={tipOpen}
+              onOpenChange={setTipOpen}
+            >
+              <button
+                type="button"
+                className="ui-tf__action"
+                data-copied={copied || undefined}
+                aria-label="Copy invite link"
+                onClick={copy}
+                data-testid="settings-copy-invite"
+              >
+                <span className="ui-tf__swap" key={copied ? "done" : "copy"}>
+                  {copied
+                    ? <Check size={16} strokeWidth={2} aria-hidden="true" />
+                    : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
+                </span>
+              </button>
+            </Tooltip>
+          }
+        />
+      </div>
+      <span className="ui-tf__sr" role="status" aria-live="polite">
+        {copied ? "Invite link copied." : ""}
+      </span>
+    </SettingsSection>
   );
 }

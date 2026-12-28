@@ -1,0 +1,5 @@
+*
+!infra/server/nginx.conf
+!infra/server/site.conf.template
+!infra/server/reload.sh
+!pilot/index.html

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, FeedbackProvider, Notice } from "../ui";
 import { applyTheme, readTheme, type ThemeChoice } from "../theme";
 import { AppShell, PageHeader, type AppSection } from "./AppShell";
-import { EmailCodeForm, SignInForm, SignUpForm } from "./Auth";
+import { EmailCodeForm, SignInForm, SignUpEmailForm, SignUpForm, SignUpPasswordForm } from "./Auth";
 import { LinkProvider } from "./link";
 import { FactsUnavailable, ProductForm } from "./ProductForm";
 import { SettingsPage } from "./SettingsPage";
@@ -21,6 +21,8 @@ export const demoScreens = [
   { id: "sign-in", label: "Sign in" },
   { id: "sign-up", label: "Create account" },
   { id: "code", label: "Email code" },
+  { id: "sign-up-password", label: "Set password" },
+  { id: "sign-up-direct", label: "Create account (direct)" },
   { id: "product", label: "Product" },
   { id: "product-no-facts", label: "Product, facts not available yet" },
   { id: "settings", label: "Settings" },
@@ -55,9 +57,11 @@ const productData: Record<string, ProductDraft> = {
 };
 
 const errors = {
-  "sign-in": { title: "Email or password is wrong.", text: "Check both and try again." },
-  "sign-up": { title: "This email already has an account.", text: "Sign in instead, or use another email." },
-  code: { title: "That code is wrong or expired.", text: "Check the latest email, or send a new code.", kind: "code" },
+  "sign-in": { title: "Wrong email or password." },
+  "sign-up": { title: "Your email verification expired.", text: "Enter your email to request a new code." },
+  "sign-up-password": { title: "Use at least 8 characters." },
+  "sign-up-direct": { title: "This email already has an account.", text: "Sign in instead, or use another email." },
+  code: { title: "That code didn't work.", text: "Check the latest email, or send a new code.", kind: "code" },
 } as const;
 
 const read = () => {
@@ -145,8 +149,10 @@ export function AppDemo() {
   const body = (() => {
     switch (screen) {
       case "sign-in": return <SignInForm onSubmit={() => go("feed")} pending={pending} error={fail ? errors["sign-in"] : undefined} defaultEmail={fail ? "founder@example.com" : ""} />;
-      case "sign-up": return <SignUpForm onSubmit={() => go("code")} pending={pending} error={fail ? errors["sign-up"] : undefined} defaultEmail={fail ? "founder@example.com" : ""} />;
-      case "code": return <EmailCodeForm email="founder@example.com" onSubmit={() => go("feed")} onResend={() => wait(600)} pending={pending} error={fail ? errors.code : undefined} />;
+      case "sign-up": return <SignUpEmailForm onSubmit={() => go("code")} pending={pending} notice={fail ? errors["sign-up"] : undefined} defaultEmail={fail ? "founder@example.com" : ""} />;
+      case "code": return <EmailCodeForm email="founder@example.com" onSubmit={() => go("sign-up-password")} onResend={() => wait(600)} pending={pending} error={fail ? errors.code : undefined} />;
+      case "sign-up-password": return <SignUpPasswordForm email="founder@example.com" onSubmit={() => go("feed")} pending={pending} fieldError={fail ? errors["sign-up-password"].title : undefined} />;
+      case "sign-up-direct": return <SignUpForm onSubmit={() => go("feed")} pending={pending} error={fail ? errors["sign-up-direct"] : undefined} defaultEmail={fail ? "founder@example.com" : ""} />;
       default: return null;
     }
   })();

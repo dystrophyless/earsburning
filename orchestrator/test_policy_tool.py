@@ -148,11 +148,10 @@ class PolicyToolTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn(f"Role policy error: Invalid role settings: {role}", err)
 
-    def test_invalid_reasoning_is_rejected(self):
-        def bad_reasoning(roles):
-            roles["design_critic"]["reasoning"] = "extreme"
-
-        code, _, err = self.run_mutated(bad_reasoning)
+    def test_xhigh_reasoning_is_accepted_and_invalid_rejected(self):
+        code, _, err = self.run_mutated(lambda r: r["pm"].__setitem__("reasoning", "xhigh"))
+        self.assertEqual(code, 0, err)
+        code, _, err = self.run_mutated(lambda r: r["design_critic"].__setitem__("reasoning", "extreme"))
         self.assertEqual(code, 1)
         self.assertIn("Role policy error: Invalid role settings: design_critic", err)
 

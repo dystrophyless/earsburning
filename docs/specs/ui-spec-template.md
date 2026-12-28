@@ -1,7 +1,7 @@
 # UI spec for #N: <feature name>
 
 Status: Draft
-<!-- Allowed values of the status line: Draft, In review (round N), Approved. Exactly one status line stands alone in this file. Only the orchestrator sets Approved, after the owner's explicit approval. -->
+<!-- Allowed values of the status line: Draft, In review (round N), Approved. Exactly one status line stands alone in this file. Only the orchestrator sets Approved, after asking the owner to approve the pictures and receiving approval (Owner pictures: yes), or after the Design Critic passes (Owner pictures: no). -->
 <!-- Reasons for decisions belong only in the Designer's reply to the orchestrator. Never write them in this file, in code comments or in the revision log. -->
 
 ## Screens
@@ -73,4 +73,5 @@ export type ExampleViewProps = {
 ## Approval
 
 - Approved on: <YYYY-MM-DD, written by the orchestrator>
+- Approved by: <owner or team>
 - Screenshots: `docs/specs/features/issue-N/design/screens/`

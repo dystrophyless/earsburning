@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Button, OtpInput, PasswordField, TextField, useFeedback } from "../ui";
+import { Button, Notice, OtpInput, TextField, useFeedback } from "../ui";
 import { FormError, toFailure, useFocusFirstError } from "./form";
 import { AppLink } from "./link";
 import { useLandmarks } from "./scope";
-import { CODE_LENGTH, PASSWORD_MIN, validateSignIn, validateSignUp, type Errors, type SignInField } from "./validate";
+import {
+  CODE_LENGTH,
+  PASSWORD_MIN,
+  validateSignIn,
+  validateSignUp,
+  validateSignUpEmail,
+  validateSignUpPassword,
+  type Errors,
+  type SignInField,
+  type SignUpEmailField,
+  type SignUpPasswordField,
+} from "./validate";
 
 /** A failure the server reported. `title` is the short headline, `text` says what to do. */
 export interface FormFailure { title: string; text?: string; kind?: "code" }
@@ -55,15 +66,253 @@ export function SignInForm({ onSubmit, pending, error, defaultEmail = "", signUp
     if (Object.keys(next).length === 0) onSubmit({ email: email.trim(), password });
   };
   return (
-    <AuthLayout title="Sign in to earsburning" footer={<>New here? <AppLink className="link hit" href={signUpHref}>Create an account</AppLink></>}>
+    <AuthLayout
+      title="Welcome back"
+      lead={<p className="t-body">Sign in to your account</p>}
+      footer={<>Don&apos;t have an account? <AppLink className="link hit" href={signUpHref}>Sign up</AppLink></>}
+    >
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
-        <TextField ref={field("email")} readOnly={pending} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
-          value={email} error={errors.email} onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }} />
-        <PasswordField ref={field("password")} readOnly={pending} label="Password" name="password" autoComplete="current-password"
-          labelAction={forgotHref && <AppLink className="link hit t-meta" href={forgotHref}>Forgot password?</AppLink>}
-          value={password} error={errors.password} onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }} />
-        <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
+        <TextField
+          ref={field("email")}
+          readOnly={pending}
+          label="Email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="you@example.com"
+          value={email}
+          error={errors.email}
+          data-testid="login-email"
+          onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }}
+        />
+        <TextField
+          ref={field("password")}
+          readOnly={pending}
+          label="Password"
+          type="password"
+          reveal
+          name="password"
+          autoComplete="current-password"
+          spellCheck={false}
+          autoCapitalize="off"
+          placeholder="••••••••"
+          labelAction={forgotHref ? <AppLink className="link hit t-meta" href={forgotHref} data-testid="login-forgot-link">Forgot password?</AppLink> : undefined}
+          value={password}
+          error={errors.password}
+          data-testid="login-password"
+          onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }}
+        />
+        <Button type="submit" variant="primary" size="lg" block loading={pending} className="auth-submit" data-testid="login-submit">
+          {pending ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+export interface SignUpEmailValues { email: string }
+
+/** Email-first signup step 1 (S2): Email input only, sends a 6-digit code. */
+export function SignUpEmailForm({
+  onSubmit,
+  pending,
+  error,
+  notice,
+  defaultEmail = "",
+  signInHref = "/sign-in",
+  codeLength = CODE_LENGTH,
+}: {
+  onSubmit: (values: SignUpEmailValues) => void;
+  pending?: boolean;
+  /** Server failure, e.g. rate limit or delivery error. */
+  error?: FormFailure;
+  /** Alert above the field, e.g. expired email verification. */
+  notice?: FormFailure;
+  defaultEmail?: string;
+  signInHref?: string;
+  codeLength?: number;
+}) {
+  const [email, setEmail] = useState(defaultEmail);
+  const [errors, setErrors] = useState<Errors<SignUpEmailField>>({});
+  const [attempt, setAttempt] = useState(0);
+  const field = useFocusFirstError(errors, attempt, ["email"]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    const next = validateSignUpEmail({ email });
+    setErrors(next);
+    setAttempt((n) => n + 1);
+    if (Object.keys(next).length === 0) onSubmit({ email: email.trim() });
+  };
+  return (
+    <AuthLayout
+      title="Create your account"
+      lead={<p className="t-body">We send a {codeLength}-digit code to confirm your email</p>}
+      footer={<>Already have an account? <AppLink className="link hit" href={signInHref}>Sign in</AppLink></>}
+    >
+      <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
+        {error && <FormError title={error.title}>{error.text}</FormError>}
+        {notice && (
+          <Notice tone="error" role="alert" title={notice.title}>
+            {notice.text}
+          </Notice>
+        )}
+        <TextField
+          ref={field("email")}
+          readOnly={pending}
+          label="Email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="you@example.com"
+          value={email}
+          error={errors.email}
+          data-testid="signup-email"
+          onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }}
+        />
+        <Button type="submit" variant="primary" size="lg" block loading={pending} className="auth-submit" data-testid="signup-submit">
+          {pending ? "Sending the code…" : "Continue"}
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+export interface SignUpPasswordValues { password: string }
+
+/** Email-first signup final step (S4): Password and Confirm password. Only the password is submitted. */
+export function SignUpPasswordForm({
+  email,
+  onSubmit,
+  onChangeEmail,
+  pending,
+  error,
+  fieldError,
+  resumedNotice,
+  minPasswordLength = PASSWORD_MIN,
+  changeEmailHref = "/sign-up",
+  resetKey,
+}: {
+  /** Confirmed email bound to the active enrollment. */
+  email: string;
+  /** Called with only the chosen password; confirmation is never transmitted. */
+  onSubmit: (values: SignUpPasswordValues) => void;
+  /** Optional handler for "Use another email". */
+  onChangeEmail?: () => void;
+  pending?: boolean;
+  /** Form-level server failure. */
+  error?: FormFailure;
+  /** Field-level server error linked to Password. */
+  fieldError?: string;
+  /** Info notice shown when resuming a verified enrollment. */
+  resumedNotice?: string;
+  minPasswordLength?: number;
+  changeEmailHref?: string;
+  /** Changing this clears both password fields (e.g. enrollment change). */
+  resetKey?: string | number;
+}) {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [errors, setErrors] = useState<Errors<SignUpPasswordField>>({});
+  const [fieldErrorHidden, setFieldErrorHidden] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const field = useFocusFirstError(errors, attempt, ["password", "confirmPassword"]);
+
+  useEffect(() => {
+    setFieldErrorHidden(false);
+  }, [fieldError]);
+
+  useEffect(() => {
+    setPassword("");
+    setConfirmPassword("");
+    setErrors({});
+    setFieldErrorHidden(false);
+  }, [resetKey, email]);
+
+  const shownPasswordError = errors.password ?? (fieldError && !fieldErrorHidden ? fieldError : undefined);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (pending) return;
+    const next = validateSignUpPassword({ password, confirmPassword }, minPasswordLength);
+    setErrors(next);
+    setAttempt((n) => n + 1);
+    if (Object.keys(next).length === 0) {
+      setFieldErrorHidden(false);
+      onSubmit({ password });
+    }
+  };
+
+  return (
+    <AuthLayout
+      title="Set your password"
+      lead={<p className="t-body">Email confirmed for <strong className="auth-email">{email}</strong></p>}
+      footer={
+        <>
+          Wrong email?{" "}
+          {onChangeEmail ? (
+            <button type="button" className="link-button hit" disabled={pending} onClick={onChangeEmail}>
+              Use another email
+            </button>
+          ) : (
+            <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink>
+          )}
+        </>
+      }
+    >
+      <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
+        {error && <FormError title={error.title}>{error.text}</FormError>}
+        {resumedNotice && <Notice tone="info" role="status">{resumedNotice}</Notice>}
+        <TextField
+          ref={field("password")}
+          readOnly={pending}
+          label="Password"
+          type="password"
+          reveal
+          name="new-password"
+          autoComplete="new-password"
+          spellCheck={false}
+          autoCapitalize="off"
+          placeholder="••••••••"
+          hint={`At least ${minPasswordLength} characters.`}
+          value={password}
+          error={shownPasswordError}
+          data-testid="signup-password"
+          onChange={(e) => {
+            setPassword(e.target.value);
+            clear(setErrors, "password");
+            if (fieldError) setFieldErrorHidden(true);
+          }}
+        />
+        <TextField
+          ref={field("confirmPassword")}
+          readOnly={pending}
+          label="Confirm password"
+          type="password"
+          reveal
+          name="confirm-password"
+          autoComplete="new-password"
+          spellCheck={false}
+          autoCapitalize="off"
+          placeholder="••••••••"
+          value={confirmPassword}
+          error={errors.confirmPassword}
+          data-testid="signup-confirm-password"
+          onChange={(e) => {
+            setConfirmPassword(e.target.value);
+            clear(setErrors, "confirmPassword");
+          }}
+        />
+        <Button type="submit" variant="primary" size="lg" block loading={pending} className="auth-submit" data-testid="signup-create-account">
+          {pending ? "Creating account…" : "Create account"}
+        </Button>
       </form>
     </AuthLayout>
   );
@@ -71,7 +320,8 @@ export function SignInForm({ onSubmit, pending, error, defaultEmail = "", signUp
 
 export interface SignUpValues { email: string; password: string }
 
-export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signInHref = "/sign-in", minPasswordLength = PASSWORD_MIN, codeLength = CODE_LENGTH }: {
+/** Direct-mode signup form (Email and Password, used when no email verifier is configured). */
+export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signInHref = "/sign-in", minPasswordLength = PASSWORD_MIN, codeLength: _codeLength }: {
   onSubmit: (values: SignUpValues) => void;
   pending?: boolean;
   /** Server failure, e.g. the email already has an account. */
@@ -95,28 +345,62 @@ export function SignUpForm({ onSubmit, pending, error, defaultEmail = "", signIn
     if (Object.keys(next).length === 0) onSubmit({ email: email.trim(), password });
   };
   return (
-    <AuthLayout title="Create your account"
-      lead={<p className="t-body">We send a {codeLength}-digit code to your email to confirm it.</p>}
-      footer={<>Already have an account? <AppLink className="link hit" href={signInHref}>Sign in</AppLink></>}>
+    <AuthLayout
+      title="Create your account"
+      lead={<p className="t-body">Enter your email and choose a password to get started.</p>}
+      footer={<>Already have an account? <AppLink className="link hit" href={signInHref}>Sign in</AppLink></>}
+    >
       <form className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {error && <FormError title={error.title}>{error.text}</FormError>}
-        <TextField ref={field("email")} readOnly={pending} label="Email" type="email" name="email" autoComplete="email" inputMode="email" autoCapitalize="off" spellCheck={false}
-          value={email} error={errors.email} onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }} />
-        <PasswordField ref={field("password")} readOnly={pending} label="Password" name="new-password" autoComplete="new-password"
+        <TextField
+          ref={field("email")}
+          readOnly={pending}
+          label="Email"
+          type="email"
+          name="email"
+          autoComplete="email"
+          inputMode="email"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder="you@example.com"
+          value={email}
+          error={errors.email}
+          data-testid="signup-email"
+          onChange={(e) => { setEmail(e.target.value); clear(setErrors, "email"); }}
+        />
+        <TextField
+          ref={field("password")}
+          readOnly={pending}
+          label="Password"
+          type="password"
+          reveal
+          name="new-password"
+          autoComplete="new-password"
+          spellCheck={false}
+          autoCapitalize="off"
+          placeholder="••••••••"
           hint={`At least ${minPasswordLength} characters.`}
-          value={password} error={errors.password} onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }} />
-        <Button type="submit" variant="primary" size="lg" block loading={pending}>{pending ? "Sending the code…" : "Continue"}</Button>
+          value={password}
+          error={errors.password}
+          data-testid="signup-password"
+          onChange={(e) => { setPassword(e.target.value); clear(setErrors, "password"); }}
+        />
+        <Button type="submit" variant="primary" size="lg" block loading={pending} className="auth-submit" data-testid="signup-submit">
+          {pending ? "Creating account…" : "Create account"}
+        </Button>
       </form>
     </AuthLayout>
   );
 }
 
-export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, success, error, length = CODE_LENGTH, resendCooldown = 30, changeEmailHref = "/sign-up" }: {
+export function EmailCodeForm({ email, onSubmit, onResend, onChangeEmail, pending, resending, success, error, length = CODE_LENGTH, resendCooldown = 30, changeEmailHref = "/sign-up" }: {
   /** Where the code was sent. Shown so a typo is easy to spot. */
   email: string;
   onSubmit: (code: string) => void;
   /** Called on Resend code. Return a promise to keep the action guarded until it settles. */
   onResend: () => void | Promise<void>;
+  /** Optional handler for "Use another email". */
+  onChangeEmail?: () => void;
   pending?: boolean;
   resending?: boolean;
   /** True once the server accepts the code; folds the OTP boxes into Verified. */
@@ -162,8 +446,22 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, s
     }
   };
   return (
-    <AuthLayout title="Check your email"
-      lead={<p className="t-body">Enter the {length}-digit code we sent to <strong className="auth-email">{email}</strong>. <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink></p>}>
+    <AuthLayout
+      title="Check your email"
+      lead={<p className="t-body">Enter the {length}-digit code sent to <strong className="auth-email">{email}</strong></p>}
+      footer={
+        <>
+          Wrong email?{" "}
+          {onChangeEmail ? (
+            <button type="button" className="link-button hit" disabled={pending || resending} onClick={onChangeEmail}>
+              Use another email
+            </button>
+          ) : (
+            <AppLink className="link hit" href={changeEmailHref}>Use another email</AppLink>
+          )}
+        </>
+      }
+    >
       <form ref={formRef} className="form" noValidate onSubmit={submit} aria-busy={pending || undefined}>
         {nonCodeError && <FormError title={nonCodeError.title}>{nonCodeError.text}</FormError>}
         {resendFailure && <FormError title={resendFailure.title}>{resendFailure.text ?? "Try again in a moment."}</FormError>}
@@ -176,7 +474,7 @@ export function EmailCodeForm({ email, onSubmit, onResend, pending, resending, s
           onChange={setCode}
           onComplete={(c) => onSubmit(c)}
           status={success ? "success" : pending ? "verifying" : codeRejected ? "error" : "idle"}
-          errorMessage={error?.title ?? "That code didn't work. Try again."}
+          errorMessage={error?.title ?? "That code didn't work."}
           clearOnError
           onResend={() => void resend()}
           resendIn={resendCooldown}

@@ -8,13 +8,17 @@ import unittest
 from contextlib import closing
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 from discover.__main__ import handler, refresh_all
 from discover.auth import Auth
 from discover.feed import Store
+from discover.test_support import cheap_hashing, serve
 
 WEB = Path(__file__).resolve().parent / "web"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def item(key, title):
@@ -45,10 +49,7 @@ class ProductSetupTests(unittest.TestCase):
         app = handler(self.owner, None, auth=self.auth, options={"sources": [self.source]},
                       source_names=["fake"])
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
 
     def request(self, method, path, payload=None, token=None, raw=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port)

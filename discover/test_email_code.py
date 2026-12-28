@@ -14,9 +14,14 @@ from discover.__main__ import handler, make_verifier
 from discover.auth import Auth
 from discover.feed import Store
 from discover.mailer import RESEND_URL, FakeMailer, MailError, ResendMailer
+from discover.test_support import cheap_hashing
 from discover.verify import Verifier
 
 KEY = "re_test_secret_key_123"
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class Clock:
@@ -64,7 +69,7 @@ class EmailCodeHttpTests(unittest.TestCase):
         self.verifier = Verifier(self.path, self.mailer, clock=self.clock)
         server = ThreadingHTTPServer(("127.0.0.1", 0),
                                      handler(self.owner, "p", auth=self.auth, verifier=self.verifier))
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.port = server.server_port
@@ -89,11 +94,10 @@ class EmailCodeHttpTests(unittest.TestCase):
             conn.close()
 
     def signup(self, email="Ann@Example.com"):
-        status, data, cookie = self.request("POST", "/api/auth/signup",
-                                            {"email": email, "password": "correct horse"})
-        self.assertEqual(status, 201)
-        self.assertEqual(data, {"email": email.lower(), "verified": False})
-        return cookie.split(";")[0].split("=", 1)[1]
+        """Seed an account left unverified by the previous signup flow and return its session."""
+        email, token = self.auth.signup(email, "correct horse")
+        self.verifier.start(email)
+        return token
 
     def test_code_is_sent_to_the_signup_address_and_unlocks_the_account(self):
         token = self.signup()
@@ -178,7 +182,7 @@ class EmailCodeHttpTests(unittest.TestCase):
 
     def test_without_verification_signup_is_unchanged(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.owner, "p", auth=self.auth))
-        Thread(target=server.serve_forever, daemon=True).start()
+        Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.port = server.server_port

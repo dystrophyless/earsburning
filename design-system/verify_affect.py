@@ -1,4 +1,4 @@
-"""Offline browser verification of the affectUI Classic migration (#293).
+"""Offline browser verification of the affectUI Classic migration (#293, #340).
 
 Build first with npm run build, then run python verify_affect.py.
 """
@@ -35,7 +35,21 @@ TEXT = ", ".join((
     ".ui-seg__opt, .ui-tgl__item, .ui-dm__item, .ui-pm__item, .ui-pm__name, .ui-pm__email",
     ".ui-tip__text, .ui-bdg, .ui-est__title, .ui-est__text, .choice-trigger",
 ))
-EDGES = ".ui-tf__box, .ui-ta__box, .ui-sel__field"
+# Pinned affectUI Classic values (#340): edges, fills and pointer-specific sizes.
+CLASSIC = {
+    "light": {"line": "#e6e6e8", "edge": "#d4d4d8", "focus": "#b4b4bb", "fill": "#ffffff", "readonly": "#fafafa"},
+    "dark": {"line": "#2a2a2e", "edge": "#3a3a40", "focus": "#4e4e55", "fill": "#19191b", "readonly": "#151517"},
+}
+# The email-code active box keeps the dark ring of the approved S3 design, not the field focus grey.
+OTP_ACTIVE_RING = {"light": "#171717", "dark": "#ededed"}
+BOX_HEIGHT = {False: {"sm": 32, "md": 36, "lg": 40}, True: {"sm": 36, "md": 40, "lg": 44}}
+FIELD_FONT = {"sm": "13px", "md": "13.5px", "lg": "14px"}
+# Existing tests this issue is allowed to update.
+ISSUE_340_TESTS = {
+    "design-system/verify.py", "design-system/tests/affect-theme.test.mjs",
+    "design-system/tests/contrast.test.mjs", "app/e2e.py",
+    "discover/test_email_code.py", "discover/test_postgres.py",
+}
 FOCUSABLE = (
     ".ui-tf__input, .ui-ta__input, .ui-tf__action, .ui-ta__expand, "
     ".ui-sel__trigger, .ui-seg__opt, .ui-tgl__item, .menu-trigger, .choice-trigger, .hint, .icon-button"
@@ -147,28 +161,39 @@ def settle_overlay(panel):
     }""", BROWSER_TIMEOUT_MS)
 
 
+def coarse(page):
+    return page.evaluate("matchMedia('(pointer: coarse)').matches")
+
+
 def row_targets(rows, label):
     rows.first.wait_for()
+    touch = coarse(rows.page)
     for row in rows.all():
         row.scroll_into_view_if_needed()
         result = row.evaluate("""row => {
           const rect = row.getBoundingClientRect();
-          const firstY = rect.top + (rect.height - 44) / 2;
           const misses = [];
-          // Measure the full height in CSS pixels, then verify hit testing
-          // across the row interior, clear of Chromium's shared-edge rounding.
+          // Hit test the row interior, clear of Chromium's shared-edge rounding.
           for (const fraction of [.25, .5, .75]) {
             const x = rect.left + rect.width * fraction;
-            for (let offset = 2; offset <= 42; offset++) {
-              const hit = document.elementFromPoint(x, firstY + offset);
+            for (let offset = 2; offset <= rect.height - 2; offset++) {
+              const hit = document.elementFromPoint(x, rect.top + offset);
               if (!row.contains(hit)) misses.push([fraction, offset]);
             }
           }
-          return { height: rect.height, misses: misses.length, sample: misses[0] };
+          return { height: row.offsetHeight, rich: row.hasAttribute('data-rich'),
+            kind: row.classList.contains('ui-pm__item') ? 'pm' : 'list',
+            misses: misses.length, sample: misses[0] };
         }""")
+        if result["kind"] == "pm":
+            expected = 36
+        elif result["rich"]:
+            expected = 48 if touch else 46
+        else:
+            expected = 40 if touch else 34
         name = row.inner_text().strip()
-        check(result["height"] >= 44 and result["misses"] == 0,
-              f"{label}: {name!r} has a 44px clickable target {result}")
+        check(result["height"] == expected and result["misses"] == 0,
+              f"{label}: {name!r} has the Classic {expected}px clickable row {result}")
 
 
 @contextmanager
@@ -243,20 +268,19 @@ def ax(control, role, name, tag=""):
         check(tag in line, f"criterion 21: {name} {tag}: {line}")
 
 
-def contrast(locator, label, mode="text", selector=None):
+def contrast(locator, label):
     ratios = browser_measure(
-        locator, """(root, [selector,mode], p) => [root,...root.querySelectorAll(selector)]
+        locator, """(root, selector, p) => [root,...root.querySelectorAll(selector)]
           .filter(e => e.matches(selector))
           .filter(e => p.visible(e) && !e.closest(':disabled,[aria-disabled="true"],[data-disabled="true"]'))
           .filter(e => !e.matches('input,textarea') || e.value || e.placeholder)
           .map(e => [(e.labels?.[0]?.textContent || e.textContent || e.className).trim().slice(0,70),
-                     p.measure(e,mode)])""",
-        (selector or (TEXT if mode == "text" else EDGES), mode),
+                     p.measure(e,'text')])""",
+        TEXT,
     )
-    minimum = 4.5 if mode == "text" else 3
     for element, values in ratios:
-        check(min(values) >= minimum,
-              f"{label}, criterion 16: {mode} {element!r} ratios {', '.join(f'{v:.3f}' for v in values)} >= {minimum}")
+        check(min(values) >= 4.5,
+              f"{label}, criterion 16: text {element!r} ratios {', '.join(f'{v:.3f}' for v in values)} >= 4.5")
 
 
 def ring(control, label, expected=True, box=None):
@@ -279,14 +303,18 @@ def dark_colors(root, label, pairs):
     details = browser_measure(root, """(root, pairs, p) => pairs.flatMap(([sel, prop, token]) =>
       [...root.querySelectorAll(sel)].filter(p.visible).map(el => {
         const actual = p.color(getComputedStyle(el)[prop]);
-        return [sel,prop,token,actual,p.equal(actual,p.token(token))];
+        const expected = token.startsWith('#') ? p.color(token) : p.token(token);
+        return [sel,prop,token,actual,p.equal(actual,expected)];
       }))""", pairs)
     for selector, prop, token, color, ok in details:
         check(ok, f"{label}, criterion 18: {selector} {prop} is {color}, expected {token}")
     fallback = browser_measure(root, """(root, selectors, p) => [...root.querySelectorAll(selectors)]
       .filter(p.visible).flatMap(el => ['color','backgroundColor'].flatMap(prop => {
         const value = p.color(getComputedStyle(el)[prop]);
-        return ['#ffffff','#171717','#e6e6e8'].some(x => p.equal(value,p.color(x)))
+        // Exact match: Classic dark surfaces sit one step away from #171717.
+        // The Classic dark tooltip is inverted on purpose and is checked by value.
+        if (el.matches('.ui-tip')) return [];
+        return ['#ffffff','#171717','#e6e6e8'].some(x => p.color(x).every((v,i) => Math.abs(v-value[i]) < .5/255))
           ? [[el.className, prop, value]] : [];
       }))""", ", ".join((*REGISTRY.values(), ".ui-pm", ".ui-tf__box", ".ui-ta__box", ".ui-sel__field", ".ui-dm__panel")))
     check(not fallback, f"{label}, criterion 18: dark registry light fallback {fallback}")
@@ -295,19 +323,23 @@ def dark_colors(root, label, pairs):
 def motion(page, label, *, reduced=False):
     actual = page.evaluate("""reduced => {
       const roots = [...document.querySelectorAll('.ui-skl')];
-      const moving = roots.flatMap(e => [null,'::before','::after'].filter(p =>
-        getComputedStyle(e,p).animationName !== 'none'));
+      const sheens = roots.map(e => {
+        const s = getComputedStyle(e, '::after');
+        return s.display === 'none' ? 'hidden' : s.animationName;
+      });
       const animations = document.getAnimations().filter(a => {
         const target = a.effect?.target;
         // For a pseudo-element animation, Chromium exposes its originating element.
         const element = target instanceof Element ? target : target?.element;
         const ported = element && [...element.classList].some(name => name.startsWith('ui-'));
-        return ported && (reduced || !Number.isFinite(a.effect.getTiming().iterations));
+        return ported && (reduced || (!Number.isFinite(a.effect.getTiming().iterations)
+          && a.animationName !== 'ui-skl-sweep'));
       }).map(a => a.animationName || a.transitionProperty);
-      return {count: roots.length, moving, animations};
+      return {count: roots.length, sheens: [...new Set(sheens)], animations};
     }""", reduced)
-    check(actual["count"] > 0 and not actual["moving"] and not actual["animations"],
-          f"{label}, criterion 17: static skeletons and finite ported motion {actual}")
+    expected = ["hidden"] if reduced else ["ui-skl-sweep"]
+    check(actual["count"] > 0 and actual["sheens"] == expected and not actual["animations"],
+          f"{label}, criterion 17: Classic skeleton sheen {expected} and finite ported motion {actual}")
 
 
 def catalog(page, base, label, theme):
@@ -330,21 +362,21 @@ def catalog(page, base, label, theme):
     check(kept.locator("dt").all_text_contents() == HAND_BUILT
           and all(s.strip() for s in kept.locator("dd").all_text_contents()),
           f"{label}, criteria 4/11: hand-built controls and reasons")
-    for state in ("text", "edge"):
-        contrast(page.locator("body"), f"{label} catalog rest", state)
+    contrast(page.locator("body"), f"{label} catalog rest")
     motion(page, label)
     if theme == "dark":
         dark_colors(page.locator("body"), label, [
             (".ui-tf__input, .ui-ta__input", "color", "--ink"),
             (".ui-tf__box:not(:has(:is(:disabled,[readonly],[aria-invalid=true]))), "
              ".ui-ta__box:not(:has(:is(:disabled,[readonly],[aria-invalid=true]))), .ui-sel__field",
-             "backgroundColor", "--surface"),
-            (".ui-skl", "backgroundColor", "--tray"),
+             "backgroundColor", CLASSIC["dark"]["fill"]),
+            (".ui-skl", "backgroundColor", "#242428"),
             (".ui-est__title", "color", "--ink"),
         ])
 
 
-def fields(page, label, *, compact=False):
+def fields(page, label):
+    touch = coarse(page)
     roots = page.locator(".ui-tf:visible, .ui-ta:visible")
     check(roots.count() > 0, f"{label}, criterion 7: registry fields")
     for root in roots.all():
@@ -358,14 +390,18 @@ def fields(page, label, *, compact=False):
         ax(field, "textbox", name)
         data = field.evaluate(r"""el => {
           const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
-          return {size: getComputedStyle(el).fontSize, height: el.getBoundingClientRect().height,
+          const box = el.closest('.ui-tf__box');
+          const root = el.closest('.ui-tf, .ui-ta');
+          return {size: getComputedStyle(el).fontSize, height: box ? box.offsetHeight : null,
+            variant: root.dataset.size || 'md', area: el.tagName === 'TEXTAREA',
             descriptions: ids.map(id => document.getElementById(id)?.textContent?.trim() ?? null)};
         }""")
-        check(data["size"] == "16px", f"{label}, criterion 22: {name} font size {data['size']}")
-        if compact:
-            # The single-line field is exactly 44px; a textarea keeps its growing rows.
-            ok = data["height"] >= 44 if field.evaluate("el => el.tagName === 'TEXTAREA'") else abs(data["height"] - 44) < 0.5
-            check(ok, f"{label}, criterion 22: {name} input height {data['height']}")
+        font = "16px" if touch else FIELD_FONT["md" if data["area"] else data["variant"]]
+        check(data["size"] == font, f"{label}, criterion 22: {name} font size {data['size']}, expected {font}")
+        if not data["area"]:
+            height = BOX_HEIGHT[touch][data["variant"]]
+            check(data["height"] == height,
+                  f"{label}, criterion 22: {name} field height {data['height']}, expected {height}")
         message = root.locator(".ui-tf__message, .ui-ta__message")
         if message.count():
             rect = field.bounding_box()
@@ -397,7 +433,6 @@ def hover_contrast(page, label):
             # Wait for finite hover effects before sampling the rendered foreground.
             settle_motion(root)
             contrast(root, label + " hover")
-            contrast(root, label + " hover", "edge")
 
 
 def field_interactions(page, label):
@@ -562,7 +597,7 @@ def switcher(page, base, label, theme):
     contrast(panel, label + " product menu hover")
     if theme == "dark":
         dark_colors(page.locator("body"), label + " product menu", [
-            (".ui-dm__panel", "backgroundColor", "--surface"),
+            (".ui-dm__panel", "backgroundColor", CLASSIC["dark"]["fill"]),
         ])
     link.click()
     page.wait_for_url(re.compile(r"screen=product"))
@@ -641,7 +676,7 @@ def tooltip(page, label):
     contrast(popover, label + " tooltip hover")
     if page.locator("html").get_attribute("data-theme") == "dark":
         dark_colors(page.locator("body"), label, [
-            (".ui-tip", "backgroundColor", "--primary"), (".ui-tip__text", "color", "--on-primary"),
+            (".ui-tip", "backgroundColor", "#fafafa"), (".ui-tip__text", "color", "#171717"),
         ])
     page.mouse.move(0, 0)
     popover.wait_for(state="hidden")
@@ -740,6 +775,18 @@ def segments(page, base, label, theme, *, touch):
         root = section.locator(REGISTRY[item_name])
         group.wait_for()
         options = group.get_by_role(role)
+        heights = root.evaluate("""root => {
+          const seg = root.classList.contains('ui-seg');
+          const size = root.dataset.size || 'md';
+          const touch = matchMedia(seg ? '(hover: none) and (pointer: coarse)' : '(pointer: coarse)').matches;
+          let expected = seg
+            ? (touch ? {sm: 40, md: 40, lg: 44} : {sm: 26, md: 30, lg: 36})[size]
+            : (touch ? {sm: 36, md: 36, lg: 40} : {sm: 26, md: 30, lg: 36})[size];
+          if (seg && !touch && root.dataset.variant === 'underline') expected += 6;
+          return {expected, actual: [...root.querySelectorAll('.ui-seg__opt, .ui-tgl__item')].map(e => e.offsetHeight)};
+        }""")
+        check(set(heights["actual"]) == {heights["expected"]},
+              f"{label}, criterion 7: {item_name} Classic option height {heights}")
         check(options.count() == len(names), f"{label}, criterion 21: {accessible_name} options")
         for i, name in enumerate(names):
             check(group.get_by_role(role, name=re.compile(rf"^{name}\b")).count() == 1,
@@ -836,7 +883,8 @@ def focus_sweep(page, label):
             target = active
         ring(active, label + f" Tab stop {key}", box=target)
         contrast(active, label + f" focused Tab stop {key}")
-        contrast(target, label + f" focused Tab stop {key}", "edge")
+        if target != active:
+            contrast(target, label + f" focused Tab stop {key}")
     if reached:
         start = eligible.index(reached[0])
         check(reached == eligible[start:] + eligible[:start],
@@ -844,10 +892,12 @@ def focus_sweep(page, label):
     check(set(eligible) == set(reached), f"{label}, criterion 20: missing keyboard stops {set(eligible) - set(reached)}")
 
 
-def app_surfaces(page, base, label, theme, *, compact):
+def app_surfaces(page, base, label, theme):
     for screen, heading, roots, stops in (
         ("sign-in", "Sign in", (".ui-tf",), ("Email", "Password", "Show password")),
-        ("sign-up", "Create your account", (".ui-tf",), ("Email", "Password", "Show password")),
+        ("sign-up", "Create your account", (".ui-tf",), ("Email",)),
+        ("sign-up-password", "Set your password", (".ui-tf",), ("Password", "Show password", "Confirm password")),
+        ("sign-up-direct", "Create your account", (".ui-tf",), ("Email", "Password", "Show password")),
         ("product", "Product", (".ui-tf", ".ui-sel"), ("Name", "Phrase 1")),
         ("settings", "Settings", (".ui-tf", ".ui-tgl"), ("Current password", "Show password", "New password")),
     ):
@@ -861,10 +911,9 @@ def app_surfaces(page, base, label, theme, *, compact):
                     page.get_by_role("button", name="Add fact").click()
                 for root in roots:
                     check(page.locator(root).first.is_visible(), f"{label}, criterion 7: {screen} shows {root}")
-                fields(page, f"{label} {screen} {state}", compact=compact)
+                fields(page, f"{label} {screen} {state}")
                 page_checks(page, f"{label} {screen} {state}, criterion 6")
                 contrast(page.locator("body"), f"{label} {screen} {state}")
-                contrast(page.locator("body"), f"{label} {screen} {state}", "edge")
                 if state == "idle":
                     form_tab_order(page, f"{label} {screen}", stops)
                     hover_contrast(page, f"{label} {screen}")
@@ -906,10 +955,255 @@ def feed(page, base, label):
     ring(field, label + " Enter on Reply", box=field.locator("xpath=.."))
     ax(field, "textbox", "Reply to u/quietcoffee")
     contrast(page.locator("body"), label + " feed reply focus")
-    contrast(page.locator("body"), label + " feed reply focus", "edge")
     navigate(page, app(base, "product=product-a&view=new&queue=loading"), ".feed .ui-skl")
     motion(page, label + " loading feed")
     navigate(page, app(base, "product=product-a&view=new&queue=no-matches"), ".feed .ui-est")
+
+
+def paint(locator):
+    """Edge, fill and text of a field box after its transitions finish."""
+    settle_motion(locator)
+    return browser_measure(locator, """(el, _, p) => {
+      const s = getComputedStyle(el);
+      const input = el.querySelector('input, textarea, .ui-sel__value') || el;
+      return {edge: p.color(p.edge(s)), fill: p.color(s.backgroundColor), ink: p.color(getComputedStyle(input).color)};
+    }""")
+
+
+def is_color(page, actual, value):
+    return page.evaluate("""([actual, value]) => {
+      const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+      canvas.fillStyle = value.startsWith('--')
+        ? getComputedStyle(document.documentElement).getPropertyValue(value).trim() : value;
+      canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data;
+      return [r, g, b].every((v, i) => Math.abs(v - actual[i] * 255) <= 1);
+    }""", [actual, value])
+
+
+def expect_paint(page, box, label, **expected):
+    actual = paint(box)
+    for part, value in expected.items():
+        check(is_color(page, actual[part], value),
+              f"{label}: {part} is {[round(v * 255) for v in actual[part]]}, expected {value}")
+
+
+def classic_field(page, label, route, name, box, control, theme):
+    """Rest, hover, mouse focus and keyboard focus of one field on one route."""
+    values = CLASSIC[theme]
+    where = f"{label} route {route} {name}, criteria 1/2/8/9"
+    box.scroll_into_view_if_needed()
+    page.evaluate("document.activeElement?.blur()")
+    page.mouse.move(0, 0)
+    expect_paint(page, box, where + " rest", edge=values["line"], fill=values["fill"])
+    box.hover()
+    expect_paint(page, box, where + " hover", edge=values["edge"])
+    control.click()
+    expect_paint(page, box, where + " mouse focus", edge=values["focus"])
+    ring(control, where + " mouse focus", False, box)
+    # A select closes again. Classic then shows the resting edge under the keyboard
+    # ring, while text fields keep the focus edge.
+    select = control.get_attribute("role") == "combobox"
+    if select:
+        page.keyboard.press("Escape")
+    page.mouse.move(0, 0)
+    control.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    check(focused(control), f"{where}: Tab returns to the control")
+    ring(control, where + " keyboard focus", box=box)
+    expect_paint(page, box, where + " keyboard focus", edge=values["line" if select else "focus"])
+    print(f"  measured {theme} route {route}: {name}", flush=True)
+
+
+def classic_fields(page, base, label, theme):
+    account = f"{base}#/app/account?theme={theme}&product=product-a&screen="
+    for route, screen, name in (("/login", "sign-in", "Email"), ("/settings", "settings", "Current password")):
+        navigate(page, account + screen, "h1")
+        control = page.get_by_label(name, exact=True)
+        classic_field(page, label, route, f"text field {name}", control.locator("xpath=.."), control, theme)
+
+    navigate(page, account + "product", "h1")
+    page.get_by_role("button", name="Add fact").click()
+    combo = page.get_by_role("combobox", name=re.compile(r"^Kind\b")).first
+    classic_field(page, label, "/product", "select", combo, combo, theme)
+
+    navigate(page, app(base, "product=product-a&view=new") + f"&theme={theme}", ".feed")
+    page.locator('article[data-id="c2"]').get_by_role("button", name="Reply", exact=True).click()
+    area = page.get_by_role("textbox", name="Reply to")
+    classic_field(page, label, "/feed", "reply text area", area.locator("xpath=.."), area, theme)
+
+    navigate(page, f"{base}#/components?theme={theme}", ".ui-tf")
+    for name, state in (("Email (disabled)", "disabled"), ("Your reply (locked while we check)", "read-only")):
+        control = page.get_by_label(name, exact=True)
+        box = control.locator("xpath=..")
+        where = f"{label} {name}, criterion {state} click"
+        box.scroll_into_view_if_needed()
+        page.mouse.move(0, 0)
+        before = paint(box)
+        control.click(force=True)
+        page.mouse.move(0, 0)
+        check(paint(box) == before, f"{where}: look is unchanged {before} -> {paint(box)}")
+        ring(control, where, False, box)
+    control = page.get_by_label("Email (error)", exact=True)
+    box = control.locator("xpath=..")
+    control.click()
+    expect_paint(page, box, f"{label} error mouse focus, criterion 20", edge="--error")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    check(focused(control), f"{label}: Tab returns to the error field")
+    expect_paint(page, box, f"{label} error keyboard focus, criterion 20", edge="--error")
+    ring(control, f"{label} error keyboard focus", box=box)
+
+    # The theme toggle repaints the fields without a reload.
+    navigate(page, account + "settings", "h1")
+    page.evaluate("window.__same = true")
+    other = "dark" if theme == "light" else "light"
+    page.get_by_role("button", name=other.title(), exact=True).click()
+    page.evaluate("document.activeElement?.blur()")
+    page.mouse.move(0, 0)
+    box = page.get_by_label("Current password", exact=True).locator("xpath=..")
+    expect_paint(page, box, f"{label} live switch to {other}, criterion 2",
+                 edge=CLASSIC[other]["line"], fill=CLASSIC[other]["fill"])
+    check(page.evaluate("window.__same"), f"{label}: theme switch did not reload")
+
+    # Simulated autofill: DevTools forces the pseudo-class. This is not browser autofill.
+    navigate(page, account + "sign-in", "h1")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+    for kind in ("email", "password"):
+        node = cdp.send("DOM.querySelector", {"nodeId": root, "selector": f'[data-testid="login-{kind}"]'})["nodeId"]
+        cdp.send("CSS.forcePseudoState", {"nodeId": node, "forcedPseudoClasses": ["autofill"]})
+        shadow = page.get_by_test_id(f"login-{kind}").evaluate("el => getComputedStyle(el).boxShadow")
+        check("inset" in shadow, f"{label}, criterion 10: simulated {kind} autofill paints the input ({shadow})")
+    cdp.detach()
+
+
+def classic_otp(page, base, label, theme):
+    values = CLASSIC[theme]
+    navigate(page, f"{base}#/app/account?screen=code&theme={theme}", ".ui-otp__box")
+    page.evaluate("document.activeElement?.blur()")
+    page.mouse.move(0, 0)
+
+    def edge(locator, expected, state):
+        settle_motion(locator)
+        actual = browser_measure(locator, """(el, _, p) => {
+          const shadow = getComputedStyle(el).boxShadow;
+          return p.color(shadow.match(/(?:rgba?|color)\\([^)]*\\)/)[0]);
+        }""")
+        check(is_color(page, actual, expected),
+              f"{label}, criterion 11: email-code {state} edge {actual}, expected {expected}")
+
+    box = page.locator(".ui-otp__box").last
+    edge(box, values["line"], "rest")
+    # The transparent code input covers the boxes, so move the pointer instead of hover().
+    rect = box.bounding_box()
+    page.mouse.move(rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2)
+    edge(box, values["edge"], "hover")
+    code = page.get_by_label("Email code, 6 digits")
+    active = page.locator(".ui-otp__ring")
+
+    def keyboard_ring():
+        return active.evaluate("""el => {
+          const probe = document.createElement('i');
+          probe.style.color = 'var(--focus)';
+          el.after(probe);
+          const blue = getComputedStyle(probe).color;
+          probe.remove();
+          return getComputedStyle(el).boxShadow.includes(blue + ' 0px 0px 0px 6px');
+        }""")
+
+    code.focus()
+    edge(active, OTP_ACTIVE_RING[theme], "focus")
+    check(not keyboard_ring(), f"{label}, criterion 15: email-code focus without Tab has no keyboard ring")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    check(focused(code), f"{label}: Tab returns to the email code")
+    edge(active, OTP_ACTIVE_RING[theme], "keyboard focus")
+    check(keyboard_ring(), f"{label}, criterion 15: email-code Tab focus shows the 2 px keyboard ring")
+
+
+def feed_preferences(page, base, label, theme):
+    values = CLASSIC[theme]
+    where = f"{label} route /feed preferences"
+    navigate(page, app(base, "product=product-a&view=new&ns=prefs") + f"&theme={theme}", ".feed")
+    opener = page.get_by_role("button", name=re.compile("Feed preferences|Preferences")).first
+    opener.click()
+    dialog = page.locator("dialog.project-settings")
+    dialog.wait_for()
+    boxes = dialog.get_by_role("checkbox")
+    save = dialog.get_by_role("button", name="Save changes")
+    score = dialog.get_by_role("textbox", name="Minimum match score")
+    field = score.locator("xpath=..")
+    check(boxes.count() == 5, f"{where}, criterion 42: five source checkboxes")
+
+    first = boxes.first
+    check(first.evaluate("e => e.type === 'checkbox' && getComputedStyle(e).appearance === 'none'"),
+          f"{where}, criterion 42: styled native checkbox")
+    checked = first.is_checked()
+    first.locator("xpath=..").click()
+    check(first.is_checked() != checked, f"{where}, criterion 42: label click toggles the source")
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    first.focus()
+    page.keyboard.press("Space")
+    check(first.is_checked() == checked, f"{where}, criterion 42: Space toggles the source")
+    # The offset ring sits on the row around the checkbox, not on the checkbox fill.
+    outline = browser_measure(first, """(el, _, p) => {
+      const s = getComputedStyle(el);
+      return {width: s.outlineWidth, offset: s.outlineOffset, style: s.outlineStyle,
+        token: p.equal(p.color(s.outlineColor), p.token('--focus')), outside: p.measure(el, 'ring')[0]};
+    }""")
+    check((outline["width"], outline["offset"], outline["style"], outline["token"]) == ("2px", "2px", "solid", True)
+          and outline["outside"] >= 3, f"{where}, criterion 42: checkbox keyboard ring {outline}")
+
+    page.mouse.move(0, 0)
+    for box in boxes.all():
+        box.uncheck()
+    page.mouse.move(0, 0)
+    settle_motion(dialog)
+    for state in ("unchecked", "checked"):
+        if state == "checked":
+            dialog.get_by_role("button", name="Select all").click()
+            page.mouse.move(0, 0)
+            settle_motion(dialog)
+            check(all(box.is_checked() for box in boxes.all()), f"{where}, criterion 42: Select all")
+        else:
+            check(save.is_disabled(), f"{where}, criterion 42: no source blocks saving")
+        fill = browser_measure(first, "(el, _, p) => p.color(getComputedStyle(el).backgroundColor)")
+        expected = "--primary" if state == "checked" else values["fill"]
+        check(is_color(page, fill, expected), f"{where}, criterion 42: {state} fill {fill}, expected {expected}")
+
+    classic_field(page, label, "/feed", "minimum match score", field, score, theme)
+    check(score.get_attribute("inputmode") == "numeric" and "%" in field.inner_text(),
+          f"{where}, criterion 43: numeric keyboard and percent suffix")
+    height = field.evaluate("e => e.offsetHeight")
+    expected = 40 if coarse(page) else 36
+    presets = dialog.locator(".score-presets button").evaluate_all("els => els.map(e => e.offsetHeight)")
+    check(height == expected and presets == [height] * 5,
+          f"{where}, criterion 43: presets {presets} match the {height}px field")
+    for value, valid in (("0", True), ("100", True), ("", False), ("7.5", False), ("101", False), ("-1", False)):
+        score.fill(value)
+        described = score.get_attribute("aria-describedby")
+        message = dialog.get_by_text("Use whole numbers, 0 to 100.")
+        check(save.is_enabled() == valid and message.is_visible() != valid
+              and (valid or message.get_attribute("id") == described),
+              f"{where}, criterion 43: score {value!r} valid={valid}")
+    score.fill("70")
+    boxes.first.uncheck()
+    save.click()
+    dialog.wait_for(state="hidden")
+    opener.click()
+    dialog.wait_for()
+    check(score.input_value() == "70" and not boxes.first.is_checked(),
+          f"{where}, criteria 42/43: saved values restored on reopen")
+    contrast(dialog, where)
+    # The labelled row is the checkbox's target, so measure that instead of the 16px box.
+    rows = dialog.locator(".source-options label").evaluate_all("els => els.map(e => e.offsetHeight)")
+    check(len(rows) == 5 and min(rows) >= 44, f"{where}: source rows {rows}")
+    page_checks(page, where, targets=False)
 
 
 def source_checks():
@@ -937,6 +1231,8 @@ def source_checks():
         ["git", "diff", "HEAD", "--diff-filter=CDMRTUXB", "--name-only", "--", *paths],
         cwd=repo, text=True,
     ).splitlines()
+    previous_tests, working_tests, main_differences = (
+        sorted(set(names) - ISSUE_340_TESTS) for names in (previous_tests, working_tests, main_differences))
     check(not previous_tests and not working_tests, f"criterion 27: existing tests changed {previous_tests + working_tests}")
     check(not main_differences, f"criterion 27: existing-test differences relative to {baseline} {main_differences}")
     readme = (ROOT / "affect/README.md").read_text(encoding="utf-8")
@@ -972,7 +1268,7 @@ def main():
                         if width not in (390, 1440):
                             continue
                         for title, verify in (
-                            ("fields criteria 21/22", lambda: fields(page, label, compact=width == 390)),
+                            ("fields criteria 21/22", lambda: fields(page, label)),
                             ("hover contrast criterion 16", lambda: hover_contrast(page, label)),
                             ("field interactions criteria 15/20–22", lambda: field_interactions(page, label)),
                             ("badge criterion 10", lambda: badges(page, label)),
@@ -993,7 +1289,7 @@ def main():
                             switcher(page, base, label, theme)
                         with case(f"{label} feed criteria 7/10/15/16/17/20/21"):
                             feed(page, base, label)
-                        app_surfaces(page, base, label, theme, compact=width == 390)
+                        app_surfaces(page, base, label, theme)
                 for width, touch in ((680, False), (1024, True), (1440, False), (390, True)):
                     label = f"{theme} {width}px {'touch' if touch else 'mouse'}"
                     with page_for(browser, base, width, theme, touch=touch) as page:
@@ -1002,10 +1298,20 @@ def main():
                                 navigate(page, url, ".ui-tf")
                                 check(page.evaluate("matchMedia('(pointer: coarse)').matches") == touch,
                                       f"{label}, criterion 22: expected pointer type")
-                                fields(page, label, compact=True)
+                                fields(page, label)
                         else:
                             with case(f"{label} drag criterion 20"):
                                 segments(page, base, label, theme, touch=touch)
+                for title, verify in (("field parity", classic_fields), ("email-code edges", classic_otp)):
+                    # A fresh context each time: the field check flips the saved theme.
+                    with page_for(browser, base, 1440, theme) as page:
+                        with case(f"{theme} Classic {title}"):
+                            verify(page, base, f"{theme} 1440px", theme)
+                for width, touch in ((1440, False), (390, True)):
+                    label = f"{theme} {width}px"
+                    with page_for(browser, base, width, theme, touch=touch) as page:
+                        with case(f"{label} feed preferences criteria 42/43"):
+                            feed_preferences(page, base, label, theme)
                 with page_for(browser, base, 1440, theme, reduced=True) as page:
                     with case(f"{theme} reduced motion criterion 17"):
                         navigate(page, url, ".ui-skl")

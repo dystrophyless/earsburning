@@ -3,7 +3,6 @@ import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
 import unittest
 
 from discover import signals
@@ -12,6 +11,7 @@ from discover.feed import Store
 from discover.test_product_setup import FakeSource
 from discover.test_profile import confirmed
 from discover.test_signals import hit
+from discover.test_support import serve
 
 
 BRAND = "Straße App"
@@ -26,10 +26,8 @@ class OwnerTests(unittest.TestCase):
         app = handler(Store(Path(directory) / "signals.sqlite"), None,
                       options={"sources": [FakeSource()]},
                       brand_signals=signals.Signals(self.fetch, background=False))
-        server = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), app))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        server = ThreadingHTTPServer(("127.0.0.1", 0), app)
+        self.port = serve(self, server)
 
     def fetch(self, name, _since):
         self.searched.append(name)

@@ -43,7 +43,7 @@ Use:
 Never:
 - use red (`brand`) for buttons, links or errors — red indicates activity or a weak match;
 - use amber except for Going quiet and moderate matches (50% through 69% inclusive). Good matches from 70% through 80% and strong matches above 80% use green and weak matches below 50% use red;
-- add pill shapes, gradients, glow, gloss or decorative shadows;
+- add pill shapes, gradients, glow, gloss or decorative shadows (the pinned affectUI Classic components keep their own look, including the pill badge);
 - use invented metrics outside illustrative prototypes, or let a model produce the match percentage;
 - mark real posts as illustrative: set `illustrative` only on sample data;
 - promise or imply publishing from earsburning while no posting connection is approved;
@@ -64,8 +64,8 @@ tests before changing behaviour.
 
 ## Accessibility
 
-- Text 4.5:1, field edges and focus 3:1 in both themes (`npm test` checks the tokens).
-- 44 × 44 px effective targets: use `.hit` on small controls, keep 8 px apart.
+- Text 4.5:1 and the keyboard focus ring 3:1 in both themes (`npm test` checks the tokens). Field, component and email-code box edges follow affectUI Classic and have no 3:1 requirement.
+- 44 × 44 px effective targets: use `.hit` on small controls, keep 8 px apart. Exception: affectUI Classic fields, selects, menu rows, select options, segmented options and toggle items keep the exact registry heights; do not raise them.
 - Landmarks, one `h1` per screen, a skip link, visible labels, no information in placeholders.
 - Polite announcements through `useFeedback().announce`; `role="alert"` only for failures and uncertain outcomes.
 - Opening an inline editor moves focus into it; closing it returns focus to the control that opened it without moving the page.

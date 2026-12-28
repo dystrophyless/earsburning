@@ -6,11 +6,15 @@ import tempfile
 import unittest
 from contextlib import closing
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.auth import Auth
 from discover.feed import Store
+from discover.test_support import cheap_hashing, serve
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 def hit(key):
@@ -37,10 +41,7 @@ class AuthHttpTests(unittest.TestCase):
 
     def serve(self, secure=False):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.owner, "p", auth=self.auth, secure=secure))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        return server.server_port
+        return serve(self, server)
 
     def request(self, port, method, path, payload=None, token=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", port)
@@ -193,10 +194,7 @@ class AuthHttpTests(unittest.TestCase):
 
     def test_auth_routes_absent_without_flag(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(self.owner, "p"))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        port = server.server_port
+        port = serve(self, server)
         self.assertEqual(self.request(port, "GET", "/api/discover")[0], 200)
         self.assertEqual(self.request(port, "GET", "/api/auth/me")[0], 404)
         with closing(sqlite3.connect(self.path)) as db:

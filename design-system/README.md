@@ -107,7 +107,11 @@ npm run verify    # browser check in Google Chrome (needs Python and Playwright)
 `npm run verify` serves the build on a random local port and checks the
 catalog and the feed at 320, 390, 768, 899, 900, 1199, 1200 and 1440 px in
 both themes: no horizontal overflow, no console errors, no axe-core WCAG 2.2
-AA violations, 44 px effective targets and no posting promise or score. On a
+AA violations, undersized targets and no posting promise or score. Effective
+targets must be at least 44 px, except the Classic field inputs and actions,
+select triggers and options, menu rows, segmented options and toggle items,
+which keep their registry heights and must be at least 24 px. `verify_affect.py`,
+also part of `npm run verify`, measures the exact Classic heights. On a
 phone and on desktop it runs the comment flow: the editor opens under the
 post with focus in the field, Escape keeps the draft, the feed position and
 returns focus, a suggestion asks before replacing text and never reaches

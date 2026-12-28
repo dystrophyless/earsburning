@@ -5,11 +5,15 @@ import os
 import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
-from threading import Thread
 
 from discover.__main__ import handler
 from discover.auth import LOCK_SECONDS, Auth
 from discover.feed import Store
+from discover.test_support import cheap_hashing, serve
+
+
+def setUpModule():
+    cheap_hashing()
 
 
 class Clock:
@@ -28,10 +32,7 @@ class PasswordTests(unittest.TestCase):
         self.clock = Clock()
         self.auth = Auth(self.path, clock=self.clock)
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler(owner, None, auth=self.auth))
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.port = server.server_port
+        self.port = serve(self, server)
         _, self.token = self.auth.signup("ann@example.com", "old password")
         _, self.other = self.auth.login("ann@example.com", "old password")
 
