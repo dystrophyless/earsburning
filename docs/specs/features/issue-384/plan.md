@@ -61,7 +61,7 @@ Timer: `OnBootSec=5min`, `OnUnitInactiveSec=5min`, `WantedBy=timers.target`.
 - **Recorded release first.** Under the lock, once the target is confirmed on `origin/main`, and if `release.env` records a release: remove a stale `.git/index.lock` and run `git checkout --force --detach <recorded commit>`. If that fails, return `2`. Every later restore and rollback returns to that commit, so an interrupted run cannot become the "previous version". This applies to the manual command too.
 - `prepare` runs after the pre-release backup and before postgres and migration.
 - If it raises `common.Refused`, the release returns `2`.
-- If it ran and the outcome is not `0`, it runs once more after the checkout is restored, so the previous configuration comes back. On rollback this happens after the previous containers are up and checked. A failure here does not change the exit code.
+- If it ran and the outcome is not `0`, it runs once more after the checkout is restored, so the previous configuration comes back. On rollback this happens after the previous containers are up and checked, and a failure returns `3` so the owner gets the attention alert. On earlier refusal paths, a failure keeps exit `2`.
 
 ### `infra/server/autorelease.py`
 
@@ -76,12 +76,12 @@ The tick:
 1. Does nothing if there is no `release.env`. The first release is part of setup.
 2. Reads `origin/main` as the target.
 3. Stops, after refreshing the status, if the target was already handled.
-4. If `recover` is unset and `running..target` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and tests) or a `.dockerignore` file, marks the target handled. **With `recover` set, it releases even if the diff is empty.**
+4. Every new head of `main` is released (no path filter). When `recover` is unset, `git diff --name-only --no-renames -z <running> <target>` (split on NUL) is used only to decide whether to run `bootstrap.sh`. **With `recover` set, it always passes `prepare` even if the diff is empty.**
 5. Saves `recover` (keeping `broken` if already set), then calls `release_fn`, which pulls the images under the lock before any backup. `prepare` runs `bash /opt/earsburning/infra/server/bootstrap.sh`. It is passed if `recover` was already set, or `running..target` touches `bootstrap.sh`, a `*.service` or a `*.timer` file.
 
 | Outcome | Status | What happens |
 | --- | --- | --- |
-| Returns 0, or nothing affects the site | `live` | Clear `recover`, mark handled. |
+| Returns 0 | `live` | Clear `recover`, mark handled. |
 | Returns 1 | `failed` | Previous version restored and healthy. Clear `recover`, mark handled, email. |
 | Returns 3 | `broken` | `recover = broken`, mark handled, email **in the same run**: the site needs attention. |
 | Fetch fails, or returns 2 | `waiting` | Put `recover` back as it was. Retry each tick 6 times, then hourly. Email once at the sixth. |
@@ -89,13 +89,13 @@ The tick:
 
 While `recover` is `broken`, the status stays `broken`, whatever a retry returns. Only results 0 and 1, both ending in a passed health check, clear it.
 
-- **State:** `<state>/autorelease.json` holds the handled target, `recover`, try counts and unsent email.
+- **State:** `<state>/autorelease.json` holds the handled target, `recover`, try counts and the unsent alert queue (`pending_alerts`).
 - **Status:** `<state>/public/release.json` (`0644`, replaced atomically) has `live`, `target`, `state`, `reason` and `at`. `live` comes from `release.env`, which is written only after a passed health check. `reason` is fixed text, never command output.
-- **Email:** Resend's HTTP API with `RESEND_API_KEY` and `EB_MAIL_FROM`, sent to `EB_ACME_EMAIL`, with an explicit `User-Agent`. A failed send is retried next tick. No new keys or services.
+- **Email:** Resend's HTTP API with `RESEND_API_KEY` and `EB_MAIL_FROM`, sent to `EB_ACME_EMAIL`, with an explicit `User-Agent`. Every undelivered alert is kept in `pending_alerts` until sent (a later alert never overwrites or drops an earlier one) and retried on the next tick. No new keys or services.
 
 ### Reporting rule for chats
 
-After merging a change that affects the site, check `https://earsburning.app/release.json` for up to 30 minutes.
+After merging a change, check `https://earsburning.app/release.json` for up to 30 minutes.
 - Say **"on the site"** only if `git merge-base --is-ancestor <merge commit> <live>` succeeds and the state is not `broken`.
 - If the address does not exist yet, say **"ready, not yet live"**.
 - If the change does not appear, or the state is `failed` or `broken`, say so. Check the image build and fix it with a new Issue.
@@ -111,14 +111,13 @@ After merging a change that affects the site, check `https://earsburning.app/rel
 - **A new secret** must be typed in by the owner, so releases wait until then. Plan it as a one-time owner action before merging.
 - **Cloud resources (`infra/server/aws`) are not part of release.** Neither the server nor the team has a cloud credential.
 - **Build or scan failure:** no images, so the old version stays and the owner is emailed after about 30 minutes.
-- **Releases cause short downtime,** so changes that do not affect the site restart nothing.
 - **Email depends on the server.** The external uptime monitor independently reports a dead site.
 
 ## Verification
 
 | Criterion | Offline | After first setup |
 | --- | --- | --- |
-| 1 | One release per target, backup before migration, health check after. A held lock waits. Unrelated changes restart nothing. | Merge a small change and see it in `release.json`. |
+| 1 | One release per target, backup before migration, health check after. A held lock waits. Every new head of `main` is released (no path filter); `bootstrap.sh` triggers on host-file changes including moves and non-ASCII names. | Merge a small change and see it in `release.json`. |
 | 2 | A failing backup runs no `prepare`, migration or `up`. | None needed. |
 | 3 | Results 1 and 3 set status, email once and do not retry. After 3, an empty-diff revert still releases and `broken` clears only on a passed health check. | Trigger one test email. |
 | 4 | `live` changes only after a passed health check. The reporting rule is reviewed. | `release.json` answers over HTTPS. |

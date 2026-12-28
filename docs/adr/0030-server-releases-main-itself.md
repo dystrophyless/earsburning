@@ -8,12 +8,12 @@ Every merged change, server configuration included, must reach production withou
 
 ## Decision
 
-- Pushes to `main` publish images. A server timer releases the head of `main` with the existing backup, migration, health check and rollback steps.
-- Server files are applied automatically. `bootstrap.sh` runs after the backup when host configuration changed, and again for the previous version on rollback.
+- Pushes to `main` publish images. A server timer releases every new head of `main` (no path filter) with the existing backup, migration, health check and rollback steps.
+- Server files are applied automatically. `bootstrap.sh` runs after the backup when host configuration changed (checked with `git diff --name-only --no-renames -z`), and again for the previous version on rollback; if restoring host configuration after rollback fails, the release returns `3` so the owner gets the attention alert.
 - Every release starts from the last successful commit. An unsettled release is retried even if `main` shows no difference from it.
 - Settings are versioned in `compose.yaml` or code. Release never edits the server's env files.
 - The releaser runs from its own copy of the head of `main`, so merging a fix repairs it.
-- A public status file records what is live. The server emails the owner through the existing mail provider.
+- A public status file records what is live. The server emails the owner through the existing mail provider, keeping every undelivered alert until it is sent.
 - Deleting user data is decided with the owner before merge, not filtered at release.
 
 ## Alternatives

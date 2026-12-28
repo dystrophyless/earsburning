@@ -347,6 +347,58 @@ class ReleasePrepareTests(unittest.TestCase):
         self.assertEqual(events.count("prepare"), 2)
         self.assertEqual(events[-2:], [f"check:{RECORDED_SHA}", "prepare"])
 
+    def test_failed_prepare_restore_after_healthy_rollback_returns_3(self) -> None:
+        self._record_release(RECORDED_SHA)
+        events: list[str] = []
+
+        def fake_run(cmd, **kwargs):
+            if cmd[:4] == ["git", "-C", str(self.repo_dir), "checkout"]:
+                events.append(f"checkout:{cmd[-1]}")
+            elif "compose" in cmd and _compose_action(cmd) == ["up", "-d", "app", "proxy", "certbot"]:
+                tag = cmd[1].removeprefix("EB_IMAGE_TAG=")
+                events.append(f"up:{tag}")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        def fake_prepare() -> None:
+            events.append("prepare")
+            if events.count("prepare") == 2:
+                raise RuntimeError("SECRET_HOST_RESTORE_LEAK")
+
+        rc, _out, err = self._run_release(
+            TARGET_SHA,
+            run=fake_run,
+            check=lambda settings, tag, run=None: (events.append(f"check:{tag}"), tag == RECORDED_SHA)[1],
+            take_backup=lambda *a, **k: "db/ok.dump",
+            prepare=fake_prepare,
+        )
+        self.assertEqual(rc, 3)
+        self.assertIn("restoring host configuration also failed", err)
+        self.assertNotIn("restored and healthy", err)
+        self.assertNotIn("SECRET_HOST_RESTORE_LEAK", err)
+        self.assertEqual(events.count("prepare"), 2)
+        self.assertEqual(events[-2:], [f"check:{RECORDED_SHA}", "prepare"])
+
+    def test_failed_prepare_restore_after_first_release_stop_returns_3(self) -> None:
+        calls = 0
+
+        def fake_prepare() -> None:
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("SECRET_FIRST_RESTORE_LEAK")
+
+        rc, _out, err = self._run_release(
+            TARGET_SHA,
+            run=lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, stdout="", stderr=""),
+            check=lambda settings, tag, run=None: False,
+            take_backup=lambda *a, **k: self.fail("should not back up on first release"),
+            prepare=fake_prepare,
+        )
+        self.assertEqual(rc, 3)
+        self.assertEqual(calls, 2)
+        self.assertIn("restoring host configuration also failed", err)
+        self.assertNotIn("SECRET_FIRST_RESTORE_LEAK", err)
+
     def test_raising_first_prepare_restores_reruns_and_returns_2(self) -> None:
         self._record_release(RECORDED_SHA)
         events: list[str] = []

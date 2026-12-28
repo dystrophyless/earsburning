@@ -29,7 +29,6 @@ WAIT_BACKOFF_TICKS = 12
 FETCH_WAIT_KEY = "__fetch__"
 RECOVER_INTERRUPTED = "interrupted"
 RECOVER_BROKEN = "broken"
-SITE_PREFIXES = ("app/", "design-system/", "discover/", "pilot/")
 SERVER_PREFIX = "infra/server/"
 EXCLUDED_SERVER_PREFIX = "infra/server/aws/"
 
@@ -47,8 +46,22 @@ def _default_state() -> dict[str, Any]:
         "wait_attempts": 0,
         "wait_ticks": 0,
         "wait_alerted": False,
-        "pending_alert": None,
+        "pending_alerts": [],
     }
+
+
+def _clean_alert_queue(raw: Any) -> list[dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, str]] = []
+    for item in raw:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("subject"), str)
+            and isinstance(item.get("text"), str)
+        ):
+            cleaned.append({"subject": item["subject"], "text": item["text"]})
+    return cleaned
 
 
 def _load_state(settings: common.Settings) -> dict[str, Any]:
@@ -62,6 +75,15 @@ def _load_state(settings: common.Settings) -> dict[str, Any]:
         return state
     if isinstance(loaded, dict):
         state.update(loaded)
+    pending_alerts = _clean_alert_queue(state.get("pending_alerts"))
+    legacy = state.pop("pending_alert", None)
+    if (
+        isinstance(legacy, dict)
+        and isinstance(legacy.get("subject"), str)
+        and isinstance(legacy.get("text"), str)
+    ):
+        pending_alerts.append({"subject": legacy["subject"], "text": legacy["text"]})
+    state["pending_alerts"] = pending_alerts
     return state
 
 
@@ -179,6 +201,18 @@ def send_alert(settings: common.Settings, subject: str, text: str) -> bool:
         return False
 
 
+def _try_send_alert(
+    settings: common.Settings,
+    notify: Callable[[common.Settings, str, str], bool],
+    subject: str,
+    text: str,
+) -> bool:
+    try:
+        return bool(notify(settings, subject, text))
+    except Exception:
+        return False
+
+
 def _send_or_queue_alert(
     state: dict[str, Any],
     settings: common.Settings,
@@ -186,35 +220,28 @@ def _send_or_queue_alert(
     subject: str,
     text: str,
 ) -> None:
-    try:
-        sent = bool(notify(settings, subject, text))
-    except Exception:
-        sent = False
-    if sent:
-        state["pending_alert"] = None
-    else:
-        state["pending_alert"] = {"subject": subject, "text": text}
+    pending = _clean_alert_queue(state.get("pending_alerts"))
+    if _try_send_alert(settings, notify, subject, text):
+        state["pending_alerts"] = pending
+        return
+    pending.append({"subject": subject, "text": text})
+    state["pending_alerts"] = pending
 
 
-def _retry_pending_alert(
+def _retry_pending_alerts(
     state: dict[str, Any],
     settings: common.Settings,
     notify: Callable[[common.Settings, str, str], bool],
 ) -> None:
-    pending = state.get("pending_alert")
-    if not isinstance(pending, dict):
+    pending = _clean_alert_queue(state.get("pending_alerts"))
+    if not pending:
+        state["pending_alerts"] = []
         return
-    subject = pending.get("subject")
-    text = pending.get("text")
-    if not isinstance(subject, str) or not isinstance(text, str):
-        state["pending_alert"] = None
-        return
-    try:
-        sent = bool(notify(settings, subject, text))
-    except Exception:
-        sent = False
-    if sent:
-        state["pending_alert"] = None
+    remaining: list[dict[str, str]] = []
+    for alert in pending:
+        if not _try_send_alert(settings, notify, alert["subject"], alert["text"]):
+            remaining.append(alert)
+    state["pending_alerts"] = remaining
 
 
 def _clear_wait(state: dict[str, Any]) -> None:
@@ -273,28 +300,10 @@ def _record_wait(
 
 
 def _normalize_path(raw: str) -> str:
-    path = raw.strip().replace("\\", "/")
+    path = raw.replace("\\", "/")
     while path.startswith("./"):
         path = path[2:]
     return path
-
-
-def _affects_site(raw_path: str) -> bool:
-    path = _normalize_path(raw_path)
-    if not path:
-        return False
-    if path.endswith(".dockerignore"):
-        return True
-    if path.startswith(SITE_PREFIXES):
-        return True
-    if path.startswith(SERVER_PREFIX):
-        if path.startswith(EXCLUDED_SERVER_PREFIX):
-            return False
-        name = path.rsplit("/", 1)[-1]
-        if name.startswith("test_") and name.endswith(".py"):
-            return False
-        return True
-    return False
 
 
 def _needs_prepare(raw_path: str) -> bool:
@@ -311,6 +320,8 @@ def _git(repo_dir: Path, run: Callable[..., Any], *args: str) -> Any:
         ["git", "-C", str(repo_dir), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=False,
     )
 
@@ -334,10 +345,19 @@ def _diff_files(
     target: str,
     run: Callable[..., Any],
 ) -> list[str] | None:
-    diff = _git(repo_dir, run, "diff", "--name-only", running, target)
+    diff = _git(
+        repo_dir,
+        run,
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        running,
+        target,
+    )
     if diff.returncode != 0:
         return None
-    return [line.strip() for line in (diff.stdout or "").splitlines() if line.strip()]
+    return [entry for entry in (diff.stdout or "").split("\0") if entry]
 
 
 def _make_prepare(
@@ -382,7 +402,7 @@ def tick(
         return 0
 
     state = _load_state(settings)
-    _retry_pending_alert(state, settings, notify)
+    _retry_pending_alerts(state, settings, notify)
 
     if _should_skip_wait(state, FETCH_WAIT_KEY):
         state["wait_ticks"] = int(state.get("wait_ticks", 0)) + 1
@@ -429,14 +449,6 @@ def tick(
         if changed_files is None:
             _record_wait(state, settings, notify, target)
             _save_and_publish(settings, state, target, "waiting", "waiting to retry")
-            return 0
-        if not any(_affects_site(path) for path in changed_files):
-            _clear_wait(state)
-            state["recover"] = None
-            state["handled"] = target
-            state["handled_state"] = "live"
-            state["handled_reason"] = "no site changes"
-            _save_and_publish(settings, state, target, "live", "no site changes")
             return 0
 
     use_prepare = bool(prev_recover) or any(

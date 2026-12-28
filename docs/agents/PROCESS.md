@@ -6,7 +6,7 @@ The chat session is the orchestrator. This follows the [AI Shipping Blog role mo
 
 The owner states an intent to build, add, change or fix something in earsburning. Examples: "I want a page that…", "make the feed…", "fix the sign-in bug". The session becomes the orchestrator and **never implements the work itself**. This holds even for small changes. The owner can opt out explicitly, for example "do it yourself". Then the normal [Issue workflow](../../AGENTS.md) applies without roles, and the [merge rule](#merge-rule) still applies.
 
-Questions, status checks, product discovery and triage are not managed work. Answer them directly. Research that runs experiments, spends money or needs more than one reply follows [Research](#research) and launches no Dev. Merged changes that affect the site release automatically once production is set up; agents never deploy by hand, and a bad change is undone by a revert through a new Issue.
+Questions, status checks, product discovery and triage are not managed work. Answer them directly. Research that runs experiments, spends money or needs more than one reply follows [Research](#research) and launches no Dev. Merged changes release automatically once production is set up; agents never deploy by hand, and a bad change is undone by a revert through a new Issue.
 
 ## Request flow
 
@@ -57,7 +57,7 @@ This applies to every change, including Track `S`, documentation and "do it your
 
 ### Reporting rule
 
-After merging a change that affects the site, check `https://earsburning.app/release.json` for up to 30 minutes.
+After merging a change, check `https://earsburning.app/release.json` for up to 30 minutes.
 
 - Say "on the site" only if `git merge-base --is-ancestor <merge commit> <live>` succeeds and the state is not `broken`.
 - If the address does not exist yet, before first setup, say "ready, not yet live".

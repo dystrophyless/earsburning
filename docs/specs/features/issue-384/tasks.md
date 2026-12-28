@@ -4,7 +4,7 @@
   - **New keyword parameter** `prepare: Callable[[], None] | None = None`:
     - Call it once, after the pre-release backup and before `up -d --wait postgres` and migration. On a release with no previous version, call it at the same point.
     - If it raises `common.Refused`, return `2`.
-    - If it was called, even if it raised, and the outcome is not `0`, call it exactly once more after the checkout is restored. On a rollback, do this after the previous containers are started and checked. A failure in this second call is printed without command output and does not change the exit code.
+    - If it was called, even if it raised, and the outcome is not `0`, call it exactly once more after the checkout is restored. On a rollback, do this after the previous containers are started and checked; a failure in this second call returns `3` so the owner gets the attention alert (never "previous version restored"). On earlier refusal paths, a failure is printed without command output and keeps exit `2`.
     - Never call it if the backup fails or anything earlier refuses the release.
   - Exit codes `0`, `1`, `2`, `3` and existing messages stay.
 - Files: `infra/server/release.py`, `infra/server/test_release_prepare.py`
@@ -22,7 +22,7 @@
     1. Do nothing if `common.current_release(settings)` is `None`.
     2. Fetch `origin main` in `settings.repo_dir`. The target is `origin/main`.
     3. If the target is already handled, refresh the status and stop.
-    4. Only if `recover` is unset: if `git diff --name-only <running> <target>` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and `test_*.py`) or a file ending in `.dockerignore`, mark the target handled with state `live`. With `recover` set, always release, even on an empty diff. Never filter out a migration or server file.
+    4. Every new head of `main` is released (no path filter). Only if `recover` is unset: run `git diff --name-only --no-renames -z <running> <target>` and split on NUL to decide whether `bootstrap.sh` is needed; if the diff fails, wait. With `recover` set, always pass `prepare`, even on an empty diff. Never filter out a migration or server file.
     5. Save `recover` before releasing: keep `"broken"` if set, else `"interrupted"`. Then call `release_fn(target, settings, run=run, prepare=...)`, relying on the locked pull inside `release()` before any backup. Pass `prepare` if `recover` was already set before this attempt, or the diff touches `infra/server/bootstrap.sh` or a `*.service` or `*.timer` file there; otherwise pass `None`. `prepare` runs `bash <settings.repo_dir>/infra/server/bootstrap.sh` and raises `common.Refused` on a non-zero exit.
   - **Outcomes:**
     - `0`: clear `recover`, state `live`, handled.
@@ -31,15 +31,17 @@
     - `2`, or a failed fetch or diff: put `recover` back to its value before this tick, state `waiting`. Try on each tick for 6 attempts, then every 12th tick (hourly). Email once at the sixth attempt. A different target resets the count.
     - Unexpected exception: if `common.healthy(settings, running)` passes, state `failed` and `recover = "interrupted"`, else `broken` for both. Email and mark handled.
   - While `recover` is `"broken"`, the reported state stays `broken`, including during waiting. Only results `0` and `1` clear it.
-  - **State:** `<state_dir>/autorelease.json` holds the handled target, `recover`, attempt and tick counts, the last status and any unsent email. Replace it atomically.
+  - **State:** `<state_dir>/autorelease.json` holds the handled target, `recover`, attempt and tick counts, the last status and the unsent alert queue (`pending_alerts`). Replace it atomically.
   - **Status:** `<state_dir>/public/release.json` with keys `live`, `target`, `state`, `reason`, `at`. Replace it atomically, mode `0644`, directory `0755` (set both explicitly, the service umask is `0077`). `live` is always read from `common.current_release` after the attempt. `reason` is fixed text, never command output, paths or configuration values.
-  - **Email:** `send_alert(settings, subject, text) -> bool` posts to `https://api.resend.com/emails` with `RESEND_API_KEY` and `EB_MAIL_FROM` from `app.env`, to `EB_ACME_EMAIL` from `server.env`, with `User-Agent: earsburning-release`. It never raises or prints a secret. Each problem is emailed once. An unsent email is retried on the next tick.
+  - **Email:** `send_alert(settings, subject, text) -> bool` posts to `https://api.resend.com/emails` with `RESEND_API_KEY` and `EB_MAIL_FROM` from `app.env`, to `EB_ACME_EMAIL` from `server.env`, with `User-Agent: earsburning-release`. It never raises or prints a secret. Each problem is emailed once. Every undelivered alert is kept in `pending_alerts` until it is sent (a later alert never overwrites or drops an earlier one) and is retried on the next tick.
 - Files: `infra/server/autorelease.py`, `infra/server/test_autorelease.py`
 - Depends: release-prepare
 - Criteria: 1, 2, 3, 4, 5, 6
 - Tests:
-  - A new target is released once; unrelated changes and an unreleased server release nothing.
-  - Results `1` and `3` set the status, email once and are not retried; an unsent email is retried.
+  - Every new head of `main` is released once (including docs, `aws`, tests and empty diff); an unreleased server releases nothing.
+  - Real-git tests verify `git diff --name-only --no-renames -z` detects moved host files and non-ASCII names.
+  - Results `1` and `3` set the status, email once and are not retried; undelivered alerts are kept in `pending_alerts` without being overwritten or dropped by later alerts, and legacy `pending_alert` migrates cleanly.
+  - A failed `prepare` restore after rollback returns `3` and sends the attention alert.
   - After `3`, a new target with an empty diff is still released; a `2` keeps the state `broken`, and only a `0` makes it `live`.
   - A tick cut off during release leaves `recover` set, so the next tick releases despite an empty diff and passes `prepare`.
   - Waiting backs off and emails once; a failed pull in `release()` takes no backup, returns `2` and waits.

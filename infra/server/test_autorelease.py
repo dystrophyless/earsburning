@@ -112,11 +112,55 @@ class AutoreleaseTests(unittest.TestCase):
             if cmd[:4] == ["git", "-C", str(self.repo_dir), "rev-parse"]:
                 return subprocess.CompletedProcess(cmd, 0, stdout=f"{target}\n", stderr="")
             if cmd[:4] == ["git", "-C", str(self.repo_dir), "diff"]:
-                stdout = "\n".join(files) + ("\n" if files else "")
+                self.assertIn("--no-renames", cmd)
+                self.assertIn("-z", cmd)
+                stdout = "".join(f"{path}\0" for path in files)
                 return subprocess.CompletedProcess(cmd, diff_rc, stdout=stdout, stderr="diff err")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         return fake_run
+
+    def _init_real_repo(self) -> tuple[Path, str]:
+        repo = self.root / "real-repo"
+        repo.mkdir()
+        def git(*args: str) -> str:
+            proc = subprocess.run(
+                ["git", "-C", str(repo), *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            return proc.stdout.strip()
+
+        git("init", "-b", "main")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@earsburning.test")
+        git("config", "core.quotePath", "true")
+        (repo / "infra" / "server").mkdir(parents=True)
+        (repo / "docs").mkdir(parents=True)
+        (repo / "infra" / "server" / "eb-release.service").write_text("[Unit]\n", encoding="utf-8")
+        (repo / "docs" / "note.md").write_text("hello\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "initial")
+        return repo, git("rev-parse", "HEAD")
+
+    def _commit_real_repo(self, repo: Path, message: str) -> str:
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "commit", "-m", message],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        return subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout.strip()
 
     def test_unreleased_server_does_nothing(self) -> None:
         called = False
@@ -137,7 +181,7 @@ class AutoreleaseTests(unittest.TestCase):
         self.assertFalse((self.state_dir / "autorelease.json").exists())
         self.assertFalse((self.state_dir / "public" / "release.json").exists())
 
-    def test_new_target_released_once_and_unrelated_changes_skip_release(self) -> None:
+    def test_every_new_target_released_once_including_docs_aws_and_empty_diff(self) -> None:
         self._record_release(RUNNING_SHA)
         releases: list[tuple[str, object]] = []
         alerts: list[tuple[str, str]] = []
@@ -147,7 +191,7 @@ class AutoreleaseTests(unittest.TestCase):
             self._record_release(sha)
             return 0
 
-        # Unrelated docs change releases nothing.
+        # Docs / aws / test changes are released too (no path filter).
         rc = autorelease.tick(
             self.settings,
             run=self._git_runner(
@@ -164,26 +208,27 @@ class AutoreleaseTests(unittest.TestCase):
             notify=lambda s, subj, text: (alerts.append((subj, text)), True)[1],
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(releases, [])
+        self.assertEqual(len(releases), 1)
+        self.assertEqual(releases[0][0], TARGET_SHA)
+        self.assertIsNone(releases[0][1])
         status = self._read_status()
         self.assertEqual(status["state"], "live")
-        self.assertEqual(status["live"], RUNNING_SHA)
+        self.assertEqual(status["live"], TARGET_SHA)
         self.assertEqual(status["target"], TARGET_SHA)
-        self.assertEqual(status["reason"], "no site changes")
-        self.assertEqual(status["at"], "2026-12-28T12:00:00Z")
+        self.assertEqual(status["reason"], "released")
         self.assertEqual(alerts, [])
 
-        # New site-affecting target releases once.
+        # New target with empty diff also releases once.
         rc = autorelease.tick(
             self.settings,
-            run=self._git_runner(target=THIRD_SHA, diff_files=["app/src/index.ts"]),
+            run=self._git_runner(target=THIRD_SHA, diff_files=[]),
             release_fn=fake_release,
             notify=lambda s, subj, text: (alerts.append((subj, text)), True)[1],
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(len(releases), 1)
-        self.assertEqual(releases[0][0], THIRD_SHA)
-        self.assertIsNone(releases[0][1])
+        self.assertEqual(len(releases), 2)
+        self.assertEqual(releases[1][0], THIRD_SHA)
+        self.assertIsNone(releases[1][1])
         status = self._read_status()
         self.assertEqual(status["state"], "live")
         self.assertEqual(status["live"], THIRD_SHA)
@@ -199,37 +244,74 @@ class AutoreleaseTests(unittest.TestCase):
             notify=lambda s, subj, text: (alerts.append((subj, text)), True)[1],
         )
         self.assertEqual(rc, 0)
-        self.assertEqual(len(releases), 1)
+        self.assertEqual(len(releases), 2)
         self.assertEqual(alerts, [])
 
-    def test_diff_filter_includes_site_and_server_files_and_dockerignore(self) -> None:
-        included = [
-            "app/file.py",
-            "design-system/tokens.css",
-            "discover/migrations/001.sql",
-            "pilot/run.py",
-            "infra/server/compose.yaml",
-            "infra/server/release.py",
-            "infra/server/migrations/002.sql",
-            "infra/server/Dockerfile.dockerignore",
-            "some/dir/.dockerignore",
-            ".dockerignore",
-        ]
-        excluded = [
-            "",
-            "docs/infra/server.md",
-            "orchestrator/watcher.py",
-            "infra/server/aws/main.tf",
-            "infra/server/test_release.py",
-            "infra/server/nested/test_foo.py",
-            ".github/workflows/ci.yml",
-        ]
-        for path in included:
-            with self.subTest(included=path):
-                self.assertTrue(autorelease._affects_site(path))
-        for path in excluded:
-            with self.subTest(excluded=path):
-                self.assertFalse(autorelease._affects_site(path))
+    def test_real_git_diff_detects_moved_host_file_and_non_ascii_name(self) -> None:
+        repo, base_sha = self._init_real_repo()
+        # Move a host unit file out of infra/server/ (identical content, rename detection would hide old path).
+        subprocess.run(
+            ["git", "-C", str(repo), "mv", "infra/server/eb-release.service", "docs/moved-unit.txt"],
+            check=True,
+        )
+        moved_sha = self._commit_real_repo(repo, "move service file")
+        moved_files = autorelease._diff_files(repo, base_sha, moved_sha, subprocess.run)
+        self.assertIsNotNone(moved_files)
+        self.assertIn("infra/server/eb-release.service", moved_files)
+        self.assertIn("docs/moved-unit.txt", moved_files)
+        self.assertTrue(any(autorelease._needs_prepare(p) for p in moved_files))
+
+        # Add a non-ASCII host service file and a non-ASCII doc file.
+        non_ascii_service = "infra/server/café.service"
+        non_ascii_doc = "docs/naïve.md"
+        (repo / non_ascii_service).write_text("[Unit]\n", encoding="utf-8")
+        (repo / non_ascii_doc).write_text("bonjour\n", encoding="utf-8")
+        non_ascii_sha = self._commit_real_repo(repo, "add non-ascii files")
+        non_ascii_files = autorelease._diff_files(repo, moved_sha, non_ascii_sha, subprocess.run)
+        self.assertIsNotNone(non_ascii_files)
+        self.assertIn(non_ascii_service, non_ascii_files)
+        self.assertIn(non_ascii_doc, non_ascii_files)
+        self.assertTrue(any(autorelease._needs_prepare(p) for p in non_ascii_files))
+
+        # Non-host move does not trigger prepare.
+        subprocess.run(
+            ["git", "-C", str(repo), "mv", "docs/note.md", "docs/renamed.md"],
+            check=True,
+        )
+        doc_move_sha = self._commit_real_repo(repo, "move doc file")
+        doc_move_files = autorelease._diff_files(repo, non_ascii_sha, doc_move_sha, subprocess.run)
+        self.assertIsNotNone(doc_move_files)
+        self.assertIn("docs/note.md", doc_move_files)
+        self.assertIn("docs/renamed.md", doc_move_files)
+        self.assertFalse(any(autorelease._needs_prepare(p) for p in doc_move_files))
+
+        # End-to-end tick using the real git diff for the moved host file passes prepare.
+        real_settings = common.Settings(
+            repo_dir=repo,
+            config_dir=self.config_dir,
+            state_dir=self.state_dir,
+            domain="earsburning.test",
+            image_repo="ghcr.io/example/earsburning",
+        )
+        self._record_release(base_sha)
+        seen_prepare = []
+
+        def run_with_real_diff(cmd, **kwargs):
+            if cmd[:4] == ["git", "-C", str(repo), "fetch"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            if cmd[:4] == ["git", "-C", str(repo), "rev-parse"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"{moved_sha}\n", stderr="")
+            return subprocess.run(cmd, **kwargs)
+
+        rc = autorelease.tick(
+            real_settings,
+            run=run_with_real_diff,
+            release_fn=lambda sha, s, run=None, prepare=None: (seen_prepare.append(prepare), 0)[1],
+            notify=lambda *a: True,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(seen_prepare), 1)
+        self.assertIsNotNone(seen_prepare[0])
 
     def test_prepare_passed_for_bootstrap_service_and_timer_files(self) -> None:
         for path in (
@@ -355,7 +437,7 @@ class AutoreleaseTests(unittest.TestCase):
             notify=flaky_notify,
         )
         self.assertEqual(calls, 1)
-        self.assertIsNotNone(self._read_state()["pending_alert"])
+        self.assertEqual(len(self._read_state()["pending_alerts"]), 1)
 
         # Second tick retries and clears the unsent alert.
         autorelease.tick(
@@ -365,7 +447,7 @@ class AutoreleaseTests(unittest.TestCase):
             notify=flaky_notify,
         )
         self.assertEqual(calls, 2)
-        self.assertIsNone(self._read_state()["pending_alert"])
+        self.assertEqual(self._read_state()["pending_alerts"], [])
 
         # Third tick sends nothing.
         autorelease.tick(
@@ -375,6 +457,165 @@ class AutoreleaseTests(unittest.TestCase):
             notify=flaky_notify,
         )
         self.assertEqual(calls, 2)
+
+    def test_pending_alerts_queue_preserves_every_undelivered_alert(self) -> None:
+        self._record_release(RUNNING_SHA)
+        delivered: list[tuple[str, str]] = []
+        allow_send = False
+
+        def controlled_notify(settings, subject, text):
+            if allow_send:
+                delivered.append((subject, text))
+                return True
+            return False
+
+        # Tick 1: first target fails (rc=1), alert 1 cannot be sent.
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=TARGET_SHA, diff_files=["app/a.py"]),
+            release_fn=lambda *a, **k: 1,
+            notify=controlled_notify,
+        )
+        # Tick 2: second target fails rollback (rc=3), alert 2 cannot be sent either.
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=THIRD_SHA, diff_files=["app/b.py"]),
+            release_fn=lambda *a, **k: 3,
+            notify=controlled_notify,
+        )
+        queued = self._read_state()["pending_alerts"]
+        self.assertEqual(len(queued), 2)
+        self.assertEqual(queued[0]["subject"], "earsburning release failed")
+        self.assertIn(TARGET_SHA[:12], queued[0]["text"])
+        self.assertEqual(queued[1]["subject"], "earsburning site needs attention")
+        self.assertIn(THIRD_SHA[:12], queued[1]["text"])
+
+        # Tick 3: delivery recovers, both alerts are delivered in order and cleared.
+        allow_send = True
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=THIRD_SHA, diff_files=["app/b.py"]),
+            release_fn=lambda *a, **k: self.fail("should not retry handled target"),
+            notify=controlled_notify,
+        )
+        self.assertEqual(len(delivered), 2)
+        self.assertEqual(delivered[0], (queued[0]["subject"], queued[0]["text"]))
+        self.assertEqual(delivered[1], (queued[1]["subject"], queued[1]["text"]))
+        self.assertEqual(self._read_state()["pending_alerts"], [])
+
+    def test_later_delivered_alert_does_not_drop_earlier_undelivered_alert(self) -> None:
+        self._record_release(RUNNING_SHA)
+        delivered: list[tuple[str, str]] = []
+        fail_first_target = True
+
+        def selective_notify(settings, subject, text):
+            if fail_first_target and TARGET_SHA[:12] in text:
+                return False
+            delivered.append((subject, text))
+            return True
+
+        # Tick 1: TARGET_SHA alert fails and stays queued.
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=TARGET_SHA, diff_files=["app/a.py"]),
+            release_fn=lambda *a, **k: 1,
+            notify=selective_notify,
+        )
+        # Tick 2: retry of TARGET_SHA still fails, but THIRD_SHA attention alert succeeds.
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=THIRD_SHA, diff_files=["app/b.py"]),
+            release_fn=lambda *a, **k: 3,
+            notify=selective_notify,
+        )
+        self.assertEqual(len(delivered), 1)
+        self.assertIn(THIRD_SHA[:12], delivered[0][1])
+        queued = self._read_state()["pending_alerts"]
+        self.assertEqual(len(queued), 1)
+        self.assertIn(TARGET_SHA[:12], queued[0]["text"])
+
+        # Tick 3: delivery of TARGET_SHA now succeeds and empties queue.
+        fail_first_target = False
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=THIRD_SHA, diff_files=["app/b.py"]),
+            release_fn=lambda *a, **k: self.fail("should not retry handled target"),
+            notify=selective_notify,
+        )
+        self.assertEqual(len(delivered), 2)
+        self.assertIn(TARGET_SHA[:12], delivered[1][1])
+        self.assertEqual(self._read_state()["pending_alerts"], [])
+
+    def test_legacy_pending_alert_migrates_into_queue(self) -> None:
+        self._record_release(RUNNING_SHA)
+        state = autorelease._default_state()
+        state.pop("pending_alerts")
+        state["pending_alert"] = {"subject": "old alert", "text": "still undelivered"}
+        state["handled"] = TARGET_SHA
+        state["handled_state"] = "failed"
+        state["handled_reason"] = "previous version restored"
+        autorelease._save_state(self.settings, state)
+
+        delivered: list[tuple[str, str]] = []
+        autorelease.tick(
+            self.settings,
+            run=self._git_runner(target=TARGET_SHA, diff_files=["app/a.py"]),
+            release_fn=lambda *a, **k: self.fail("should not retry handled target"),
+            notify=lambda s, subj, text: (delivered.append((subj, text)), True)[1],
+        )
+        self.assertEqual(delivered, [("old alert", "still undelivered")])
+        saved = self._read_state()
+        self.assertNotIn("pending_alert", saved)
+        self.assertEqual(saved["pending_alerts"], [])
+
+    def test_failed_prepare_restore_after_rollback_triggers_attention_alert(self) -> None:
+        self._record_release(RUNNING_SHA)
+        alerts: list[tuple[str, str]] = []
+        bash_calls = 0
+
+        def fake_run(cmd, **kwargs):
+            nonlocal bash_calls
+            if cmd[:4] == ["git", "-C", str(self.repo_dir), "rev-parse"]:
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"{TARGET_SHA}\n", stderr="")
+            if cmd[:4] == ["git", "-C", str(self.repo_dir), "diff"]:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    stdout="infra/server/bootstrap.sh\0",
+                    stderr="",
+                )
+            if cmd[0] == "bash":
+                bash_calls += 1
+                rc = 0 if bash_calls == 1 else 1
+                return subprocess.CompletedProcess(cmd, rc, stdout="", stderr="SECRET_BOOTSTRAP_ERR")
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        def real_release(sha, settings, run=None, prepare=None):
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+                return release.release(
+                    sha,
+                    settings,
+                    run=run,
+                    check=lambda s, tag, run=None: tag == RUNNING_SHA,
+                    take_backup=lambda *a, **k: "db/ok.dump",
+                    prepare=prepare,
+                )
+
+        rc = autorelease.tick(
+            self.settings,
+            run=fake_run,
+            release_fn=real_release,
+            notify=lambda s, subj, text: (alerts.append((subj, text)), True)[1],
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(bash_calls, 2)
+        self.assertEqual(self._read_state()["recover"], "broken")
+        self.assertEqual(self._read_status()["state"], "broken")
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0][0], "earsburning site needs attention")
+        self.assertIn("attention", alerts[0][1].lower())
+        self.assertNotIn("is back", alerts[0][1].lower())
+        self.assertNotIn("SECRET_BOOTSTRAP_ERR", alerts[0][1])
 
     def test_after_result_3_empty_diff_releases_waiting_stays_broken_until_0(self) -> None:
         self._record_release(RUNNING_SHA)
@@ -580,7 +821,9 @@ class AutoreleaseTests(unittest.TestCase):
             if cmd[:4] == ["git", "-C", str(self.repo_dir), "rev-parse"]:
                 return subprocess.CompletedProcess(cmd, 0, stdout=f"{TARGET_SHA}\n", stderr="")
             if cmd[:4] == ["git", "-C", str(self.repo_dir), "diff"]:
-                return subprocess.CompletedProcess(cmd, 0, stdout="app/main.py\n", stderr="")
+                self.assertIn("--no-renames", cmd)
+                self.assertIn("-z", cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout="app/main.py\0", stderr="")
             if "compose" in cmd and _compose_action(cmd) == ["pull", "app", "proxy"]:
                 return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
@@ -779,6 +1022,7 @@ class AutoreleaseTests(unittest.TestCase):
             autorelease.tick(
                 self.settings,
                 run=self._git_runner(target=TARGET_SHA, diff_files=["docs/note.md"]),
+                release_fn=lambda *a, **k: 0,
                 notify=lambda *a: True,
             )
 

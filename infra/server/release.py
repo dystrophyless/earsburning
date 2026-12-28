@@ -167,7 +167,7 @@ def _rollback_or_stop(
     prev_head: str,
     run: Callable[..., Any],
     check: Callable[..., bool],
-) -> int:
+) -> tuple[int, str]:
     _restore_checkout(settings.repo_dir, prev_head or (previous or ""), run)
     if previous:
         restored = _compose_quiet(
@@ -181,26 +181,20 @@ def _rollback_or_stop(
             "certbot",
         )
         if restored.returncode == 0 and check(settings, previous, run=run):
-            print(
+            return (
+                1,
                 f"release failed for {sha}; previous version {previous} restored and healthy",
-                file=sys.stderr,
             )
-            return 1
-        print(
+        return (
+            3,
             f"release failed for {sha}; restoring previous version {previous} also failed",
-            file=sys.stderr,
         )
-        return 3
 
     _compose_quiet(settings, sha, run, "stop", "app")
-    print(
-        f"first release failed for {sha}; app stopped",
-        file=sys.stderr,
-    )
-    return 1
+    return (1, f"first release failed for {sha}; app stopped")
 
 
-def _rerun_prepare(prepare: Callable[[], None]) -> None:
+def _rerun_prepare(prepare: Callable[[], None]) -> bool:
     try:
         prepare()
     except Exception as exc:
@@ -208,6 +202,8 @@ def _rerun_prepare(prepare: Callable[[], None]) -> None:
             f"release warning: restore prepare step failed ({type(exc).__name__})",
             file=sys.stderr,
         )
+        return False
+    return True
 
 
 def release(
@@ -224,7 +220,7 @@ def release(
       0 - released
       2 - busy or refused before switching services (running version unchanged)
       1 - new version failed, previous restored and healthy (or first release app stopped)
-      3 - restoring the previous version failed
+      3 - restoring the previous version or its host configuration failed
     """
     try:
         lock_ctx = common.operations_lock(settings, wait=0.0)
@@ -237,11 +233,12 @@ def release(
     prepare_called = False
     prev_head = ""
 
-    def _rerun_prepare_once() -> None:
+    def _rerun_prepare_once() -> bool:
         nonlocal prepare_called
         if prepare_called and prepare is not None:
             prepare_called = False
-            _rerun_prepare(prepare)
+            return _rerun_prepare(prepare)
+        return True
 
     try:
         if not SHA_RE.match(sha):
@@ -359,8 +356,17 @@ def release(
             "certbot",
         )
         if started.returncode != 0 or not check(settings, sha, run=run):
-            rc = _rollback_or_stop(settings, sha, previous, prev_head, run, check)
-            _rerun_prepare_once()
+            rc, message = _rollback_or_stop(settings, sha, previous, prev_head, run, check)
+            prepare_restored = _rerun_prepare_once()
+            if not prepare_restored:
+                if rc == 3:
+                    print(message, file=sys.stderr)
+                print(
+                    f"release failed for {sha}; restoring host configuration also failed",
+                    file=sys.stderr,
+                )
+                return 3
+            print(message, file=sys.stderr)
             return rc
 
         _write_release_env(settings, sha)

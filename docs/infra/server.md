@@ -156,7 +156,7 @@ After `release.env` is recorded, do not run `release.py` by hand; the timer hand
 2. Retry any unsent alert email stored in `/var/lib/earsburning/autorelease.json`.
 3. Fetch `origin main` in `/opt/earsburning` and read `origin/main` as the target commit.
 4. If the target was already handled, refresh `release.json` and stop.
-5. If `recover` is unset, diff `<running>..<target>`. If it touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `infra/server/aws/` and `test_*.py`) or a file ending in `.dockerignore`, mark the target handled as `live` (`no site changes`) without restarting anything. When `recover` is set (`"interrupted"` or `"broken"`), always release even if the diff is empty.
+5. Every new head of `main` is released (with backup and health check); there is no path filter. If `recover` is unset, diff `<running>..<target>` with `git diff --name-only --no-renames -z` (split on NUL) only to decide whether to run `bootstrap.sh`. If the diff fails, enter `waiting`.
 6. Save `recover` (`"broken"` if already `"broken"`, else `"interrupted"`) to `/var/lib/earsburning/autorelease.json` (mode `0600`, replaced atomically), then call `release.release()`. Pass `prepare` (running `bash /opt/earsburning/infra/server/bootstrap.sh`) if `recover` was already set or the diff touches `infra/server/bootstrap.sh` or any `*.service` or `*.timer` file under `infra/server/` (excluding `infra/server/aws/`).
 
 Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
@@ -165,7 +165,7 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 2. If a release is already recorded, delete `/opt/earsburning/.git/index.lock` if present and run `git checkout --force --detach <recorded commit>`. **Once a release is recorded, local edits in `/opt/earsburning` are discarded.** Later restores and rollbacks return to that recorded commit rather than whatever HEAD an interrupted run left.
 3. Check out `<target>`, pull both images (`app` and `proxy`), take a pre-release backup (if a release is already recorded), run `prepare` if passed, start `postgres`, run `migrate`, issue the TLS certificate if missing (`certbot certonly --standalone`), start `app`, `proxy` and `certbot`, and check `https://<domain>/healthz` via `127.0.0.1:443` with the running container matching `<target>`.
 4. On success, write `/var/lib/earsburning/release.env` (`0600`) and prune older images from this repository (keeping current and previous).
-5. If `prepare` ran (even if it raised) and the outcome is not `0`, run `prepare` once more after restoring the checkout (and on rollback, after the previous containers are started and checked). A failure in this second call logs a warning without command output and does not change the exit code.
+5. If `prepare` ran (even if it raised) and the outcome is not `0`, run `prepare` once more after restoring the checkout (and on rollback, after the previous containers are started and checked). On rollback, a failure in this second call returns `3` so the owner gets the attention alert (never "previous version restored"). On earlier refusal paths, it logs a warning without command output and keeps exit `2`.
 
 `release.py` exit codes:
 
@@ -174,7 +174,7 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 | `0` | Released and healthy. |
 | `2` | Busy (lock held) or refused before switching services; running version unchanged and checkout restored. |
 | `1` | New version failed; previous version restored and healthy (or on the first release, `app` is stopped). |
-| `3` | New version failed and restoring the previous version also failed; inspect immediately. |
+| `3` | New version failed and restoring the previous version or its host configuration also failed; inspect immediately. |
 
 ### Status file (`release.json`)
 
@@ -184,7 +184,7 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 
 | State | When it is set | `recover` and handling | Email |
 | --- | --- | --- | --- |
-| `live` | Exit `0`, or no site changes. | Cleared; target marked handled. | None. |
+| `live` | Exit `0`. | Cleared; target marked handled. | None. |
 | `failed` | Exit `1` (previous version restored and healthy), or unexpected exception while the running version still passes the health check. | Cleared on exit `1`; kept as `"interrupted"` on unexpected exception; target marked handled. | Sent once. |
 | `broken` | Exit `3` (rollback failed), or unexpected exception with failing health check. | Set to `"broken"`; target marked handled. While `"broken"`, reported state stays `broken` (including during waiting) until an attempt returns `0` or `1`. | Sent in the same tick. |
 | `waiting` | Fetch failed, diff failed or exit `2` (for example busy lock, missing key/secret, failed pull, backup or `prepare`). | Restored to its value before the tick; target retried. | Sent once at attempt 6. |
@@ -192,7 +192,7 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 ### Alert emails and retry timing
 
 - `autorelease.send_alert()` posts to `https://api.resend.com/emails` with `User-Agent: earsburning-release`, using `RESEND_API_KEY` and `EB_MAIL_FROM` from `/etc/earsburning/app.env` and sending to `EB_ACME_EMAIL` from `/etc/earsburning/server.env`. It never raises or prints secrets.
-- Each problem is emailed once. If sending fails, it is saved as `pending_alert` in `autorelease.json` and retried on the next tick.
+- Each problem is emailed once. Unsent alerts are kept in `pending_alerts` in `autorelease.json` until sent (a later alert never overwrites or drops an earlier one) and are retried on the next tick.
 - Waiting retries on every tick (5 minutes) for `6` attempts, then every `12`th tick (hourly). A different target commit resets the wait counter.
 
 ### Recovery and rollback
@@ -331,7 +331,7 @@ Every item below is **pending** until verified on the real server with recorded 
 - [ ] **29:** Mail to `privacy@earsburning.app` arrives; mail to an unused address does not.
 - [ ] **30:** Received sign-up code email passes SPF or DKIM together with DMARC.
 - [ ] **SSH (#381):** `ssh -o BatchMode=yes ubuntu@<host> true` is refused from the laptop (no unattended SSH access remains).
-- [ ] **Auto-release (#384):** A small merged change that affects the site appears in `https://earsburning.app/release.json` with `live` containing that commit and state `live`.
+- [ ] **Auto-release (#384):** A small merged change appears in `https://earsburning.app/release.json` with `live` containing that commit and state `live`.
 - [ ] **Release alert email (#384):** One test email sent with the `autorelease.send_alert` command in section 6 arrives in the owner's mailbox (`EB_ACME_EMAIL`).
 - [ ] **No local server or AWS credentials (#384):** Owner confirms no unlocked server SSH key or active AWS session remains on the laptop.
 
