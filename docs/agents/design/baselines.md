@@ -47,7 +47,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Label:** Catalog prototype
 - **Captures:** [Desktop 1440 px](baselines/catalog-sign-in--desktop.png) · [Mobile 390 px](baselines/catalog-sign-in--mobile.png)
 - **Visual choices worth reusing:**
-  - Signed-out focus: lowercase `earsburning` logo above one centered `440 px` white card on `--subtle`, with no sidebar and no decorative illustration.
+  - Signed-out focus: lowercase `earsburning` logo inside a centered `440 px` max-width container (`.auth-main` with `16 px` horizontal padding), holding a white card (`.auth-card`: `408 px` wide on `1440 px` desktop, `358 px` wide on `390 px` mobile) on `--subtle`, with no sidebar and no decorative illustration.
   - Heading `Welcome back` with muted lead `Sign in to your account`, Email and Password fields using pinned Classic edges and the Classic eye toggle (`Show password` / `Hide password`), a full-width matte `Sign in` primary button (`primary` near-black, never red), and the `Don't have an account? Sign up` footer link below.
 
 ### 5. Brand Signals — App screen (`Dashboard and metrics`, partial)
