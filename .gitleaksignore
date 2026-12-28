@@ -1,8 +1,8 @@
 # #239: This test sets MONID_SECRET_ID to the mocked AWS Secrets Manager secret name
 # earsburning/monid. The lookup is mocked to return an error, so no API key is present.
-6036c301e1138d8d73766a0c9eaa89ff24ad085b:discover/test_social_schedule.py:generic-api-key:197
+60ceabd1fedc767d0c184736c530d6e3542469f2:discover/test_social_schedule.py:generic-api-key:197
 # #317: Made-up tokens in the phone bridge filter tests check that such shapes are
 # rejected. None is a real credential.
-fe469a715a05fc5a4c325bcfb6220872fa0e063f:orchestrator/test_bridge_safety.py:generic-api-key:33
-18811221ed89b15ea2a2a9f9491730004dbd9ef0:orchestrator/test_bridge_outbound.py:generic-api-key:12
-cef6c19eb77512023a6b5c7e26f452c79c94a58c:orchestrator/test_bridge_store.py:generic-api-key:205
+e49497568a60a569b1fe0cc9080a32cdb61c16cb:orchestrator/test_bridge_safety.py:generic-api-key:33
+a23544e6e0e36d9c0a852c09f6e306e77ca4b7f1:orchestrator/test_bridge_outbound.py:generic-api-key:12
+ad9a8e5343a1a6a56c317ccffefb9a64ac8f070f:orchestrator/test_bridge_store.py:generic-api-key:205
