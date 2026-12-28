@@ -1,6 +1,6 @@
 # ADR 0028: The team merges its own changes behind automated gates
 
-Status: Proposed. Issue #382. Narrows [ADR 0002](0002-markdown-orchestrator.md) (owner approval of the specification) and [ADR 0012](0012-designer-and-blind-design-critic.md) (owner approval of every design). Affects the approval steps of [ADR 0024](0024-telegram-bridge-to-bb.md).
+Status: Accepted. Issue #382. Narrows [ADR 0002](0002-markdown-orchestrator.md) (owner approval of the specification) and [ADR 0012](0012-designer-and-blind-design-critic.md) (owner approval of every design). Affects the approval steps of [ADR 0024](0024-telegram-bridge-to-bb.md).
 
 ## Context
 

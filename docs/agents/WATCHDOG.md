@@ -160,8 +160,9 @@ From live checks on this Windows machine:
   directly; `node $BB_CLI` cannot. Multi-line text is passed through standard
   input.
 - Re-parenting sends the old parent a "no longer a child" message and runs a
-  turn, so a superseded chat wakes, runs `watch check`, replies with the
-  pointer and stops.
+  turn, so a superseded chat wakes, runs `watch check`, makes no change and
+  ends without a message to the owner (it replies with the pointer only when
+  the owner writes to it directly).
 - Stopping a turn through the bb app's own stop button was not tested
   separately; idle threads are never treated as failures regardless.
 

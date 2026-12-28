@@ -26,6 +26,7 @@ INSTRUCTION_FILES = (
     "docs/specs/README.md",
     "docs/specs/ui-spec-template.md",
     "docs/PROJECT.md",
+    "docs/HANDOFF.md",
 )
 
 BANNED_PHRASES = (
@@ -40,6 +41,14 @@ BANNED_PHRASES = (
     "owner's approval confirms",
     "before `approval: yes` on the specification",
     "owner reviews and merges",
+    "owner review and merge",
+    "owner reviews [pr",
+    "owner reviews pr",
+    "after owner approval",
+    "owner's separate approval",
+    "waits on the owner",
+    "record owner approval",
+    "owner merge",
     "a human merges",
     "owner decides",
     "owner approval before assigning",

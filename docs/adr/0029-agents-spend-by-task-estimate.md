@@ -1,6 +1,6 @@
 # ADR 0029: Agents spend by estimate on a prepaid development key
 
-Status: Proposed. Issue #382. Supersedes [ADR 0027](0027-provider-capped-keys-for-agents.md).
+Status: Accepted. Issue #382. Supersedes [ADR 0027](0027-provider-capped-keys-for-agents.md).
 
 ## Context
 

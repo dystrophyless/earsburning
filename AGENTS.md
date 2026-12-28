@@ -89,7 +89,9 @@ Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-mark
 run `python -B -m orchestrator watch mark` when taking on managed work,
 `watch mark --issue N` after creating the Issue, `watch done` at delivery or
 cancellation, and `watch check` before any turn that changes something (exit
-`3` means replaced: make no change and reply with the link). Use
+`3` means replaced: make no change; if woken automatically, end without a
+message to the owner, and reply with the link only when the owner writes to
+it directly). Use
 `watch diagnose <thread> [--resumed-at T]` on failed children or
 quota-warning-only Gemini replies, and `watch outage` when all three providers
 are unavailable. Run `git pull --ff-only` in the main checkout after merges
