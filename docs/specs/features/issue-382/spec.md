@@ -14,10 +14,15 @@ The owner is asked only about product and owner-level decisions; research has a 
 - [ ] Stage progress, retries, model switches and chat replacements send the owner no message or notification.
 - [ ] No chat waits for a permission click for an action these rules allow; an action they forbid is refused and the rest of the work continues.
 - [ ] No instruction the team reads, in the repository or in the owner's personal settings on the laptop, still requires an approval that these rules remove.
-- [ ] Research that runs experiments, spends money or needs more than one reply records its done criterion, money cap and time cap before the first experiment.
+- [ ] Research that runs experiments, spends money or needs more than one reply records its done criterion, money estimate and time cap before the first experiment.
 - [ ] Such research first studies existing practice and reports what it found and why it is or is not enough.
 - [ ] An independent check reviews the research direction, not each experiment, and the owner is not asked to review either.
-- [ ] Research ends with exactly one recommendation when the done criterion or either cap is reached, never asks "continue?", and never raises its own cap.
+- [ ] Research ends with exactly one recommendation when the done criterion or the time cap is reached, never asks "continue?", and never extends its own time cap.
+- [ ] Before paid work the team estimates the cost of the whole task. Up to 1 USD it proceeds without asking; above that it asks once, for the whole task, with the sum and the purpose.
+- [ ] No daily limit and no per-task stop: a running paid request or task is never cut off by a money rule, and the ones delivered in #381 are removed.
+- [ ] If the real cost is about to pass both the estimate and 1 USD, the team asks once before the next batch, with what is spent and the new total; results already paid for are kept.
+- [ ] A task is never split to stay under 1 USD, and the actual spend is stated when the task is reported.
+- [ ] Agents use only the separate development key on a prepaid balance without automatic top-up; adding money is the owner's decision.
 
 ## Out of scope
 - Changes to what the product itself does, apart from finishing already open work under [F].
