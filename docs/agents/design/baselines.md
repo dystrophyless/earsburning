@@ -4,6 +4,12 @@ These local screenshots set the visual standard for earsburning at `1440 px` (de
 
 Open the PNGs directly before designing a new screen so you match the proportions, tray-card nesting, typography rhythm, and quiet density of the strongest existing screens.
 
+## Catalog capture mode
+
+Catalog references are full-page PNGs taken at `scrollY=0`, with a device scale factor of `1` and viewports of `1440×900` and `390×844` CSS px. Desktop catalog captures, mobile Discover and mobile Sign in use a fine pointer (`is_mobile=False`, `has_touch=False` in Playwright). Mobile Product and Account settings use touch emulation (`is_mobile=True`, `has_touch=True`). The catalog image links show the PNG dimensions.
+
+To reproduce Discover, run `npm --prefix design-system run build` from the repo root and serve the bundle with `python -m http.server 5180 --bind 127.0.0.1 --directory design-system/dist`. Open the route below on `http://127.0.0.1:5180` in a fresh Playwright context at each viewport. The refresh used headless Chromium `159.0.8154.6`, light color scheme and `en-US` locale. Verify that `(pointer: fine)` matches, wait for the first `.posts .post`, await `document.fonts.ready` and two animation frames, then call `page.screenshot(full_page=True, animations="disabled")` without scrolling or moving the pointer.
+
 ---
 
 ## Baseline index
@@ -13,18 +19,19 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Source:** Design-system catalog prototype (`design-system/src/discover/DiscoverApp.tsx`)
 - **Route & state:** `#/app/discover?product=product-a&view=new&queue=ready&theme=light` (`ready` queue, Inbox view)
 - **Label:** Catalog prototype
-- **Captures:** [Desktop 1440 px](baselines/catalog-discover-feed--desktop.png) · [Mobile 390 px](baselines/catalog-discover-feed--mobile.png)
+- **Captures:** [Desktop 1440×1290](baselines/catalog-discover-feed--desktop.png) · [Mobile 390×1836](baselines/catalog-discover-feed--mobile.png)
 - **Visual choices worth reusing:**
   - Single-column feed (`AppShell` 232 px sidebar on desktop, top bar + bottom nav on mobile) with no split detail panel.
-  - Compact toolbar combining folder menu, underlined Classic `Tabs` with counts (registry height), sort menu, and preferences button (`36 px` visual / `44 px` touch target on non-Classic buttons).
-  - Gray tray (`--tray`, 20 px radius) framing each white post card (`--surface`, 16 px radius): metadata and Match badge on the tray head, semibold title + `16/24` reading excerpt inside the card, quiet actions (`Skip`, `Reply`) on the tray foot.
+  - Compact toolbar with the Inbox folder menu, underlined Classic `Tabs` with counts (`All` selected), `Most relevant` sort, and `Feed preferences`. The toolbar wraps into three rows at `390 px`.
+  - White `.post` cards with source and Match badge above a semibold title and `16/24` reading excerpt. Engagement metrics, `Skip`, and `Reply` sit in the footer. The [feed archetype](archetypes.md#4-list-and-feed) shows the related `Tray` and `Card` composition.
+  - The two-row mobile navigation covers the bottom of the second post and the top of the third in the full-page capture. At maximum scroll, the feed ends above the nav. A separate touch-emulated render at `390×844` measures `390×1900`.
 
 ### 2. Product setup — Catalog prototype (`Settings and forms`)
 
 - **Source:** Design-system catalog prototype (`design-system/src/app/ProductForm.tsx`)
 - **Route & state:** `#/app/account?screen=product&state=idle&theme=light` (`idle` populated product form)
 - **Label:** Catalog prototype
-- **Captures:** [Desktop 1440 px](baselines/catalog-product--desktop.png) · [Mobile 390 px](baselines/catalog-product--mobile.png)
+- **Captures:** [Desktop 1440×1790](baselines/catalog-product--desktop.png) · [Mobile 390×2237](baselines/catalog-product--mobile.png)
 - **Visual choices worth reusing:**
   - Centered `720 px` form column with one `h1` and calm section-per-tray grouping.
   - Section heading and one-line explanation sit on the gray tray; editable fields (`TextField`, `SelectField`, repeatable phrase rows) live inside the white card with pinned Classic edges (no 3:1 requirement; `field-border` remains only for the dashed suggestion chip and the catalog's native select).
@@ -35,7 +42,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Source:** Design-system catalog prototype (`design-system/src/app/SettingsPage.tsx`)
 - **Route & state:** `#/app/account?screen=settings&state=idle&theme=light` (`idle` state)
 - **Label:** Catalog prototype
-- **Captures:** [Desktop 1440 px](baselines/catalog-settings--desktop.png) · [Mobile 390 px](baselines/catalog-settings--mobile.png)
+- **Captures:** [Desktop 1440×1024](baselines/catalog-settings--desktop.png) · [Mobile 390×1075](baselines/catalog-settings--mobile.png)
 - **Visual choices worth reusing:**
   - Independent settings sections separated into distinct trays rather than one long undifferentiated form.
   - Quiet `ThemeSwitch` toggle group (`Light` / `Dark` / `System`) and self-contained password-change form with clear labels and hints.
@@ -46,7 +53,7 @@ Open the PNGs directly before designing a new screen so you match the proportion
 - **Source:** Design-system catalog prototype (`design-system/src/app/Auth.tsx`)
 - **Route & state:** `#/app/account?screen=sign-in&state=idle&theme=light` (`idle` state)
 - **Label:** Catalog prototype
-- **Captures:** [Desktop 1440 px](baselines/catalog-sign-in--desktop.png) · [Mobile 390 px](baselines/catalog-sign-in--mobile.png)
+- **Captures:** [Desktop 1440×900](baselines/catalog-sign-in--desktop.png) · [Mobile 390×844](baselines/catalog-sign-in--mobile.png)
 - **Visual choices worth reusing:**
   - Signed-out focus: lowercase `earsburning` logo inside a centered `440 px` max-width container (`.auth-main` with `16 px` horizontal padding), holding a white card (`.auth-card`: `408 px` wide on `1440 px` desktop, `358 px` wide on `390 px` mobile) on `--subtle`, with no sidebar and no decorative illustration.
   - Heading `Welcome back` with muted lead `Sign in to your account`, Email and Password fields using pinned Classic edges and the Classic eye toggle (`Show password` / `Hide password`), a full-width matte `Sign in` primary button (`primary` near-black, never red), and the `Don't have an account? Sign up` footer link below.
@@ -93,5 +100,5 @@ Not every page type has a complete existing screen in earsburning yet:
 | **Dashboard and metrics** | **Partial** (`app-signals`) | `app-signals` covers a single share-of-voice comparison card + mention list, but there is no full multi-KPI strip or chart dashboard baseline yet. Follow [archetypes.md](archetypes.md#1-dashboard-and-metrics) and use `COMPONENT REQUEST` for missing metric/filter controls. |
 | **Log and data table** | **None (gap)** | No strong full data-table or log-viewer screen exists in `app/` or the catalog yet. Closest partial references are the invoice rows in `app-billing` and the filter toolbar in `catalog-discover-feed`. Follow [archetypes.md](archetypes.md#2-log-and-data-table) and request `pagination`, `filter-menu`, `code-block`, or `dialog` when needed. |
 | **Settings and forms** | **Strong** (`catalog-product`, `catalog-settings`, `catalog-sign-in`) | Complete baselines exist for multi-tray settings, sticky-save forms, and signed-out cards; note the separate-Issue mobile bottom-nav wrapping/overlap limitation documented on `catalog-product` and `catalog-settings`. |
-| **List and feed** | **Strong** (`catalog-discover-feed`) | Complete baseline exists for feed toolbar, tray+card posts, badges, and mobile layout. |
+| **List and feed** | **Strong** (`catalog-discover-feed`) | Covers the feed toolbar, post cards, match badges, and mobile layout. The [feed archetype](archetypes.md#4-list-and-feed) demonstrates tray and card nesting. |
 | **Detail and landing** | **Partial** (`app-billing-plans`, `app-billing`) | In-app plan comparison and billing detail baselines exist, but there is no implemented marketing landing page in `app/` yet. Follow [archetypes.md](archetypes.md#5-detail-and-landing) and `DESIGN.md` landing rules (light theme only, Display scale, warm `#F8F7F5` bands). |
