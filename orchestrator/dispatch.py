@@ -270,12 +270,10 @@ def _spawn_bb(
     prompt: str,
     *,
     project_id: str,
+    call=policy.command,
 ) -> str:
     perm = "full" if spec["provider"] == "acp-antigravity" else "auto"
-    env = {**os.environ, "EB_DISPATCH_ACTIVE": "1"}
-    resolved = os.environ.get("BB_CLI") or "bb"
-    args = [
-        resolved,
+    data = call(
         "thread",
         "spawn",
         "--project",
@@ -295,20 +293,11 @@ def _spawn_bb(
         str(repo),
         "--prompt-file",
         "-",
-        "--json",
-    ]
-    proc = subprocess.run(
-        args,  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-        input=prompt,
-        capture_output=True,
-        text=True,
-        encoding="utf8",
-        env=env,
+        prompt=prompt,
         timeout=60,
     )
-    if proc.returncode != 0:
-        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "bb thread spawn failed")
-    data = json.loads(proc.stdout)
+    if not isinstance(data, dict):
+        raise RuntimeError("bb thread spawn returned unexpected output")
     return data.get("id") or data.get("thread", {}).get("id") or ""
 
 

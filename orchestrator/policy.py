@@ -29,6 +29,8 @@ PAIRS = (
     ("pm", "consistency_review"),
     ("pm", "plan_review_complex"),
     ("designer", "design_critic"),
+    ("dev", "consistency_review"),
+    ("dev_critical", "consistency_review"),
 )
 PROVIDERS = frozenset({"claude-code", "codex", "acp-antigravity"})
 KEYS = frozenset({"provider", "model", "reasoning"})
