@@ -52,6 +52,7 @@ class AutoreleaseTests(unittest.TestCase):
         self.example_dir = self.root / "examples"
         (self.repo_dir / ".git").mkdir(parents=True)
         self.state_dir.mkdir(parents=True)
+        (self.state_dir / "public").mkdir()  # created by bootstrap.sh on the server
         _write_examples(self.example_dir)
         _write_full_config(self.config_dir)
         self.settings = common.Settings(
@@ -1009,7 +1010,7 @@ class AutoreleaseTests(unittest.TestCase):
         )
         self.assertEqual(self._snapshot_env_files(), before)
 
-    def test_status_permissions_set_explicitly_for_public_dir_and_file(self) -> None:
+    def test_status_file_is_readable_and_public_dir_mode_is_left_to_bootstrap(self) -> None:
         self._record_release(RUNNING_SHA)
         chmod_calls: list[tuple[Path, int]] = []
         real_chmod = os.chmod
@@ -1027,7 +1028,7 @@ class AutoreleaseTests(unittest.TestCase):
             )
 
         public_dir = self.state_dir / "public"
-        self.assertIn((public_dir, 0o755), chmod_calls)
+        self.assertNotIn(public_dir, [path for path, _ in chmod_calls])
         status_modes = [
             mode
             for path, mode in chmod_calls
@@ -1035,8 +1036,26 @@ class AutoreleaseTests(unittest.TestCase):
         ]
         self.assertEqual(status_modes, [0o644])
         if os.name == "posix":
-            self.assertEqual(stat.S_IMODE(public_dir.stat().st_mode), 0o755)
             self.assertEqual(stat.S_IMODE((public_dir / "release.json").stat().st_mode), 0o644)
+
+    def test_missing_public_dir_skips_status_and_keeps_releasing(self) -> None:
+        self._record_release(RUNNING_SHA)
+        public_dir = self.state_dir / "public"
+        public_dir.rmdir()
+        stderr = io.StringIO()
+
+        with redirect_stderr(stderr):
+            rc = autorelease.tick(
+                self.settings,
+                run=self._git_runner(target=TARGET_SHA),
+                release_fn=lambda *a, **k: 0,
+                notify=lambda *a: True,
+            )
+
+        self.assertEqual(rc, 0)
+        self.assertFalse(public_dir.exists())
+        self.assertEqual(self._read_state()["handled"], TARGET_SHA)
+        self.assertIn("release.json not written", stderr.getvalue())
 
     def test_send_alert_posts_expected_request_and_never_raises_or_leaks_secrets(self) -> None:
         captured: list = []

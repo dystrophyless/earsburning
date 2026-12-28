@@ -181,7 +181,7 @@ Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
 
 `proxy` mounts `${EB_STATE_DIR:-/var/lib/earsburning}/public:/usr/share/nginx/status:ro` (read-only, `proxy` only). `site.conf.template` serves `location = /release.json` with `Cache-Control: no-store`, `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff` (all `always`), with no proxying or directory listing (`404` when missing).
 
-`autorelease.py` writes `/var/lib/earsburning/public/release.json` atomically with mode `0644` (directory `0755`) and keys `live` (always read from `release.env` after the attempt), `target`, `state`, `reason` (fixed text, never command output, paths or config values) and `at` (UTC timestamp).
+`bootstrap.sh` creates `/var/lib/earsburning/public` with mode `0755` and is the only owner of the directory's permissions. If the directory is missing, `autorelease.py` does not create it: it logs a message, skips the status file and carries on; run `bootstrap.sh` to restore it. `autorelease.py` writes `release.json` there atomically with mode `0644` and keys `live` (always read from `release.env` after the attempt), `target`, `state`, `reason` (fixed text, never command output, paths or config values) and `at` (UTC timestamp).
 
 | State | When it is set | `recover` and handling | Email |
 | --- | --- | --- | --- |

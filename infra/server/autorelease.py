@@ -119,8 +119,15 @@ def _write_status(
     reason: str,
 ) -> None:
     public_dir = settings.state_dir / PUBLIC_DIRNAME
-    public_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(public_dir, 0o755)
+    # bootstrap.sh creates this directory and owns its permissions. Creating it
+    # here under the unit's UMask=0077 would hide the file from the proxy.
+    if not public_dir.is_dir():
+        print(
+            "autorelease: status directory is missing, release.json not written; "
+            "run bootstrap.sh",
+            file=sys.stderr,
+        )
+        return
     at = backup.utc_now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     payload = {
         "live": live,
