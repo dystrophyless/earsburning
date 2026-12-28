@@ -1,6 +1,6 @@
 # ADR 0031. The receiving chat coordinates feature orchestrators by rules
 
-Status: Proposed. Issue #383.
+Status: Accepted. Issue #383.
 
 ## Context
 

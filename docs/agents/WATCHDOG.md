@@ -45,9 +45,13 @@ closed record is never resumed or replaced.
 
 ## What is not covered
 
-- Unmarked chats, ordinary chats, role threads and background orchestrators.
-  (Role threads and background orchestrators are handled by the chat that
-  started them using `watch diagnose`.)
+- Unmarked chats, ordinary chats, role threads and feature orchestrators.
+  (The watchdog does not watch feature orchestrators; the receiving chat
+  watches them and role threads using `watch diagnose` and queued check
+  messages. A replacement receiving chat rebuilds from the feature list at
+  `<main checkout>/.runtime/features/<work>.md` and the previous chats'
+  children before starting anything; see
+  [Parallel features](PROCESS.md#parallel-features).)
 - Deliberate owner stops (`manual-stop`) or idle chats waiting for an answer
   or approval.
 - A thread that still reports working while making no progress.
