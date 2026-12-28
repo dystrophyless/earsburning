@@ -121,6 +121,7 @@ Run from the repository root.
 ruff check --isolated orchestrator .agents/skills/eb-redteam-qa
 python -B -m unittest discover -s orchestrator -t .
 python -B -m orchestrator roles
+python -B -m orchestrator gate precheck --fast
 node --test .github/scripts/issue-workflow.test.mjs
 ```
 
