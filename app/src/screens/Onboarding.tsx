@@ -9,6 +9,7 @@ import {
   type ProfileDraftResult,
   type ProfileItem,
 } from "../api";
+import { COMPETITORS_MAX, competitorNameError, foldName, tidyName } from "../competitor-names";
 import { navigate } from "../router";
 import { useProduct } from "../product";
 import { useSession } from "../session";
@@ -39,7 +40,9 @@ const emptyDraftedLists = (): DraftedLists => ({
   communities: [],
 });
 
-const tidy = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
+const tidy = tidyName;
+/** A selected chip; a typed one has no link and never returns to the suggestions. */
+type SelectedCompetitor = CompetitorSuggestion & { typed?: true };
 
 /** A full http(s) address, with https:// added to a bare domain; null when it is not a website address. */
 function websiteUrl(input: string): string | null {
@@ -78,7 +81,7 @@ const hostOf = (url: string) => {
 };
 
 function sameCompetitor(a: CompetitorSuggestion, b: CompetitorSuggestion): boolean {
-  if (a.name.trim().toLowerCase() === b.name.trim().toLowerCase()) return true;
+  if (foldName(a.name) === foldName(b.name)) return true;
   const ua = safeHttpUrl(a.url);
   const ub = safeHttpUrl(b.url);
   return Boolean(ua && ub && ua.toLowerCase() === ub.toLowerCase());
@@ -123,9 +126,14 @@ export function OnboardingScreen({ email }: { email: string }) {
   const [draftedLists, setDraftedLists] = useState<DraftedLists>(emptyDraftedLists);
   const [competitorSearchStatus, setCompetitorSearchStatus] = useState<CompetitorSearchStatus>("not_run");
   const [suggestions, setSuggestions] = useState<CompetitorSuggestion[]>([]);
-  const [selectedCompetitors, setSelectedCompetitors] = useState<CompetitorSuggestion[]>([]);
+  const [selectedCompetitors, setSelectedCompetitors] = useState<SelectedCompetitor[]>([]);
+  const [competitorInput, setCompetitorInput] = useState("");
+  const [competitorError, setCompetitorError] = useState<string | undefined>();
+  const competitorField = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
   const [draftSource, setDraftSource] = useState<string>("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [saveFailure, setSaveFailure] = useState<string>();
   const [payments, setPayments] = useState(false);
   useEffect(() => {
@@ -278,6 +286,8 @@ export function OnboardingScreen({ email }: { email: string }) {
     setCompetitorSearchStatus(result.competitor_search?.status ?? "not_run");
     setSuggestions(dedupeCompetitors(result.competitor_search?.items ?? []));
     setSelectedCompetitors([]);
+    setCompetitorInput("");
+    setCompetitorError(undefined);
     setDraftSource(result.page && input.url ? hostOf(input.url) : "your description");
     setProfileErrors({});
     setCheckFailed(false);
@@ -313,16 +323,53 @@ export function OnboardingScreen({ email }: { email: string }) {
     markEdited();
   };
 
+  // A chip can match the product after the founder renames it on step 2; Brand Signals would drop it.
+  const productConflict = selectedCompetitors.find((c) => foldName(c.name) === foldName(profile.product));
+
+  const refuseCompetitor = (message: string) => {
+    setCompetitorError(message);
+    announce(message);
+    competitorField.current?.focus();
+  };
+
+  const limitMessage = `You can track at most ${COMPETITORS_MAX} competitors. Remove one to add another.`;
+
   const selectCompetitor = (item: CompetitorSuggestion) => {
+    if (savingRef.current || saving) return;
+    if (selectedCompetitors.length >= COMPETITORS_MAX && !selectedCompetitors.some((c) => sameCompetitor(c, item))) {
+      refuseCompetitor(limitMessage);
+      return;
+    }
     setSuggestions((prev) => prev.filter((c) => !sameCompetitor(c, item)));
     setSelectedCompetitors((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
     markEdited();
   };
 
-  const unselectCompetitor = (item: CompetitorSuggestion) => {
+  const unselectCompetitor = (item: SelectedCompetitor) => {
+    if (savingRef.current || saving) return;
     setSelectedCompetitors((prev) => prev.filter((c) => !sameCompetitor(c, item)));
-    setSuggestions((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
+    if (!item.typed) setSuggestions((prev) => (prev.some((c) => sameCompetitor(c, item)) ? prev : [...prev, item]));
     markEdited();
+  };
+
+  const addTypedCompetitor = () => {
+    if (savingRef.current || saving) return;
+    const name = tidyName(competitorInput);
+    const error = competitorNameError(competitorInput, profile.product, selectedCompetitors.map((c) => c.name));
+    if (error) {
+      refuseCompetitor(error);
+      return;
+    }
+    const match = suggestions.find((c) => foldName(c.name) === foldName(name));
+    if (match) selectCompetitor(match);
+    else {
+      setSelectedCompetitors((prev) => [...prev, { name, url: "", typed: true }]);
+      markEdited();
+    }
+    setCompetitorInput("");
+    setCompetitorError(undefined);
+    competitorField.current?.focus();
+    announce(`${name} added.`);
   };
 
   const validateProductFields = (): { name: string; description: string } | null => {
@@ -355,13 +402,20 @@ export function OnboardingScreen({ email }: { email: string }) {
 
   const submitProfile = async (event: FormEvent) => {
     event.preventDefault();
-    if (saving) return;
+    if (savingRef.current || saving) return;
     const valid = validateProductFields();
     if (!valid) {
       setStep(2);
       return;
     }
+    if (productConflict) {
+      // The alert under the chips already tells the founder; focus goes to the chip to remove.
+      const index = selectedCompetitors.indexOf(productConflict);
+      chipsRef.current?.children[index]?.querySelector<HTMLElement>(".chip-remove")?.focus();
+      return;
+    }
     const website = lastSubmittedUrl.current;
+    savingRef.current = true;
     setSaveFailure(undefined);
     setSaving(true);
     try {
@@ -382,12 +436,14 @@ export function OnboardingScreen({ email }: { email: string }) {
       toast({ text: "Profile saved. Collecting posts from your sources…" });
       navigate("/feed", { replace: true, force: true });
     } catch (e) {
+      savingRef.current = false;
       setSaveFailure(e instanceof Error ? e.message : "Couldn't save your profile. Try again.");
       setSaving(false);
     }
   };
 
   const goBack = (target: 1 | 2) => {
+    if (savingRef.current || saving) return;
     setSaveFailure(undefined);
     setCheckFailed(false);
     setStep(target);
@@ -551,19 +607,19 @@ export function OnboardingScreen({ email }: { email: string }) {
               <Tray>
                 <Card className="settings-card">
                   {competitorSearchStatus === "empty" && (
-                    <Notice tone="neutral" title="No competitors found">You can add them later in Product.</Notice>
+                    <Notice tone="neutral" title="No competitors found" />
                   )}
                   {competitorSearchStatus === "failed" && (
-                    <Notice tone="info" title="Competitor search didn't finish">You can still start your feed and add competitors later in Product.</Notice>
+                    <Notice tone="info" title="Competitor search didn't finish">You can still start your feed.</Notice>
                   )}
-                  {competitorSearchStatus !== "empty" && competitorSearchStatus !== "failed" && (
-                    <div className="onboarding-groups">
+                  <fieldset className="onboarding-groups" disabled={saving}>
+                    {competitorSearchStatus !== "empty" && competitorSearchStatus !== "failed" && (
                       <div className="onboarding-group" role="group" aria-labelledby={`${uid}-suggested-label`}>
                         <span className="field-label" id={`${uid}-suggested-label`}>Suggested</span>
                         {suggestions.length > 0 ? (
                           <div className="onboarding-chips" data-competitor-group="suggested">
                             {suggestions.map((item) => (
-                              <SuggestionChip key={item.name} onClick={() => selectCompetitor(item)}>
+                              <SuggestionChip key={item.name} disabled={saving} onClick={() => selectCompetitor(item)}>
                                 {item.name}
                               </SuggestionChip>
                             ))}
@@ -572,25 +628,60 @@ export function OnboardingScreen({ email }: { email: string }) {
                           <p className="t-meta" data-competitor-empty="suggested">All suggestions selected.</p>
                         )}
                       </div>
+                    )}
 
-                      <div className="onboarding-group" role="group" aria-labelledby={`${uid}-selected-label`}>
-                        <span className="field-label" id={`${uid}-selected-label`}>
-                          Selected · {selectedCompetitors.length}
-                        </span>
-                        {selectedCompetitors.length > 0 ? (
-                          <div className="onboarding-chips" data-competitor-group="selected">
-                            {selectedCompetitors.map((item) => (
-                              <Chip key={item.name} href={safeHttpUrl(item.url)} onRemove={() => unselectCompetitor(item)}>
+                    <div className="onboarding-group" role="group" aria-labelledby={`${uid}-selected-label`}>
+                      <span className="field-label" id={`${uid}-selected-label`}>
+                        Selected · {selectedCompetitors.length}
+                      </span>
+                      {selectedCompetitors.length > 0 ? (
+                        <div className="onboarding-chips" data-competitor-group="selected" ref={chipsRef}>
+                          {selectedCompetitors.map((item) => (
+                            <span key={item.name} data-remove={item.name}>
+                              <Chip href={safeHttpUrl(item.url)} onRemove={() => unselectCompetitor(item)}>
                                 {item.name}
                               </Chip>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="t-meta" data-competitor-empty="selected">Nothing selected yet. Tap a suggestion to add it.</p>
-                        )}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="t-meta" data-competitor-empty="selected">
+                          {suggestions.length > 0
+                            ? "Nothing selected yet. Tap a suggestion or type a name to add it."
+                            : "Nothing selected yet. Type a name to add it."}
+                        </p>
+                      )}
+                      {productConflict && (
+                        <p className="field-error" id={`${uid}-conflict`} role="alert">
+                          <Icon name="alert" size={12} />
+                          {productConflict.name} matches your product's name. Remove it to save.
+                        </p>
+                      )}
+                      <div className="onboarding-add">
+                        <TextField
+                          ref={competitorField}
+                          className="onboarding-add-field"
+                          label="Add a competitor"
+                          value={competitorInput}
+                          error={competitorError}
+                          disabled={saving}
+                          autoComplete="off"
+                          onChange={(e) => {
+                            if (savingRef.current || saving) return;
+                            setCompetitorInput(e.target.value);
+                            setCompetitorError(undefined);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              addTypedCompetitor();
+                            }
+                          }}
+                        />
+                        <Button variant="secondary" type="button" disabled={saving} onClick={addTypedCompetitor}>Add</Button>
                       </div>
                     </div>
-                  )}
+                  </fieldset>
                 </Card>
                 <TrayFoot>
                   <Button variant="ghost" icon="back" type="button" onClick={() => goBack(2)} disabled={saving}>Back</Button>
