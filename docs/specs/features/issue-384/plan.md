@@ -77,15 +77,14 @@ The tick:
 2. Reads `origin/main` as the target.
 3. Stops, after refreshing the status, if the target was already handled.
 4. If `recover` is unset and `running..target` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and tests) or a `.dockerignore` file, marks the target handled. **With `recover` set, it releases even if the diff is empty.**
-5. Pulls the images. If they are not ready, it waits, so no backup is taken.
-6. Saves `recover` (keeping `broken` if already set), then calls `release_fn`. `prepare` runs `bash /opt/earsburning/infra/server/bootstrap.sh`. It is passed if `recover` was already set, or `running..target` touches `bootstrap.sh`, a `*.service` or a `*.timer` file.
+5. Saves `recover` (keeping `broken` if already set), then calls `release_fn`, which pulls the images under the lock before any backup. `prepare` runs `bash /opt/earsburning/infra/server/bootstrap.sh`. It is passed if `recover` was already set, or `running..target` touches `bootstrap.sh`, a `*.service` or a `*.timer` file.
 
 | Outcome | Status | What happens |
 | --- | --- | --- |
 | Returns 0, or nothing affects the site | `live` | Clear `recover`, mark handled. |
 | Returns 1 | `failed` | Previous version restored and healthy. Clear `recover`, mark handled, email. |
 | Returns 3 | `broken` | `recover = broken`, mark handled, email **in the same run**: the site needs attention. |
-| Fetch or pull fails, or returns 2 | `waiting` | Put `recover` back as it was. Retry each tick 6 times, then hourly. Email once at the sixth. |
+| Fetch fails, or returns 2 | `waiting` | Put `recover` back as it was. Retry each tick 6 times, then hourly. Email once at the sixth. |
 | Unexpected exception | `failed` or `broken` | `failed` if the running version passes the health check, keeping `recover = interrupted`. Otherwise `broken`. Email. |
 
 While `recover` is `broken`, the status stays `broken`, whatever a retry returns. Only results 0 and 1, both ending in a passed health check, clear it.
@@ -124,7 +123,7 @@ After merging a change that affects the site, check `https://earsburning.app/rel
 | 3 | Results 1 and 3 set status, email once and do not retry. After 3, an empty-diff revert still releases and `broken` clears only on a passed health check. | Trigger one test email. |
 | 4 | `live` changes only after a passed health check. The reporting rule is reviewed. | `release.json` answers over HTTPS. |
 | 5 | The workflow uses no secrets. Host-file changes run `prepare`, and rollback reapplies the previous ones. Existing Terraform tests keep the server's key upload-only. | Owner confirms no server key or AWS session remains on the laptop. |
-| 6 | No migration or server file is filtered out. Templates are pinned and env files are never edited. An interrupted run followed by a failed health check restores the recorded version. The data-deletion rule is reviewed. | None needed. |
+| 6 | No migration or server file is filtered out. Templates are pinned and env files are never edited. An interrupted run followed by a failed health check restores the recorded version, and an interrupted checkout with invalid Compose configuration recovers. The data-deletion rule is reviewed. | None needed. |
 
 The live checks are `pending live`, so the PR says `Refs #384` until they are recorded.
 

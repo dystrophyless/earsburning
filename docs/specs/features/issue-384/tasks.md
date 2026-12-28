@@ -23,13 +23,12 @@
     2. Fetch `origin main` in `settings.repo_dir`. The target is `origin/main`.
     3. If the target is already handled, refresh the status and stop.
     4. Only if `recover` is unset: if `git diff --name-only <running> <target>` touches none of `app/`, `design-system/`, `discover/`, `pilot/`, `infra/server/` (excluding `aws/` and `test_*.py`) or a file ending in `.dockerignore`, mark the target handled with state `live`. With `recover` set, always release, even on an empty diff. Never filter out a migration or server file.
-    5. Run `common.compose(settings, target, "pull", "app", "proxy")`. If it fails, wait, so no backup is taken.
-    6. Save `recover` before releasing: keep `"broken"` if set, else `"interrupted"`. Then call `release_fn(target, settings, run=run, prepare=...)`. Pass `prepare` if `recover` was already set before this attempt, or the diff touches `infra/server/bootstrap.sh` or a `*.service` or `*.timer` file there; otherwise pass `None`. `prepare` runs `bash <settings.repo_dir>/infra/server/bootstrap.sh` and raises `common.Refused` on a non-zero exit.
+    5. Save `recover` before releasing: keep `"broken"` if set, else `"interrupted"`. Then call `release_fn(target, settings, run=run, prepare=...)`, relying on the locked pull inside `release()` before any backup. Pass `prepare` if `recover` was already set before this attempt, or the diff touches `infra/server/bootstrap.sh` or a `*.service` or `*.timer` file there; otherwise pass `None`. `prepare` runs `bash <settings.repo_dir>/infra/server/bootstrap.sh` and raises `common.Refused` on a non-zero exit.
   - **Outcomes:**
     - `0`: clear `recover`, state `live`, handled.
     - `1`: clear `recover`, state `failed`, handled, email that the previous version is back.
     - `3`: `recover = "broken"`, state `broken`, handled, email **in the same tick** that the site needs attention.
-    - `2`, or a failed fetch, diff or pull: put `recover` back to its value before this tick, state `waiting`. Try on each tick for 6 attempts, then every 12th tick (hourly). Email once at the sixth attempt. A different target resets the count.
+    - `2`, or a failed fetch or diff: put `recover` back to its value before this tick, state `waiting`. Try on each tick for 6 attempts, then every 12th tick (hourly). Email once at the sixth attempt. A different target resets the count.
     - Unexpected exception: if `common.healthy(settings, running)` passes, state `failed` and `recover = "interrupted"`, else `broken` for both. Email and mark handled.
   - While `recover` is `"broken"`, the reported state stays `broken`, including during waiting. Only results `0` and `1` clear it.
   - **State:** `<state_dir>/autorelease.json` holds the handled target, `recover`, attempt and tick counts, the last status and any unsent email. Replace it atomically.
@@ -43,7 +42,8 @@
   - Results `1` and `3` set the status, email once and are not retried; an unsent email is retried.
   - After `3`, a new target with an empty diff is still released; a `2` keeps the state `broken`, and only a `0` makes it `live`.
   - A tick cut off during release leaves `recover` set, so the next tick releases despite an empty diff and passes `prepare`.
-  - Waiting backs off and emails once, and a failed pull calls no release.
+  - Waiting backs off and emails once; a failed pull in `release()` takes no backup, returns `2` and waits.
+  - Recovery from an interrupted checkout with invalid `compose.yaml` succeeds: `tick()` runs no `compose` command before `release_fn`, and `release()` restores the recorded commit and checks out the target before reading `compose.yaml`.
   - Env files are unchanged after a backup refusal and a rollback.
 
 ### server-setup
