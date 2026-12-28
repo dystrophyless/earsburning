@@ -1,6 +1,8 @@
 name: Release images
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -38,7 +40,7 @@ jobs:
       - name: Resolve the commit on main
         id: rev
         env:
-          REF: ${{ inputs.ref }}
+          REF: ${{ inputs.ref || github.sha }}
         run: |
           sha="$REF"
           if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then

@@ -79,6 +79,7 @@ services:
     volumes:
       - letsencrypt:/etc/letsencrypt:ro
       - acme:/var/www/acme:ro
+      - ${EB_STATE_DIR:-/var/lib/earsburning}/public:/usr/share/nginx/status:ro
     depends_on:
       app:
         condition: service_started

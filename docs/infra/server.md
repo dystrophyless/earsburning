@@ -77,7 +77,7 @@ sudo git clone <repository-url> /opt/earsburning
 sudo bash /opt/earsburning/infra/server/bootstrap.sh
 ```
 
-`bootstrap.sh` is safe to re-run and prints no secrets. It installs `docker.io`, `docker-compose-v2` and `git`, enables Docker, creates a 2 GB swap file, caps journald at `500M` and `14day`, creates `/etc/earsburning` (`0700`) and `/var/lib/earsburning/backups` (`0700`), copies missing env templates with mode `0600`, generates matching random `PGPASSWORD` and `POSTGRES_PASSWORD` values plus `EB_LOG_KEY`, derives `EB_IMAGE_REPO` from the `origin` remote (`ghcr.io/<owner>/<repo>` in lowercase), and enables `eb-backup.timer` (daily at `20:00 UTC`, `Persistent=true`).
+`bootstrap.sh` is safe to re-run, prints no secrets, and never starts, stops or restarts `eb-release.service`. It installs `docker.io`, `docker-compose-v2` and `git`, enables Docker, creates a 2 GB swap file, caps journald at `500M` and `14day`, creates `/etc/earsburning` (`0700`), `/var/lib/earsburning` (`0700`), `/var/lib/earsburning/backups` (`0700`) and `/var/lib/earsburning/public` (`0755`), clones `/opt/earsburning-releaser` from the `origin` URL of `/opt/earsburning` (`--branch main --single-branch`) if its `.git` directory is missing, copies missing env templates with mode `0600`, generates matching random `PGPASSWORD` and `POSTGRES_PASSWORD` values plus `EB_LOG_KEY`, derives `EB_IMAGE_REPO` from the `origin` remote (`ghcr.io/<owner>/<repo>` in lowercase), installs `eb-backup.{service,timer}` and `eb-release.{service,timer}`, runs `daemon-reload`, and enables `eb-backup.timer` (daily at `20:00 UTC`, `Persistent=true`) and `eb-release.timer` (`OnBootSec=5min`, `OnUnitInactiveSec=5min`).
 
 Fill the remaining empty values in `/etc/earsburning/*.env` (`0600`). Live keys (`RESEND_API_KEY`, `OPENROUTER_API_KEY`) must be new keys typed straight into the server at first setup, never kept on the laptop or in the browser (see [PAID_SERVICES.md](../agents/PAID_SERVICES.md)):
 
@@ -89,6 +89,8 @@ Fill the remaining empty values in `/etc/earsburning/*.env` (`0600`). Live keys 
 | `server.env` | `EB_DOMAIN`, `EB_ACME_EMAIL`, `EB_IMAGE_REPO`, optional `EB_ACME_SERVER` | Default `EB_DOMAIN`: `earsburning.app`. Leave `EB_ACME_SERVER` empty for Let's Encrypt production. |
 
 All keys except `EB_ACME_SERVER` are required before `release.py` will run.
+
+Versioned settings belong in `compose.yaml` or code, not in `*.env.example`. The env templates only seed first setup and hold secret names; the automatic releaser never edits `/etc/earsburning/*.env`. A new required secret blocks releases (waiting state) until the owner types it into the server. Changes under `infra/server/aws` are not released automatically.
 
 ## 4. External monitoring
 
@@ -119,30 +121,104 @@ Check the `send`, `rsend` and `resend._domainkey` values in the Resend dashboard
 
 Wait until `earsburning.app` and `www.earsburning.app` resolve to `<static_ip>` before the first release, otherwise Let's Encrypt issuance fails and repeated retries hit rate limits.
 
-## 6. Build images, release and rollback
+## 6. Automatic release, status and recovery
 
-Merging to `main` deploys nothing. Every release is an explicit owner action:
+First production setup has not been done yet, so the site is not live. Once setup is complete, merging to `main` publishes images and the server releases them automatically within minutes, one release at a time.
 
-1. In GitHub Actions, run **release-images.yml** manually with `ref` set to the 40-hex commit SHA on `main`. It builds `linux/amd64` images, fails on critical Trivy findings and pushes `<EB_IMAGE_REPO>-app:<sha>` and `<EB_IMAGE_REPO>-proxy:<sha>` to GHCR.
-2. **First time only:** in GitHub Packages, set both GHCR packages to **public** so the server can pull without registry credentials.
-3. On the server, run:
+### Image build
+
+Every push to `main` runs `.github/workflows/release-images.yml` (also runnable via `workflow_dispatch` with `ref` set to a 40-hex commit SHA on `main`). It verifies the SHA is on `main`, builds `linux/amd64` images, fails on critical Trivy findings and pushes `<EB_IMAGE_REPO>-app:<sha>` and `<EB_IMAGE_REPO>-proxy:<sha>` to GHCR. It references no secrets, holds no cloud or server credential, and has no deploy step.
+
+### Timer and releaser copy
+
+`eb-release.timer` fires 5 minutes after boot (`OnBootSec=5min`) and 5 minutes after the previous run finishes (`OnUnitInactiveSec=5min`). It starts `eb-release.service`, which:
+
+- runs from a separate copy at `/opt/earsburning-releaser` (not `/opt/earsburning`),
+- removes `/opt/earsburning-releaser/.git/index.lock` if present, fetches `origin main` and resets to `origin/main` (each `ExecStartPre` has a `-` prefix so a failed fetch still starts the releaser to count and report it),
+- runs `python3 /opt/earsburning-releaser/infra/server/autorelease.py` with `Type=oneshot`, `TimeoutStartSec=1h`, `UMask=0077` and journal output,
+- uses `Wants=docker.service network-online.target` (never `Requires=docker.service`, so a Docker upgrade does not stop an active release).
+
+`autorelease.py` targets the live checkout `/opt/earsburning`. Changes merged close together go out in one release.
+
+### First release only
+
+Before `/var/lib/earsburning/release.env` exists, `autorelease.py` does nothing. For the first release only (after the first images are built and both GHCR packages are set to **public**), run:
 
 ```sh
 sudo python3 /opt/earsburning/infra/server/release.py <40-hex-commit-sha>
 ```
 
-`release.py` acquires `/var/lib/earsburning/operations.lock`, verifies the SHA is on `origin/main` and all required env keys exist, pulls both images, takes a pre-release backup if a release is already recorded, starts `postgres`, runs `migrate`, issues the TLS certificate if missing (`certbot certonly --standalone`), starts `app`, `proxy` and `certbot`, checks `https://<domain>/healthz` via `127.0.0.1:443` with the running container matching `<sha>`, writes `/var/lib/earsburning/release.env` and prunes older images from this repository (keeping current and previous).
+After `release.env` is recorded, do not run `release.py` by hand; the timer handles subsequent releases.
 
-Exit codes:
+### How each tick works
+
+1. Read `EB_IMAGE_TAG` from `/var/lib/earsburning/release.env`. If missing, exit `0`.
+2. Retry any unsent alert email stored in `/var/lib/earsburning/autorelease.json`.
+3. Fetch `origin main` in `/opt/earsburning` and read `origin/main` as the target commit.
+4. If the target was already handled, refresh `release.json` and stop.
+5. Every new head of `main` is released (with backup and health check); there is no path filter. If `recover` is unset, diff `<running>..<target>` with `git diff --name-only --no-renames -z` (split on NUL) only to decide whether to run `bootstrap.sh`. If the diff fails, enter `waiting`.
+6. Save `recover` (`"broken"` if already `"broken"`, else `"interrupted"`) to `/var/lib/earsburning/autorelease.json` (mode `0600`, replaced atomically), then call `release.release()`. Pass `prepare` (running `bash /opt/earsburning/infra/server/bootstrap.sh`) if `recover` was already set or the diff touches `infra/server/bootstrap.sh` or any `*.service` or `*.timer` file under `infra/server/` (excluding `infra/server/aws/`).
+
+Inside `release.py`, under `/var/lib/earsburning/operations.lock`:
+
+1. Verify the 40-hex SHA, required env keys and that the SHA is an ancestor of `origin/main`.
+2. If a release is already recorded, delete `/opt/earsburning/.git/index.lock` if present and run `git checkout --force --detach <recorded commit>`. **Once a release is recorded, local edits in `/opt/earsburning` are discarded.** Later restores and rollbacks return to that recorded commit rather than whatever HEAD an interrupted run left.
+3. Check out `<target>`, pull both images (`app` and `proxy`), take a pre-release backup (if a release is already recorded), run `prepare` if passed, start `postgres`, run `migrate`, issue the TLS certificate if missing (`certbot certonly --standalone`), start `app`, `proxy` and `certbot`, and check `https://<domain>/healthz` via `127.0.0.1:443` with the running container matching `<target>`.
+4. On success, write `/var/lib/earsburning/release.env` (`0600`) and prune older images from this repository (keeping current and previous).
+5. If `prepare` ran (even if it raised) and the outcome is not `0`, run `prepare` once more after restoring the checkout (and on rollback, after the previous containers are started and checked). On rollback, a failure in this second call returns `3` so the owner gets the attention alert (never "previous version restored"). On earlier refusal paths, it logs a warning without command output and keeps exit `2`; the automatic releaser then keeps `recover` set, so the next attempt runs `prepare` again.
+6. If the checkout of the previous commit fails, `prepare` is not run again, because it would apply the failed target's host configuration. The exit code is `3` on rollback (the previous containers are still started if possible), on a first release, and on a refusal after `prepare` ran. A refusal before `prepare` keeps exit `2` and logs a warning; the next release checks out the recorded commit first.
+
+`release.py` exit codes:
 
 | Code | Meaning |
 | --- | --- |
 | `0` | Released and healthy. |
-| `2` | Busy (lock held) or refused before switching services; running version unchanged and checkout restored. |
+| `2` | Busy (lock held) or refused before switching services; running version unchanged. A failed checkout restore is logged as a warning. |
 | `1` | New version failed; previous version restored and healthy (or on the first release, `app` is stopped). |
-| `3` | New version failed and restoring the previous version also failed; inspect immediately. |
+| `3` | Restoring the previous version, its checkout or its host configuration failed, or a failed first release could not stop `app`; inspect immediately. |
 
-**Rollback:** run `release.py` with the previous 40-hex commit SHA. Rollback is image-only and does not revert database migrations, so older code must be compatible with the newer schema.
+### Status file (`release.json`)
+
+`proxy` mounts `${EB_STATE_DIR:-/var/lib/earsburning}/public:/usr/share/nginx/status:ro` (read-only, `proxy` only). `site.conf.template` serves `location = /release.json` with `Cache-Control: no-store`, `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff` (all `always`), with no proxying or directory listing (`404` when missing).
+
+`bootstrap.sh` creates `/var/lib/earsburning/public` with mode `0755` and is the only owner of the directory's permissions. If the directory is missing, `autorelease.py` does not create it: it logs a message, skips the status file and carries on; run `bootstrap.sh` to restore it. `autorelease.py` writes `release.json` there atomically with mode `0644` and keys `live` (always read from `release.env` after the attempt), `target`, `state`, `reason` (fixed text, never command output, paths or config values) and `at` (UTC timestamp).
+
+| State | When it is set | `recover` and handling | Email |
+| --- | --- | --- | --- |
+| `live` | Exit `0`. | Cleared; target marked handled. | None. |
+| `failed` | Exit `1` (previous version restored and healthy), or unexpected exception while the running version still passes the health check and the state is not already `broken`. | Cleared on exit `1`; kept as `"interrupted"` on unexpected exception; target marked handled. | Sent once. |
+| `broken` | Exit `3` (rollback failed), unexpected exception with failing health check, or any unexpected exception while already `"broken"`. | Set to `"broken"`; target marked handled. While `"broken"`, reported state stays `broken` (including during waiting) until an attempt returns `0` or `1`. | Sent in the same tick. |
+| `waiting` | Fetch failed, diff failed or exit `2` (for example busy lock, missing key/secret, failed pull, backup or `prepare`). | Restored to its value before the tick, or `"interrupted"` if restoring the host configuration failed; target retried. | Sent once at attempt 6. |
+
+### Alert emails and retry timing
+
+- `autorelease.send_alert()` posts to `https://api.resend.com/emails` with `User-Agent: earsburning-release`, using `RESEND_API_KEY` and `EB_MAIL_FROM` from `/etc/earsburning/app.env` and sending to `EB_ACME_EMAIL` from `/etc/earsburning/server.env`. It never raises or prints secrets.
+- Each problem is emailed once. Unsent alerts are kept in `pending_alerts` in `autorelease.json` until sent (a later alert never overwrites or drops an earlier one) and are retried on the next tick.
+- Waiting retries on every tick (5 minutes) for `6` attempts, then every `12`th tick (hourly). A different target commit resets the wait counter.
+- A run killed during a release (for example by `TimeoutStartSec`) is counted as an attempt on the next tick, so it also backs off and emails at attempt 6.
+
+### Recovery and rollback
+
+- **Undo a bad change:** merge a revert through a new Issue. Rollback restores images, `compose.yaml` and host configuration; database changes stay, and packages or files added by `bootstrap.sh` are not removed.
+- **Broken releaser:** merge a fix to `main`. Because `eb-release.service` resets `/opt/earsburning-releaser` to `origin/main` each tick, the fix applies automatically.
+- **Broken release unit, host or database:** if a merged change breaks `eb-release.service`, `eb-release.timer`, the host, or leaves PostgreSQL down so no backup can be taken, the server cannot repair itself and needs manual server repair.
+- **Test alert email (pending live check):**
+
+```sh
+sudo python3 -c "import sys; sys.path.insert(0, '/opt/earsburning-releaser/infra/server'); import autorelease, common; print(autorelease.send_alert(common.load_settings(), 'earsburning release alert test', 'Test email from the automatic releaser.'))"
+```
+
+Prints `True` when Resend accepts the email and `False` otherwise, without printing secrets.
+
+### One-time actions only the owner can do
+
+1. Sign in to the new AWS account, run Terraform (starts the server at about $12/month) and create the upload-only backup key.
+2. Add the website address and email records at Name.com.
+3. Create new Resend and OpenRouter keys and type them straight into the server.
+4. Set up the free external monitor and the backup heartbeat.
+5. After the #384 PR merges and the first images are built, make both GHCR image packages public.
+6. On the server: download the code to `/opt/earsburning`, run `bootstrap.sh`, fill in `/etc/earsburning/*.env` and run `release.py` once.
+7. Sign out of AWS and leave no unlocked server key on the laptop.
 
 ## 7. Certificate renewal rehearsal and backup
 
@@ -257,6 +333,9 @@ Every item below is **pending** until verified on the real server with recorded 
 - [ ] **29:** Mail to `privacy@earsburning.app` arrives; mail to an unused address does not.
 - [ ] **30:** Received sign-up code email passes SPF or DKIM together with DMARC.
 - [ ] **SSH (#381):** `ssh -o BatchMode=yes ubuntu@<host> true` is refused from the laptop (no unattended SSH access remains).
+- [ ] **Auto-release (#384):** A small merged change appears in `https://earsburning.app/release.json` with `live` containing that commit and state `live`.
+- [ ] **Release alert email (#384):** One test email sent with the `autorelease.send_alert` command in section 6 arrives in the owner's mailbox (`EB_ACME_EMAIL`).
+- [ ] **No local server or AWS credentials (#384):** Owner confirms no unlocked server SSH key or active AWS session remains on the laptop.
 
 ### Estimated monthly cost
 

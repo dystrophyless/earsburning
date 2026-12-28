@@ -80,9 +80,11 @@ Dev edits only its task card's files. The Designer edits only the design files
 listed in its [role](docs/agents/team/designer.md) during the
 [design step](docs/agents/PROCESS.md#design-step). QA checks every
 criterion and returns failures to Dev. Never bypass a failed check, retry
-uncertain remote writes or promote to production. Merge only by the
-[merge rule](docs/agents/PROCESS.md#merge-rule); automatic release arrives with
-#384, so merged work is not yet live.
+uncertain remote writes or deploy by hand. Merge only by the
+[merge rule](docs/agents/PROCESS.md#merge-rule); merged changes that affect the
+site release automatically once production is set up. Follow the
+[reporting rule](docs/agents/PROCESS.md#reporting-rule) before saying a change
+is on the site, and undo a bad change by a revert through a new Issue.
 Use the [checkout setup](docs/agents/BB.md) before the first session.
 
 Follow [recovery, marking and supersession](docs/agents/PROCESS.md#recovery-marking-and-supersession):

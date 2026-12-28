@@ -6,7 +6,7 @@ The chat session is the orchestrator. This follows the [AI Shipping Blog role mo
 
 The owner states an intent to build, add, change or fix something in earsburning. Examples: "I want a page that…", "make the feed…", "fix the sign-in bug". The session becomes the orchestrator and **never implements the work itself**. This holds even for small changes. The owner can opt out explicitly, for example "do it yourself". Then the normal [Issue workflow](../../AGENTS.md) applies without roles, and the [merge rule](#merge-rule) still applies.
 
-Questions, status checks, product discovery and triage are not managed work. Answer them directly. Research that runs experiments, spends money or needs more than one reply follows [Research](#research) and launches no Dev. Automatic release arrives with #384; until then, merged work is not live.
+Questions, status checks, product discovery and triage are not managed work. Answer them directly. Research that runs experiments, spends money or needs more than one reply follows [Research](#research) and launches no Dev. Merged changes release automatically once production is set up; agents never deploy by hand, and a bad change is undone by a revert through a new Issue.
 
 ## Request flow
 
@@ -24,10 +24,10 @@ The team never asks for approval of a specification, plan, track, technical choi
 Only these need the owner's explicit decision:
 
 - spending under the [paid work rule](PAID_SERVICES.md): a task above 1 USD, adding money, or adding a paid service (paid work up to 1 USD is already decided);
-- irreversibly deleting user data, a database, a server or backups;
+- irreversibly deleting user data (in a migration, code or a server file), a database, a server or backups;
 - anything sent outward in the owner's name: an email, a post, or a price or promise on the site.
 
-A change that does any of these needs that decision before it is merged.
+A change that does any of these needs that decision before it is merged. Before merging a change that deletes user data—whether through a migration, code or a server file—ask the owner in plain words and record the answer; no release filter catches it afterwards.
 
 Unprompted, the owner receives only: product questions, design pictures, the "understood" message, completion and release-failure messages, the decisions above, one-time actions only the owner can perform, research results and the backlog summary.
 
@@ -46,13 +46,29 @@ This applies to every change, including Track `S`, documentation and "do it your
 2. Launch fresh QA and a fresh final review (`consistency_review` role) on the same head SHA. They may run in parallel.
 3. Both pass: push, open the PR and run `gh pr checks <pr> --watch --fail-fast`. It must exit `0`.
 4. Run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
-5. Report completion: merged, not yet live.
+5. Check `https://earsburning.app/release.json` and report completion using the [reporting rule](#reporting-rule).
 
 - A new commit means new QA, review and checks.
 - If `main` moves afterwards, merge as is only when GitHub reports no conflict and the new commits touch none of the PR's files.
 - Never use `--admin`. Never edit branch protection, a workflow, a check or a test to get a change through.
+- Agents never deploy by hand. A bad change is undone by a revert through a new Issue.
 - After an uncertain merge result, read the PR state before any retry.
 - A criterion the plan names as provable only after merge is reported as `pending live`, not `pass`; it does not block the merge, and the PR says `Refs #N` until the proof is recorded.
+
+### Reporting rule
+
+After merging a change, check `https://earsburning.app/release.json` for up to 30 minutes.
+
+- Say "on the site" only if `git merge-base --is-ancestor <merge commit> <live>` succeeds and the state is not `broken`.
+- If the address does not exist yet, before first setup, say "ready, not yet live".
+- If the change does not appear, or the state is `failed` or `broken`, say so, check the image build and fix it with a new Issue.
+- If a site that was set up cannot be reached, tell the owner it needs attention.
+
+### Settings
+
+- Put a new or changed setting in `compose.yaml` or code, not in `*.env.example`.
+- Plan a new secret as a one-time owner action before merge, and update its `*.env.example` template and pinned test together.
+- Changes under `infra/server/aws` are not released automatically.
 
 ## When the team is stuck
 
@@ -203,7 +219,7 @@ flowchart TD
     sync --> qa["Fresh QA and fresh final review on same SHA"]
     qa -->|"FAIL or BLOCK, at most 3 rounds"| dev
     qa -->|"third failure"| stuck
-    qa -->|"PASS"| merge["Push, checks, merge rule, report not yet live"]
+    qa -->|"PASS"| merge["Push, checks, merge rule, check release.json and report"]
 ```
 
 Send the planner **one step per message** and wait for its reply before the next step. Never ask for the specification, plan and tasks together.
@@ -218,7 +234,7 @@ Send the planner **one step per message** and wait for its reply before the next
 6. **Plan review.** Launch a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then launch a new reviewer. A second `BLOCK` follows [When the team is stuck](#when-the-team-is-stuck). Commit the planning documents.
 7. **Dev.** On Track `M`/`L`, launch one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), passing the Issue number, its task card and the paths of `spec.md` and `plan.md`. On Track `S` (Fast Track), launch a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave check that every Dev changed only allowed files. Then commit the wave.
 8. **Sync, QA and final review.** Merge `origin/main` with `git merge origin/main -m "Merge main into issue-N for #N"`, update the matching row in [the handoff](../HANDOFF.md) with the Issue and next action, and commit it. No commits follow unless a fix restarts checks. Then launch a **fresh** QA thread and a **fresh** final review (`consistency_review` role) thread on the same head SHA; they may run in parallel. Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL` or `BLOCK`, send each finding to the Dev thread that owns the failed criterion, commit the fix, re-sync if needed, and launch a new QA and final review on the new SHA. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. After three QA or final-review failures, follow [When the team is stuck](#when-the-team-is-stuck). Criteria the plan names as provable only after merge are reported as `pending live`.
-9. **Delivery.** Follow the [merge rule](#merge-rule): run the publication check, push the Issue branch, open one PR with `Closes #N` (or `Refs #N` if any criterion is `pending live` or work is partial), watch checks with `gh pr checks <pr> --watch --fail-fast`, and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`. Summarize the QA result, final review, commands run and any fallback in the PR body. Report completion (merged, not yet live; automatic release arrives with #384). Run `python -B -m orchestrator watch done` once delivered or cancelled. Never promote to production.
+9. **Delivery.** Follow the [merge rule](#merge-rule): run the publication check, push the Issue branch, open one PR with `Closes #N` (or `Refs #N` if any criterion is `pending live` or work is partial), watch checks with `gh pr checks <pr> --watch --fail-fast`, and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`. Summarize the QA result, final review, commands run and any fallback in the PR body. Check `https://earsburning.app/release.json` and report completion using the [reporting rule](#reporting-rule). Run `python -B -m orchestrator watch done` once delivered or cancelled. Never deploy by hand; undo a bad change by a revert through a new Issue.
 
 Keep every role's reply short in the chat with the owner. Link the child threads instead of pasting their full output. Write files only through the worktree for the Issue. Keep keys, private paths, personal addresses, private conversation text and raw logs out of Issues, commits and PRs.
 

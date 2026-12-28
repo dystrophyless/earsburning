@@ -8,10 +8,12 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 REPO_DIR="/opt/earsburning"
+RELEASER_DIR="/opt/earsburning-releaser"
 SERVER_DIR="${REPO_DIR}/infra/server"
 CONFIG_DIR="/etc/earsburning"
 STATE_DIR="/var/lib/earsburning"
 BACKUP_DIR="${STATE_DIR}/backups"
+PUBLIC_DIR="${STATE_DIR}/public"
 SWAP_FILE="/swapfile"
 JOURNALD_DROPIN_DIR="/etc/systemd/journald.conf.d"
 JOURNALD_DROPIN="${JOURNALD_DROPIN_DIR}/zz-earsburning.conf"
@@ -56,6 +58,16 @@ rm -f "${OLD_JOURNALD_DROPIN}"
 systemctl restart systemd-journald
 
 install -d -m 0700 "${CONFIG_DIR}" "${STATE_DIR}" "${BACKUP_DIR}"
+install -d -m 0755 "${PUBLIC_DIR}"
+
+if [ ! -d "${RELEASER_DIR}/.git" ]; then
+    origin_url="$(git -C "${REPO_DIR}" config --get remote.origin.url)"
+    if [ -z "${origin_url}" ]; then
+        echo "Unable to read git remote 'origin' URL from ${REPO_DIR}." >&2
+        exit 1
+    fi
+    git clone --branch main --single-branch "${origin_url}" "${RELEASER_DIR}"
+fi
 
 for name in app db backup server; do
     src="${SERVER_DIR}/${name}.env.example"
@@ -184,7 +196,10 @@ PY
 
 install -m 0644 "${SERVER_DIR}/eb-backup.service" /etc/systemd/system/eb-backup.service
 install -m 0644 "${SERVER_DIR}/eb-backup.timer" /etc/systemd/system/eb-backup.timer
+install -m 0644 "${SERVER_DIR}/eb-release.service" /etc/systemd/system/eb-release.service
+install -m 0644 "${SERVER_DIR}/eb-release.timer" /etc/systemd/system/eb-release.timer
 systemctl daemon-reload
 systemctl enable --now eb-backup.timer
+systemctl enable --now eb-release.timer
 
 echo "Bootstrap complete. Fill any empty keys in ${CONFIG_DIR}/*.env before running release.py."

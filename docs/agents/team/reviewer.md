@@ -33,7 +33,7 @@ Block on:
 - missing required behavior;
 - a security or data-loss problem;
 - a removed or loosened test, workflow or check that no approved criterion requires;
-- user-data deletion, or a new price or promise on the site, without a recorded owner decision.
+- deleting user data (in a migration, code or a server file), or a new price or promise on the site, without a recorded owner decision.
 
 ## Mode: research direction review
 
