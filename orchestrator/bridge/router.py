@@ -273,8 +273,11 @@ def _deliver_tell(
     try:
         modes = ctx.bb.provider_modes()
     except watchdog.CALL_ERRORS:
-        return _reply(ctx, "full_access", work=label)
-    if not chats.reachable(ctx.bb, target, modes):
+        return _reply(ctx, "chat_unreadable", work=label)
+    reach = chats.reachable_state(ctx.bb, target, modes)
+    if reach is None:
+        return _reply(ctx, "chat_unreadable", work=label)
+    if reach is False:
         return _reply(ctx, "full_access", work=label)
     payload = _envelope(text, about=about)
     try:
@@ -304,7 +307,7 @@ def _deliver_payload_to_chat(
             last = _deliver_tell(
                 ctx, chat, body, image=Path(photo["path"]), work=work, about=about
             )
-            if last in ("full_access", "delivery_failed"):
+            if last in ("full_access", "delivery_failed", "chat_unreadable"):
                 return last
         return last
     return _deliver_tell(ctx, chat, text, work=work, about=about)
@@ -699,7 +702,7 @@ def _handle_question_photo(
     outcome = _deliver_payload_to_chat(
         ctx, q.chat, text=text, photos=photos, about=q.prompt, work=work
     )
-    if outcome in ("full_access", "delivery_failed"):
+    if outcome in ("full_access", "delivery_failed", "chat_unreadable"):
         return outcome
     if q.computer_only:
         return "computer_only_told"
@@ -733,6 +736,8 @@ def _finish_submit(
         return _reply(ctx, "question_closed")
     if outcome == "uncertain":
         return _reply(ctx, "question_uncertain")
+    if outcome == "unreadable":
+        return _reply(ctx, "question_unreadable")
     if outcome == "unreachable":
         return _reply(ctx, "full_access", work=result.work or work)
     return outcome
@@ -836,7 +841,10 @@ def _callback_question(ctx: Context, cb_id: str, action) -> str:
             _answer_cb(ctx, cb_id)
             return "ignored"
         _answer_cb(ctx, cb_id)
-        return _submit_checked_question(ctx, check, text=options[index][1])
+        outcome = _submit_checked_question(ctx, check, text=options[index][1])
+        if outcome == "question_unreadable":
+            ctx.store.unmark_action_used(action.id)
+        return outcome
     labels = questions.selected_labels(q)
     if not labels:
         _answer_cb(ctx, cb_id, "Select at least one option.")
@@ -845,7 +853,10 @@ def _callback_question(ctx: Context, cb_id: str, action) -> str:
         _answer_cb(ctx, cb_id)
         return "ignored"
     _answer_cb(ctx, cb_id)
-    return _submit_checked_question(ctx, check, text=labels)
+    outcome = _submit_checked_question(ctx, check, text=labels)
+    if outcome == "question_unreadable":
+        ctx.store.unmark_action_used(action.id)
+    return outcome
 
 
 def _callback_voice_use(ctx: Context, cb_id: str, action, msg_id: int | None) -> str:

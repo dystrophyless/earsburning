@@ -493,6 +493,9 @@ class Store:
         )
         return cursor.rowcount == 1
 
+    def unmark_action_used(self, action_id: str) -> None:
+        self._db.execute("UPDATE actions SET used = 0 WHERE id = ?", (action_id,))
+
     def delete_action(self, action_id: str) -> None:
         self._db.execute("DELETE FROM actions WHERE id = ?", (action_id,))
 

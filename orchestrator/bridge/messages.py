@@ -49,6 +49,7 @@ _TEXTS = {
     "queued_replaced": "{work} was replaced before your queued message may have been read. "
                        "It may not have arrived; check the computer.",
     "delivery_failed": "Could not deliver the message to {work}. It will not be resent.",
+    "chat_unreadable": "Could not check {work}; nothing was sent. Try again.",
     "uncertain": "A message may not have been delivered. It will not be resent. "
                  "Check the computer.",
     "interrupted": "The bridge was interrupted. Some messages may be lost and will not be "

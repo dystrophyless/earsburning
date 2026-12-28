@@ -224,7 +224,7 @@ def _run(args: argparse.Namespace) -> int:
         return failed.code
     config.state_dir.mkdir(parents=True, exist_ok=True)
     try:
-        with watchdog._exclusive(config.state_dir / "bridge.lock"):
+        with watchdog._exclusive(config.state_dir / "bridge.lock", wait=0):
             stop_watch = _watch_parent(sys.stdin.buffer) if args.supervised else None
             try:
                 _serve(config, tg, bb)

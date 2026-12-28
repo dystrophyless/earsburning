@@ -156,11 +156,11 @@ def _unlink(path: Path) -> None:
 
 
 @contextmanager
-def _exclusive(path: Path) -> Iterator[None]:
+def _exclusive(path: Path, *, wait: float = 30.0) -> Iterator[None]:
     """An operating system lock, which a crashed process releases by itself."""
     handle = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + wait
         while True:
             try:
                 if os.name == "nt":

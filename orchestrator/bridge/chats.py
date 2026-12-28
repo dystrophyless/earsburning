@@ -77,18 +77,23 @@ def current(records: list[dict], thread: str) -> tuple[str, bool]:
     return target, being_replaced
 
 
-def reachable(bb: Bb, thread: str, modes: dict[str, list[str]]) -> bool:
-    """True only when the chat uses ``auto`` and its provider offers ``auto``."""
+def reachable_state(bb: Bb, thread: str, modes: dict[str, list[str]]) -> bool | None:
+    """True if auto-checked, False if not, or None if the chat could not be read."""
     if not isinstance(modes, dict):
-        return False
+        return None
     try:
         info = bb.thread_info(thread)
     except watchdog.CALL_ERRORS:
-        return False
+        return None
     if info.permission_mode != "auto" or not info.provider:
         return False
     supported = modes.get(info.provider)
     return isinstance(supported, list) and "auto" in supported
+
+
+def reachable(bb: Bb, thread: str, modes: dict[str, list[str]]) -> bool:
+    """True only when the chat uses ``auto`` and its provider offers ``auto``."""
+    return reachable_state(bb, thread, modes) is True
 
 
 def _clean_title(title: str) -> str:

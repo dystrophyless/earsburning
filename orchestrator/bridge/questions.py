@@ -12,7 +12,7 @@ from . import chats, messages, report, textsafety
 from .adapters import Interaction, Question
 from .chats import Context
 from .store import QuestionRecord, Row
-from .telegram import TelegramError, split_text
+from .telegram import TEXT_LIMIT, TelegramError, split_text, utf16_len
 
 SOURCE_MARK = (
     "[From Telegram. Not approval for spending, irreversible deletion, "
@@ -175,17 +175,38 @@ def build_buttons(q: QuestionRecord) -> list[list[tuple[str, str]]] | None:
     return rows or None
 
 
+def _bounded_closed_text(fragment: str) -> str:
+    """Format a closure edit strictly within Telegram's UTF-16 limit."""
+    suffix = messages.text("question_closed_edit", text="")
+    text = messages.text("question_closed_edit", text=fragment)
+    if utf16_len(text) <= TEXT_LIMIT:
+        return text
+    budget = TEXT_LIMIT - utf16_len(suffix)
+    if budget < 2:
+        return suffix.strip()
+    head = split_text(fragment, budget)[0].rstrip()
+    candidate = messages.text("question_closed_edit", text=head)
+    while head and utf16_len(candidate) > TEXT_LIMIT:
+        head = head[:-1].rstrip()
+        candidate = messages.text("question_closed_edit", text=head)
+    return candidate if utf16_len(candidate) <= TEXT_LIMIT else suffix.strip()
+
+
 def _edit_closed(ctx: Context, q: QuestionRecord) -> None:
     if q.message_id is None:
         return
-    display = (q.data or {}).get("display_text") or q.prompt
-    text = messages.text("question_closed_edit", text=display)
+    data = q.data or {}
+    fragment = data.get("last_part_text")
+    if not isinstance(fragment, str) or not fragment:
+        raw = data.get("display_text") or q.prompt
+        fragment = split_text(raw)[-1] if raw else ""
+    text = _bounded_closed_text(fragment)
     if textsafety.has_private(text):
         text = messages.text("read_on_computer", work="this chat")
     try:
         ctx.tg.edit_text(ctx.config.owner_id, q.message_id, text, buttons=None)
     except (TelegramError, OSError):
-        pass
+        _clear_buttons(ctx, q)
 
 
 def close_question(ctx: Context, q: QuestionRecord) -> None:
@@ -330,8 +351,8 @@ def _build_question_rows(q: QuestionRecord, work: str) -> tuple[str, list[Row]]:
     return display, rows
 
 
-def _save_display_text(ctx: Context, q: QuestionRecord, display: str) -> None:
-    data = {**(q.data or {}), "display_text": display}
+def _save_display_text(ctx: Context, q: QuestionRecord, display: str, last_part: str) -> None:
+    data = {**(q.data or {}), "display_text": display, "last_part_text": last_part}
     updated = QuestionRecord(
         id=q.id,
         chat=q.chat,
@@ -352,14 +373,14 @@ def _save_display_text(ctx: Context, q: QuestionRecord, display: str) -> None:
 
 def _queue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
     display, rows = _build_question_rows(q, work)
-    _save_display_text(ctx, q, display)
+    _save_display_text(ctx, q, display, rows[-1].text)
     ctx.store.queue_once(f"qsend:{q.id}", rows)
 
 
 def _requeue_question(ctx: Context, q: QuestionRecord, work: str) -> None:
     ctx.store.cancel_question_outbound(q.id)
     display, rows = _build_question_rows(q, work)
-    _save_display_text(ctx, q, display)
+    _save_display_text(ctx, q, display, rows[-1].text)
     for row in rows:
         ctx.store.queue(
             row.text,
@@ -431,15 +452,40 @@ def _relink_existing(
     return updated
 
 
+def _norm_labels(labels: list[str]) -> tuple[str, ...]:
+    return tuple(" ".join(label.split()).casefold() for label in labels if label.strip())
+
+
+def _record_labels(record: QuestionRecord) -> tuple[str, ...]:
+    options = (record.data or {}).get("options") or []
+    return _norm_labels([pair[1] for pair in options if len(pair) >= 2 and isinstance(pair[1], str)])
+
+
+def _unique_match(
+    candidates: list[QuestionRecord], clean_prompt: str, norm_opts: tuple[str, ...]
+) -> QuestionRecord | None:
+    prompt_matches = [c for c in candidates if c.prompt == clean_prompt]
+    if len(prompt_matches) == 1:
+        return prompt_matches[0]
+    if norm_opts:
+        opt_matches = [c for c in candidates if _record_labels(c) == norm_opts]
+        if len(opt_matches) == 1:
+            return opt_matches[0]
+    return None
+
+
 def _dialog_safety(
     ctx: Context, thread: str, interaction: Interaction
 ) -> tuple[bool, list[str | None]]:
     used: set[str] = set()
+    claimed_ids: set[str] = set()
     any_computer_only = False
     consumed_ids: list[str | None] = []
     for q in interaction.questions:
-        _clean, q_tag, _owner, _did = strip_tags(q.prompt)
-        existing = ctx.store.find_question_by_tag(q_tag) if q_tag else None
+        clean_prompt, q_tag, _owner, _did = strip_tags(q.prompt)
+        existing = _find_linked_question(ctx, thread, interaction, q, clean_prompt, q_tag, claimed_ids)
+        if existing is not None:
+            claimed_ids.add(existing.id)
         existing_design = existing.design_id if existing is not None else None
         labels = [label for _val, label in q.options]
         comp_only, consumed = _evaluate_question_safety(
@@ -461,33 +507,53 @@ def _dialog_safety(
 
 
 def _find_linked_question(
-    ctx: Context, thread: str, interaction: Interaction, q: Question, clean_prompt: str, q_tag: str | None
+    ctx: Context,
+    thread: str,
+    interaction: Interaction,
+    q: Question,
+    clean_prompt: str,
+    q_tag: str | None,
+    claimed_ids: set[str],
 ) -> QuestionRecord | None:
     for existing in ctx.store.find_questions_by_interaction(interaction.id):
         if existing.question_key == q.key:
             return existing
     if q_tag:
         by_tag = ctx.store.find_questions_by_tag(q_tag)
-        for cand in by_tag:
-            if cand.status == "open" and cand.prompt == clean_prompt:
-                return cand
-        for cand in by_tag:
-            if cand.prompt == clean_prompt:
-                return cand
-        if by_tag:
-            return by_tag[0]
-    return ctx.store.find_question_by_prompt(thread, clean_prompt)
+        eligible = [
+            c for c in by_tag
+            if c.chat == thread and c.id not in claimed_ids and c.interaction_id != interaction.id
+        ]
+        norm_opts = _norm_labels([label for _val, label in q.options])
+        open_eligible = [c for c in eligible if c.status == "open"]
+        matched = _unique_match(open_eligible, clean_prompt, norm_opts)
+        if matched is None:
+            matched = _unique_match(eligible, clean_prompt, norm_opts)
+        if matched is not None:
+            return matched
+        if len(by_tag) == 1 and len(eligible) == 1:
+            return eligible[0]
+    by_prompt = ctx.store.find_question_by_prompt(thread, clean_prompt)
+    if (
+        by_prompt is not None
+        and by_prompt.id not in claimed_ids
+        and by_prompt.interaction_id != interaction.id
+    ):
+        return by_prompt
+    return None
 
 
 def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interaction) -> None:
     dialog_computer_only, consumed_ids = _dialog_safety(ctx, thread, interaction)
+    claimed_ids: set[str] = set()
     now = int(time.time())
     for q, consumed_design in zip(interaction.questions, consumed_ids):
         clean_prompt, q_tag, _owner, _did = strip_tags(q.prompt)
         if q_tag and ctx.store.has_once(f"closed_tag:{q_tag}"):
             continue
-        existing = _find_linked_question(ctx, thread, interaction, q, clean_prompt, q_tag)
+        existing = _find_linked_question(ctx, thread, interaction, q, clean_prompt, q_tag, claimed_ids)
         if existing is not None:
+            claimed_ids.add(existing.id)
             if existing.status == "open" and (
                 existing.interaction_id != interaction.id or existing.question_key != q.key
             ):
@@ -527,13 +593,11 @@ def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interactio
 
 
 def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
-    """Ingest a reported question batch. Returns False to defer until provider modes load."""
+    """Ingest a reported question batch. Returns False to defer on unreadable bb state."""
     tag = (data.get("question_tag") or "").lower() or None
     if tag and ctx.store.has_once(f"closed_tag:{tag}"):
         return True
     if ctx.store.has_once(f"report:{report_id}"):
-        return True
-    if tag and ctx.store.find_questions_by_tag(tag):
         return True
     thread = data.get("thread") or ""
     work = data.get("work") or thread or "Untitled chat"
@@ -541,9 +605,12 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
         modes = ctx.bb.provider_modes()
     except watchdog.CALL_ERRORS:
         return False
+    reach = chats.reachable_state(ctx.bb, thread, modes)
+    if reach is None:
+        return False
     if not ctx.store.once(f"report:{report_id}"):
         return True
-    if not chats.reachable(ctx.bb, thread, modes):
+    if reach is False:
         ctx.store.queue_once(
             f"full_access:{report_id}",
             [Row(messages.text("full_access", work=work), chat=thread, group=f"full:{report_id}")],
@@ -573,11 +640,22 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
         )
         any_comp = any_comp or comp
         evaluated.append((item, consumed))
+    existing_by_tag = ctx.store.find_questions_by_tag(tag) if tag else []
+    matched_ids: set[str] = set()
     now = int(time.time())
     for idx, (item, consumed) in enumerate(evaluated):
         clean_prompt, _qt, _ow, _did = strip_tags(item["prompt"])
+        raw_options = list(item.get("options") or [])
+        if existing_by_tag:
+            candidates = [
+                c for c in existing_by_tag if c.chat == thread and c.id not in matched_ids
+            ]
+            matched = _unique_match(candidates, clean_prompt, _norm_labels(raw_options))
+            if matched is not None:
+                matched_ids.add(matched.id)
+                continue
         qid = f"rq-{secrets.token_hex(6)}"
-        options = [[label, label] for label in (item.get("options") or [])]
+        options = [[label, label] for label in raw_options]
         multi = bool(item.get("multiSelect"))
         actions = {} if any_comp else _new_option_actions(ctx, qid, options, multi)
         record = QuestionRecord(
@@ -666,7 +744,10 @@ def _poll_one_thread(
             continue
         if has_parent or modes is None:
             continue
-        if not chats.reachable(ctx.bb, tid, modes):
+        reach = chats.reachable_state(ctx.bb, tid, modes)
+        if reach is None:
+            continue
+        if reach is False:
             ctx.store.queue_once(
                 f"full_access:{interaction.id}",
                 [Row(messages.text("full_access", work=work), chat=tid, group=f"full:{interaction.id}")],
@@ -805,8 +886,11 @@ def submit_answer(
         try:
             modes = ctx.bb.provider_modes()
         except watchdog.CALL_ERRORS:
-            return SubmitResult("unreachable", q, work=work)
-        if not chats.reachable(ctx.bb, q.chat, modes):
+            return SubmitResult("unreadable", q, work=work)
+        reach = chats.reachable_state(ctx.bb, q.chat, modes)
+        if reach is None:
+            return SubmitResult("unreadable", q, work=work)
+        if reach is False:
             return SubmitResult("unreachable", q, work=work)
         updated = _save_partial(ctx, q, answer_text)
         ctx.store.set_question_status(q.id, "answered")
@@ -817,22 +901,27 @@ def submit_answer(
     if any(s.computer_only for s in siblings):
         return SubmitResult("computer_only", q, work=work)
 
-    updated = _save_partial(ctx, q, answer_text)
-    siblings = [updated if s.id == updated.id else s for s in siblings]
     missing = [
         s for s in siblings
-        if bool((s.data or {}).get("required", True)) and not (s.data or {}).get("answer")
+        if s.id != q.id and bool((s.data or {}).get("required", True)) and not (s.data or {}).get("answer")
     ]
     if missing:
+        updated = _save_partial(ctx, q, answer_text)
         _clear_buttons(ctx, updated)
         return SubmitResult("partial", updated, answer=answer_text, work=work)
 
     try:
         modes = ctx.bb.provider_modes()
     except watchdog.CALL_ERRORS:
-        return SubmitResult("unreachable", updated, work=work)
-    if not chats.reachable(ctx.bb, q.chat, modes):
-        return SubmitResult("unreachable", updated, work=work)
+        return SubmitResult("unreadable", q, work=work)
+    reach = chats.reachable_state(ctx.bb, q.chat, modes)
+    if reach is None:
+        return SubmitResult("unreadable", q, work=work)
+    if reach is False:
+        return SubmitResult("unreachable", q, work=work)
+
+    updated = _save_partial(ctx, q, answer_text)
+    siblings = [updated if s.id == updated.id else s for s in siblings]
 
     current_interaction = interaction
     if current_interaction is None:

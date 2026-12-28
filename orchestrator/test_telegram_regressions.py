@@ -175,6 +175,7 @@ class FakeBb:
         self.interactions: dict[str, dict] = {}
         self.history: dict[str, list[dict]] = {}
         self.provider_fail = False
+        self.fail_show: set[str] = set()
         self.tells: list[tuple[str, str]] = []
         self.spawns: list[tuple] = []
         self.spawn_n = 0
@@ -208,6 +209,8 @@ class FakeBb:
             ]
         if args[:2] == ("thread", "show"):
             tid = args[2]
+            if tid in self.fail_show:
+                raise RuntimeError("thread show failed")
             mode = self.modes_by_thread.get(tid)
             return {
                 "thread": dict(self.threads[tid]),
@@ -669,6 +672,7 @@ class BridgeRegressionTest(unittest.TestCase):
         lock_path = self.root / "bridge.lock"
         with watchdog._exclusive(lock_path):
             env = {**os.environ, "EB_TEST_TMP": str(self.root)}
+            started = time.monotonic()
             proc = subprocess.Popen(
                 [sys.executable, "-B", "-c", script],
                 stdin=subprocess.PIPE,
@@ -678,7 +682,7 @@ class BridgeRegressionTest(unittest.TestCase):
                 cwd=str(Path(__file__).resolve().parents[1]),
             )
             try:
-                returncode = proc.wait(timeout=45)
+                returncode = proc.wait(timeout=10)
                 stdout = proc.stdout.read()
             finally:
                 if proc.stdin is not None:
@@ -687,8 +691,11 @@ class BridgeRegressionTest(unittest.TestCase):
                     proc.stdout.close()
                 if proc.stderr is not None:
                     proc.stderr.close()
+            elapsed = time.monotonic() - started
         self.assertEqual(returncode, 1)
         self.assertIn(b"bridge: check failed: single_instance", stdout)
+        # QA N3: refused second instance must not wait 30s for the lock.
+        self.assertLess(elapsed, 5.0)
 
     # --- N3: questions longer than 4096 characters are split across Telegram messages ---
     def test_n3_long_question_is_split_under_4096_with_buttons_on_last_part(self):
@@ -742,6 +749,261 @@ class BridgeRegressionTest(unittest.TestCase):
         for _mid, text, buttons in sent:
             self.assertNotIn("not using the automatic safety check", text)
             self.assertIsNotNone(buttons)
+
+    # --- Round 2 / Review Blocker 1: dialog before report with shared batch tag ---
+    def test_r2_blocker1_dialog_before_report_keeps_both_questions_and_ingests_missing(self):
+        self.fake_bb.add_thread("thr_1", "Batch chat", provider="codex", has_pending=True)
+        tag = "q-112233"
+        dialog = {
+            "id": "pint_batch",
+            "threadId": "thr_1",
+            "status": "pending",
+            "statusReason": None,
+            "createdAt": 1798467031096,
+            "expiresAt": 1798468831096,
+            "resolvedAt": None,
+            "turnId": None,
+            "origin": {
+                "kind": "plugin",
+                "pluginId": "ask-user-question",
+                "rendererId": "ask-user-question",
+            },
+            "payload": {
+                "kind": "plugin",
+                "title": "Choices",
+                "data": {
+                    "questions": [
+                        {
+                            "id": "q0",
+                            "prompt": f"[q:{tag}] Which layout?",
+                            "shortLabel": "Layout",
+                            "multiSelect": False,
+                            "allowFreeText": True,
+                            "options": [
+                                {"value": "q0o0", "label": "Grid", "description": ""},
+                                {"value": "q0o1", "label": "List", "description": ""},
+                            ],
+                        },
+                        {
+                            "id": "q1",
+                            "prompt": f"[q:{tag}] Which accent?",
+                            "shortLabel": "Accent",
+                            "multiSelect": False,
+                            "allowFreeText": True,
+                            "options": [
+                                {"value": "q1o0", "label": "Teal", "description": ""},
+                                {"value": "q1o1", "label": "Plum", "description": ""},
+                            ],
+                        },
+                    ]
+                },
+                "presentation": {
+                    "label": {"pending": "Asking a question", "completed": "Asked"},
+                    "icon": {"glyph": "MessageQuestion"},
+                },
+            },
+        }
+        self.fake_bb.pending["thr_1"] = [dialog]
+        self.fake_bb.interactions["pint_batch"] = dialog
+        questions.poll_dialogs(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+        saved = self.store.find_questions_by_tag(tag)
+        self.assertEqual(len(saved), 2)
+        self.assertEqual(
+            {(q.question_key, q.prompt) for q in saved},
+            {("q0", "Which layout?"), ("q1", "Which accent?")},
+        )
+
+        # Report arriving later with both already-seen questions + one missing question
+        # skips duplicates and ingests only the missing member.
+        questions.ingest_report(
+            self.ctx,
+            "rep_batch_1",
+            {
+                "kind": "question",
+                "thread": "thr_1",
+                "work": "Batch chat",
+                "question_tag": tag,
+                "questions": [
+                    {"prompt": "Which layout?", "options": ["Grid", "List"], "multiSelect": False},
+                    {"prompt": "Which accent?", "options": ["Teal", "Plum"], "multiSelect": False},
+                    {"prompt": "Which density?", "options": ["Compact", "Airy"], "multiSelect": False},
+                ],
+            },
+        )
+        sent_after = self._drain()
+        self.assertEqual(len(sent_after), 1)
+        self.assertIn("Which density?", sent_after[0][1])
+
+    # --- Round 2 / QA G1: reworded dialog with shared batch tag never steals wrong question ---
+    def test_g1_reworded_dialog_matches_by_options_and_never_steals_wrong_question(self):
+        self.fake_bb.add_thread("thr_1", "G1 chat", provider="codex", has_pending=True)
+        tag = "q-aabbcc"
+        questions.ingest_report(
+            self.ctx,
+            "rep_g1",
+            {
+                "kind": "question",
+                "thread": "thr_1",
+                "work": "G1 chat",
+                "question_tag": tag,
+                "questions": [
+                    {"prompt": "Which layout?", "options": ["Grid", "List"], "multiSelect": False},
+                    {"prompt": "Which accent?", "options": ["Teal", "Plum"], "multiSelect": False},
+                ],
+            },
+        )
+        sent = self._drain()
+        layout_mid = next(mid for mid, text, _b in sent if "Which layout?" in text)
+        accent_mid = next(mid for mid, text, _b in sent if "Which accent?" in text)
+
+        # Dialog rewords the accent question while keeping its options [Teal, Plum].
+        reworded = _real_codex_interaction(
+            pint_id="pint_g1",
+            thread="thr_1",
+            prompt=f"[q:{tag}] Choose accent colour",
+            options=[
+                {"value": "q0o0", "label": "Teal", "description": ""},
+                {"value": "q0o1", "label": "Plum", "description": ""},
+            ],
+        )
+        self.fake_bb.pending["thr_1"] = [reworded]
+        self.fake_bb.interactions["pint_g1"] = reworded
+        questions.poll_dialogs(self.ctx)
+
+        layout_q = self.store.get_question(self.store.message_target(layout_mid).question_id)
+        accent_q = self.store.get_question(self.store.message_target(accent_mid).question_id)
+        self.assertIsNone(layout_q.interaction_id)
+        self.assertEqual(accent_q.interaction_id, "pint_g1")
+
+        # Replying "Grid" to the layout message goes via tell (reported), NEVER submits as accent answer.
+        self.assertEqual(router.handle(self.ctx, _msg_update("Grid", update_id=1, reply_to=layout_mid)), "sent")
+        self.assertFalse(any(c[:3] == ("thread", "interactions", "respond") for c in self.fake_bb.calls))
+        self.assertEqual(len(self.fake_bb.tells), 1)
+        self.assertIn("Grid", self.fake_bb.tells[0][1])
+
+        # Also: a reworded question whose options match neither creates a new question instead of stealing.
+        unrelated = _real_codex_interaction(
+            pint_id="pint_g1_new",
+            thread="thr_1",
+            prompt=f"[q:{tag}] Choose font?",
+            options=[
+                {"value": "q0o0", "label": "Serif", "description": ""},
+                {"value": "q0o1", "label": "Sans", "description": ""},
+            ],
+        )
+        self.fake_bb.pending["thr_1"] = [reworded, unrelated]
+        self.fake_bb.interactions["pint_g1_new"] = unrelated
+        questions.poll_dialogs(self.ctx)
+        self.assertEqual(len(self.store.find_questions_by_interaction("pint_g1_new")), 1)
+        self.assertEqual(self.store.find_questions_by_interaction("pint_g1_new")[0].prompt, "Choose font?")
+
+    # --- Round 2 / QA G2: failed thread show defers report and dialog instead of dropping ---
+    def test_g2_failed_thread_show_defers_report_and_dialog_without_false_notice(self):
+        self.fake_bb.add_thread("thr_1", "Auto chat", provider="codex", mode="auto", has_pending=True)
+        raw = _real_codex_interaction(pint_id="pint_g2", thread="thr_1")
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_g2"] = raw
+        report.main(
+            ["question", "--work", "Auto chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=b'{"questions":[{"prompt":"Color?","options":["Red","Blue"]}]}',
+        )
+
+        # First pass fails thread show -> no false full_access notice, report stays queued on disk.
+        self.fake_bb.fail_show.add("thr_1")
+        questions.poll_dialogs(self.ctx)
+        outbound.deliver_reports(self.ctx)
+        self.assertEqual(self._drain(), [])
+        self.assertEqual(len(report.pending(self.config.state_dir)), 1)
+
+        # Next pass recovers -> both dialog and reported question arrive cleanly.
+        self.fake_bb.fail_show.clear()
+        questions.poll_dialogs(self.ctx)
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(len(report.pending(self.config.state_dir)), 0)
+        for _mid, text, buttons in sent:
+            self.assertNotIn("not using the automatic safety check", text)
+            self.assertIsNotNone(buttons)
+
+    # --- Round 2 / Review Blocker 2 & QA N1: closing a split long question stays <= 4096 and clears buttons ---
+    def test_r2_blocker2_n1_closing_long_question_bounds_edit_and_clears_buttons_on_error(self):
+        self.fake_bb.add_thread("thr_1", "Long close", provider="claude-code", has_pending=True)
+        long_prompt = ("Long line for the owner to read.\n" * 180).strip()
+        self.assertGreater(len(long_prompt), 4096)
+        raw = _real_claude_interaction(pint_id="pint_lclose", thread="thr_1", prompt=long_prompt)
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_lclose"] = raw
+        questions.poll_dialogs(self.ctx)
+        sent = self._drain()
+        q = self.store.open_questions()[0]
+        self.assertEqual(q.message_id, sent[-1][0])
+
+        questions.close_question(self.ctx, q)
+        self.assertEqual(len(self.tg.edits), 1)
+        edit_mid, edit_text, edit_buttons = self.tg.edits[0]
+        self.assertEqual(edit_mid, sent[-1][0])
+        self.assertLessEqual(len(edit_text), 4096)
+        self.assertIn("(Closed.)", edit_text)
+        self.assertIsNone(edit_buttons)
+
+        # Also test edit_text failing -> falls back to edit_buttons(..., None).
+        raw2 = _real_claude_interaction(pint_id="pint_lclose2", thread="thr_1", prompt="x" * 4090)
+        self.fake_bb.pending["thr_1"] = [raw2]
+        self.fake_bb.interactions["pint_lclose2"] = raw2
+        questions.poll_dialogs(self.ctx)
+        self._drain()
+        q2 = self.store.open_questions()[0]
+        original_edit = self.tg.edit_text
+        try:
+            def fail_edit(*args, **kwargs):
+                raise OSError("telegram edit failed")
+
+            self.tg.edit_text = fail_edit
+            questions.close_question(self.ctx, q2)
+        finally:
+            self.tg.edit_text = original_edit
+        self.assertTrue(self.tg.button_edits)
+        self.assertEqual(self.tg.button_edits[-1], (q2.message_id, None))
+
+    # --- Round 2 / QA N2: failed provider list / thread show on button press keeps button usable ---
+    def test_n2_round2_failed_provider_list_on_button_press_keeps_button_active(self):
+        self.fake_bb.add_thread("thr_1", "Btn chat", provider="codex", mode="auto", has_pending=True)
+        raw = _real_codex_interaction(pint_id="pint_btn", thread="thr_1")
+        self.fake_bb.pending["thr_1"] = [raw]
+        self.fake_bb.interactions["pint_btn"] = raw
+        questions.poll_dialogs(self.ctx)
+        mid, _text, buttons = self._drain()[0]
+        python_cb = buttons[0][0][1]
+
+        # provider list fails during button press -> unreadable notice, NOT full_access, button stays active.
+        self.fake_bb.provider_fail = True
+        outcome = router.handle(self.ctx, _cb_update(python_cb, update_id=1, message_id=mid))
+        self.assertEqual(outcome, "question_unreadable")
+        notice = self._drain()[0][1]
+        self.assertNotIn("not using the automatic safety check", notice)
+        self.assertFalse(self.store.get_action(python_cb).used)
+
+        # Once provider list recovers, pressing the SAME button submits cleanly.
+        self.fake_bb.provider_fail = False
+        outcome2 = router.handle(self.ctx, _cb_update(python_cb, update_id=2, message_id=mid))
+        self.assertEqual(outcome2, "question_answered")
+        respond_calls = [c for c in self.fake_bb.calls if c[:3] == ("thread", "interactions", "respond")]
+        self.assertEqual(len(respond_calls), 1)
+        self.assertIn("Python", respond_calls[0][6])
+
+        # Also check _deliver_tell reports chat_unreadable (not full_access) on failed thread show.
+        self.store.map_message(999, "thr_1", preview="Chat note")
+        self.fake_bb.fail_show.add("thr_1")
+        self.assertEqual(router.handle(self.ctx, _msg_update("hello", update_id=3, reply_to=999)), "chat_unreadable")
+        tell_notice = self._drain()[0][1]
+        self.assertNotIn("not using the automatic safety check", tell_notice)
 
 
 if __name__ == "__main__":

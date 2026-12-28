@@ -221,6 +221,11 @@ def _units(char: str) -> int:
     return 2 if ord(char) > 0xFFFF else 1
 
 
+def utf16_len(text: str) -> int:
+    """Length of ``text`` in UTF-16 code units, matching Telegram's limit."""
+    return sum(_units(char) for char in text)
+
+
 def _cut(text: str, start: int, limit: int) -> int:
     """Return the end of the part that begins at ``start``."""
     used, end = 0, start
