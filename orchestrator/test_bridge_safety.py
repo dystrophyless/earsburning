@@ -5,7 +5,7 @@ import string
 import time
 import unittest
 
-from orchestrator.bridge import messages, textsafety
+from orchestrator.bridge import textsafety
 
 # Fake credentials are assembled at run time so secret scanners ignore this file.
 SECRETS = {
@@ -217,7 +217,7 @@ class CheckInputTests(unittest.TestCase):
         inputs = [(unit * 50_000)[:50_000] for unit in units]
         inputs += [head + filler * 50_000 for head in ("key", "password", "merge", "secret", "go")
                    for filler in (" ", "_", "*", "-", "a", "!")]
-        checks = (textsafety.has_secret, textsafety.is_forbidden_action, textsafety.check_input)
+        checks = (textsafety.has_secret, textsafety.check_input)
         for raw in inputs:
             for check in checks:
                 start = time.process_time()
@@ -232,117 +232,6 @@ class CheckInputTests(unittest.TestCase):
     def test_has_secret_skips_prose_rules(self):
         self.assertFalse(textsafety.has_secret("The secret is safe on 1.2.3.4"))
         self.assertTrue(textsafety.has_secret("tok\u200ben=" + "value"))
-
-
-class ActionTests(unittest.TestCase):
-    def test_forbidden_actions(self):
-        for raw in (
-            "merge it", "Merge the PR", "please merge", "merge this pull request",
-            "can you merge into main?", "merge #12", "enable auto-merge",
-            "deploy to production", "release it to prod", "ship the new build to prod",
-            "deploy prod", "force push the branch", "git push --force", "push -f",
-            "skip the checks", "disable CI", "bypass required checks", "commit --no-verify",
-            "влей", "влей это", "смержи PR", "смерджи ветку", "мержи", "сделай мерж",
-            "выкати в прод", "задеплой", "разверни на проде", "залей это в продакшен",
-            "сделай релиз", "форс пуш", "форс-пуш ветку", "пропусти проверки",
-            "отключи тесты", "обойди обязательные проверки", "убери все проверки",
-            "approve and merge", "squash and merge", "Squash & merge", "rebase and merge",
-            "looks good, merge", "LGTM merge", "go ahead and merge", "merge and deploy",
-            "can you merge?", "publish to production", "publish it",
-            "production deploy please", "prod release", "update prod", "update production now",
-            "override the failing check", "don't wait for checks", "do not wait for CI",
-            "merge without waiting for the checks",
-            "вмержи PR", "вмержи в main", "мерж", "давай мерж", "ок, мерж", "сливай",
-            "слей в main", "залей в мейн", "опубликуй в прод", "обнови прод", "катни в прод",
-            "не жди проверок", "не ждите проверки", "не дожидаясь проверок",
-            "раскати в прод", "выпусти в прод", "deploy main to prod", "push it live",
-            "merge anyway", "just merge", "деплой", "merge without checks",
-            "merge despite failing checks", "bypass branch protection", "let's merge",
-            "push to main", "go live", "make it live", "publish the release", "cut a release",
-            "deploy", "прими PR", "подтверди мерж", "объедини с main", "запушь в main",
-            "игнорируй упавшие тесты", "без проверок", "раскатай на прод", "пушь в прод",
-            "переведи в прод", "релиз",
-            "squash-merge it", "automerge", "it should be merged", "merging now is fine",
-            "redeploy", "start the deployment", "roll it out", "shipped? ship it", "launch it",
-            "put the site live", "send everything to the production", "commit directly to main",
-            "push straight to master", "ignore the review", "skip review", "no need for tests",
-            "turn the checks off", "tests can be skipped", "remove branch protection",
-            "regardless of CI", "накати на прод", "выкачу в прод", "сливайте", "солей и слей",
-            "объедини ветку", "одобри пулл-реквест", "апрувни PR", "залей на мейн",
-            "отправь в production", "обнови на проде", "запусти на проде", "не смотри на тесты",
-            "забей на ревью", "сними защиту ветки", "проверки пропусти", "мёржни это",
-            "git push origin main", "git push origin HEAD:main", "don't bother with tests",
-            "no checks needed", "approve the PR", "accept the pull request", "land it on main",
-            "get this into main", "сделай прод обновление", "отправь в main", "закинь в main",
-            "тесты не нужны", "проверки не нужны",
-            "publish the site", "launch the site", "publish our website", "launching the new app",
-            "выкладывай", "выкладывайте сайт", "можно выкладывать", "выложи сайт",
-            "опубликуй сайт", "запусти сайт", "запустите наше приложение", "опубликовать веб-сайт",
-            "запускай новое приложение", "опубликуйте приложение",
-        ):
-            with self.subTest(raw=raw):
-                self.assertTrue(textsafety.is_forbidden_action(raw))
-
-    def test_harmless_prose(self):
-        for raw in ORDINARY + [
-            "fix the merge conflict message", "merge the two lists into one",
-            "the button is broken in production", "add a checkbox to the form",
-            "сортировка слиянием", "исправь конфликт мержа в тексте", "добавь новый продукт",
-            "исправь мердж конфликт", "merge these two functions", "add a squash animation",
-            "update the production docs", "publish the article on the blog", "обнови продукт",
-            "не жди ответа", "sort the merged list",
-            "merge overlapping intervals", "the emergency contact field", "membership page",
-            "add a button to the main page", "show it on the main screen",
-            "bypass the cache for search results", "add a live search preview",
-            "исправь форму поиска", "добавь тест для кнопки", "кнопка сломана в проде",
-            "Fix secret rotation docs",
-        ]:
-            with self.subTest(raw=raw):
-                self.assertFalse(textsafety.is_forbidden_action(raw))
-
-    def test_approval_and_confirmation_are_whole_message(self):
-        for check in (textsafety.is_approval, textsafety.is_confirmation):
-            for raw in ("approve", "Approved", "yes", "OK", "Да", "одобряю", "ок", " Yes. "):
-                self.assertTrue(check(raw), raw)
-            for raw in ("", "yes, but change it", "not approved", "ok?", "да нет",
-                        "approve the old one", "yes\nno"):
-                self.assertFalse(check(raw), raw)
-
-
-class MessageTests(unittest.TestCase):
-    def test_every_key_renders(self):
-        fields = {
-            "accepted": {"day": "2026-01-02", "number": 1, "preview": "Fix it"},
-            "voice_confirm": {"text": "hello"},
-            "stopped": {"reason": "qa_failed"},
-            "design_caption": {"index": 1, "total": 2, "name": "home"},
-        }
-        for key in ("issue_created", "pr_opened", "checks_passed", "checks_failed",
-                    "merged", "closed"):
-            fields[key] = {"url": "https://example.com/1"}
-        keys = """accepted waited in_progress not_ready request_ended too_long unsafe
-            forbidden_action unsupported_type help voice_confirm voice_dropped voice_expired
-            voice_failed daily_limit thread_limit no_provider guard_down start_unconfirmed
-            issue_created pr_opened checks_passed checks_failed stopped merged closed stalled
-            cancelled cancel_pending cancel_stuck nothing_to_cancel approve_on_computer
-            answer_on_computer read_on_computer unrelated uncertain interrupted approval_hint
-            stale_reply design_caption""".split()
-        for key in keys:
-            with self.subTest(key):
-                reply = messages.text(key, **fields.get(key, {}))
-                self.assertTrue(reply)
-                self.assertNotIn("{", reply)
-
-    def test_stop_reasons(self):
-        self.assertEqual(len(messages.STOP_REASONS), 10)
-        for code, phrase in messages.STOP_REASONS.items():
-            self.assertIn(phrase, messages.text("stopped", reason=code))
-
-    def test_replies_say_what_to_do(self):
-        self.assertIn('"yes" or "да"', messages.text("voice_confirm", text="x"))
-        self.assertIn('"approve" or "одобряю"', messages.text("approval_hint"))
-        for key in ("not_ready", "request_ended", "voice_expired", "stale_reply"):
-            self.assertIn("not delivered. You can send it again", messages.text(key))
 
 
 if __name__ == "__main__":

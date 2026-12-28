@@ -5,11 +5,11 @@ chain the failure that caused them.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 import json
 from pathlib import Path
 import secrets
 import time
-from typing import Callable
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,6 +21,7 @@ FILE_TIMEOUT = 120
 POLL_MARGIN = 10
 MAX_RETRY_AFTER = 60
 MAX_RESPONSE = 64 * 1024 * 1024
+Buttons = Sequence[Sequence[tuple[str, str]]]
 Transport = Callable[[str, "bytes | None", "dict[str, str]", float], "tuple[int, bytes]"]
 
 
@@ -85,6 +86,14 @@ def _multipart(fields: dict[str, str], filename: str, data: bytes) -> tuple[byte
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
+def _markup(buttons: Buttons | None) -> dict:
+    keyboard = [
+        [{"text": label, "callback_data": data} for label, data in row]
+        for row in (buttons or ())
+    ]
+    return {"inline_keyboard": keyboard}
+
+
 class Telegram:
     def __init__(self, token: str, transport: Transport | None = None):
         self._token = token
@@ -94,7 +103,7 @@ class Telegram:
         return self._object("getMe", {}, SEND_TIMEOUT)
 
     def updates(self, offset: int | None, timeout: int) -> list[dict]:
-        params: dict = {"timeout": timeout, "allowed_updates": ["message"]}
+        params: dict = {"timeout": timeout, "allowed_updates": ["message", "callback_query"]}
         if offset is not None:
             params["offset"] = offset
         result = self._call("getUpdates", params, timeout + POLL_MARGIN)
@@ -102,9 +111,38 @@ class Telegram:
             raise TelegramError("telegram returned an invalid response")
         return result
 
-    def send_text(self, chat_id: int, text: str) -> int:
-        params = {"chat_id": chat_id, "text": text}
+    def send_text(self, chat_id: int, text: str, buttons: Buttons | None = None) -> int:
+        params: dict = {"chat_id": chat_id, "text": text}
+        if buttons:
+            params["reply_markup"] = _markup(buttons)
         return self._message_id(self._object("sendMessage", params, SEND_TIMEOUT))
+
+    def answer_callback(self, callback_id: str, text: str | None = None) -> bool:
+        params: dict = {"callback_query_id": callback_id}
+        if text:
+            params["text"] = text
+        return bool(self._call("answerCallbackQuery", params, SEND_TIMEOUT))
+
+    def edit_text(
+        self, chat_id: int, message_id: int, text: str, buttons: Buttons | None = None
+    ) -> None:
+        params: dict = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "reply_markup": _markup(buttons),
+        }
+        self._call("editMessageText", params, SEND_TIMEOUT)
+
+    def edit_buttons(
+        self, chat_id: int, message_id: int, buttons: Buttons | None = None
+    ) -> None:
+        params: dict = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "reply_markup": _markup(buttons),
+        }
+        self._call("editMessageReplyMarkup", params, SEND_TIMEOUT)
 
     def send_file(self, chat_id: int, path: Path, caption: str) -> int:
         try:
@@ -181,6 +219,11 @@ class Telegram:
 
 def _units(char: str) -> int:
     return 2 if ord(char) > 0xFFFF else 1
+
+
+def utf16_len(text: str) -> int:
+    """Length of ``text`` in UTF-16 code units, matching Telegram's limit."""
+    return sum(_units(char) for char in text)
 
 
 def _cut(text: str, start: int, limit: int) -> int:

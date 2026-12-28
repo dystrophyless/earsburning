@@ -86,7 +86,7 @@ class CallTests(unittest.TestCase):
         self.assertEqual(client.updates(None, 20), [{"update_id": 3}])
         client.updates(4, 20)
         first, second = (json.loads(call[1]) for call in fake.calls[1:])
-        self.assertEqual(first, {"timeout": 20, "allowed_updates": ["message"]})
+        self.assertEqual(first, {"timeout": 20, "allowed_updates": ["message", "callback_query"]})
         self.assertEqual(second["offset"], 4)
         self.assertGreater(fake.calls[1][3], 20)
 

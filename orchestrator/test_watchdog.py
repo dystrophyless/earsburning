@@ -50,7 +50,7 @@ class FakeBB:
         self.prompts: list[str] = []
         self.fail: set[tuple] = set()
         self.spawned = 0
-        self.mode = "full"
+        self.mode = "auto"
 
     def add(self, thread_id: str, **fields) -> dict:
         thread = {
@@ -311,7 +311,8 @@ class LimitTests(Base):
         self.assertEqual(len(self.bb.did("thread", "retry")), 1)
         self.assertEqual(self.bb.spawned, 1)
         spawn = self.bb.did("thread", "spawn")[0]
-        self.assertIn("acp-antigravity", spawn)
+        self.assertIn("claude-code", spawn)
+        self.assertIn("auto", spawn)
 
     def test_successful_turn_after_resume_starts_a_new_episode(self):
         self.mark()
@@ -340,24 +341,7 @@ class LimitTests(Base):
                                      account("claude")]}
         self.bb.error("thr_main", limit=True)
         self.tick()
-        self.assertIn("gemini-helium", self.bb.did("thread", "spawn")[0])
-
-    def test_gemini_warning_without_time_switches_to_codex(self):
-        self.mark(providerId="acp-antigravity")
-        self.bb.logs["thr_main"] = [
-            {"seq": 1, "type": "turn/started", "createdAt": ms(NOW), "data": {}},
-            {"seq": 2, "type": "item/completed", "createdAt": ms(NOW),
-             "data": {"item": {"type": "agentMessage", "text": "⚠ Quota reached."}}},
-            {"seq": 3, "type": "turn/completed", "createdAt": ms(NOW),
-             "data": {"status": "completed"}},
-        ]
-        # Every provider is down first: the idle chat must still be read later.
-        self.bb.pool = {"accounts": [account("codex", spent=True), account("claude", spent=True)]}
-        self.tick()
-        self.assertEqual(self.bb.spawned, 0)
-        self.bb.pool = {"accounts": [account("codex"), account("claude")]}
-        self.tick(5)
-        self.assertIn("gpt-6.2-sol", self.bb.did("thread", "spawn")[0])
+        self.assertIn("claude-sonnet-5-6", self.bb.did("thread", "spawn")[0])
 
 
 class HandoverTests(Base):
@@ -376,10 +360,10 @@ class HandoverTests(Base):
         )]
         self.assertEqual(order, sorted(order))
         spawn = self.bb.did("thread", "spawn")[0]
-        self.assertIn("gemini-helium", spawn)  # codex failed; Gemini is first in ORDER
+        self.assertIn("claude-sonnet-5-6", spawn)  # codex failed; Gemini has no auto
         self.assertNotIn("--parent-thread", spawn)
         self.assertIn("env_1", spawn)
-        self.assertIn("full", spawn)
+        self.assertIn("auto", spawn)
         self.assertEqual(self.bb.threads["thr_child"]["parentThreadId"], "thr_new1")
         self.assertEqual(self.bb.threads["thr_archived"]["parentThreadId"], "thr_main")
         self.assertTrue(self.bb.threads["thr_main"]["title"].startswith("[replaced] "))
@@ -391,11 +375,11 @@ class HandoverTests(Base):
             self.assertIn(part, message)
 
     def test_non_limit_waits_fifteen_minutes_and_avoids_failed_provider(self):
-        self.mark(providerId="acp-antigravity")
+        self.mark(providerId="codex")
         self.bb.error("thr_main", age=0)
         self.assertEqual(self.tick(14), [])
         self.tick(15)
-        self.assertIn("codex", self.bb.did("thread", "spawn")[0])
+        self.assertIn("claude-code", self.bb.did("thread", "spawn")[0])
 
     def test_second_check_does_not_replace_again(self):
         self.mark()
@@ -523,79 +507,17 @@ class PermissionAndStartTests(Base):
             for c in self.bb.did("thread", "spawn")
         ]
 
-    def test_mode_is_never_widened(self):
-        for old, supported, expected in (
-            ("auto", ["accept-edits", "full"], "accept-edits"),
-            ("auto", ["accept-edits", "auto", "full"], "auto"),
-            ("full", ["accept-edits", "full"], "full"),
-            (None, ["accept-edits", "full"], "accept-edits"),
-            ("accept-edits", ["full"], None),
-        ):
-            self.assertEqual(watchdog._permission(old, supported), expected)
-        self.mark()
-        self.bb.mode = "auto"
-        self.bb.error("thr_main")
-        self.tick()
-        self.assertEqual(self.modes(), [("acp-antigravity", "accept-edits")])
-
-    def replace_current(self, minute: int):
-        self.bb.error(self.record()["thread"], key=f"req{minute}")
-        self.tick(minute)
-
-    def test_ceiling_returns_after_a_gemini_narrowing(self):
-        self.mark()
-        self.bb.mode = "auto"
-        self.replace_current(0)
-        self.replace_current(1)
-        self.assertEqual(
-            self.modes(), [("acp-antigravity", "accept-edits"), ("codex", "auto")]
-        )
-
-    def test_auto_to_gemini_to_claude(self):
-        self.mark()
-        self.bb.mode = "auto"
-        self.replace_current(0)
-        self.bb.pool = {"accounts": [account("claude")]}
-        self.replace_current(1)
-        self.assertEqual(self.modes()[1], ("claude-code", "auto"))
-
-    def test_manual_narrowing_is_kept(self):
-        self.mark()
-        self.bb.mode = "full"
-        self.replace_current(0)
-        self.replace_current(1)
-        self.bb.threads[self.record()["thread"]]["mode"] = "accept-edits"
-        self.replace_current(2)
-        self.assertEqual([mode for _, mode in self.modes()], ["full", "full", "accept-edits"])
-        self.assertEqual(self.record()["permission"]["ceiling"], "accept-edits")
-
-    def test_late_first_start_is_not_taken_for_a_manual_narrowing(self):
-        self.mark()
-        self.bb.mode = "auto"
-        self.bb.error("thr_main")
-        self.bb.fail = {("thread", "spawn")}
-        for minute in (0, 10):
-            with self.assertRaises(watchdog.TickError):
-                self.tick(minute)
-        self.bb.fail = set()
-        token = self.record()["pending"]["token"]
-        self.bb.add("thr_late", providerId="acp-antigravity", mode="accept-edits",
-                    title=f"#344 orchestrator [{token}]")
-        self.tick(11)
-        self.assertEqual(self.record()["permission"],
-                         {"ceiling": "auto", "assigned": "accept-edits"})
-
     def test_rejected_start_moves_to_next_provider_and_notifies_once(self):
         self.mark()
         self.bb.error("thr_main")
         self.bb.fail = {("thread", "spawn")}
         providers = []
-        for minute in range(0, 70, 10):
+        for minute in range(0, 50, 10):
             with self.assertRaisesRegex(watchdog.TickError, "spawn failed for ") as caught:
                 self.tick(minute)
             providers.append(str(caught.exception).rsplit(" ", 1)[1])
         self.assertEqual(
-            providers[:4], ["acp-antigravity", "claude-code", "codex", "acp-antigravity"]
+            providers[:4], ["claude-code", "codex", "claude-code", "codex"]
         )
         self.assertEqual(self.bb.notifications, [])
 
@@ -606,11 +528,11 @@ class PermissionAndStartTests(Base):
             "token": f"eb-{work}-31e5db14", "from": "thr_main", "at": watchdog._iso(NOW),
             "reason": "error", "provider": "claude-code",
         }
-        del record["episode"]["retry_at"], record["permission"]
+        del record["episode"]["retry_at"]
         self.store.save_record(record)
         self.bb.mode = "auto"
         self.tick(10)
-        self.assertEqual(self.modes(), [("acp-antigravity", "accept-edits")])
+        self.assertEqual(self.modes(), [("codex", "auto")])
         self.assertIn("31e5db14", self.bb.threads["thr_new1"]["title"])
 
     def test_late_duplicate_cannot_mark_itself(self):
@@ -621,45 +543,6 @@ class PermissionAndStartTests(Base):
 
 
 class LongOutageTests(Base):
-    def warn(self, at: datetime):
-        log = self.bb.logs.setdefault("thr_main", [])
-        seq = len(log)
-        log += [
-            {"seq": seq, "type": "turn/started", "createdAt": ms(at), "data": {}},
-            {"seq": seq + 1, "type": "item/completed", "createdAt": ms(at),
-             "data": {"item": {"type": "agentMessage", "text": "⚠ Quota reached."}}},
-            {"seq": seq + 2, "type": "turn/completed", "createdAt": ms(at),
-             "data": {"status": "completed"}},
-        ]
-        self.bb.threads["thr_main"]["updatedAt"] = ms(at)
-
-    def test_gemini_chat_is_retried_without_handovers(self):
-        self.mark(providerId="acp-antigravity")
-        self.bb.pool = {"accounts": [
-            account("codex", NOW + timedelta(hours=8)),
-            account("claude", NOW + timedelta(hours=8)),
-        ]}
-        self.warn(NOW)
-        told = 0
-        for minute in range(0, 181, 5):
-            self.tick(minute)
-            if len(self.bb.did("thread", "tell")) > told:
-                told += 1
-                self.warn(self.now)
-        self.assertEqual(self.bb.spawned, 0)
-        self.assertEqual(told, 6)
-        self.assertEqual(self.bb.notifications, [])
-        self.assertTrue(self.store.load_providers()["outage_notified"])
-        # A turn that succeeds ends the outage.
-        self.bb.logs["thr_main"] += [
-            {"seq": 900, "type": "turn/started", "createdAt": ms(self.now), "data": {}},
-            {"seq": 901, "type": "turn/completed", "createdAt": ms(self.now),
-             "data": {"status": "completed"}},
-        ]
-        self.bb.threads["thr_main"]["updatedAt"] = ms(self.now)
-        self.tick(185)
-        self.assertFalse(self.store.load_providers()["outage_notified"])
-
     def test_limit_with_unknown_reset_is_retried(self):
         for provider in ("codex", "claude-code"):
             with self.subTest(provider=provider):
@@ -681,18 +564,6 @@ class LongOutageTests(Base):
                 self.assertEqual(self.bb.spawned, 0)
                 self.assertEqual(self.bb.notifications, [])
                 self.assertEqual(self.record()["handovers"], [])
-
-
-class PoolFailureTests(Base):
-    def test_gemini_is_still_used_when_the_pool_cannot_be_read(self):
-        self.mark()
-        self.bb.error("thr_main")
-        self.bb.fail = {("pool", "status")}
-        with self.assertRaises(watchdog.TickError):
-            self.tick()
-        self.assertIn("gemini-helium", self.bb.did("thread", "spawn")[0])
-        self.assertEqual(self.run_cli("diagnose", "thr_main"), 0)
-        self.assertEqual(json.loads(self.output)["providers"]["codex"], "unknown")
 
 
 class LockFileTests(Base):

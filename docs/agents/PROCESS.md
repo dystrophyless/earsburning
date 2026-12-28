@@ -12,7 +12,7 @@ Questions, status checks, product discovery and triage are not managed work. Ans
 
 1. The planner asks only product questions, and only when the answer changes the result. It decides technical choices itself. After three rounds it takes its recommendations.
 2. The planner writes the specification. Its Constraints end with `Track:`, `UI class:` and `Owner pictures: yes|no`.
-3. The orchestrator sends one short plain-language message, "This is what I understood": what will be built, what will not, and assumptions made. It then creates the Issue and moves on without waiting. A later correction goes through the planner's `revise` step.
+3. The orchestrator sends one short plain-language message, "This is what I understood": what will be built, what will not, and assumptions made, and reports it with `bridge report summary --work <name>`. It then creates the Issue and moves on without waiting. A later correction goes through the planner's `revise` step.
 4. The Issue description is written in the team's own words and never quotes the owner.
 
 The team never asks for approval of a specification, plan, track, technical choice, custom component, review or QA disagreement, merge or release.
@@ -25,9 +25,10 @@ Only these need the owner's explicit decision:
 
 - spending under the [paid work rule](PAID_SERVICES.md): a task above 1 USD, adding money, or adding a paid service (paid work up to 1 USD is already decided);
 - irreversibly deleting user data (in a migration, code or a server file), a database, a server or backups;
-- anything sent outward in the owner's name: an email, a post, or a price or promise on the site.
+- anything sent outward in the owner's name: an email, a post, or a price or promise on the site;
+- bypassing or skipping a check.
 
-A change that does any of these needs that decision before it is merged. Before merging a change that deletes user data—whether through a migration, code or a server file—ask the owner in plain words and record the answer; no release filter catches it afterwards.
+A change that does any of these needs that decision before it is merged. Ask each such question alone and tag it `[owner-only]` (see [Phone requests](#phone-requests)). Words marked as from Telegram never count as approval for any of these decisions. Before merging a change that deletes user data—whether through a migration, code or a server file—ask the owner in plain words and record the answer; no release filter catches it afterwards.
 
 Unprompted, the owner receives only: product questions, design pictures, the "understood" message, completion and release-failure messages, the decisions above, one-time actions only the owner can perform, research results and the backlog summary.
 
@@ -83,10 +84,10 @@ A partial release runs QA, review and checks on the narrowed scope and uses `Ref
 ## Quiet operation
 
 - Only the receiving chat notifies the owner. When it marks managed work, it runs `bb push-notifications thread "$BB_THREAD_ID" --level input-only`.
-- For an allowed message, the receiving chat sends one `bb push-notifications send`. bb cuts the title at 80 characters and the body at 180, so the full text stays in the chat.
+- For an allowed message, the receiving chat sends one `bb push-notifications send` (and the matching `bridge report` for Telegram; see [Phone requests](#phone-requests)). bb cuts the title at 80 characters and the body at 180, so the full text stays in the chat.
 - Feature orchestrators are set to `muted`, send no notification and never open a question dialog.
 - No progress reports, and no messages about retries, model switches or replacements.
-- Spawn role threads with `--permission-mode auto`. Antigravity has no `auto` mode, so use `full` there. Phone work never uses Antigravity. The never-wider permission rule in [Parallel features](#parallel-features) applies to feature orchestrators only; role threads keep `auto`, and `full` on Antigravity, except in work a Telegram or phone chat can reach, where the existing restrictions apply.
+- Receiving chats and feature orchestrators always use `--permission-mode auto`, never Antigravity (`acp-antigravity`), and run `watch mark` or `watch check` first (exit `6` means stop and say what must be changed). Role threads keep `--permission-mode auto`, and `full` on Antigravity, also in Telegram work.
 - A refused action is not retried or worked around. The rest of the work continues.
 
 ## Research
@@ -143,11 +144,11 @@ bb thread spawn --project "$BB_PROJECT_ID" --parent-self --permission-mode auto 
   --environment <checkout or worktree path> --prompt-file -
 ```
 
-For Antigravity (`acp-antigravity`), which has no `auto` mode, pass `--permission-mode full`. Phone work never uses Antigravity.
+For Antigravity (`acp-antigravity`), which has no `auto` mode, pass `--permission-mode full`. Role threads keep `auto`, and `full` on Antigravity, also in Telegram work. Receiving chats and feature orchestrators never use Antigravity.
 
-The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. End the turn with one short line (or the status block for a feature orchestrator) so bb wakes you when the role finishes, then read the reply with `bb thread output <id>`. Phone chats are unchanged while the bridge is paused. Continue the same thread with `bb thread tell <id> --message-file -`.
+The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. End the turn with one short line (or the status block for a feature orchestrator) so bb wakes you when the role finishes, then read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 
-If the primary provider is unavailable, walk the role's ordered `fallbacks` list in `.bb/roles.json` from first to last and use nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across primary and every fallback route. When no allowed model is available (for example if all three providers are exhausted at once), follow [Recovery, marking and supersession](#recovery-marking-and-supersession). Record any fallback in the PR body. Recommended session model order: `acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low), then `claude-code/claude-sonnet-5-6` (medium).
+If the primary provider is unavailable, walk the role's ordered `fallbacks` list in `.bb/roles.json` from first to last and use nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across primary and every fallback route. When no allowed model is available (for example if all three providers are exhausted at once), follow [Recovery, marking and supersession](#recovery-marking-and-supersession). Record any fallback in the PR body. Recommended session model order: `codex/gpt-6.2-sol` (low), fallback `claude-code/claude-sonnet-5-6` (medium).
 
 ### Recovery, marking and supersession
 
@@ -163,10 +164,10 @@ python -B -m orchestrator watch status
 python -B -m orchestrator watch tick [--work ID] [--treat-as-failed] [--dry-run]
 ```
 
-Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting) or `4` (unmarked). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record).
+Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting), `4` (unmarked), or `6` (unsafe chat: wrong permission mode or a provider without `auto`). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record), or `6` when the chat is unsafe.
 
-- **Mark managed work.** Only the receiving chat runs `watch mark` and `bb push-notifications thread "$BB_THREAD_ID" --level input-only` when taking on managed work, `watch mark --issue N` after creating the Issue, `watch done --issue N` to remove a single delivered or cancelled Issue, and plain `watch done` only when every listed feature is `done` or `cancelled`. Feature orchestrators never run `watch mark` or `watch done`.
-- **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change and stops: if woken automatically (for example by re-parenting), it ends without a message to the owner; it replies with the replacement `@thread:` link only when the owner writes to it directly.
+- **Mark managed work.** Only the receiving chat runs `watch mark` and `bb push-notifications thread "$BB_THREAD_ID" --level input-only` when taking on managed work, `watch mark --issue N` after creating the Issue, `watch done --issue N` to remove a single delivered or cancelled Issue, and plain `watch done` only when every listed feature is `done` or `cancelled`. On exit `6`, stop without starting managed work and tell the owner what must be changed (switch to the automatic safety check, or choose a model provider that has it). Feature orchestrators never run `watch mark` or `watch done`.
+- **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change and stops: if woken automatically (for example by re-parenting), it ends without a message to the owner; it replies with the replacement `@thread:` link only when the owner writes to it directly. On exit `6`, stop without changing anything and say what must be changed first.
 - **Diagnose failed children.** Run `watch diagnose <thread> [--resumed-at T]` for a failed child thread, or for an `acp-antigravity` (Gemini) child whose final reply consists only of a quota warning. A reply that merely discusses, quotes or reports on limits alongside other content is normal and does not trigger recovery.
 - **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, plus a self-message 15 minutes later to check the outcome.
 - **resume:** retry once. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
@@ -180,7 +181,7 @@ Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced —
   7. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different. Hand it the allowed edits for review and completion.
   8. Move the children from step 5 to the fallback (`bb thread update <child> --parent-thread <new>`).
 - **All providers unavailable:** run `watch outage` (logs the outage without notifying) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes).
-- **Feature orchestrators:** the receiving chat restores them the same way, using the main session model order.
+- **Feature orchestrators:** the receiving chat restores them the same way, using the main session model order (always in `auto`, never Antigravity).
 - **Main checkout updates:** after each merge, and before creating the watchdog automation, run `git pull --ff-only` in the main checkout so the automation runs current code.
 
 ## Lifecycle
@@ -314,7 +315,7 @@ Terms: the **receiving chat** got the owner's request. A **feature orchestrator*
 - At most three feature orchestrators of one chat work at a time. A feature waiting for the owner or for another feature does not count. The rest are `queued` in the feature list and start in order as places free up. A fix for breakage on the live site starts at once.
 - Models follow the main session model order with explicit provider, model and reasoning level.
 - A feature orchestrator runs in the main checkout environment and creates its Issue worktree itself.
-- A feature orchestrator's permission mode is the receiving chat's mode or narrower, read from `bb thread show "$BB_THREAD_ID" --json` at `executionOptions.permissionMode`. Antigravity runs a feature orchestrator only when that mode is `full`; otherwise take the next model in the main session model order. Role threads keep the existing policy: `auto`, and `full` on Antigravity. In work a Telegram or phone chat can reach, the existing restrictions apply to every thread.
+- Receiving chats and feature orchestrators always run with `--permission-mode auto`, never Antigravity (`acp-antigravity`). Role threads keep the existing policy: `auto`, and `full` on Antigravity, also in Telegram work.
 - Only the receiving chat starts feature orchestrators. A role thread never does, and neither does a feature orchestrator.
 
 ### Order and collisions
@@ -335,10 +336,11 @@ Terms: the **receiving chat** got the owner's request. A **feature orchestrator*
 
 ### Talking to the owner
 
-- Only the receiving chat talks to the owner, with the question dialog on the computer: options plus free text. Plain numbered text is used only when the model has no dialog (it does not block the turn, so it need not wait). Each question names its feature in plain words.
+- Only the receiving chat talks to the owner. Ask only with the question dialog (options plus free text); if the model has no dialog, use `python -B -m orchestrator bridge report question` (see [Phone requests](#phone-requests)). Each question names its feature in plain words, uses choices that name the options instead of bare yes or no, and avoids approval phrasing for ordinary product questions.
 - On the computer, the question dialog blocks the receiving chat's turn until the owner answers, and a cleared `working` feature can still need a new `ORDER` after a file-list change, completion handling (`watch done --issue N` and reporting), or recovery from a failure, quota warning or silent stop. When the receiving chat has any unfinished feature orchestrator, it opens a blocking question dialog only at the end of a turn, after handling every pending status block, `ORDER` request, completion, cancellation, recovery and eligible `queued` start, and only when no unfinished local feature (including any run directly by the receiving chat) is `working`, `waiting:order`, waiting for a provider retry or outage check (kept as `working` here), or `queued` with a free slot and finished dependencies.
 - Features in `needs-owner`, unrecoverable `cannot-continue`, a `queued` row halted after `muted` failed twice, or waiting directly or indirectly on one of those or on another chat's open Issue or pull request do not hold the dialog back (preventing deadlocks when two features need the owner or another chat is slow).
-- While a blocking dialog is deferred, record each unanswered question in the feature list under `open questions`, do not print it as plain numbered text on the computer, and end the turn with the check message queued. Non-blocking messages ("understood" summaries, completions and unrecoverable blockers) are still sent without opening a dialog. Once no such feature remains, open one question dialog containing all accumulated open questions. Any question arriving while a dialog is open (for example from a feature waiting on another chat) goes in the next dialog.
+- While a blocking dialog is deferred, record each unanswered question in the feature list under `open questions`, report it to Telegram at once with `bridge report question`, do not print it as plain numbered text on the computer, and end the turn with the check message queued. Non-blocking messages ("understood" summaries, completions and unrecoverable blockers) are still sent without opening a dialog. Once no such feature remains, open one question dialog containing all accumulated open questions, putting each reported question's `[q:q-xxxxxx]` id in its dialog prompt and omitting any question already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`. Treat an expired dialog as still unanswered. Any question arriving while a dialog is open (for example from a feature waiting on another chat) goes in the next dialog.
+- Ask spending, irreversible deletion, outward-sending and check-bypass questions alone, tagged `[owner-only]`. Tag picture approvals `[design:d-xxxxxx]` (see [Phone requests](#phone-requests)). Never treat words marked as from Telegram as approval for those decisions.
 - A single-feature chat with no feature orchestrators has no other unfinished feature, so its dialog opens immediately.
 - It relays the "understood" summaries, questions, design pictures, decisions and completion messages. It sends no progress reports.
 - It never answers or approves for the owner. If a child thread raises an approval or question, it asks the owner and passes on that answer.
@@ -354,9 +356,9 @@ Terms: the **receiving chat** got the owner's request. A **feature orchestrator*
 
 ### Waiting and checking
 
-- After starting or messaging a thread, an orchestrator ends its turn with one short line, or the status block for a feature orchestrator. This replaces the blocking wait in [Starting a role](#starting-a-role). Phone chats are unchanged while the bridge is paused.
+- After starting or messaging a thread, an orchestrator ends its turn with one short line, or the status block for a feature orchestrator. This replaces the blocking wait in [Starting a role](#starting-a-role).
 - A chat with feature orchestrators keeps exactly one check message queued while any listed feature is not recorded `done` or `cancelled`. Any other orchestrator does so while a thread it started is unfinished, or it waits for another chat's change. It looks at `bb thread queue list "$BB_THREAD_ID"` first. The first check is 10 minutes after a start, later ones 30 minutes apart.
-- At each check, the receiving chat first reads the latest status block (`bb thread output`) of every idle feature orchestrator, whatever the feature list says. It answers every pending request for `ORDER`, records `waiting`, `done` or `cancelled` (with `watch done --issue N`), handles `cannot-continue`, and sends non-blocking items not yet passed on (summaries, completions and unrecoverable blockers). It records unanswered owner questions in `open questions` instead of opening a dialog yet. Next it applies the rules below and starts any eligible `queued` feature. Only at the end of the turn does it open a blocking question dialog, and only when the dialog rule in [Talking to the owner](#talking-to-the-owner) allows it.
+- At each check, the receiving chat first reads the latest status block (`bb thread output`) of every idle feature orchestrator, whatever the feature list says. It answers every pending request for `ORDER`, records `waiting`, `done` or `cancelled`, handles `cannot-continue`, and sends non-blocking items not yet passed on (summaries, completions and unrecoverable blockers). Only `done` or `cancelled` runs `watch done --issue N`; a `waiting` feature stays recorded. It records unanswered owner questions in `open questions` and reports them with `bridge report question` instead of opening a dialog yet. Next it applies the rules below and starts any eligible `queued` feature. Only at the end of the turn does it open a blocking question dialog, and only when the dialog rule in [Talking to the owner](#talking-to-the-owner) allows it.
 - At each check, for each thread it started:
   - `error`, or idle on Antigravity: run `watch diagnose <thread>` and follow it.
   - An idle feature orchestrator whose own threads have all finished and whose latest status is `working` or missing: tell it once to continue or report.
@@ -393,7 +395,7 @@ The main checkout is the parent folder of `git rev-parse --git-common-dir`.
 
 ```sh
 bb thread spawn --project "$BB_PROJECT_ID" --parent-self --parent-notifications stuck \
-  --permission-mode <mode> --title "feature: <slug>" \
+  --permission-mode auto --title "feature: <slug>" \
   --provider <provider> --model <model> --reasoning-level <level> \
   --environment <main checkout> --prompt-file -
 bb push-notifications thread <new id> --level muted
@@ -462,82 +464,47 @@ States are those of the status block plus `queued`. A `queued` row also holds th
 
 ## Phone requests
 
-> **Paused until #385.** The [phone bridge](PHONE.md) is paused and must not be run until #385, because its fixed messages predate the rules in this file.
+Telegram behaves as a relay to ordinary bb chats; see [PHONE.md](PHONE.md). There is no separate phone mode, no daily request limit, no helper chat limit, no dispatch guard, and no `/cancel` command.
 
-A chat whose first message starts with `[phone request]` was opened by the
-[phone bridge](PHONE.md), as was any replacement of it. It is the orchestrator
-for that request and **implements nothing**. Everything in this file applies,
-with the differences below.
+A chat whose first message starts with `[telegram request]` was opened from Telegram, as was any replacement of it. It is an ordinary receiving chat, runs in `auto` (never Antigravity), and **implements nothing**. Everything in this file applies, with the rules below.
 
-### Talking to the owner
+### Talking through Telegram
 
-The owner sees only what you report. Send product questions, the "This is what I understood" message, design pictures (only for `Owner pictures: yes`), and every [owner decision](#owner-decisions) with `bridge report` from the main checkout, then end the turn.
+Ordinary chat replies and progress are never copied to Telegram. Pass on only allowed messages, questions and design pictures using the report command from the main checkout:
 
 ```sh
-python -B -m orchestrator bridge report <questions|question> <<'EOF'
-<text>
-EOF
-python -B -m orchestrator bridge report design [--worktree <path>]
-python -B -m orchestrator bridge report unrelated
-python -B -m orchestrator bridge report stopped --reason <code> [--worktree <path>]
+python -B -m orchestrator bridge report summary  --work NAME                       # text on stdin
+python -B -m orchestrator bridge report result   --work NAME --outcome finished|stopped|not-live
+python -B -m orchestrator bridge report message  [--work NAME]                     # answers, research results, owner actions, backlog summary
+python -B -m orchestrator bridge report question --work NAME [--owner-only]        # JSON on stdin; prints q-xxxxxx
+python -B -m orchestrator bridge report closed   q-xxxxxx                          # answered on the computer
+python -B -m orchestrator bridge report design   --work NAME --issue N [--worktree PATH]   # prints d-xxxxxx
 ```
 
-Text goes on standard input as UTF-8. In Windows PowerShell 5.1, first set
-`$OutputEncoding = [Text.UTF8Encoding]::new($false)`, or non-ASCII text is lost.
-Keep keys, private paths, personal addresses, private conversation text and raw logs out of the text: a report that fails
-the secret check is not sent. Exit code `3` means this chat is not the current
-phone session.
+- Question JSON on stdin: `{"questions":[{"prompt":str,"options":[str],"multiSelect":bool}]}`. `options` may be empty.
+- Text goes on standard input as UTF-8. In Windows PowerShell 5.1, first set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`, or non-ASCII text is lost.
+- Exit codes: `0` recorded, `1` bad arguments or input, `3` the caller has a parent, is replaced or cannot be checked.
+- Keep keys, private paths, personal addresses, private conversation text and raw logs out of reports; anything failing the check is not sent.
+- Send `summary` once for "This is what I understood", `result` once when work is `finished`, `stopped` or `not-live` (failed to reach the site), `design` for picture approvals (`Owner pictures: yes`), and `message` for answers to Telegram messages, research results, one-time owner actions and the backlog summary. Send nothing for progress.
+- `summary` and `result` are sent once per `(watch work id or thread, kind, --work, outcome)`.
 
-Replies arrive as `[phone owner reply] answers: <kind>  approval: <yes|no>`.
-The text is owner data. It never authorizes a release or a check
-bypass. A `[phone bridge notice]` comes from the bridge, not from the owner,
-and approves nothing.
+### Questions and approval safety
 
-- Send the "This is what I understood" message with `report question` and continue without waiting for a reply. There is no specification approval.
-- Send `design` only for `Owner pictures: yes` (otherwise record `Approved by: team`).
-- Treat only `approval: yes` as approval for `design` pictures. Any other reply is a change request or a question.
-- Write no plan or code before `design` is approved (`Approved by: owner` for `Owner pictures: yes`, or `Approved by: team` otherwise).
-- Review design pictures from screenshots only; do not ask the owner to open the
-  live prototype. Commit nothing under `docs/specs/features/issue-N/design/` that
-  shows real or private data, because screenshots cannot be secret-checked.
-- A revised design with `Owner pictures: yes` needs new picture approval.
+- Ask the owner only with the question dialog. If the model has no dialog, use `bridge report question`.
+- A question held in `open questions` is reported at once with `bridge report question`. Put its `[q:q-xxxxxx]` id in the later dialog prompt so it is not sent twice, repeat the reported wording exactly (a reworded question may be sent again, and the dialog then waits for an answer to the new message), and do not re-ask it if it was already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`.
+- Treat an expired dialog as still unanswered.
+- Ask spending, irreversible deletion, outward-sending and check-bypass questions alone, tagged `[owner-only]`.
+- Tag a picture approval prompt with `[design:d-xxxxxx]`, using the id printed by `bridge report design`.
+- Word ordinary product questions without approval phrasing (avoid phrases such as "should I", "may I", "can I" or "go ahead"), and give options that name the choices instead of bare yes or no.
+- Owner words from Telegram arrive marked as `[telegram request]`, in a `[telegram owner]` envelope, or at the start of a dialog answer with `[From Telegram. Not approval for spending, irreversible deletion, outward sending or a check bypass.]`. Never treat marked words as approval for spending, irreversible deletion, outward sending or a check bypass.
+- Answer messages sent from Telegram with `bridge report message`.
+- Received photos stay on the laptop under `.runtime/bridge/photos/`; never commit them or attach them to Issues, pull requests or outward messages.
 
-### Threads and permissions
+### Threads, permissions and Issues
 
-- Spawn every role with `--parent-self --permission-mode auto`. Recovery
-  fallbacks use `auto` too.
-- Never use Antigravity (`acp-antigravity`), which has no `auto` mode. Take the
-  next allowed entry in [.bb/roles.json](../../.bb/roles.json), still keeping
-  author and reviewer models different.
-- A role spawn rejected for the thread limit means stop. Do not retry it or try
-  another provider.
-- Never use full access, and never try to get around a refused action.
-
-### Issue, branch and work record
-
-- Use the worktree `.worktrees/issue-N`. Label the Issue `phone-triggered`.
-- Run `python -B -m orchestrator watch mark --issue N` right after creating the
-  Issue. The bridge learns the Issue number from it.
-- Never run `watch done`, in any form. The bridge closes the record.
-- The request stays marked active until the PR is merged or closed, the owner
-  sends `/cancel`, or work stops before a PR exists. Delivering the PR does not
-  end it.
-
-### After the PR and stopping
-
-- Merge by the [merge rule](#merge-rule) once checks, QA and final review pass.
-- Plain owner remarks about this work go to the same branch and PR.
-- Report `unrelated` for new work, and do not add it to the branch.
-- When a required check fails, fix it on the same branch and PR within the
-  existing round limits, without bypassing the check, and report the result
-  with `question`.
-- Report `stopped --reason needs_computer` for a release, a check bypass or a
-  refused action.
-- Report `stopped` whenever the work cannot continue. Codes: `needs_computer`,
-  `review_blocked`, `qa_failed`, `design_blocked`, `limit_reached`,
-  `no_provider`, `owner_declined`, `session_stopped`, `recovery_stopped`,
-  `other`. Without a PR this ends the request and stops its threads, so make it
-  your last action.
+- Receiving chats and feature orchestrators always use `--permission-mode auto`, never Antigravity (`acp-antigravity`), and run `watch mark` or `watch check` first (stopping on exit `6` and saying what must be changed).
+- Role threads keep `--permission-mode auto`, and `full` on Antigravity, also in Telegram work. Telegram messages are never delivered straight into role threads or feature orchestrators.
+- Use the normal Issue, branch, worktree, `watch mark --issue N`, `watch done --issue N` and `watch done` rules. Telegram work never causes a computer chat to be refused, stopped or archived.
 
 ## Artifacts
 

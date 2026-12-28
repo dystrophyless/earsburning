@@ -1,49 +1,56 @@
 """Thin wrappers around the bb and GitHub command lines.
 
 A failed call or an unexpected answer raises one of ``watchdog.CALL_ERRORS``, so
-that a caller never mistakes "cannot tell" for "no". The exceptions are
-``session_spec`` and ``authenticated``, which answer None and False, and
-``stop_threads``, whose caller verifies the result with ``state``.
+that a caller never mistakes "cannot tell" for "no". The exception is
+``session_spec``, which returns None when no provider is usable.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 
 from .. import watch_detect, watchdog
 
-GUARD_PLUGIN = "eb-bridge-guard"
 REPOSITORY = "dystrophyless/earsburning"
-REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
-PR_LIMIT = 200
+ISSUE_LIMIT = 200
 GH_TIMEOUT = 60
-_PASSED = ("SUCCESS", "NEUTRAL", "SKIPPED")
-_PENDING = ("", "PENDING", "EXPECTED")
-_PR_RANK = {"open": 2, "merged": 1, "closed": 0}
+_PLUGIN_KINDS = frozenset({None, "plugin", "plugin_form", "form"})
+_QUEUED_KEYS = ("status", "delivery", "outcome", "result")
 
 
 @dataclass(frozen=True)
-class ThreadState:
+class ThreadInfo:
+    id: str
+    provider: str | None
+    permission_mode: str | None
+    parent: str | None
+    archived: bool
+    title: str
+
+
+@dataclass(frozen=True)
+class Question:
+    key: str
+    prompt: str
+    options: list[tuple[str, str]]  # (value, label)
+    multi: bool
+    free_text: bool
+    required: bool
+    context: str  # title, short label and option descriptions
+
+
+@dataclass(frozen=True)
+class Interaction:
+    id: str
+    thread: str
     status: str
-    archived: bool  # also true for a deleted thread
-    manually_stopped: bool = False
-    retry_queued: bool = False
-    queued: int = 0
-
-
-@dataclass(frozen=True)
-class Pr:
-    number: int
-    state: str  # open | merged | closed
-    head_sha: str
-    checks: str  # pending | passed | failed
-    ended_at: int  # epoch seconds of the merge or close, else 0
+    shape: str  # "user_question" | "plugin" | "other"
+    questions: list[Question]
 
 
 def _require(condition: object, what: str) -> None:
@@ -56,35 +63,212 @@ def _rows(value: object, what: str) -> list[dict]:
     return value
 
 
-def _is_manual_stop(events: list[dict]) -> bool:
-    """True if the latest turn start or interruption is a manual stop."""
-    kinds = ("turn/started", "system/thread/interrupted")
-    last = next((e for e in reversed(events) if e.get("type") in kinds), {})
-    data = last.get("data") or {}
-    return last.get("type") == kinds[1] and data.get("reason") == "manual-stop"
+def _opt_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+def _parse_options(raw_options: object) -> tuple[list[tuple[str, str]], list[str]] | None:
+    if raw_options is None:
+        return [], []
+    if not isinstance(raw_options, list):
+        return None
+    pairs: list[tuple[str, str]] = []
+    descriptions: list[str] = []
+    for option in raw_options:
+        if not isinstance(option, dict):
+            return None
+        value, label = option.get("value"), option.get("label")
+        if not isinstance(value, str) or not isinstance(label, str):
+            return None
+        pairs.append((value, label))
+        desc = option.get("description")
+        if isinstance(desc, str) and desc.strip():
+            descriptions.append(desc.strip())
+    return pairs, descriptions
+
+
+def _parse_question(item: object, *, title: str) -> Question | None:
+    if not isinstance(item, dict):
+        return None
+    key, prompt = item.get("id"), item.get("prompt")
+    if not isinstance(key, str) or not key or not isinstance(prompt, str):
+        return None
+    parsed = _parse_options(item.get("options"))
+    if parsed is None:
+        return None
+    options, descriptions = parsed
+    short_label = item.get("shortLabel")
+    parts = [title.strip(), short_label.strip() if isinstance(short_label, str) else ""]
+    parts.extend(descriptions)
+    context = "\n".join(part for part in parts if part)
+    return Question(
+        key=key,
+        prompt=prompt,
+        options=options,
+        multi=bool(item.get("multiSelect", False)),
+        free_text=bool(item.get("allowFreeText", False)),
+        required=bool(item.get("required", True)),
+        context=context,
+    )
+
+
+def _parse_questions(raw_questions: object, *, title: str) -> list[Question]:
+    if not isinstance(raw_questions, list) or not raw_questions:
+        return []
+    parsed: list[Question] = []
+    for item in raw_questions:
+        question = _parse_question(item, title=title)
+        if question is None:
+            return []
+        parsed.append(question)
+    return parsed
+
+
+def _shape_questions(raw: dict) -> tuple[str, list[Question]]:
+    payload = raw.get("payload")
+    if not isinstance(payload, dict):
+        return "other", []
+    kind = payload.get("kind")
+    if kind == "user_question":
+        questions = _parse_questions(payload.get("questions"), title="")
+        return ("user_question", questions) if questions else ("other", [])
+    origin = raw.get("origin")
+    is_ask_plugin = (
+        isinstance(origin, dict)
+        and origin.get("kind") == "plugin"
+        and origin.get("pluginId") == "ask-user-question"
+    )
+    if kind in _PLUGIN_KINDS and is_ask_plugin:
+        data = payload.get("data")
+        raw_qs = data.get("questions") if isinstance(data, dict) else None
+        title = _opt_str(payload.get("title")) or ""
+        questions = _parse_questions(raw_qs, title=title)
+        return ("plugin", questions) if questions else ("other", [])
+    return "other", []
+
+
+def _parse_interaction(raw: object, thread: str) -> Interaction:
+    _require(isinstance(raw, dict), "bb thread interactions")
+    interaction_id = raw.get("id")
+    status = raw.get("status")
+    _require(isinstance(interaction_id, str) and bool(interaction_id), "bb thread interactions")
+    _require(isinstance(status, str), "bb thread interactions")
+    shape, questions = _shape_questions(raw)
+    return Interaction(
+        id=interaction_id,
+        thread=_opt_str(raw.get("threadId")) or thread,
+        status=status,
+        shape=shape,
+        questions=questions,
+    )
+
+
+def _validated_answers(interaction: Interaction, texts_by_key: dict[str, str]) -> list[tuple[str, str]]:
+    known = {q.key for q in interaction.questions}
+    if any(key not in known for key in texts_by_key):
+        raise ValueError("unknown question key")
+    missing = [q.key for q in interaction.questions if q.required and q.key not in texts_by_key]
+    if missing:
+        raise ValueError("missing required answer")
+    return [(q.key, texts_by_key[q.key]) for q in interaction.questions if q.key in texts_by_key]
+
+
+def _is_queued(result: object) -> bool:
+    if not isinstance(result, dict):
+        return False
+    if result.get("queued") is True or bool(result.get("queuedMessageId")):
+        return True
+    return any(result.get(key) == "queued" for key in _QUEUED_KEYS)
 
 
 class Bb:
     def __init__(self, call: Callable | None = None):
         self.call = call or watchdog._default_bb
 
-    def plugin_running(self) -> bool:
-        data = self.call("plugin", "list")
-        _require(isinstance(data, dict), "bb plugin list")
-        return any(
-            row.get("id") == GUARD_PLUGIN and row.get("status") == "running"
-            for row in _rows(data.get("plugins"), "bb plugin list")
+    def project_threads(
+        self, project: str, *, include_archived: bool = False, include_hidden: bool = False
+    ) -> list[dict]:
+        args = ["--project", project]
+        if include_archived:
+            args.append("--include-archived")
+        if include_hidden:
+            args.append("--include-hidden")
+        return watchdog._list_threads(self.call, *args)
+
+    def pending_interactions(self, thread: str) -> list[Interaction]:
+        data = self.call("thread", "interactions", "list", thread)
+        return [
+            _parse_interaction(row, thread)
+            for row in _rows(data, "bb thread interactions list")
+            if row.get("status") == "pending"
+        ]
+
+    def interaction(self, interaction_id: str, thread: str) -> Interaction:
+        data = self.call("thread", "interactions", "show", interaction_id, thread)
+        row = data["interaction"] if isinstance(data, dict) and isinstance(data.get("interaction"), dict) else data
+        return _parse_interaction(row, thread)
+
+    def answer(self, interaction: Interaction, texts_by_key: dict[str, str]) -> None:
+        if interaction.shape not in ("user_question", "plugin"):
+            raise ValueError("cannot answer this interaction shape")
+        items = _validated_answers(interaction, texts_by_key)
+        if interaction.shape == "user_question":
+            args = ["thread", "interactions", "answer", interaction.id, interaction.thread]
+            for key, text in items:
+                args.extend(["--text", f"{key}={text}"])
+            self.call(*args, timeout=watchdog.SLOW_CALL_TIMEOUT)
+            return
+        answers = {key: {"selected": [], "freeText": text} for key, text in items}
+        value = json.dumps({"answers": answers}, ensure_ascii=False)
+        self.call(
+            "thread", "interactions", "respond", interaction.id, interaction.thread,
+            "--value", value, timeout=watchdog.SLOW_CALL_TIMEOUT,
         )
 
-    def guard(self, method: str, payload: dict) -> dict:
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "input.json"
-            path.write_text(json.dumps(payload), encoding="utf8")
-            result = self.call(
-                "plugin", "rpc", "call", GUARD_PLUGIN, method, "--input-file", str(path)
+    def thread_info(self, thread: str) -> ThreadInfo:
+        data, row = watchdog._show(self.call, thread)
+        exec_opts = data.get("executionOptions")
+        mode = _opt_str(exec_opts.get("permissionMode")) if isinstance(exec_opts, dict) else None
+        return ThreadInfo(
+            id=_opt_str(row.get("id")) or thread,
+            provider=_opt_str(row.get("providerId")),
+            permission_mode=mode,
+            parent=_opt_str(row.get("parentThreadId")),
+            archived=bool(row.get("archivedAt") or row.get("deletedAt")),
+            title=_opt_str(row.get("title")) or "",
+        )
+
+    def provider_modes(self) -> dict[str, list[str]]:
+        rows = _rows(self.call("provider", "list"), "bb provider list")
+        result: dict[str, list[str]] = {}
+        for row in rows:
+            provider_id = row.get("id")
+            if not isinstance(provider_id, str):
+                continue
+            caps = row.get("capabilities")
+            modes = (caps.get("permissionModes") if isinstance(caps, dict) else None)
+            if modes is None:
+                modes = row.get("permissionModes")
+            if modes is None:
+                result[provider_id] = []
+                continue
+            _require(
+                isinstance(modes, list) and all(isinstance(mode, str) for mode in modes),
+                "bb provider list",
             )
-        _require(isinstance(result, dict), "bb plugin rpc call")
+            result[provider_id] = list(modes)
         return result
+
+    def prompt_history(self, thread: str, limit: int = 50) -> list[dict]:
+        data = self.call("thread", "history", thread, "--limit", str(limit))
+        return _rows(data, "bb thread history")
+
+    def tell(self, thread: str, text: str, image: Path | None = None) -> str:
+        args = ["thread", "tell", thread, "--message-file", "-"]
+        if image is not None:
+            args.extend(["--image", str(Path(image).resolve())])
+        result = self.call(*args, prompt=text, timeout=watchdog.SLOW_CALL_TIMEOUT)
+        return "queued" if _is_queued(result) else "sent"
 
     def spawn_session(
         self, project: str, checkout: Path, spec: tuple, title: str, prompt: str
@@ -106,72 +290,16 @@ class Bb:
         _require(isinstance(result, dict) and result.get("id"), "bb thread spawn")
         return result["id"]
 
-    def find_by_title(self, project: str, token: str) -> str | None:
-        rows = watchdog._list_threads(
-            self.call, "--project", project, "--include-archived", "--include-hidden"
-        )
+    def find_by_token(self, project: str, token: str) -> list[str]:
+        if not token:
+            return []
+        rows = self.project_threads(project, include_archived=True, include_hidden=True)
         tag = f"[eb-bridge-{token}]"
-        return next((row["id"] for row in rows if tag in (row.get("title") or "")), None)
-
-    def tell(self, thread: str, text: str) -> None:
-        self.call(
-            "thread", "tell", thread, "--message-file", "-",
-            prompt=text, timeout=watchdog.SLOW_CALL_TIMEOUT,
-        )
-
-    def _deleted(self, thread: str) -> bool:
-        return self.call(
-            "thread", "list", "--thread", thread, "--include-archived", "--include-hidden"
-        ) == []
-
-    def state(self, thread: str) -> ThreadState:
-        try:
-            row = watchdog._show(self.call, thread)[1]
-        except watchdog.CALL_ERRORS:
-            if self._deleted(thread):
-                return ThreadState("deleted", archived=True)
-            raise
-        status, queued = row.get("status"), row.get("queuedMessageCount")
-        _require(isinstance(status, str) and isinstance(queued, int), "bb thread show")
-        archived = bool(row.get("archivedAt") or row.get("deletedAt"))
-        stopped = (
-            status == "idle"
-            and not archived
-            and _is_manual_stop(watchdog._log(self.call, thread))
-        )
-        retry = bool((row.get("failedTurn") or {}).get("retryQueued"))
-        return ThreadState(status, archived, stopped, retry, queued)
-
-    def tree(self, thread: str) -> list[str]:
-        """Every descendant of the thread, without the thread itself."""
-        found = [thread]
-        for parent in found:  # grows while it is read
-            children = watchdog._list_threads(
-                self.call, "--parent-thread", parent, "--include-archived", "--include-hidden"
-            )
-            found += [row["id"] for row in children if row.get("id") not in (None, *found)]
-        return found[1:]
-
-    def pending(self, thread: str) -> list[tuple[str, str]]:
-        data = self.call("thread", "interactions", "list", thread)
         return [
-            (row.get("id"), (row.get("payload") or {}).get("kind"))
-            for row in _rows(data, "bb thread interactions list")
-            if row.get("status") == "pending"
+            row["id"]
+            for row in rows
+            if isinstance(row.get("id"), str) and tag in (row.get("title") or "")
         ]
-
-    def stop_threads(self, ids: Iterable[str]) -> None:
-        """Cancel retries, stop and unqueue. Each step is safe to repeat."""
-        for thread in ids:
-            watchdog._try(self.call, "provider-retry", "cancel", thread)
-            watchdog._try(self.call, "thread", "stop", thread)
-            queued = watchdog._try(self.call, "thread", "queue", "list", thread)
-            for row in queued if isinstance(queued, list) else []:
-                if row.get("id"):
-                    watchdog._try(self.call, "thread", "queue", "delete", thread, row["id"])
-
-    def archive(self, thread: str) -> None:
-        self.call("thread", "archive", thread)
 
     def transcribe(self, path: Path) -> str:
         """The transcript exactly as the service returned it."""
@@ -184,8 +312,13 @@ class Bb:
 
     def session_spec(self) -> tuple[str, str, str] | None:
         """The first provider with automatic review and usable quota, or None."""
-        modes = watchdog._modes(self.call)
+        try:
+            modes = self.provider_modes()
+        except watchdog.CALL_ERRORS:
+            return None
         pool = watchdog._pool(self.call)
+        if not isinstance(pool, dict):
+            return None
         now = watchdog._utc_now()
         for spec in watchdog.ORDER:
             if "auto" not in (modes.get(spec[0]) or []):
@@ -211,78 +344,20 @@ def _default_gh(*args: str) -> object:
     return json.loads(proc.stdout)
 
 
-def _check_result(row: dict) -> str:
-    """The outcome of one check run or commit status."""
-    if "state" in row:
-        value = (row.get("state") or "").upper()
-    elif (row.get("status") or "").upper() == "COMPLETED":
-        value = (row.get("conclusion") or "").upper()
-    else:
-        value = ""
-    if value in _PENDING:
-        return "pending"
-    return "passed" if value in _PASSED else "failed"
-
-
-def _checks(rollup: list[dict]) -> str:
-    results = {_check_result(row) for row in rollup}
-    if not results or "pending" in results:
-        return "pending"
-    return "failed" if "failed" in results else "passed"
-
-
-def _epoch(value: object) -> int:
-    parsed = watchdog._parse_iso(value)
-    return int(parsed.timestamp()) if parsed else 0
-
-
 class Gh:
     """Read-only GitHub access."""
 
     def __init__(self, call: Callable | None = None):
         self.call = call or _default_gh
 
-    def authenticated(self) -> bool:
-        try:
-            data = self.call("repo", "view", REPOSITORY, "--json", "name")
-        except watchdog.CALL_ERRORS:
-            return False
-        return isinstance(data, dict) and bool(data.get("name"))
-
-    def _matches(self, issue: int) -> list[dict]:
+    def open_issues(self) -> list[tuple[int, str]]:
         data = self.call(
-            "pr", "list", "--repo", REPOSITORY, "--state", "all", "--base", "main",
-            "--limit", str(PR_LIMIT), "--json",
-            "number,state,headRefName,baseRefName,isCrossRepository,mergedAt,closedAt",
+            "issue", "list", "--repo", REPOSITORY, "--state", "open",
+            "--limit", str(ISSUE_LIMIT), "--json", "number,title",
         )
-        return [
-            row for row in _rows(data, "gh pr list")
-            if str(row.get("headRefName")).startswith(f"issue-{issue}/")
-            and row.get("baseRefName") == "main"
-            and not row.get("isCrossRepository")  # a fork's branch name proves nothing
-        ]
-
-    def find_pr(self, issue: int) -> Pr | None:
-        """The open PR of the Issue, else the merged one, else the latest closed one."""
-        rows = self._matches(issue)
-        if not rows:
-            return None
-        for row in rows:
-            _require(
-                str(row.get("state")).lower() in _PR_RANK and isinstance(row.get("number"), int),
-                "gh pr list",
-            )
-        row = max(rows, key=lambda r: (_PR_RANK[r["state"].lower()], r["number"]))
-        number = row["number"]
-        detail = self.call(
-            "pr", "view", str(number), "--repo", REPOSITORY,
-            "--json", "headRefOid,statusCheckRollup",
-        )
-        _require(isinstance(detail, dict) and detail.get("headRefOid"), "gh pr view")
-        return Pr(
-            number,
-            row["state"].lower(),
-            detail["headRefOid"],
-            _checks(_rows(detail.get("statusCheckRollup") or [], "gh pr view")),
-            _epoch(row.get("mergedAt") or row.get("closedAt")),
-        )
+        result: list[tuple[int, str]] = []
+        for row in _rows(data, "gh issue list"):
+            number, title = row.get("number"), row.get("title")
+            _require(isinstance(number, int) and isinstance(title, str), "gh issue list")
+            result.append((number, title))
+        return result

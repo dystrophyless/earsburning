@@ -7,41 +7,32 @@ For the design decision, see [ADR 0021](../adr/0021-orchestrator-watchdog.md).
 
 ## What is covered
 
-- Marked main chats that enter `error` or complete a Gemini
-  (`acp-antigravity`) turn whose final reply consists only of a quota warning.
+- Marked main chats that enter `error`. (Role threads still use `watch diagnose`
+  for Gemini `acp-antigravity` quota warnings, and `watch outage` still checks
+  all three providers.)
 - Waiting and resuming once when the provider resets in under 30 minutes.
 - Switching without asking the owner when a reset is 30 minutes or more away,
   when the reset is unknown, or when a non-limit failure stays unresolved for
   15 minutes (or 15 minutes after a failed resume).
-- Using only the main session model order:
-  `acp-antigravity/gemini-helium` (medium), `codex/gpt-6.2-sol` (low),
-  `claude-code/claude-sonnet-5-6` (medium).
+- Using only the receiving-chat model order (providers offering `auto`, never
+  Antigravity): `codex/gpt-6.2-sol` (low), `claude-code/claude-sonnet-5-6`
+  (medium).
 - Moving unarchived child threads to the replacement and keeping the old chat
   open (renamed `[replaced] …`) so the pointer stays visible.
 - At most 3 handovers per piece of work in 24 hours. Only reaching the handover
-  cap sends a notification; handovers, rejected starts, waiting phone records
-  and full three-provider outages are silent and show in `watch status`.
+  cap sends a notification; handovers, rejected starts and full provider
+  outages are silent and show in `watch status`.
 
 During a full outage the watchdog retries the existing chat (at the nearest
 known reset, else every 30 minutes) without counting a handover. The outage
-flag clears once a turn succeeds.
+flag clears once a turn succeeds. When another usable provider exists, the
+outage flag is not set.
 
-A replacement gets the first chat's permission mode, or the widest mode its
-provider supports below it, never a wider one. If you narrow the current chat's
-mode by hand, later replacements keep the narrower mode. Unattended recovery
-needs a main chat running in `full`: in narrower modes a replacement can stop
-and wait for command approval, and Gemini does not support `auto`. If a start fails, the next check
-after 10 minutes tries the next usable provider, without notifying the owner.
-
-## Phone records
-
-The [phone bridge](PHONE.md) marks its session chat as a phone record. It is
-recovered like other marked chats, with these differences. Only providers that
-offer the `auto` permission mode replace it, always in `auto`; if none is
-usable, it waits as in an outage. The replacement message points to the
-[phone requests rules](PROCESS.md#phone-requests). `watch done` without
-`--issue` leaves the record open, because only the bridge closes it, and a
-closed record is never resumed or replaced.
+Every marked receiving chat and every replacement runs in `auto` on a provider
+that offers `auto` (never Antigravity). `watch mark` refuses an unsafe chat
+with exit `6`; `watch check` exits `6` when it would otherwise return `0` or
+`4`. If a replacement start fails, the next check after 10 minutes tries the
+next usable provider, without notifying the owner.
 
 ## What is not covered
 
@@ -66,8 +57,8 @@ All commands live under `python -B -m orchestrator watch`:
 
 | Command | Purpose | Exit code |
 | --- | --- | --- |
-| `mark [--issue N]` | Mark the current main chat or attach an Issue | `0`, `5` if refused, `1` on error |
-| `check` | Verify whether this chat may act and print the replacement link if not (no link while the replacement is still starting) | `0` owner, `3` replaced, `4` unmarked, `1` on error |
+| `mark [--issue N]` | Mark the current main chat or attach an Issue | `0`, `5` if refused, `6` if unsafe chat, `1` on error |
+| `check` | Verify whether this chat may act and print the replacement link if not (no link while the replacement is still starting) | `0` owner, `3` replaced, `4` unmarked, `6` if unsafe chat (when otherwise `0` or `4`), `1` on error |
 | `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0`, `3` if this chat is being replaced, `1` on error |
 | `diagnose <thread> [--resumed-at T]` | Print JSON decision for a child thread | `0`, or `1` on error |
 | `outage` | Flag when all three providers are unavailable and print next try time | `0`, or `1` on error |

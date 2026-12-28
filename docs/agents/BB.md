@@ -28,8 +28,8 @@ and an ordered `fallbacks` list of one or two models on distinct providers
 any edit needs a reviewed change to both files.
 
 Recommended session model order (not a child role in `.bb/roles.json`):
-`acp-antigravity/gemini-helium` (medium), fallback `codex/gpt-6.2-sol` (low),
-then `claude-code/claude-sonnet-5-6` (medium).
+`codex/gpt-6.2-sol` (low), fallback `claude-code/claude-sonnet-5-6` (medium).
+Receiving chats and feature orchestrators always use `auto`, never Antigravity.
 
 | Role | Primary | Fallback 1 | Fallback 2 |
 | --- | --- | --- | --- |
@@ -82,10 +82,10 @@ any fallback used in the PR body.
   `python -B -m orchestrator watch outage` and schedule a self-message for the
   printed retry time (nearest known reset, else 30 minutes).
 - Feature orchestrators are restored the same way by the receiving chat,
-  using the main session model order above (with a permission mode no wider
-  than the receiving chat's; Antigravity only when that mode is `full`). Role
-  threads keep `auto`, and `full` on Antigravity (never Antigravity in phone
-  or Telegram work). See [Parallel features](PROCESS.md#parallel-features).
+  using the main session model order above (always in `auto`, never
+  Antigravity; `watch mark` and `watch check` exit `6` for an unsafe chat).
+  Role threads keep `auto`, and `full` on Antigravity, also in Telegram work.
+  See [Parallel features](PROCESS.md#parallel-features).
 
 Never run a role in the orchestrator session or with project defaults. See
 [recovery, marking and supersession](PROCESS.md#recovery-marking-and-supersession)
