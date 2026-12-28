@@ -484,7 +484,10 @@ def _reserve_exact(
     stripped: list[tuple[str, str | None]],
     tagged: dict[str, list[QuestionRecord]],
 ) -> None:
-    """Claim exact wording matches: within each tag first, then among open questions."""
+    """Claim exact wording matches: within each tag, and among open questions if untagged.
+
+    A tagged question never links to a record outside its tag.
+    """
     for tag, records in tagged.items():
         positions = [idx for idx, (_prompt, other) in enumerate(stripped) if other == tag]
         matches = _exact_matches([stripped[idx][0] for idx in positions], records)
@@ -493,8 +496,7 @@ def _reserve_exact(
     open_records = [c for c in ctx.store.open_questions() if c.chat == thread]
     matches = _exact_matches([prompt for prompt, _tag in stripped], open_records)
     for idx, record in matches.items():
-        prompt, tag = stripped[idx]
-        if _norm_prompt(prompt) not in {_norm_prompt(c.prompt) for c in tagged.get(tag, ())}:
+        if stripped[idx][1] is None:
             _claim(links, idx, record, interaction_id)
 
 

@@ -975,6 +975,50 @@ class BridgeRegressionTest(unittest.TestCase):
         self.assertIsNone(other.interaction_id)
         self.assertEqual(len(self._drain()), 1)
 
+    # --- Round 4: a wording match never overrides an explicit report tag ---
+    def _report_one(self, prompt: str) -> str:
+        code = report.main(
+            ["question", "--work", "Layout chat"],
+            state_dir=self.config.state_dir,
+            watch_dir=self.watch.root,
+            thread="thr_1",
+            bb=adapters.Bb(self.fake_bb),
+            stdin_bytes=f'{{"questions":[{{"prompt":"{prompt}","options":["Grid","List"]}}]}}'.encode(),
+        )
+        self.assertEqual(code, 0)
+        tags = [data["question_tag"] for _path, data in report.pending(self.config.state_dir)]
+        return tags[-1]
+
+    def _assert_only_desktop_tag_is_submitted(self, sent: list, desktop_tag: str) -> None:
+        records = {mid: self.store.get_question(self.store.message_target(mid).question_id) for mid, _t, _b in sent}
+        linked = self.store.find_questions_by_interaction("pint_layout")
+        self.assertEqual([q.report_tag for q in linked], [desktop_tag])
+        other = next(mid for mid, q in records.items() if q.report_tag != desktop_tag)
+        router.handle(self.ctx, _msg_update("Grid", update_id=1, reply_to=other))
+        self.assertFalse(any(c[:3] == ("thread", "interactions", "respond") for c in self.fake_bb.calls))
+
+    def test_r4_other_tag_wording_report_before_dialog(self):
+        self.fake_bb.add_thread("thr_1", "Layout chat", has_pending=True)
+        self._report_one("Which layout?")
+        desktop_tag = self._report_one("Desktop layout?")
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        self._layout_dialog(desktop_tag, "Which layout?")
+        self.assertEqual(self._drain(), [])
+        self._assert_only_desktop_tag_is_submitted(sent, desktop_tag)
+
+    def test_r4_other_tag_wording_dialog_before_report(self):
+        self.fake_bb.add_thread("thr_1", "Layout chat", has_pending=True)
+        self._report_one("Which layout?")
+        outbound.deliver_reports(self.ctx)
+        sent = self._drain()
+        desktop_tag = self._report_one("Desktop layout?")
+        self._layout_dialog(desktop_tag, "Which layout?")
+        outbound.deliver_reports(self.ctx)
+        sent += self._drain()
+        self.assertEqual(len(sent), 2)
+        self._assert_only_desktop_tag_is_submitted(sent, desktop_tag)
+
     # --- Round 2 / QA G2: failed thread show defers report and dialog instead of dropping ---
     def test_g2_failed_thread_show_defers_report_and_dialog_without_false_notice(self):
         self.fake_bb.add_thread("thr_1", "Auto chat", provider="codex", mode="auto", has_pending=True)
