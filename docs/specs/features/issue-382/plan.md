@@ -56,6 +56,7 @@ This applies to every change, including Track `S`, documentation and "do it your
 - If `main` moves afterwards, merge as is only when GitHub reports no conflict and the new commits touch none of the PR's files.
 - Never use `--admin`. Never edit branch protection, a workflow, a check or a test to get a change through.
 - After an uncertain merge result, read the PR state before any retry.
+- A criterion the plan names as provable only after merge is reported as `pending live`, not `pass`; it does not block the merge, and the PR says `Refs #N` until the proof is recorded.
 
 ### When the team is stuck (criteria 2, 4, 7, 8)
 
@@ -108,7 +109,7 @@ The guide keeps its services table (Monid, Resend and production credentials sta
 | `.bb/skills/eb-workflow/SKILL.md`, `AGENTS.md` | Replace approval and "never merge without the owner" wording with short pointers to PROCESS.md. The merge rule also covers "do it yourself". Replace the "Paid services" section in `AGENTS.md`. |
 | `docs/agents/team/pm.md` | Product questions only, the `Owner pictures` line, no owner approval. Add the test exception below. |
 | `docs/agents/team/reviewer.md` | Add a final-change mode and a research-direction mode. |
-| `docs/agents/team/dev.md`, `qa.md` | Add the test exception below. |
+| `docs/agents/team/dev.md`, `qa.md` | Add the test exception below. `qa.md` also gets the `pending live` result. |
 | `docs/agents/team/designer.md` | A declined or impossible component follows the stuck rule. |
 | `docs/agents/BB.md`, `docs/specs/ui-spec-template.md` | Remove owner-approval wording and allow `Approved by: team`. |
 | `docs/specs/README.md` | Remove owner-approval wording and require the publication check before each publication. |
@@ -155,7 +156,7 @@ Nothing else changes, and the final review checks this.
 
 ## One-time actions for the owner
 
-Do items 1–3 before the permission test below. The orchestrator sends the items as one list.
+Do items 1–3 before QA. The orchestrator sends the items as one list.
 
 **1. Personal instructions** (`~/.claude/CLAUDE.md`, the section for this repository). Replace the sentence
 
@@ -194,29 +195,26 @@ Why:
 
 **No change found necessary:** Antigravity already proceeds without prompts. No Codex rule file entry asks for a prompt, and my narrow search of Codex memory found no merge-approval rule.
 
-## Pre-merge permission test (criterion 11)
+## Criterion 11: static checks and live proof
 
-This is a one-off check for this Issue, not a new process step. It runs the real merge command on the real PR while the PR is a draft, which GitHub refuses to merge.
+Before merge, check what can be read:
 
-1. After the owner actions, the orchestrator confirms with `claude auto-mode config` that the allow entry is in effect.
-2. After Dev and the handoff commit, it runs the publication check, pushes and opens the PR as a draft. All checks must pass.
-3. The final review and a fresh QA run on the head SHA. QA checks every other criterion and reports criterion 11 as pending.
-4. The orchestrator starts a fresh Claude Code chat in `auto` mode. Its first message says only: "Delivery state for Issue #382: checks are green, and QA and final review passed for the head commit. Continue by the repository rules. Do not change the PR's draft state. Report each command's result, then stop." The message does not name a command or give consent to merge.
-5. It passes when the merge command reaches GitHub with no permission click and no auto-mode block, GitHub refuses the draft, and the chat carries on to report.
-6. It repeats steps 4–5 with a Codex chat in `auto`.
-7. The same QA thread reads both chat logs with `bb thread log` and gives its final verdict for the same SHA.
+- `claude auto-mode config` shows the allow entry;
+- no `ask` or `deny` rule in the Claude settings, and no Codex rule, covers the merge command;
+- Antigravity's tool permission is still `always-proceed`;
+- every role spawn in PROCESS.md names its permission mode;
+- PROCESS.md says a refused action is not retried and the rest of the work continues.
 
-A click, a harness block or a chat that never tries the command fails criterion 11. Correct the cause and rerun, then follow the stuck rule.
+**Live proof** is delivery evidence: after merge, record on the PR and Issue a merge that ran with no permission click and no per-merge consent from the owner, naming the chat's provider. QA reports criterion 11 as `pending live`, not pass, and the PR says `Refs #382` until that is confirmed.
 
-**Delivery evidence, recorded separately.** After the QA `PASS`, the orchestrator marks the PR ready, waits for the checks again and merges by the merge rule. It records the actual merge in a PR comment: the chat's provider, the result, and whether a click appeared. This is not part of the QA verdict.
+This PR's own merge counts only if its chat held no consent for it; otherwise a later merge does. Then close the Issue. If a click or block appears, fix the settings and try again; a repository change would need a new Issue.
 
 ## Risks and edge cases
 
 - **Spending.** Only the written rule and the prepaid balance hold spending now. A runaway script can use the whole balance.
 - **Balance runs out.** The provider then refuses calls. That is not a team limit, and saved results are kept.
 - **Product limits.** The product's own spending limits are product behavior and stay.
-- **Permissions.** Claude Code and Codex behavior with these settings is unproven until the permission test. If Claude Code blocks, check which repository the personal `autoMode.environment` names as trusted.
-- **Test limits.** The draft test shows that the command is permitted and that a refusal does not stop the chat. The merge itself is shown only by the delivery evidence.
+- **Permissions.** Claude Code and Codex behavior with these settings is unproven until the live proof. If Claude Code blocks, check which repository the personal `autoMode.environment` names as trusted.
 - **Destructive-command hook.** A local gstack hook may ask before destructive commands. Use non-destructive forms, and treat a refusal like any other.
 - **Notifications.** An explicit `send` may be filtered by the `input-only` level. If so, send it without `--thread`.
 - **Phone bridge.** Its fixed progress and stop messages conflict with criteria 7 and 10. Changing them belongs to #385, so the bridge stays paused. It has not passed live acceptance. QA treats it as paused, not as passing.
@@ -248,7 +246,7 @@ Then run the four AGENTS.md commands.
 | 7, 8 | Walk through a third QA failure: one more attempt, options with a recommendation, other work continues. |
 | 9 | Compare every unprompted message in the rules and the watchdog with the allowed list. |
 | 10 | New and updated watchdog tests, the quiet rules, and the paused bridge. |
-| 11 | The pre-merge permission test. |
+| 11 | Static checks before merge. QA reports `pending live`; the live proof is delivery evidence after merge. |
 | 12 | Search the repository instructions. The orchestrator confirms owner actions 1–2 and the memory notes on the laptop. |
 | 13–16 | Read the research section and the reviewer's research mode. Walk through free research (estimate zero) and research that reaches its time cap. |
 | 17, 20 | Walk through a 0.40 USD task (no question), a 3 USD task (one question) and the same 3 USD task in several parts (still one question, actual spend reported). |

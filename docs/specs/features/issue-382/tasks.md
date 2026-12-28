@@ -2,6 +2,7 @@
 - Goal: Make the main process documents follow the new owner-decision, merge, research and spending rules.
   - In `PROCESS.md`, add the seven sections under "Rules to put in PROCESS.md" in `plan.md`, with their decisions unchanged: request flow (with the publication check), owner decisions, design pictures, merge rule, stuck team, quiet operation and research. Make links relative to `docs/agents/`.
   - The publication check runs before each publication: creating or editing an Issue, a comment, every branch push (files, screenshots and commit messages) and a PR title or body. Check for keys, private paths, personal addresses, private conversation text and account names.
+  - In the merge rule, keep the `pending live` line: such a criterion does not block the merge, and the PR says `Refs #N` until the proof is recorded.
   - Research records a money estimate, not a cap. It ends only at its done criterion or time cap.
   - Do not repeat the paid work rule. Link to `PAID_SERVICES.md`, which another task rewrites.
   - Update the tracks table, diagram, roles text and lifecycle. Every track, including `S`, ends with fresh QA and a fresh final review of the same commit, then the merge rule. The handoff row is committed before QA, not after.
@@ -13,7 +14,6 @@
   - In "Phone requests", say the bridge is paused until #385. Remove specification approval, send "understood" with `report question`, send `design` only for `Owner pictures: yes`, and merge by the merge rule.
   - In the workflow skill and `AGENTS.md`, replace approval and "do not merge" wording with short pointers to these sections. The merge rule also covers "do it yourself" work. Release arrives with #384; until then merged work is not live.
   - Replace the "Paid services" section of `AGENTS.md` with two or three sentences: estimate the whole task, ask once above 1 USD, use only the development key, save results, and see `PAID_SERVICES.md`. Do not mention the old command, caps or daily limit.
-  - Do not add the plan's pre-merge permission test. It applies to this Issue only.
   - Keep what existing tests require: the model order, the `watch` commands, the recovery switch step order and labels, and the `## Phone requests` heading.
   - Remove these phrases, ignoring case and line breaks, and do not write them again: "merge without the owner", "never merge without", "owner approves", "approval of the specification", "approving the specification", "approving `spec.md`", "approve a specification", "after specification approval", "owner's approval confirms", "before `approval: yes` on the specification", "owner reviews and merges", "a human merges", "owner decides", "owner approval before assigning", "owner-approved custom component", "paid-keys", "0.50 USD", "at its cap". For pictures, write "ask the owner to approve".
   - Never write "orchestrator" directly followed by "start", "resume", "recover", "alert", "phone", "trace", "retire" or "proof". An existing test rejects it.
@@ -29,12 +29,12 @@
     - Final change review: inputs are the Issue number, spec path, head SHA and `git diff origin/main...<sha>`. State the SHA reviewed. Block on missing required behavior; a security or data-loss problem; a removed or loosened test, workflow or check that no approved criterion requires; or user-data deletion, or a new price or promise on the site, without a recorded owner decision.
     - Research direction review: inputs are the question, done criterion, money estimate, time cap, findings on existing practice and the planned direction. Block when one of these records or the study of existing practice is missing, or the direction cannot answer the question. A zero estimate is valid. Do not block on cost alone. Review the direction, not each experiment.
   - `dev.md`, `pm.md`, `qa.md`: use one rule for tests. "Never modify or delete existing tests, except an existing test or assertion for behavior an approved criterion removes, when the plan names it."
-  - `qa.md`: state the head SHA you verified, and cite the recorded design approval whether it is the owner's or the team's.
+  - `qa.md`: state the head SHA you verified, and cite the recorded design approval whether it is the owner's or the team's. A criterion the plan names as provable only after merge is reported as `pending live`, not `pass`; it does not fail the verdict, and the PR says `Refs #N` until confirmed.
   - `designer.md`: a declined or impossible component follows the stuck rule in `PROCESS.md`, not a wait for the owner's agreement.
   - Do not use these phrases: "owner approves", "approval of the specification", "approving the specification", "owner reviews and merges", "owner decides". Never write "orchestrator" directly followed by "start", "resume", "recover", "alert", "phone", "trace", "retire" or "proof".
 - Files: `docs/agents/team/pm.md`, `docs/agents/team/reviewer.md`, `docs/agents/team/dev.md`, `docs/agents/team/qa.md`, `docs/agents/team/designer.md`
 - Depends: none
-- Criteria: 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15
+- Criteria: 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15
 - Tests: None here; `rule-tests` checks the wording.
 
 ### reference-docs
