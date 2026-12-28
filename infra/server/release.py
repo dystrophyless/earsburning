@@ -200,12 +200,23 @@ def _rollback_or_stop(
     return 1
 
 
+def _rerun_prepare(prepare: Callable[[], None]) -> None:
+    try:
+        prepare()
+    except Exception as exc:
+        print(
+            f"release warning: restore prepare step failed ({type(exc).__name__})",
+            file=sys.stderr,
+        )
+
+
 def release(
     sha: str,
     settings: common.Settings,
     run: Callable[..., Any] = subprocess.run,
     check: Callable[..., bool] = common.healthy,
     take_backup: Callable[..., str] = backup.backup,
+    prepare: Callable[[], None] | None = None,
 ) -> int:
     """Release commit sha under the operations lock.
 
@@ -223,7 +234,15 @@ def release(
         return 2
 
     checked_out = False
+    prepare_called = False
     prev_head = ""
+
+    def _rerun_prepare_once() -> None:
+        nonlocal prepare_called
+        if prepare_called and prepare is not None:
+            prepare_called = False
+            _rerun_prepare(prepare)
+
     try:
         if not SHA_RE.match(sha):
             print("release refused: commit sha must be 40 lowercase hex characters", file=sys.stderr)
@@ -261,7 +280,27 @@ def release(
             print(f"release refused: {sha} is not on origin/main", file=sys.stderr)
             return 2
 
-        prev_head = _current_head(settings.repo_dir, run)
+        if previous:
+            lock_file = settings.repo_dir / ".git" / "index.lock"
+            try:
+                lock_file.unlink(missing_ok=True)
+            except OSError as exc:
+                print(
+                    f"release refused: could not remove git index.lock ({type(exc).__name__})",
+                    file=sys.stderr,
+                )
+                return 2
+            reset = _git(settings.repo_dir, run, "checkout", "--force", "--detach", previous)
+            if reset.returncode != 0:
+                print(
+                    f"release refused: git checkout failed (exit {reset.returncode})",
+                    file=sys.stderr,
+                )
+                return 2
+            prev_head = previous
+        else:
+            prev_head = _current_head(settings.repo_dir, run)
+
         checkout = _git(settings.repo_dir, run, "checkout", "--detach", sha)
         if checkout.returncode != 0:
             print(
@@ -285,20 +324,27 @@ def release(
                 print(f"release refused: pre-release backup failed: {exc}", file=sys.stderr)
                 return 2
 
+        if prepare is not None:
+            prepare_called = True
+            prepare()
+
         db_up = _compose_quiet(settings, sha, run, "up", "-d", "--wait", "postgres")
         if db_up.returncode != 0:
             _restore_checkout(settings.repo_dir, prev_head, run)
+            _rerun_prepare_once()
             print(f"release refused: postgres startup failed (exit {db_up.returncode})", file=sys.stderr)
             return 2
 
         migrated = _compose_quiet(settings, sha, run, "run", "--rm", "--no-deps", "migrate")
         if migrated.returncode != 0:
             _restore_checkout(settings.repo_dir, prev_head, run)
+            _rerun_prepare_once()
             print(f"release refused: migration failed (exit {migrated.returncode})", file=sys.stderr)
             return 2
 
         if not _ensure_certificate(settings, sha, server_env, run):
             _restore_checkout(settings.repo_dir, prev_head, run)
+            _rerun_prepare_once()
             print("release refused: TLS certificate check or issuance failed", file=sys.stderr)
             return 2
 
@@ -313,7 +359,9 @@ def release(
             "certbot",
         )
         if started.returncode != 0 or not check(settings, sha, run=run):
-            return _rollback_or_stop(settings, sha, previous, prev_head, run, check)
+            rc = _rollback_or_stop(settings, sha, previous, prev_head, run, check)
+            _rerun_prepare_once()
+            return rc
 
         _write_release_env(settings, sha)
         keep = {sha}
@@ -325,6 +373,7 @@ def release(
     except common.Refused as exc:
         if checked_out:
             _restore_checkout(settings.repo_dir, prev_head, run)
+        _rerun_prepare_once()
         print(f"release refused: {exc}", file=sys.stderr)
         return 2
     finally:

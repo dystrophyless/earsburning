@@ -67,6 +67,14 @@ server {
         add_header Content-Security-Policy "default-src 'none'; script-src 'sha256-KshMqHT+61uLjuT8sWAlmeWkQWwHroOQ5sos7z5FzYM='; style-src 'unsafe-inline'; connect-src 'none'; img-src 'self' data:; font-src data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" always;
     }
 
+    location = /release.json {
+        root /usr/share/nginx/status;
+        add_header Cache-Control "no-store" always;
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
     location /events/ {
         return 404;
     }
