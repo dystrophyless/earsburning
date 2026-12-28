@@ -20,6 +20,7 @@ The owner does not want agents to spend unreasonable money on paid APIs, or to b
 - Undoing database changes automatically during a rollback.
 
 ## Constraints
+- The provider refuses new requests once the daily limit is spent; requests already running can pass it, bounded by a small prepaid development balance with no automatic top-up, which the owner funds.
 - The owner accepts that a bug can reach the live site with no person looking at it, and that rollback does not revert database changes.
 - One Issue, one branch and one pull request per part below. Commit, authorship and ownership rules stay as they are.
 - Public files, Issues and pull requests contain no keys, private paths, personal addresses, private conversation text or account names.
