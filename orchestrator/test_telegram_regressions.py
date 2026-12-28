@@ -1125,6 +1125,105 @@ class BridgeRegressionTest(unittest.TestCase):
         tell_notice = self._drain()[0][1]
         self.assertNotIn("not using the automatic safety check", tell_notice)
 
+    # --- Issue #395: atomic ingest_report rollback on mid-write crash ---
+    def test_issue_395_ingest_report_rolls_back_atomically_on_mid_write_crash(self):
+        self.fake_bb.add_thread("thr_1", "Atomic work", provider="codex", mode="auto")
+        payload = {
+            "id": "rep-crash-1",
+            "kind": "question",
+            "thread": "thr_1",
+            "work": "Atomic work",
+            "question_tag": "q-112233",
+            "questions": [
+                {"prompt": "First question?", "options": ["A", "B"], "multiSelect": False},
+                {"prompt": "Second question?", "options": ["C", "D"], "multiSelect": False},
+            ],
+        }
+        original_queue = self.store.queue_once
+        calls = 0
+
+        def crash_on_second_queue(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("simulated mid-ingest crash")
+            return original_queue(*args, **kwargs)
+
+        self.store.queue_once = crash_on_second_queue
+        try:
+            with self.assertRaises(RuntimeError):
+                questions.ingest_report(self.ctx, "rep-crash-1", payload)
+        finally:
+            self.store.queue_once = original_queue
+
+        # Crash rolled back the once-key, all QuestionRecord rows, and all queued rows.
+        self.assertFalse(self.store.has_once("report:rep-crash-1"))
+        self.assertEqual(self.store.open_questions("thr_1"), [])
+        self.assertIsNone(self.store.next_outbound())
+
+        # Retry after recovery ingests the complete batch cleanly.
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-crash-1", payload))
+        self.assertTrue(self.store.has_once("report:rep-crash-1"))
+        self.assertEqual(len(self.store.open_questions("thr_1")), 2)
+        sent = self._drain()
+        self.assertEqual(len(sent), 2)
+
+    # --- Issue #395: closed_tag is isolated per chat ---
+    def test_issue_395_closed_tag_is_isolated_per_chat(self):
+        self.fake_bb.add_thread("thr_a", "Chat A", provider="codex", mode="auto")
+        self.fake_bb.add_thread("thr_b", "Chat B", provider="codex", mode="auto")
+        shared_tag = "q-aabbcc"
+        rep_a = {
+            "id": "rep-a1",
+            "kind": "question",
+            "thread": "thr_a",
+            "work": "Chat A",
+            "question_tag": shared_tag,
+            "questions": [{"prompt": "Question A?", "options": ["Yes A", "No A"], "multiSelect": False}],
+        }
+        rep_b = {
+            "id": "rep-b1",
+            "kind": "question",
+            "thread": "thr_b",
+            "work": "Chat B",
+            "question_tag": shared_tag,
+            "questions": [{"prompt": "Question B?", "options": ["Yes B", "No B"], "multiSelect": False}],
+        }
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-a1", rep_a))
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-b1", rep_b))
+        self._drain()
+
+        # Close the shared tag in Chat A only (through real report.main).
+        rc = report.main(
+            ["closed", shared_tag],
+            state_dir=self.config.state_dir,
+            watch_dir=self.root / "watch",
+            thread="thr_a",
+            bb=self.ctx.bb,
+        )
+        self.assertEqual(rc, 0)
+        questions.apply_closed_reports(self.ctx)
+
+        self.assertEqual(self.store.open_questions("thr_a"), [])
+        open_b = self.store.open_questions("thr_b")
+        self.assertEqual(len(open_b), 1)
+        self.assertEqual(open_b[0].prompt, "Question B?")
+        # Chat B's question remains answerable via Telegram.
+        outcome = router.handle(
+            self.ctx,
+            _msg_update("My answer B", update_id=901, reply_to=open_b[0].message_id),
+        )
+        self.assertEqual(outcome, "sent")
+        self.assertEqual(self.store.open_questions("thr_b"), [])
+
+        # A follow-up report with the same tag is suppressed in Chat A, but still accepted in Chat B.
+        rep_a2 = {**rep_a, "id": "rep-a2", "questions": [{"prompt": "After close A?", "options": [], "multiSelect": False}]}
+        rep_b2 = {**rep_b, "id": "rep-b2", "questions": [{"prompt": "After close B?", "options": [], "multiSelect": False}]}
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-a2", rep_a2))
+        self.assertTrue(questions.ingest_report(self.ctx, "rep-b2", rep_b2))
+        self.assertEqual(self.store.open_questions("thr_a"), [])
+        self.assertEqual(len(self.store.open_questions("thr_b")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

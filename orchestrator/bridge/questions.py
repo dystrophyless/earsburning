@@ -231,6 +231,12 @@ def _clear_buttons(ctx: Context, q: QuestionRecord) -> None:
         pass
 
 
+def _is_tag_closed(store, thread: str, tag: str) -> bool:
+    if store.has_once(f"closed_tag:{tag}"):
+        return True
+    return bool(thread) and store.has_once(f"closed_tag:{thread}:{tag}")
+
+
 def apply_closed_reports(ctx: Context) -> set[str]:
     """Apply all waiting `closed` reports and remember their tags."""
     closed_tags: set[str] = set()
@@ -238,11 +244,17 @@ def apply_closed_reports(ctx: Context) -> set[str]:
         if data.get("kind") != "closed":
             continue
         tag = data.get("question_tag")
+        thread = (data.get("thread") or "").strip()
         if isinstance(tag, str) and tag:
             tag = tag.lower()
             closed_tags.add(tag)
-            ctx.store.once(f"closed_tag:{tag}")
-            for existing in ctx.store.find_questions_by_tag(tag):
+            if thread:
+                ctx.store.once(f"closed_tag:{thread}:{tag}")
+                targets = ctx.store.find_questions_by_tag(tag, chat=thread)
+            else:
+                ctx.store.once(f"closed_tag:{tag}")
+                targets = ctx.store.find_questions_by_tag(tag)
+            for existing in targets:
                 close_question(ctx, existing)
         report.remove(path)
     return closed_tags
@@ -511,7 +523,7 @@ def _link_dialog(ctx: Context, thread: str, interaction: Interaction) -> list[Qu
     links = [own.get(q.key) for q in interaction.questions]
     tags = [tag for _prompt, tag in stripped]
     tagged = {
-        tag: [c for c in ctx.store.find_questions_by_tag(tag) if c.chat == thread]
+        tag: ctx.store.find_questions_by_tag(tag, chat=thread)
         for tag in tags
         if tag
     }
@@ -560,7 +572,7 @@ def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interactio
     now = int(time.time())
     for q, existing, consumed_design in zip(interaction.questions, links, consumed_ids):
         clean_prompt, q_tag, _owner, _did = strip_tags(q.prompt)
-        if q_tag and ctx.store.has_once(f"closed_tag:{q_tag}"):
+        if q_tag and _is_tag_closed(ctx.store, thread, q_tag):
             continue
         if existing is not None:
             if existing.status == "open" and (
@@ -601,38 +613,14 @@ def _ingest_dialog(ctx: Context, thread: str, work: str, interaction: Interactio
         _queue_question(ctx, record, work)
 
 
-def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
-    """Ingest a reported question batch. Returns False to defer on unreadable bb state."""
-    tag = (data.get("question_tag") or "").lower() or None
-    if tag and ctx.store.has_once(f"closed_tag:{tag}"):
-        return True
-    if ctx.store.has_once(f"report:{report_id}"):
-        return True
-    thread = data.get("thread") or ""
-    work = data.get("work") or thread or "Untitled chat"
-    try:
-        modes = ctx.bb.provider_modes()
-    except watchdog.CALL_ERRORS:
-        return False
-    reach = chats.reachable_state(ctx.bb, thread, modes)
-    if reach is None:
-        return False
-    if not ctx.store.once(f"report:{report_id}"):
-        return True
-    if reach is False:
-        ctx.store.queue_once(
-            f"full_access:{report_id}",
-            [Row(messages.text("full_access", work=work), chat=thread, group=f"full:{report_id}")],
-        )
-        return True
-    if data.get("blocked"):
-        ctx.store.queue_once(
-            f"blocked:{report_id}",
-            [Row(messages.text("read_on_computer", work=work), chat=thread, group=report_id)],
-        )
-        return True
-    items = data.get("questions") or []
-    force_owner = bool(data.get("owner_only"))
+def _persist_reported_batch(
+    ctx: Context,
+    thread: str,
+    work: str,
+    tag: str | None,
+    items: list[dict],
+    force_owner: bool,
+) -> None:
     used: set[str] = set()
     evaluated = []
     any_comp = False
@@ -649,7 +637,7 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
         )
         any_comp = any_comp or comp
         evaluated.append((item, consumed))
-    records = [c for c in ctx.store.find_questions_by_tag(tag) if c.chat == thread] if tag else []
+    records = ctx.store.find_questions_by_tag(tag, chat=thread) if tag else []
     prompts = [strip_tags(item["prompt"])[0] for item, _consumed in evaluated]
     # Items a dialog already relayed. Anything less certain is sent, even if twice.
     relayed = _exact_matches(prompts, records)
@@ -691,6 +679,47 @@ def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
         )
         ctx.store.save_question(record)
         _queue_question(ctx, record, work)
+
+
+def ingest_report(ctx: Context, report_id: str, data: dict) -> bool:
+    """Ingest a reported question batch. Returns False to defer on unreadable bb state."""
+    thread = (data.get("thread") or "").strip()
+    tag = (data.get("question_tag") or "").lower() or None
+    if tag and _is_tag_closed(ctx.store, thread, tag):
+        return True
+    if ctx.store.has_once(f"report:{report_id}"):
+        return True
+    work = data.get("work") or thread or "Untitled chat"
+    try:
+        modes = ctx.bb.provider_modes()
+    except watchdog.CALL_ERRORS:
+        return False
+    reach = chats.reachable_state(ctx.bb, thread, modes)
+    if reach is None:
+        return False
+    with ctx.store.transaction():
+        if not ctx.store.once(f"report:{report_id}"):
+            return True
+        if reach is False:
+            ctx.store.queue_once(
+                f"full_access:{report_id}",
+                [Row(messages.text("full_access", work=work), chat=thread, group=f"full:{report_id}")],
+            )
+            return True
+        if data.get("blocked"):
+            ctx.store.queue_once(
+                f"blocked:{report_id}",
+                [Row(messages.text("read_on_computer", work=work), chat=thread, group=report_id)],
+            )
+            return True
+        _persist_reported_batch(
+            ctx,
+            thread,
+            work,
+            tag,
+            data.get("questions") or [],
+            bool(data.get("owner_only")),
+        )
     return True
 
 
