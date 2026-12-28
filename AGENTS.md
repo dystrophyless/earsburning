@@ -99,3 +99,7 @@ node --test .github/scripts/issue-workflow.test.mjs
 Keep runtime ledgers, credentials, private conversations and raw tool logs
 out of commits. See [the skills inventory](docs/agents/SKILLS_INVENTORY.md)
 for role-specific checks and [delivery](docs/agents/PROCESS.md#lifecycle) for publishing.
+
+## Paid services
+
+Agents make paid calls only through `python -B -m orchestrator paid-keys run --task ID [--estimate USD --cap USD] -- <command>` and never assign the key variable in their own shell. The 0.50 USD daily OpenRouter limit is a fuse, not an exact ceiling; the prepaid development balance bounds loss, and task caps are enforced by the command. Save paid results as they arrive. Wait for the 00:00 UTC reset when work does not fit (ask the owner once only if urgent, with the amounts). Stop at a task cap or `openrouter_key_limit` / `openrouter_credits` refusal, retry `openrouter_in_flight_budget` as told, never use another key or signed-in browser to change limits or buy anything, and do not enable uncapped native web search. See [PAID_SERVICES.md](docs/agents/PAID_SERVICES.md) for guarantees, rules, the owner list and pending checks.
