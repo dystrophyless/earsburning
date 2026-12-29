@@ -1,0 +1,5 @@
+{
+  "claude": {"tool_name":"PowerShell","tool_input":{"command":"Set-Content example.txt sample"}},
+  "codex": {"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: example.txt\n+sample\n*** End Patch\n"}},
+  "agents": {"toolCall":{"name":"write_to_file","args":{"TargetFile":"example.txt"}}}
+}

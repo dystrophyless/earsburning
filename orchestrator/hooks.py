@@ -2,10 +2,22 @@
 import os
 import sys
 
-SHELL_TOOLS = frozenset({"bash", "run_command", "shell", "command"})
-WRITE_TOOLS = frozenset({"edit", "write", "edit_file", "write_file", "multiedit", "notebookedit"})
+SHELL_TOOLS = frozenset({"bash", "powershell", "run_command", "shell", "command", "exec_command"})
+WRITE_TOOLS = frozenset({
+    "edit", "write", "edit_file", "write_file", "multiedit", "notebookedit", "apply_patch",
+    "write_to_file", "replace_file_content", "multi_replace_file_content",
+})
 DEV_ROLES = frozenset({"dev", "dev-critical", "dev_critical"})
-FAST_SHELL_TOKENS = ("bb thread spawn", "gh pr ", "git push")
+
+
+def _root(cwd):
+    current = os.path.abspath(cwd)
+    while not os.path.exists(os.path.join(current, ".git")):
+        parent = os.path.dirname(current)
+        if parent == current:
+            return cwd
+        current = parent
+    return current
 
 
 def _load_gates():
@@ -50,53 +62,84 @@ def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
     from pathlib import Path
 
     cwd = Path(_cwd_from_payload(payload))
+    pending = False
     for root in (cwd, *cwd.parents):
         folder = root / ".runtime" / "gates"
         if folder.is_dir():
             for ledger in folder.glob("issue-*.json"):
                 try:
-                    runs = json.loads(ledger.read_text(encoding="utf8"))["runs"]
+                    data = json.loads(ledger.read_text(encoding="utf8"))
+                    pending = pending or bool(data.get("pending"))
+                    runs = data["runs"]
                     for run in reversed(runs):
                         if run["thread_id"] == thread_id:
                             result = {**env, "EB_ROLE": run["role"]}
                             if run.get("readonly", run["role"] not in DEV_ROLES | {"designer"}):
                                 result["EB_ROLE_READONLY"] = "1"
+                            if run.get("allowed_files"):
+                                result["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])
                             return result
                 except (OSError, ValueError, KeyError, TypeError):
                     return {**env, "EB_ROLE_READONLY": "1"}
         if (root / ".git").exists():
             break
-    return env
+    return {**env, "EB_ROLE_READONLY": "1"} if pending else env
 
 
-def _check_gitleaks(cwd: str) -> str | None:
+def _check_gitleaks(cwd: str, refs=None) -> str | None:
     import shutil
     import subprocess
 
+    cwd = _root(cwd)
     if not os.path.isfile(os.path.join(cwd, ".gitleaks.toml")) or not shutil.which("gitleaks"):
-        return None
-    proc = subprocess.run(
-        [
-            "gitleaks",
-            "git",
-            "--config",
-            ".gitleaks.toml",
-            "--log-opts=origin/main..HEAD",
-            "--redact=100",
-            "--exit-code",
-            "1",
-            ".",
-        ],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf8",
-        errors="replace",
-        timeout=30,
-    )
-    if proc.returncode != 0:
-        return "Blocked git push: gitleaks detected a potential secret in origin/main..HEAD."
+        return "Blocked git push: missing gitleaks or project configuration."
+    for ref in refs if refs is not None else ["origin/main..HEAD"]:
+        proc = subprocess.run(
+            ["gitleaks", "git", "--config", ".gitleaks.toml", f"--log-opts={ref}",
+             "--redact=100", "--exit-code", "1", "."],
+            cwd=cwd, capture_output=True, timeout=90,
+        )
+        if proc.returncode:
+            return "Blocked git push: gitleaks detected a possible secret or the scan failed."
     return None
+
+
+def _native_push(stream):
+    """Read Git's actual updates. New refs are scanned through their entire reachable history."""
+    import re
+
+    revisions = []
+    for line in stream:
+        parts = line.split()
+        if len(parts) != 4 or not all(re.fullmatch("[0-9a-f]{40}", parts[i]) for i in (1, 3)):
+            return "Invalid Git pre-push update."
+        new, old = parts[1], parts[3]
+        if new != "0" * 40:
+            revisions.append(new if old == "0" * 40 else f"{old}..{new}")
+    return _check_gitleaks(os.getcwd(), revisions) if revisions else None
+
+
+def _push(cwd, args, scan):
+    import subprocess
+
+    cwd = _root(cwd)
+    if scan is not _check_gitleaks:
+        return scan(cwd)
+    values = [v for v in args if not v.startswith("-")]
+    refs = [v.split(":", 1)[0].lstrip("+") for v in values[1:]]
+    if any(v in args for v in ("--all", "--branches", "--tags", "--mirror", "--follow-tags")):
+        refs.append("--all")
+    ranges = []
+    for ref in refs or ["HEAD"]:
+        if ref == "--all":
+            ranges.append(ref)
+        elif ref:
+            result = subprocess.run(["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+                                    cwd=cwd, capture_output=True, text=True, timeout=10)
+            if result.returncode:
+                return "Blocked git push: cannot resolve outgoing revision."
+            ranges.append("origin/main.." + result.stdout.strip())
+    return scan(cwd, ranges)
 
 
 def _check_clean_tree(cwd: str) -> str | None:
@@ -126,40 +169,55 @@ def _check_clean_tree(cwd: str) -> str | None:
     return None
 
 
-def _detect_issue_number(cwd: str, cmd: str) -> int | None:
+def _check_merge_audit(cwd: str, cmd: str) -> str | None:
+    import json
+    from pathlib import Path
     import re
+    import shlex
     import subprocess
 
-    safe_cwd = cwd.replace("\\", "/")
-    proc = subprocess.run(
-        ["git", "-c", f"safe.directory={safe_cwd}", "rev-parse", "--abbrev-ref", "HEAD"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf8",
-        timeout=10,
-    )
-    if proc.returncode == 0:
-        branch_match = re.search(r"\bissue-(\d+)/", proc.stdout.strip())
-        if branch_match:
-            return int(branch_match.group(1))
-    cmd_match = re.search(r"#(\d+)\b", cmd)
-    return int(cmd_match.group(1)) if cmd_match else None
-
-
-def _check_merge_audit(cwd: str, cmd: str) -> str | None:
-    issue_num = _detect_issue_number(cwd, cmd)
-    if issue_num is None:
-        return "Blocked gh pr merge/ready: cannot determine the Issue."
-    gate_file = os.path.join(cwd, ".runtime", "gates", f"issue-{issue_num}.json")
-    if not os.path.isfile(gate_file):
-        return f"Blocked unverified gh pr merge/ready: missing gate state for #{issue_num}."
-    from pathlib import Path
-
+    repo = Path(_root(cwd))
     gates = _load_gates()
-    res = gates.audit_run(Path(cwd), issue_num)
+    branch = gates._git(repo, "branch", "--show-current").stdout.strip()
+    match = re.fullmatch(r"issue-(\d+)/.+", branch)
+    if not match:
+        return "Blocked gh pr merge/ready: checkout must be on the target Issue branch."
+    issue = int(match[1])
+    if not (repo / ".runtime/gates" / f"issue-{issue}.json").is_file():
+        return f"Blocked unverified gh pr merge/ready: missing gate state for #{issue}."
+    res = gates.audit_run(repo, issue)
     if not res["ok"]:
         return "Blocked unverified gh pr merge/ready: " + "; ".join(res["errors"])
+
+    argv = shlex.split(cmd)
+    target = "dystrophyless/earsburning"
+    origin = gates._git(repo, "remote", "get-url", "origin").stdout.strip().removesuffix(".git")
+    if origin not in (f"git@github.com:{target}", f"https://github.com/{target}"):
+        return "Unverified origin"
+    if os.environ.get("GH_REPO", target) != target or os.environ.get("GH_HOST", "github.com") != "github.com":
+        return "Unexpected GitHub repository or host"
+    override = re.findall(r"(?:^|\s)(?:-R|--repo)(?:\s+|=)?(\S+)", cmd)
+    if any(value != target for value in override):
+        return "Unexpected target repository"
+    pr = argv.index("pr")
+    if len(argv) <= pr + 2 or not argv[pr + 2].isdecimal():
+        return "Specify the PR number immediately after the action"
+    number = argv[pr + 2]
+    sha = res["head_sha"]
+    guards = re.findall(r"(?:^|\s)--match-head-commit[= ]+(\S+)", cmd)
+    if argv[pr + 1] == "merge" and guards != [sha]:
+        return "Merge must specify --match-head-commit with the audited SHA"
+    result = subprocess.run(
+        ["gh", "pr", "view", number, "--repo", target, "--json",
+         "number,state,headRefName,headRefOid,baseRefName,isCrossRepository,body"],
+        cwd=cwd, capture_output=True, text=True, encoding="utf8", timeout=20, check=True,
+    )
+    data = json.loads(result.stdout)
+    issues = re.findall(r"(?im)^(?:Closes|Refs)[ \t]+#(\d+)[ \t]*\r?$", data["body"])
+    if (str(data["number"]) != number or data["state"] != "OPEN" or data["isCrossRepository"] is not False
+            or data["baseRefName"] != "main" or data["headRefName"] != branch
+            or data["headRefOid"] != sha or issues != [str(issue)]):
+        return "Requested PR does not match the audited Issue, branch and commit"
     return None
 
 
@@ -182,6 +240,92 @@ def _check_write_guard(cwd: str, file_path: str, env: dict[str, str]) -> str | N
     return None
 
 
+def _shell_segments(command):
+    """Keep quoted arguments together when examining chained commands."""
+    import shlex
+
+    lexer = shlex.shlex(command.replace("\\\n", "").replace(chr(96) + "\n", ""),
+                        posix=True, punctuation_chars=";&|\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    segment = []
+    for token in lexer:
+        if token and set(token) <= set(";&|\n"):
+            if segment:
+                yield segment
+                segment = []
+        else:
+            segment.append(token)
+    if segment:
+        yield segment
+
+
+def _mutation(cmd):
+    import re
+
+    return re.search(
+        r"(?i)(?:^|[\s;|&])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
+        r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|sed\s+-i|apply_patch|"
+        r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge|clean|"
+        r"apply|rebase|stash|cherry-pick|pull|push))\b"
+        r"|(?<![=-])>(?![=&])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
+        r"""|\bopen\([^)]*,\s*['"][wax]""", cmd,
+    )
+
+
+def _inspect_segment(args, cwd, env, scan, clean, audit):
+    import shlex
+
+    for i, value in enumerate(args):
+        tool = os.path.basename(value).lower().removesuffix(".exe").removesuffix(".cmd")
+        tail = args[i + 1:]
+        if tool == "bb" and tail[:2] == ["thread", "spawn"]:
+            title = tail[tail.index("--title") + 1] if "--title" in tail[:-1] else ""
+            if not title.startswith("feature: ") and env.get("EB_DISPATCH_ACTIVE") != "1":
+                return "Blocked raw role launch. Use python -B -m orchestrator dispatch."
+        if tool == "git" and "push" in tail:
+            while tail and tail[0].startswith("-"):
+                option = tail.pop(0)
+                if option in ("-c", "-C") and tail:
+                    arg = tail.pop(0)
+                    if option == "-C":
+                        cwd = os.path.abspath(os.path.join(cwd, arg))
+                elif option.startswith(("--git-dir", "--work-tree")):
+                    return "Push from the target worktree directly"
+            if tail and tail[0] == "push":
+                reason = _push(cwd, tail[1:], scan)
+                if reason:
+                    return reason
+        if tool == "gh" and "pr" in tail:
+            sub = tail[tail.index("pr") + 1:]
+            if sub and (sub[0] == "merge" or (sub[0] == "ready" and "--undo" not in sub)):
+                root = _root(cwd)
+                reason = clean(root) or audit(root, shlex.join(args[i:]))
+                if reason:
+                    return reason
+    return None
+
+
+def _writes(tool, cmd, path, env, payload):
+    if env.get("EB_ROLE_READONLY") == "1":
+        return "Blocked file write: active role is read-only."
+    if not env.get("EB_ALLOWED_FILES"):
+        return None
+    paths = [path] if path else []
+    if tool == "apply_patch":
+        import re
+        paths = re.findall(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", cmd)
+    if not paths:
+        return "Missing write target"
+    cwd = _cwd_from_payload(payload)
+    for target in paths:
+        reason = _check_write_guard(_root(cwd), os.path.join(cwd, target.strip()), env)
+        if reason:
+            return reason
+    return None
+
+
 def evaluate_pre_tool(
     provider: str,
     payload: dict,
@@ -196,51 +340,24 @@ def evaluate_pre_tool(
     tool_name, cmd, file_path = _extract_tool_info(provider, payload)
 
     if tool_name in WRITE_TOOLS:
-        cur_env = _role_environment(payload, cur_env)
-        if cur_env.get("EB_ROLE_READONLY") != "1" and not cur_env.get("EB_ALLOWED_FILES"):
-            return None
-        return _check_write_guard(_cwd_from_payload(payload), file_path, cur_env)
-
+        return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
-
-    # Fast path: ignore ordinary commands immediately without importing re/subprocess/pathlib.
-    if not any(tok in cmd for tok in ("bb thread spawn", "gh pr ", "git push")):
+    if cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES"):
+        if _mutation(cmd):
+            role = _role_environment(payload, cur_env)
+            if role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
+                return "Blocked shell write: use the scoped file tools in a writable role."
+    if not any(word in cmd.casefold() for word in ("spawn", "push", "merge", "ready")):
         return None
-
-    import re
-
     cwd = _cwd_from_payload(payload)
-    if (
-        cur_env.get("EB_DISPATCH_ACTIVE") != "1"
-        and cur_env.get("EB_ALLOW_RAW_SPAWN") != "1"
-        and re.search(
-            r"\bbb\s+thread\s+spawn\b.*--title\s+[\"']?#\d+\s+"
-            r"(?:pm|dev(?:[-_]critical)?|qa|plan[\s-]+review(?:[-_]complex)?|"
-            r"final[\s-]+review|reviewer|designer|design[\s-]+critic)\b",
-            cmd,
-            re.IGNORECASE,
-        )
-    ):
-        return (
-            "Blocked raw role `bb thread spawn`. Use "
-            "`python -B -m orchestrator dispatch <role> --issue <N>` so gates, contracts, "
-            "and role policy are enforced automatically."
-        )
-
-    if re.search(r"\bgit\s+push\b", cmd):
-        leak = gitleaks_fn(cwd)
-        if leak:
-            return leak
-
-    if re.search(r"\bgh\s+pr\s+(?:merge|ready\b(?![^;&|\n]*--undo\b))\b", cmd):
-        dirty = clean_tree_fn(cwd)
-        if dirty:
-            return dirty
-        audit_err = merge_audit_fn(cwd, cmd)
-        if audit_err:
-            return audit_err
-
+    try:
+        for args in _shell_segments(cmd):
+            reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn)
+            if reason:
+                return reason
+    except Exception:
+        return "Cannot verify command or required evidence"
     return None
 
 
@@ -259,7 +376,7 @@ def evaluate_stop(
         return None
     from pathlib import Path
 
-    cwd = Path(_cwd_from_payload(payload))
+    cwd = Path(_root(_cwd_from_payload(payload)))
     gates = _load_gates()
     errors = gates.check_test_quality(cwd, base=base, include_uncommitted=True)
     if errors:
@@ -297,17 +414,29 @@ def _fast_allow_raw(provider: str, event: str, raw: str) -> bool:
         return not os.environ.get("BB_THREAD_ID") and os.environ.get("EB_ROLE") not in DEV_ROLES
     if event != "PreToolUse":
         return True
-    if os.environ.get("EB_ROLE_READONLY") == "1" or os.environ.get("EB_ALLOWED_FILES"):
+    lower = raw.casefold()
+    if any(token in lower for token in ("spawn", "push", "merge", "ready", "\\u", "\\n")):
         return False
-    if "\\u" in raw:
-        return False
-    if os.environ.get("BB_THREAD_ID") and any(name in raw.casefold() for name in WRITE_TOOLS):
-        return False
-    return not any(tok in raw for tok in FAST_SHELL_TOKENS)
+    if os.environ.get("BB_THREAD_ID") or os.environ.get("EB_ROLE_READONLY") or os.environ.get("EB_ALLOWED_FILES"):
+        if any(name in lower for name in WRITE_TOOLS):
+            return False
+        if any(token in lower for token in (
+            ">", "content", "out-file", "-item", "tee", "sc", "ac", "rm", "del", "mv", "cp",
+            "mkdir", "touch", "sed", "open", "write", "append", "add", "checkout", "switch",
+            "restore", "reset", "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",
+        )):
+            return False
+    return True
 
 
 def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args == ["pre-push"]:
+        reason = _native_push(sys.stdin)
+        if reason:
+            print(reason, file=sys.stderr)
+            return 1
+        return 0
     if len(args) < 2 or args[0] not in ("claude", "codex", "antigravity"):
         return 0
     provider, event = args[0], args[1]

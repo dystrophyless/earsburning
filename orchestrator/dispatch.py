@@ -116,33 +116,30 @@ def check_pre_spawn(
     """Return a list of blocking gate errors preventing role dispatch."""
     errors: list[str] = []
     cur_state = state if state is not None else load_gate_state(repo, issue)
-    folder = repo / "docs" / "specs" / "features" / f"issue-{issue}"
-    plan_exists = (folder / "plan.md").is_file()
-
     if role in ("plan-review", "plan-review-complex"):
-        if not plan_exists:
-            errors.append(f"Missing docs/specs/features/issue-{issue}/plan.md")
-        else:
-            errors.extend(gates.validate_planning(repo, issue))
-    elif role in ("dev", "dev-critical") and plan_exists:
-        errors.extend(gates.validate_planning(repo, issue))
+        _, errors = gates.task_scope(repo, issue, [])
+        if gates.is_fast_track(repo, issue):
+            errors.append("No plan.md for plan review")
+    elif role in ("dev", "dev-critical"):
+        _, errors = gates.task_scope(repo, issue, [task] if task else [])
+        if gates.is_fast_track(repo, issue):
+            return errors
+        if not task:
+            errors.append("Dev needs a task ID")
         digest = planning_digest(repo, issue)
         review = gates._latest_role_pass(
             cur_state.get("runs", []), ("plan-review", "plan-review-complex"), call=call
         )
-        if not digest or not review or review.get("planning_hash") != digest:
+        if (not digest or not review or review.get("planning_hash") != digest
+                or not gates._check_thread(review, issue, call)):
             errors.append(
                 "Plan Review PASS not recorded for current plan.md + tasks.md. "
                 "Run plan-review on the current planning files before dispatching Dev."
             )
-        if task and (folder / "tasks.md").is_file():
-            cards = gates._parse_task_cards((folder / "tasks.md").read_text(encoding="utf8"), issue=issue)
-            if not any(c["id"] == task for c in cards):
-                errors.append(f"Task '{task}' not found in docs/specs/features/issue-{issue}/tasks.md")
     elif role in ("qa", "final-review"):
         if not _worktree_clean(repo):
             errors.append("Worktree has uncommitted changes; commit before QA or final review.")
-        pre = precheck_fn(repo, issue=issue, base=base, fast=True)
+        pre = precheck_fn(repo, issue=issue, base=base, fast=False)
         if not pre.get("ok"):
             failed = [c["name"] for c in pre.get("checks", []) if c.get("exit_code") != 0]
             errors.append(f"Local precheck failed: {', '.join(failed)}")
@@ -273,6 +270,52 @@ def _spawn_bb(
     return data.get("id") or data.get("thread", {}).get("id") or ""
 
 
+def _snapshot(repo: Path, issue: int) -> dict:
+    folder = repo / "docs/specs/features" / f"issue-{issue}"
+    digest = hashlib.sha256()
+    for file in sorted(folder.rglob("*")):
+        if file.is_file():
+            digest.update(file.relative_to(folder).as_posix().encode() + b"\0")
+            digest.update(hashlib.sha256(file.read_bytes()).digest())
+    return {"sha": _head_sha(repo), "planning_hash": planning_digest(repo, issue),
+            "artifacts_hash": digest.hexdigest()}
+
+
+def _reserve(repo, issue, previous, entry, task):
+    """Compare-and-swap only after the slow precheck. Never hold the lock across bb calls."""
+    with _gate_lock(repo, issue):
+        state = load_gate_state(repo, issue)
+        paired = set(OPPOSITE_ROLES.get(entry["role"], ())) | {entry["role"]}
+        if entry["role"] in ("dev", "dev-critical", "plan-review", "plan-review-complex"):
+            paired.update(("dev", "dev-critical", "plan-review", "plan-review-complex"))
+        paired.update(key for key, values in OPPOSITE_ROLES.items() if entry["role"] in values)
+
+        def relevant(ledger):
+            return [r for r in ledger["runs"] if r["role"] in paired]
+
+        if relevant(state) != relevant(previous):
+            return "Role evidence changed during validation"
+        pending = state.setdefault("pending", [])
+        def conflict(other):
+            if other["role"] not in paired:
+                return False
+            both_dev = all(r["role"] in ("dev", "dev-critical") for r in (entry, other))
+            return not (both_dev and task and other["task"] and other["task"] != task)
+
+        if any(conflict(r) for r in pending):
+            return "Conflicting dispatch in progress"
+        if not _still_current(repo, issue, entry):
+            return "Inputs changed during validation"
+        pending.append(entry)
+        save_gate_state(repo, issue, state)
+    return None
+
+
+def _still_current(repo, issue, entry):
+    return (all(entry[k] == v for k, v in _snapshot(repo, issue).items())
+            and (entry["role"] not in ("qa", "final-review") or _worktree_clean(repo)))
+
+
 def dispatch_role(
     repo: Path,
     role: str,
@@ -291,6 +334,9 @@ def dispatch_role(
     precheck_fn=gates.run_precheck,
 ) -> dict:
     """Validate gates, select distinct model, assemble prompt, and dispatch role."""
+    snapshot = _snapshot(repo, issue)
+    if not snapshot["sha"]:
+        return {"ok": False, "errors": ["Cannot resolve HEAD"]}
     state = load_gate_state(repo, issue)
     errors = check_pre_spawn(
         repo, role, issue, task=task, base=base, state=state, call=call, precheck_fn=precheck_fn
@@ -318,6 +364,9 @@ def dispatch_role(
         prev_output=prev_out,
         note=note,
     )
+    if role in ("plan-review", "plan-review-complex", "dev", "dev-critical", "qa", "final-review"):
+        prompt += f"\nInput revision: {snapshot['sha']}. Planning hash: {snapshot['planning_hash']}. "
+        prompt += "Stop and report if your inputs differ.\n"
     title = f"#{issue} {role}" + (f" {task}" if task else "")
     perm = "full" if spec["provider"] == "acp-antigravity" else "auto"
 
@@ -335,34 +384,56 @@ def dispatch_role(
     if not project_id:
         return {"ok": False, "errors": ["BB_PROJECT_ID is not set"]}
 
-    if replace_thread:
-        cleanup = gates.cleanup_thread(replace_thread, call=call)
-        if not cleanup["ok"]:
-            return {"ok": False, "errors": cleanup["errors"]}
-
-    if spawn_fn is _spawn_bb:
-        thread_id = _spawn_bb(repo, title, spec, prompt, project_id=project_id, call=call)
-    else:
-        thread_id = spawn_fn(repo, title, spec, prompt, project_id=project_id)
-    if not thread_id:
-        return {"ok": False, "errors": ["Missing thread ID; reconcile bb state before retrying."]}
     entry = {
+        **snapshot,
         "role": role,
         "readonly": ROLE_MAP[role][2],
         "task": task,
-        "thread_id": thread_id,
         "provider": spec["provider"],
         "model": spec["model"],
         "reasoning": spec["reasoning"],
-        "sha": _head_sha(repo),
-        "planning_hash": planning_digest(repo, issue),
         "at": int(time.time()),
     }
+    if task and role in ("dev", "dev-critical"):
+        cards, errors = gates.task_scope(repo, issue, [task])
+        if errors:
+            return {"ok": False, "errors": errors}
+        entry["allowed_files"] = cards[0]["files"]
+    conflict = _reserve(repo, issue, state, entry, task)
+    if conflict:
+        return {"ok": False, "errors": [conflict]}
+    if replace_thread:
+        cleanup = gates.cleanup_thread(replace_thread, call=call)
+        if not cleanup["ok"]:
+            _release(repo, issue, entry)
+            return {"ok": False, "errors": cleanup["errors"]}
+    if not _still_current(repo, issue, entry):
+        _release(repo, issue, entry)
+        return {"ok": False, "errors": ["Inputs changed before spawn"]}
+    # Unknown spawn outcome deliberately leaves a reservation. Reconcile before retrying.
+    kwargs = {"project_id": project_id}
+    if spawn_fn is _spawn_bb:
+        kwargs["call"] = call
+    thread_id = spawn_fn(repo, title, spec, prompt, **kwargs)
+    if not thread_id:
+        return {"ok": False, "errors": ["Missing thread ID; reconcile bb state before retrying."]}
+    if not _release(repo, issue, entry, thread_id):
+        return {"ok": False, "thread_id": thread_id, "errors": ["Inputs changed while starting role"]}
+    return {"ok": True, "thread_id": thread_id, "spec": spec, "title": title}
+
+
+def _release(repo, issue, entry, thread_id=None):
     with _gate_lock(repo, issue):
         state = load_gate_state(repo, issue)
-        state["runs"].append(entry)
+        state["pending"].remove(entry)
+        valid = _still_current(repo, issue, entry)
+        if thread_id:
+            run = {**entry, "thread_id": thread_id}
+            if not valid:
+                run.update(verdict="INVALID", readonly=True)
+            state["runs"].append(run)
         save_gate_state(repo, issue, state)
-    return {"ok": True, "thread_id": thread_id, "spec": spec, "title": title}
+    return valid
 
 
 def record_verdict(repo: Path, issue: int, thread_id: str, verdict: str) -> bool:
@@ -370,7 +441,7 @@ def record_verdict(repo: Path, issue: int, thread_id: str, verdict: str) -> bool
     with _gate_lock(repo, issue):
         state = load_gate_state(repo, issue)
         for run in reversed(state["runs"]):
-            if run.get("thread_id") == thread_id:
+            if run.get("thread_id") == thread_id and run.get("verdict") != "INVALID":
                 run["verdict"] = verdict
                 save_gate_state(repo, issue, state)
                 return True

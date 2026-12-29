@@ -50,7 +50,7 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertTrue(any("tasks.md" in e for e in res_block["errors"]))
 
         (self.folder / "tasks.md").write_text(
-            "### core\n- Files: `mod_a.py`\n- Criteria: 1\n"
+            "### core\n- Goal: update X\n- Depends: none\n- Verification: import module\n- Files: `mod_a.py`\n- Criteria: 1\n"
             "- Contracts: docs/specs/features/issue-42/fixtures/bb.json\n",
             encoding="utf8",
         )
@@ -74,6 +74,7 @@ class DispatchAndGatesTests(unittest.TestCase):
                 {
                     "role": "plan-review-complex",
                     "thread_id": "thr_pr1",
+                    "provider": "codex",
                     "model": "gpt-6.3-astra",
                     "planning_hash": dispatch.planning_digest(self.repo, 42),
                 }
@@ -82,6 +83,10 @@ class DispatchAndGatesTests(unittest.TestCase):
         dispatch.save_gate_state(self.repo, 42, state)
 
         def fake_bb(*args):
+            if args == ("thread", "show", "thr_pr1"):
+                return {"thread": {"id": "thr_pr1", "title": "#42 plan-review-complex", "status": "idle",
+                                   "providerId": "codex", "archivedAt": None, "projectId": os.getenv("BB_PROJECT_ID")},
+                        "executionOptions": {"model": "gpt-6.3-astra"}}
             if args == ("thread", "output", "thr_pr1"):
                 return {"output": "All invariants checked.\nVERDICT: PASS\n"}
             if args == ("thread", "output", "thr_prev"):
@@ -95,6 +100,14 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertEqual(res_dev["spec"]["model"], "claude-sonnet-5-6")
         self.assertIn("fixtures/bb.json", res_dev["prompt"])
         self.assertIn("Allowed files: mod_a.py", res_dev["prompt"])
+        for name in ("plan.md", "tasks.md"):
+            path = self.folder / name
+            original = path.read_bytes()
+            path.write_bytes(original + b"\nChanged after review\n")
+            stale = dispatch.dispatch_role(self.repo, "dev", 42, task="core", dry_run=True, call=fake_bb)
+            self.assertFalse(stale["ok"])
+            self.assertIn("Plan Review PASS", " ".join(stale["errors"]))
+            path.write_bytes(original)
         self.assertIn("1. [blocker] Fix edge case", res_dev["prompt"])
         self.assertNotIn('{"output":', res_dev["prompt"])
         state["runs"].append({**state["runs"][0], "thread_id": "thr_block", "verdict": "BLOCK"})
@@ -127,6 +140,9 @@ class DispatchAndGatesTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
     def test_replacement_requires_confirmed_cleanup(self):
+        home = patch.object(Path, "home", return_value=self.repo)
+        home.start()
+        self.addCleanup(home.stop)
         def unavailable(*args):
             raise RuntimeError("bb unreachable")
 
@@ -141,7 +157,7 @@ class DispatchAndGatesTests(unittest.TestCase):
 
     def test_verify_wave_audit_run_and_cleanup_thread(self):
         (self.folder / "tasks.md").write_text(
-            "### core\n- Files: `mod_a.py`\n- Criteria: 1\n- Contracts: none\n", encoding="utf8"
+            "### core\n- Goal: update X\n- Depends: none\n- Verification: import module\n- Files: `mod_a.py`\n- Criteria: 1\n- Contracts: none\n", encoding="utf8"
         )
         _git(self.repo, "add", ".")
         _git(self.repo, "commit", "-m", "Commit plan for #42")
@@ -172,6 +188,10 @@ class DispatchAndGatesTests(unittest.TestCase):
         head = _git(self.repo, "rev-parse", "HEAD")
 
         def passing_output(*args):
+            if args[:2] == ("thread", "show"):
+                return metadata[args[-1]]
+            if args[-1] == "thr_plan":
+                return {"output": "VERDICT: PASS"}
             label = "Verified" if args[-1] == "thr_qa" else "Reviewed"
             return {"output": f"VERDICT: PASS\n{label} SHA: {head}\n"}
 
@@ -182,16 +202,30 @@ class DispatchAndGatesTests(unittest.TestCase):
         review = {"role": "final-review", "thread_id": "thr_fr", "model": "gpt-6.3-astra", "sha": head}
         dev = {"role": "dev", "model": "gemini-helium", "sha": head}
 
+        for run, tid, provider in ((qa, "thr_qa", "claude-code"), (review, "thr_fr", "codex"),
+                                    (dev, "thr_dev", "acp-antigravity")):
+            run.update(thread_id=tid, provider=provider)
+        plan = {"role": "plan-review", "thread_id": "thr_plan", "provider": "codex",
+                "sha": head, "model": "gpt-6.3-astra", "planning_hash": dispatch.planning_digest(self.repo, 42)}
+        metadata = {
+            r["thread_id"]: {"thread": {"id": r["thread_id"], "providerId": r["provider"],
+                                          "status": "idle", "archivedAt": None,
+                                          "projectId": os.environ.get("BB_PROJECT_ID"),
+                                          "title": "#42 " + r["role"]},
+                              "executionOptions": {"model": r["model"]}}
+            for r in (plan, qa, review, dev)
+        }
+
         # audit_run fails without QA/Review PASS and fails closed when sha is missing.
         self.assertFalse(audit()["ok"])
-        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, {**qa, "sha": ""}, review]})
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [plan, dev, {**qa, "sha": ""}, review]})
         missing_sha = audit()
         self.assertFalse(missing_sha["ok"])
         self.assertTrue(any("missing a verified SHA" in e for e in missing_sha["errors"]), missing_sha)
 
         # audit_run resolves uncached PASS verdicts from real bb --json {"output": ...} responses.
         latest = {**qa, "thread_id": "thr_latest", "verdict": "PASS"}
-        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, qa, review, latest]})
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [plan, dev, qa, review, latest]})
         for output in ("VERDICT: FAIL", "", f"VERDICT: PASS\nVerified SHA: {self.base}",
                        f"VERDICT: PASS\nVerified SHA: {head}\nVERDICT: FAIL"):
             with self.subTest(output=output):
@@ -200,12 +234,12 @@ class DispatchAndGatesTests(unittest.TestCase):
                 self.assertFalse(result["ok"])
                 self.assertTrue(any("qa PASS" in error for error in result["errors"]))
         # audit_run rejects matching dev/qa models, passes once distinct PASS entries exist.
-        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, {**qa, "model": dev["model"]}, review]})
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [plan, dev, {**qa, "model": dev["model"]}, review]})
         same_model = audit()
         self.assertFalse(same_model["ok"])
         self.assertTrue(any("matches a Dev author model" in e for e in same_model["errors"]))
 
-        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, qa, review]})
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [plan, dev, qa, review]})
         self.assertTrue(audit()["ok"])
 
         # Both qa and final-review stale across a D1 prod change -> fails audit_run.
@@ -222,16 +256,22 @@ class DispatchAndGatesTests(unittest.TestCase):
 
         def fake_bb(*args):
             calls.append(args)
+            if args[:2] == ("thread", "show"):
+                archived = ("thread", "archive", "thr_old") in calls
+                return {"thread": {"id": "thr_old", "status": "idle", "archivedAt": 123 if archived else None}}
+            if args[:2] == ("provider-retry", "status"):
+                return {"retries": []}
             if args[:3] == ("thread", "queue", "list"):
                 return queue
             if args[:3] == ("thread", "queue", "delete"):
                 queue.remove({"id": args[-1]})
-            return {"ok": True}
+            return {"ok": True, "threadId": "thr_old"}
 
-        res = gates.cleanup_thread("thr_old", call=fake_bb)
+        with patch.object(Path, "home", return_value=self.repo):
+            res = gates.cleanup_thread("thr_old", call=fake_bb)
         self.assertTrue(res["ok"])
         self.assertEqual(
-            calls,
+            [c for c in calls[:-3] if c[:2] not in (("thread", "show"), ("provider-retry", "status"))],
             [
                 ("provider-retry", "cancel", "thr_old"),
                 ("thread", "stop", "thr_old"),
@@ -362,6 +402,10 @@ class HooksTests(unittest.TestCase):
                 "issue": 42, "runs": [{"thread_id": "thr_dev", "role": "dev-critical"}],
             })
             reason = hooks.evaluate_stop("codex", {"cwd": str(repo)}, env={"BB_THREAD_ID": "thr_dev"}, base=base)
+            self.assertIn("FakeClient", reason)
+            (repo / "nested").mkdir()
+            reason = hooks.evaluate_stop("codex", {"cwd": str(repo / "nested")},
+                                         env={"BB_THREAD_ID": "thr_dev"}, base=base)
             self.assertIn("FakeClient", reason)
             for role_name in ("dev", "dev-critical"):
                 reason = hooks.evaluate_stop(

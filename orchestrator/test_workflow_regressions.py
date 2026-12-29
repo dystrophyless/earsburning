@@ -1,0 +1,197 @@
+"""Regression probes for task scope, role evidence and executable command guards."""
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from orchestrator import dispatch, gates, hooks
+from orchestrator.test_dispatch_and_hooks import _git, _init_repo
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "docs/specs/features/issue-4/fixtures"
+
+
+class WorkflowRegressions(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name)
+        self.base = _init_repo(self.repo)
+        self.spec = self.repo / "docs/specs/features/issue-42"
+        self.spec.mkdir(parents=True)
+
+    def card(self, files):
+        (self.spec / "plan.md").write_text("Review all imports\n")
+        (self.spec / "spec.md").write_text("Track: standard\n- [ ] Works\n")
+        (self.spec / "tasks.md").write_text(
+            "### example\n- Goal: verify\n- Files: " + files +
+            "\n- Contracts: none\n- Depends: none\n- Criteria: 1\n- Verification: run test\n"
+        )
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Prepare task")
+
+    def test_no_implicit_fast_track_or_empty_file_scope(self):
+        (self.spec / "spec.md").write_text("Track: standard\n")
+        self.assertTrue(dispatch.check_pre_spawn(self.repo, "dev", 42, task="unknown"))
+        self.assertFalse(gates.verify_wave(self.repo, 42)["ok"])
+        (self.spec / "spec.md").write_text("Track: fast\n")
+        self.assertFalse(dispatch.check_pre_spawn(self.repo, "dev", 42))
+        self.assertTrue(dispatch.check_pre_spawn(self.repo, "dev", 42, task="unknown"))
+        self.card("")
+        self.assertTrue(dispatch.check_pre_spawn(self.repo, "plan-review", 42))
+
+    def test_review_requires_full_suite(self):
+        def precheck(repo, *, issue, base, fast):
+            return {"ok": fast, "checks": [{"name": "unit suite", "exit_code": int(not fast)}]}
+        for role in ("qa", "final-review"):
+            result = dispatch.check_pre_spawn(self.repo, role, 42, precheck_fn=precheck)
+            self.assertIn("unit suite", " ".join(result))
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "example"})
+    def test_inflight_snapshot_and_readonly_role(self):
+        self.card("mod_a.py")
+
+        def spawn(*args, **kwargs):
+            payload = {"cwd": str(self.repo), "tool_name": "PowerShell",
+                       "tool_input": {"command": "Set-Content notes.txt test"}}
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"BB_THREAD_ID": "thr_new"})
+            self.assertIn("Blocked", reason)
+            (self.spec / "plan.md").write_text("different")
+            return "thr_new"
+
+        result = dispatch.dispatch_role(self.repo, "plan-review", 42, spawn_fn=spawn)
+        self.assertFalse(result["ok"])
+        run = dispatch.load_gate_state(self.repo, 42)["runs"][0]
+        self.assertNotEqual(dispatch.planning_digest(self.repo, 42), run["planning_hash"])
+        self.assertFalse(dispatch.record_verdict(self.repo, 42, "thr_new", "PASS"))
+
+    def test_changed_test_must_pass(self):
+        self.card("test_wave.py")
+        test = self.repo / "test_wave.py"
+        test.write_text("import unittest\nclass Case(unittest.TestCase):\n def test_x(self): self.fail('test ran')\n")
+        result = gates.verify_wave(self.repo, 42, task_ids=["example"])
+        self.assertIn("Targeted check failed", " ".join(result["errors"]))
+        test.write_text(test.read_text().replace("self.fail('test ran')", "self.assertTrue(__name__)"))
+        self.assertTrue(gates.verify_wave(self.repo, 42, task_ids=["example"])["ok"])
+
+    def test_imports_outside_packages_and_after_deletion(self):
+        (self.repo / "caller.py").write_text("from mod_a import X\n")
+        self.card("scripts/check.py, mod_a.py")
+        (self.repo / "scripts").mkdir()
+        script = self.repo / "scripts/check.py"
+        script.write_text("import missing_wave_dependency\n")
+        self.assertIn("Import check failed", str(gates.verify_wave(self.repo, 42)))
+        script.unlink()
+        (self.repo / "mod_a.py").unlink()
+        self.assertIn("Import check failed", str(gates.verify_wave(self.repo, 42)))
+
+    def test_malformed_cleanup_cannot_retire(self):
+        def respond(*args):
+            if args[:2] == ("thread", "show"):
+                return {"thread": {"id": "thr_old", "archivedAt": None, "status": "idle"}}
+            return {"ok": False, "retries": []}
+        with patch.object(Path, "home", return_value=self.repo):
+            result = gates.cleanup_thread("thr_old", call=respond)
+        self.assertFalse(result["ok"])
+        self.assertIn("cancel-retry", result["errors"][0])
+
+    def test_bb_metadata_and_conflicting_verdict(self):
+        row = json.loads((FIXTURES / "thread-show.json").read_text())
+        row["thread"]["projectId"] = os.getenv("BB_PROJECT_ID")
+        run = {"thread_id": "review", "role": "final-review", "model": "gpt-6.3-astra",
+               "provider": "codex", "sha": self.base}
+        self.assertTrue(gates._check_thread(run, 4, lambda *args: row))
+        row["executionOptions"]["model"] = "different"
+        self.assertFalse(gates._check_thread(run, 4, lambda *args: row))
+        ambiguous = {"output": f"VERDICT: PASS\nReviewed SHA: {self.base}\n   VERDICT: BLOCK"}
+        self.assertIsNone(gates._latest_role_pass([run], ("final-review",), lambda *args: ambiguous))
+        errors = []
+        gates._validate_ledger([run, {**run, "sha": "HEAD"}], errors)
+        self.assertIn("thread identity", str(errors))
+        self.assertIn("verified SHA", str(errors))
+
+    def test_executable_provider_hooks_from_subdirectory(self):
+        cases = json.loads((FIXTURES / "tool-inputs.json").read_text())
+        for name, payload in cases.items():
+            with self.subTest(name=name):
+                path = ROOT / (".claude/settings.json" if name == "claude" else f".{name}/hooks.json")
+                config = next(iter(json.loads(path.read_text()).values()))["PreToolUse"][0]
+                tool = payload.get("tool_name") or payload["toolCall"]["name"]
+                self.assertRegex(tool, config["matcher"])
+                cmd = shlex.split(config["hooks"][0]["command"])
+                cmd[0] = sys.executable
+                cmd = [arg.replace("$" + "{CLAUDE_PROJECT_DIR}", str(ROOT)) for arg in cmd]
+                result = subprocess.run(cmd, input=json.dumps(payload), cwd=ROOT / "docs",
+                                        env={**os.environ, "EB_ROLE_READONLY": "1"},
+                                        text=True, capture_output=True)
+                if name == "claude":
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("Blocked", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    decision = "deny" if name == "agents" else "block"
+                    self.assertEqual(json.loads(result.stdout)["decision"], decision)
+
+    def test_patch_targets_and_shell_variants(self):
+        def evaluate(cmd, tool="PowerShell", **kwargs):
+            return hooks.evaluate_pre_tool("codex", {"tool_name": tool, "tool_input": {"command": cmd}},
+                                           env={"EB_ALLOWED_FILES": "a.py"}, **kwargs)
+        source = "*** Begin Patch\n*** Update File: a.py\n"
+        self.assertIsNone(evaluate(source, "apply_patch"))
+        self.assertIsNotNone(evaluate(source + "*** Move to: b.py\n", "apply_patch"))
+        self.assertIsNotNone(evaluate('bb thread spawn --title "QA #4"'))
+        self.assertEqual(evaluate("git -c user.name=Test push", gitleaks_fn=lambda _: "scan"), "scan")
+        self.assertEqual(evaluate("git -C . push", gitleaks_fn=lambda _: "scan"), "scan")
+        for command in ("gh  pr merge 31", "gh -R o/r pr merge 31"):
+            self.assertEqual(evaluate(command, clean_tree_fn=lambda _: None,
+                                      merge_audit_fn=lambda *_: "audit"), "audit")
+
+    def test_remote_pr_binding_and_head_guard(self):
+        branch = "issue-42/work"
+        _git(self.repo, "checkout", "-b", branch)
+        _git(self.repo, "remote", "add", "origin", "https://github.com/dystrophyless/earsburning.git")
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": []})
+        command = f"gh pr merge 31 --match-head-commit {self.base}"
+        info = dict(number=31, state="OPEN", isCrossRepository=False, baseRefName="main",
+                    headRefName=branch, headRefOid=self.base, body="Closes #42")
+        original = subprocess.run
+
+        def run(args, **kwargs):
+            if args[0] == "gh":
+                return subprocess.CompletedProcess(args, 0, json.dumps(info))
+            return original(args, **kwargs)
+
+        with patch.object(gates, "audit_run", return_value={"ok": True, "head_sha": self.base}), \
+                patch.object(subprocess, "run", side_effect=run):
+            self.assertIsNone(hooks._check_merge_audit(str(self.repo), command))
+            self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), "gh pr merge 31"))
+            info["body"] = "Closes #99"
+            self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), command))
+            info.update(body="Closes #42", headRefOid="0" * 40)
+            self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), command))
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks required for scanner integration")
+    def test_native_hook_checks_actual_non_head_ref(self):
+        config = self.repo / ".gitleaks.toml"
+        config.write_text('[[rules]]\nid="fixture"\ndescription="control"\nregex="wave_control_[0-9]{6}"\n')
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Config")
+        clean = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "checkout", "-b", "other")
+        (self.repo / "other.txt").write_text("wave_control_123456\n")
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Synthetic control")
+        other = _git(self.repo, "rev-parse", "HEAD")
+        _git(self.repo, "checkout", "main")
+        for commit, expected in ((clean, 0), (other, 1)):
+            proc = subprocess.run([sys.executable, "-B", "-S", str(ROOT / "orchestrator/hooks.py"), "pre-push"],
+                                  cwd=self.repo, input=f"refs/heads/other {commit} refs/heads/other {self.base}\n",
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, expected, proc.stderr)
+            self.assertNotIn("wave_control_123456", proc.stderr)
