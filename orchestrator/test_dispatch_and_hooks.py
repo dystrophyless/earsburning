@@ -239,8 +239,12 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertFalse(same_model["ok"])
         self.assertTrue(any("matches a Dev author model" in e for e in same_model["errors"]))
 
-        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [plan, dev, qa, review]})
+        complete = {"issue": 42, "runs": [plan, dev, qa, review]}
+        dispatch.save_gate_state(self.repo, 42, complete)
         self.assertTrue(audit()["ok"])
+        dispatch.save_gate_state(self.repo, 42, {**complete, "pending": [{"role": "qa"}]})
+        self.assertFalse(audit()["ok"])
+        dispatch.save_gate_state(self.repo, 42, complete)
 
         # Both qa and final-review stale across a D1 prod change -> fails audit_run.
         (self.repo / "mod_a.py").write_text("X = 3\n", encoding="utf8")

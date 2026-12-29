@@ -53,7 +53,7 @@ class WorkflowRegressions(unittest.TestCase):
             result = dispatch.check_pre_spawn(self.repo, role, 42, precheck_fn=precheck)
             self.assertIn("unit suite", " ".join(result))
 
-    @patch.dict(os.environ, {"BB_PROJECT_ID": "example"})
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "example", "BB_THREAD_ID": "thr_parent"})
     def test_inflight_snapshot_and_readonly_role(self):
         self.card("mod_a.py")
 
@@ -62,6 +62,7 @@ class WorkflowRegressions(unittest.TestCase):
                        "tool_input": {"command": "Set-Content notes.txt test"}}
             reason = hooks.evaluate_pre_tool("claude", payload, env={"BB_THREAD_ID": "thr_new"})
             self.assertIn("Blocked", reason)
+            self.assertIsNone(hooks.evaluate_pre_tool("claude", payload, env={"BB_THREAD_ID": "thr_parent"}))
             (self.spec / "plan.md").write_text("different")
             return "thr_new"
 
@@ -158,6 +159,55 @@ class WorkflowRegressions(unittest.TestCase):
         for command in ("gh  pr merge 31", "gh -R o/r pr merge 31"):
             self.assertEqual(evaluate(command, clean_tree_fn=lambda _: None,
                                       merge_audit_fn=lambda *_: "audit"), "audit")
+
+    def test_nested_commands_and_cli_paths(self):
+        def check(cmd):
+            payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
+            return hooks.evaluate_pre_tool("claude", payload, env={}, clean_tree_fn=lambda _: None,
+                                           merge_audit_fn=lambda *_: "audit", gitleaks_fn=lambda _: "scan")
+
+        for cmd in (
+            'id=$(bb thread spawn --title "#4 qa")', "(bb thread spawn)", 'echo "$(bb thread spawn)"',
+            "bash -lc 'bb thread spawn'", 'pwsh -Command "bb thread spawn"', '"$BB_CLI" thread spawn',
+            r'C:\tools\bb.exe thread spawn', r'& "C:\Program Files\bb.exe" thread spawn',
+            '& $env:BB_CLI thread spawn', '"${BB_CLI}" thread spawn', "id=`bb thread spawn`",
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertIn("orchestrator dispatch", check(cmd))
+        for cmd in ("out=$(gh pr merge 31 --merge)", "(gh pr ready 31)", "sh -c 'gh pr merge 31'"):
+            self.assertEqual(check(cmd), "audit", cmd)
+        self.assertEqual(check('cmd /c "git push origin HEAD"'), "scan")
+        self.assertIsNotNone(check("gh api -X PUT repos/o/r/pulls/31/merge"))
+        self.assertIsNone(check("gh api repos/o/r/pulls/31/merge"))
+        self.assertIsNone(check("echo 'bb thread spawn'"))
+
+    @patch.dict(os.environ, {"BB_THREAD_ID": "thr_probe"})
+    def test_full_payload_fast_path(self):
+        payload = {"session_id": "example", "hook_event_name": "PreToolUse", "permission_mode": "default",
+                   "transcript_path": r"C:\Users\example\transcripts\session.jsonl", "cwd": str(self.repo),
+                   "tool_use_id": "sample", "tool_name": "Bash", "tool_input": {"command": "git status"}}
+
+        def fast(raw):
+            decoded = hooks._decode_payload(raw)
+            self.assertEqual(decoded, json.loads(raw))
+            return hooks._fast_allow("claude", "PreToolUse", decoded)
+
+        self.assertTrue(fast(json.dumps(payload)))
+        for cmd in ("id=$(bb thread spawn)", "git push", "Set-Content file value", "gh pr merge 31"):
+            raw = json.dumps({**payload, "tool_input": {"command": cmd}})
+            self.assertFalse(fast(raw.replace("spawn", r"\u0073pawn")), cmd)
+        self.assertFalse(fast(json.dumps({**payload, "tool_name": "apply_patch"})))
+
+    def test_readonly_redirection(self):
+        for suffix, allowed in (("2>/dev/null", True), ("2>log", False), ("2>/dev/null.txt", False),
+                                ("2>/dev/null >file", False), ("> $null", False)):
+            payload = {"tool_name": "Bash", "tool_input": {"command": "git status " + suffix}}
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
+            self.assertEqual(reason is None, allowed, suffix)
+        for cmd, allowed in (("git status > $null", True), ("pwsh -Command 'Set-Content file text'", False)):
+            payload = {"tool_name": "PowerShell", "tool_input": {"command": cmd}}
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
+            self.assertEqual(reason is None, allowed, cmd)
 
     def test_remote_pr_binding_and_head_guard(self):
         branch = "issue-42/work"

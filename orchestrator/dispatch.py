@@ -386,6 +386,7 @@ def dispatch_role(
 
     entry = {
         **snapshot,
+        "parent_thread_id": os.environ.get("BB_THREAD_ID"),
         "role": role,
         "readonly": ROLE_MAP[role][2],
         "task": task,

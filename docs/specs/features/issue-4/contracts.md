@@ -16,3 +16,12 @@ in `tool_input.command`. The [Claude Code protocol](https://code.claude.com/docs
 provides a project directory and exit status 2 for blocking commands.
 Antigravity examples cover the local adapter shape, with no claim of live provider enforcement.
 The tests invoke the configured commands from a nested directory.
+For the startup benchmark, pass a complete synthetic PreToolUse request with a
+Windows transcript path, session and tool IDs, permission mode, cwd and a normal
+read such as git status. Time fresh processes with the configured interpreter
+flags and report the median and maximum separately for each provider.
+
+A pending dispatch prevents audit success. The local reservation identifies
+its parent so that the orchestrator can still investigate an uncertain launch.
+Unknown children remain read-only until their role is recorded. Verify the
+actual child and retry state before resolving a reservation or starting a replacement.

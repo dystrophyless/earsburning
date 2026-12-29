@@ -69,7 +69,10 @@ def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
             for ledger in folder.glob("issue-*.json"):
                 try:
                     data = json.loads(ledger.read_text(encoding="utf8"))
-                    pending = pending or bool(data.get("pending"))
+                    pending = pending or any(
+                        not isinstance(item, dict) or item.get("parent_thread_id") != thread_id
+                        for item in data.get("pending", [])
+                    )
                     runs = data["runs"]
                     for run in reversed(runs):
                         if run["thread_id"] == thread_id:
@@ -240,32 +243,57 @@ def _check_write_guard(cwd: str, file_path: str, env: dict[str, str]) -> str | N
     return None
 
 
-def _shell_segments(command):
-    """Keep quoted arguments together when examining chained commands."""
+def _executable(token):
+    name = token.replace("\\", "/").rsplit("/", 1)[-1].casefold().removesuffix(".exe").removesuffix(".cmd")
+    return "bb" if name in ("$bb_cli", "${bb_cli}", "$env:bb_cli", "${env:bb_cli}") else name
+
+
+def _nested_commands(args):
+    """Inspect shell programs passed as an argument and quoted substitutions."""
+    for i, arg in enumerate(args):
+        name = _executable(arg)
+        if name in ("sh", "bash", "dash", "zsh", "ksh", "cmd", "pwsh", "powershell"):
+            for j in range(i + 1, len(args) - 1):
+                flag = args[j].casefold()
+                if flag in ("/c", "/k", "-command", "-c") or (flag.startswith("-") and flag.endswith("c")):
+                    yield args[j + 1]
+                    break
+        if "$(" in arg or chr(96) in arg:
+            yield arg
+
+
+def _shell_segments(command, depth=0):
+    """Keep quoted arguments together and also examine nested shell programs."""
     import shlex
 
-    lexer = shlex.shlex(command.replace("\\\n", "").replace(chr(96) + "\n", ""),
-                        posix=True, punctuation_chars=";&|\n")
+    if depth > 8:
+        raise ValueError("Shell nesting too deep")
+    separators = ";&|\n()" + chr(96)
+    lexer = shlex.shlex(command + "\n",
+                        posix=True, punctuation_chars=separators)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
+    lexer.escape = ""  # Preserve unquoted Windows executable paths.
     segment = []
     for token in lexer:
-        if token and set(token) <= set(";&|\n"):
+        if token and not token.strip(separators):
             if segment:
                 yield segment
+                for nested in _nested_commands(segment):
+                    yield from _shell_segments(nested, depth + 1)
                 segment = []
         else:
             segment.append(token)
-    if segment:
-        yield segment
 
 
-def _mutation(cmd):
+def _mutation(cmd, tool):
     import re
 
+    sink = r"\$null" if tool == "powershell" else "/dev/null"
+    cmd = re.sub(r">[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
     return re.search(
-        r"(?i)(?:^|[\s;|&])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
+        r"(?i)(?:^|[\s;|&('\"])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
         r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|sed\s+-i|apply_patch|"
         r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge|clean|"
         r"apply|rebase|stash|cherry-pick|pull|push))\b"
@@ -278,7 +306,7 @@ def _inspect_segment(args, cwd, env, scan, clean, audit):
     import shlex
 
     for i, value in enumerate(args):
-        tool = os.path.basename(value).lower().removesuffix(".exe").removesuffix(".cmd")
+        tool = _executable(value)
         tail = args[i + 1:]
         if tool == "bb" and tail[:2] == ["thread", "spawn"]:
             title = tail[tail.index("--title") + 1] if "--title" in tail[:-1] else ""
@@ -297,6 +325,10 @@ def _inspect_segment(args, cwd, env, scan, clean, audit):
                 reason = _push(cwd, tail[1:], scan)
                 if reason:
                     return reason
+        if tool == "gh" and "api" in tail and any("/pulls/" in a and a.rstrip("/").endswith("/merge")
+                                                   for a in tail):
+            if any(a.upper().split("=")[-1] in ("PUT", "-XPUT") for a in tail):
+                return "Use gh pr merge with the audited head commit."
         if tool == "gh" and "pr" in tail:
             sub = tail[tail.index("pr") + 1:]
             if sub and (sub[0] == "merge" or (sub[0] == "ready" and "--undo" not in sub)):
@@ -343,8 +375,9 @@ def evaluate_pre_tool(
         return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
+    cmd = cmd.replace("\\\n", "").replace(chr(96) + "\n", "")
     if cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES"):
-        if _mutation(cmd):
+        if _mutation(cmd, tool_name):
             role = _role_environment(payload, cur_env)
             if role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
                 return "Blocked shell write: use the scoped file tools in a writable role."
@@ -408,25 +441,49 @@ def format_response(provider: str, event: str, block_reason: str | None) -> tupl
     return 0, "", ""
 
 
-def _fast_allow_raw(provider: str, event: str, raw: str) -> bool:
-    """Return True when raw stdin can safely allow without importing json/re/subprocess."""
+def _decode_payload(raw):
+    """Use CPython's JSON scanner without importing the encoder on every tool call."""
+    try:
+        from _json import make_scanner
+
+        class Decoder:
+            strict = True
+            object_hook = object_pairs_hook = None
+            parse_float = parse_constant = float
+            parse_int = int
+
+        data = raw.strip()
+        payload, end = make_scanner(Decoder)(data, 0)
+        if end == len(data) and isinstance(payload, dict):
+            return payload
+    except (ImportError, AttributeError, TypeError, ValueError, StopIteration):
+        pass
+    import json
+
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _fast_allow(provider, event, payload):
+    """Only skip policy checks for simple reads, independent of provider metadata."""
     if event == "Stop":
         return not os.environ.get("BB_THREAD_ID") and os.environ.get("EB_ROLE") not in DEV_ROLES
     if event != "PreToolUse":
         return True
-    lower = raw.casefold()
-    if any(token in lower for token in ("spawn", "push", "merge", "ready", "\\u", "\\n")):
+    tool, cmd, _ = _extract_tool_info(provider, payload)
+    if tool not in SHELL_TOOLS or not cmd or any(c in cmd for c in ";&|<>()$\n\r" + chr(96)):
         return False
-    if os.environ.get("BB_THREAD_ID") or os.environ.get("EB_ROLE_READONLY") or os.environ.get("EB_ALLOWED_FILES"):
-        if any(name in lower for name in WRITE_TOOLS):
-            return False
-        if any(token in lower for token in (
-            ">", "content", "out-file", "-item", "tee", "sc", "ac", "rm", "del", "mv", "cp",
-            "mkdir", "touch", "sed", "open", "write", "append", "add", "checkout", "switch",
-            "restore", "reset", "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",
-        )):
-            return False
-    return True
+    words = cmd.casefold().split()
+    if not words or {"spawn", "push", "merge", "ready"}.intersection(words):
+        return False
+    if words[0] == "git":
+        return len(words) > 1 and words[1] in {"status", "diff", "log", "show", "ls-files", "rev-parse"}
+    return words[0] in {"ls", "pwd", "cat", "head", "tail", "rg", "grep", "echo", "date", "whoami",
+                        "get-content", "get-childitem", "write-host", "get-command", "get-date",
+                        "get-location", "select-string", "test-path"}
 
 
 def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int:
@@ -441,17 +498,11 @@ def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int
         return 0
     provider, event = args[0], args[1]
     raw = stdin_text if stdin_text is not None else sys.stdin.read()
-    if _fast_allow_raw(provider, event, raw):
+    payload = _decode_payload(raw)
+    if _fast_allow(provider, event, payload):
         if provider == "antigravity":
             sys.stdout.write('{"decision": "allow"}')
         return 0
-
-    import json
-
-    try:
-        payload = json.loads(raw) if raw.strip() else {}
-    except json.JSONDecodeError:
-        payload = {}
 
     if event == "PreToolUse":
         reason = evaluate_pre_tool(provider, payload)
