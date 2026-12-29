@@ -206,6 +206,55 @@ class WorkflowRegressions(unittest.TestCase):
                 with self.subTest(provider=provider, command=command):
                     self.check_launch_decision(provider, command, allowed)
 
+    def test_prefixed_and_piped_messages_through_configured_adapters(self):
+        text = "The owner's thread is idle."
+        comment = "gh pr comment 4 --body-file -"
+        cases = [f"{head}\n{text}\nX" for head in (
+            "cd docs && bb thread tell thr_1 --message-file - <<'X'",
+            f"GH_TOKEN=x {comment} <<'X'",
+            f"GH_TOKEN=$(gh auth token --user someone) {comment} <<'X'",
+            f"cd docs && {comment} <<'X'",
+            f"{comment} <<'X' | tail -1",
+            f"{comment} <<'X' 2>&1 | head -n 5",
+        )]
+        raw = "bb thread create --title qa"
+        blocked = (
+            f"cat \\\\\nbash <<'X'\n{raw}\nX",
+            f"cd docs && bash <<'X'\n{raw}\nX",
+            f"cat <<'X' | tail -1 | sh\n{raw}\nX",
+            f"X=$({raw}) cat <<'X'\n{text}\nX",
+        )
+        for provider in ("claude", "codex", "agents"):
+            for command, allowed in [(c, True) for c in cases] + [(c, False) for c in blocked]:
+                with self.subTest(provider=provider, command=command):
+                    self.check_launch_decision(provider, command, allowed)
+
+    def test_merge_base_and_heredoc_file_writes(self):
+        for cmd, allowed in (("git merge-base main HEAD", True), ("git merge main", False),
+                             ("cat > notes <<'X'\ntext\nX", False), ("cat <<'X' > notes\ntext\nX", False)):
+            payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
+            self.assertEqual(reason is None, allowed, cmd)
+
+    def test_writable_role_keeps_heredoc_text_literal(self):
+        text = "The owner's thread is idle. bb thread create --title qa"
+        cases = [f"{head}\n{text}\nX" for head in (
+            "git commit -F - <<'X'", "cat > notes.md <<'X'", "cat <<'X' >> \"$TEMP/notes.md\"")]
+        cases.append(f"git commit -m \"$(cat <<'X'\n{text}\nX\n)\"")
+        for command, allowed in [(c, True) for c in cases] + [("bash > log <<'X'\nbb thread new\nX", False)]:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            reason = hooks.evaluate_pre_tool("claude", payload, env={})
+            self.assertEqual(reason is None, allowed, command)
+
+    def test_powershell_backtick_is_an_escape(self):
+        def check(command):
+            payload = {"tool_name": "PowerShell", "tool_input": {"command": command}}
+            return hooks.evaluate_pre_tool("claude", payload, env={})
+
+        self.assertIsNone(check('$note = "thread`n`nThe agent\'s rule"'))
+        self.assertIn("orchestrator dispatch", check('$x = "`n"; bb thread new'))
+        self.assertIn("orchestrator dispatch", check("b`b thread new"))
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):

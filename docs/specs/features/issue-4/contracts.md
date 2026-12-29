@@ -27,6 +27,13 @@ consumer, subsequent commands and executable Python input visible to the
 guards. Stop removing literal text on encountering an ambiguous context,
 including groups, functions, loops and pipelines feeding a shell.
 
+The hooks are a safety net against an agent's accidental mistakes, not a
+security boundary (owner decision, 29 December 2026). Ordinary command forms,
+including a `cd dir &&` or variable prefix, a file redirection for cat and a
+pipe into head or tail, must be judged correctly. Commands deliberately
+disguised to slip past the text checks are out of scope and do not fail
+criterion 4.
+
 For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
 set and synthetic Windows transcript paths, session and tool IDs, permission
 mode and cwd. Include git status, git branch --show-current, git log piped to

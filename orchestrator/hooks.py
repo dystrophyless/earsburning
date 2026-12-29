@@ -320,23 +320,52 @@ def _simple_words(line):
         return []
 
 
+# A file redirection of the command itself. Substitutions stay ambiguous.
+_REDIRECT = r"""[ \t]+>>?[ \t]*(?:"(?:[^"$\x60]|\$\w+)*"|'[^']*'|[^\s;&|()<>'"$\x60]+)"""
+
+
+def _plain_words(line):
+    """Words of a command without a `cd dir &&` prefix, assignments or file redirections."""
+    import re
+
+    plain = r"""(?:"[^"$\x60\\]*"|'[^']*'|[^\s;&|()<>'"$\x60]+)"""
+    token = r"""\$\(gh auth token(?:[ \t]+[\w.-]+)*\)"""
+    value = rf"""(?:"{token}"|{token}|{plain})?"""
+    prefix = rf"""^[ \t]*(?:cd[ \t]+{plain}[ \t]*&&[ \t]*)?(?:[A-Za-z_]\w*={value}[ \t]+)*"""
+    command = line[re.match(prefix, line).end():]
+    words = _simple_words(re.sub(_REDIRECT + r"(?=$|[ \t])", "", command))
+    # Only cat may redirect. A quoted ">" elsewhere is an ordinary argument.
+    if words and _executable(words[0]) == "cat":
+        return words
+    return _simple_words(command)
+
+
 def _literal_input(line):
     """Identify the consumer and delimiter, never a general command substitution."""
     import re
 
-    marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))[ \t]*$""", line)
+    reader = r"""(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:head|tail)(?:[ \t]+-n)?(?:[ \t]+-?\d+)?)?"""
+    marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))"""
+                       + "(" + _REDIRECT + ")?" + reader + r"[ \t]*$", line)
     if not marker:
         return None
     header = line[:marker.start()]
-    nested = re.search(r"""(?<!\S)(?:--body|-b)(?:[ \t]+|=)"\$\(cat[ \t]*$""", header)
+    nested = re.search(r"""(?<!\S)(--body|-b|--message|-m)(?:[ \t]+|=)"\$\(cat[ \t]*$""", header)
     if nested:
-        header = header[:nested.start()] + '--body ""'
-    words = _simple_words(header)
+        header = header[:nested.start()] + nested[1] + ' ""'
+    header += marker[5] or ""
+    words = _plain_words(header)
     if not words:
         return None
     tool = _executable(words[0])
+    flag = nested[1] if nested else None
     if tool == "gh" and ("pr" in words or "issue" in words):
-        if not nested and not any(arg in ("--body-file", "--body-file=-", "-F") for arg in words):
+        if flag not in (None, "--body", "-b"):
+            return None
+        if not flag and not any(arg in ("--body-file", "--body-file=-", "-F") for arg in words):
+            return None
+    elif tool == "git" and words[1:2] in (["commit"], ["interpret-trailers"]):
+        if flag not in (None, "--message", "-m"):
             return None
     elif nested or tool not in ("bb", "cat", "python", "python3"):
         return None
@@ -361,7 +390,7 @@ def _python_input(body):
 def _standalone_line(line):
     if not line.strip() or line.lstrip().startswith("#"):
         return True
-    words = _simple_words(line)
+    words = _plain_words(line)
     return bool(words) and _executable(words[0]) in ("bb", "cat", "cd", "echo", "export", "gh", "git", "pwd", "set")
 
 
@@ -372,7 +401,8 @@ def _commands_only(command):
     lines = iter(command.replace("\r\n", "\n").split("\n"))
     result = []
     for line in lines:
-        while line.endswith("\\"):
+        # An even number of backslashes is literal text, not a continuation.
+        while (len(line) - len(line.rstrip("\\"))) % 2:
             line = line[:-1] + next(lines, "")
         if "<<" not in line and _standalone_line(line):
             result.append(line)
@@ -453,7 +483,7 @@ def _mutation(cmd, tool):
         r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|"
         r"sed\s+(?:-\S+\s+)*-(?:[a-z]*i|-in-place)|find\s+[^;|\n]*\s-delete|"
         r"git\s+[^;|\n]*(?:--output(?:=|\s)|branch\s+[^;|\n]*-(?:[a-z]*d|-delete)\b)|"
-        r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge|clean|"
+        r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge(?!-base|-tree)|clean|"
         r"apply|rebase|stash|cherry-pick|pull|push))\b"
         r"|(?<![=-])>(?![=&])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
         r"""|\bopen\([^)]*,\s*['"][wax]""", cmd,
@@ -556,7 +586,17 @@ def evaluate_pre_tool(
         return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
-    cmd = _commands_only(cmd).replace("\\\n", "").replace(chr(96) + "\n", "")
+    cmd = _commands_only(cmd)
+    if "\\\n" in cmd:
+        import re
+
+        cmd = re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", cmd)
+    cmd = cmd.replace(chr(96) + "\n", "")
+    if tool_name == "powershell":
+        # A backtick escapes a character here. It never starts a substitution.
+        for quote in "\"'":
+            cmd = cmd.replace(chr(96) + quote, " ")
+        cmd = cmd.replace(chr(96), "")
     if cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES"):
         if _mutation(cmd, tool_name):
             role = _role_environment(payload, cur_env)
