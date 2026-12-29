@@ -18,7 +18,8 @@ Antigravity examples cover the local adapter shape, with no claim of live provid
 The tests invoke the configured commands from a nested directory.
 For the startup benchmark, pass a complete synthetic PreToolUse request with a
 Windows transcript path, session and tool IDs, permission mode, cwd and a normal
-read such as git status. Time fresh processes with the configured interpreter
+command. Include git status, a Python unit test command and a git log pipeline
+to exercise both simple and compound reads. Time fresh processes with the configured interpreter
 flags and report the median and maximum separately for each provider.
 
 A pending dispatch prevents audit success. The local reservation identifies

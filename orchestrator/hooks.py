@@ -54,38 +54,47 @@ def _cwd_from_payload(payload: dict) -> str:
     return os.getcwd()
 
 
+def _role_roots(payload):
+    # The hook belongs to a trusted checkout even when the command runs elsewhere.
+    yield os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cwd = _cwd_from_payload(payload)
+    yield _root(cwd)
+    for provider in ("claude", "antigravity"):
+        _, _, target = _extract_tool_info(provider, payload)
+        if target:
+            yield _root(os.path.dirname(os.path.realpath(os.path.join(cwd, target))))
+
+
 def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
     thread_id = env.get("BB_THREAD_ID")
     if not thread_id:
         return env
-    import json
-    from pathlib import Path
-
-    cwd = Path(_cwd_from_payload(payload))
     pending = False
-    for root in (cwd, *cwd.parents):
-        folder = root / ".runtime" / "gates"
-        if folder.is_dir():
-            for ledger in folder.glob("issue-*.json"):
-                try:
-                    data = json.loads(ledger.read_text(encoding="utf8"))
-                    pending = pending or any(
-                        not isinstance(item, dict) or item.get("parent_thread_id") != thread_id
-                        for item in data.get("pending", [])
-                    )
-                    runs = data["runs"]
-                    for run in reversed(runs):
-                        if run["thread_id"] == thread_id:
-                            result = {**env, "EB_ROLE": run["role"]}
-                            if run.get("readonly", run["role"] not in DEV_ROLES | {"designer"}):
-                                result["EB_ROLE_READONLY"] = "1"
-                            if run.get("allowed_files"):
-                                result["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])
-                            return result
-                except (OSError, ValueError, KeyError, TypeError):
-                    return {**env, "EB_ROLE_READONLY": "1"}
-        if (root / ".git").exists():
-            break
+    try:
+        for root in dict.fromkeys(_role_roots(payload)):
+            folder = os.path.join(root, ".runtime", "gates")
+            if not os.path.isdir(folder):
+                continue
+            for name in os.listdir(folder):
+                if not name.startswith("issue-") or not name.endswith(".json"):
+                    continue
+                with open(os.path.join(folder, name), encoding="utf8") as ledger:
+                    data = _decode_payload(ledger.read())
+                pending = pending or any(
+                    not isinstance(item, dict) or item.get("parent_thread_id") != thread_id
+                    for item in data.get("pending", [])
+                )
+                for run in reversed(data["runs"]):
+                    if run["thread_id"] != thread_id:
+                        continue
+                    result = {**env, "EB_ROLE": run["role"]}
+                    if run.get("readonly", run["role"] not in DEV_ROLES | {"designer"}):
+                        result["EB_ROLE_READONLY"] = "1"
+                    if run.get("allowed_files"):
+                        result["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])
+                    return result
+    except (OSError, ValueError, KeyError, TypeError):
+        return {**env, "EB_ROLE_READONLY": "1"}
     return {**env, "EB_ROLE_READONLY": "1"} if pending else env
 
 
@@ -172,6 +181,35 @@ def _check_clean_tree(cwd: str) -> str | None:
     return None
 
 
+def _pr_arguments(args):
+    """Remove repository selectors regardless of their position in the gh command."""
+    repos = []
+    rest = []
+    tokens = iter(args)
+    for arg in tokens:
+        if arg in ("-R", "--repo"):
+            repos.append(next(tokens, ""))
+        elif arg.startswith("--repo="):
+            repos.append(arg.partition("=")[2])
+        elif arg.startswith("-R"):
+            repos.append(arg[2:].removeprefix("="))
+        else:
+            rest.append(arg)
+    return (rest[rest.index("pr") + 1:] if "pr" in rest else []), repos
+
+
+def _head_guards(args):
+    guards = []
+    for index, arg in enumerate(args):
+        if arg == "--":
+            break
+        if arg == "--match-head-commit":
+            guards.append(args[index + 1] if index + 1 < len(args) else "")
+        elif arg.startswith("--match-head-commit="):
+            guards.append(arg.partition("=")[2])
+    return guards
+
+
 def _check_merge_audit(cwd: str, cmd: str) -> str | None:
     import json
     from pathlib import Path
@@ -199,16 +237,14 @@ def _check_merge_audit(cwd: str, cmd: str) -> str | None:
         return "Unverified origin"
     if os.environ.get("GH_REPO", target) != target or os.environ.get("GH_HOST", "github.com") != "github.com":
         return "Unexpected GitHub repository or host"
-    override = re.findall(r"(?:^|\s)(?:-R|--repo)(?:\s+|=)?(\S+)", cmd)
-    if any(value != target for value in override):
+    sub, repos = _pr_arguments(argv[1:])
+    if any(value != target for value in repos):
         return "Unexpected target repository"
-    pr = argv.index("pr")
-    if len(argv) <= pr + 2 or not argv[pr + 2].isdecimal():
+    if len(sub) < 2 or sub[0] not in ("merge", "ready") or not sub[1].isdecimal():
         return "Specify the PR number immediately after the action"
-    number = argv[pr + 2]
+    number = sub[1]
     sha = res["head_sha"]
-    guards = re.findall(r"(?:^|\s)--match-head-commit[= ]+(\S+)", cmd)
-    if argv[pr + 1] == "merge" and guards != [sha]:
+    if sub[0] == "merge" and _head_guards(sub[2:]) != [sha]:
         return "Merge must specify --match-head-commit with the audited SHA"
     result = subprocess.run(
         ["gh", "pr", "view", number, "--repo", target, "--json",
@@ -252,6 +288,8 @@ def _nested_commands(args):
     """Inspect shell programs passed as an argument and quoted substitutions."""
     for i, arg in enumerate(args):
         name = _executable(arg)
+        if name in ("eval", "invoke-expression", "iex") and args[i + 1:]:
+            yield " ".join(args[i + 1:])
         if name in ("sh", "bash", "dash", "zsh", "ksh", "cmd", "pwsh", "powershell"):
             for j in range(i + 1, len(args) - 1):
                 flag = args[j].casefold()
@@ -262,6 +300,18 @@ def _nested_commands(args):
             yield arg
 
 
+def _shell_text(command):
+    """Keep quoted arguments intact. Descriptor duplication is not a pipeline or a ref."""
+    import re
+
+    quoted = r"""'[^']*'|"(?:\\.|[^"\\])*\""""
+    redirect = r"""(?<!\S)(?:\d+|\*)?(?:>&\d+|>>?[ \t]*(?:"[^"$\x60]*"|'[^']*'|[^\s;&|()$'"\x60]+))(?=$|[\s;&|)])"""
+    command = re.sub(quoted + "|(" + redirect + ")",
+                     lambda m: " " if m[1] else m[0], command)
+    # shlex consumes backslashes in unquoted Windows executable paths.
+    return re.sub(r"""\\(?!["'\\])""", r"\\\\", command)
+
+
 def _shell_segments(command, depth=0):
     """Keep quoted arguments together and also examine nested shell programs."""
     import shlex
@@ -269,12 +319,11 @@ def _shell_segments(command, depth=0):
     if depth > 8:
         raise ValueError("Shell nesting too deep")
     separators = ";&|\n()" + chr(96)
-    lexer = shlex.shlex(command + "\n",
+    lexer = shlex.shlex(_shell_text(command) + "\n",
                         posix=True, punctuation_chars=separators)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
-    lexer.escape = ""  # Preserve unquoted Windows executable paths.
     segment = []
     for token in lexer:
         if token and not token.strip(separators):
@@ -294,7 +343,9 @@ def _mutation(cmd, tool):
     cmd = re.sub(r">[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
     return re.search(
         r"(?i)(?:^|[\s;|&('\"])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
-        r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|sed\s+-i|apply_patch|"
+        r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|"
+        r"sed\s+(?:-\S+\s+)*-(?:[a-z]*i|-in-place)|find\s+[^;|\n]*\s-delete|"
+        r"git\s+[^;|\n]*(?:--output(?:=|\s)|branch\s+[^;|\n]*-(?:[a-z]*d|-delete)\b)|"
         r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge|clean|"
         r"apply|rebase|stash|cherry-pick|pull|push))\b"
         r"|(?<![=-])>(?![=&])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
@@ -330,7 +381,7 @@ def _inspect_segment(args, cwd, env, scan, clean, audit):
             if any(a.upper().split("=")[-1] in ("PUT", "-XPUT") for a in tail):
                 return "Use gh pr merge with the audited head commit."
         if tool == "gh" and "pr" in tail:
-            sub = tail[tail.index("pr") + 1:]
+            sub, _ = _pr_arguments(tail)
             if sub and (sub[0] == "merge" or (sub[0] == "ready" and "--undo" not in sub)):
                 root = _root(cwd)
                 reason = clean(root) or audit(root, shlex.join(args[i:]))
@@ -419,26 +470,16 @@ def evaluate_stop(
 
 def format_response(provider: str, event: str, block_reason: str | None) -> tuple[int, str, str]:
     """Return (exit_code, stdout, stderr) in the provider's exact hook protocol."""
+    if not block_reason:
+        return 0, '{"decision": "allow"}' if provider == "antigravity" else "", ""
+    if provider == "claude":
+        return 2, "", block_reason + "\n"
     import json
 
+    decision = "block"
     if provider == "antigravity":
-        if event == "PreToolUse":
-            if block_reason:
-                return 0, json.dumps({"decision": "deny", "reason": block_reason}), ""
-            return 0, json.dumps({"decision": "allow"}), ""
-        if block_reason:
-            return 0, json.dumps({"decision": "continue", "reason": block_reason}), ""
-        return 0, json.dumps({"decision": "allow"}), ""
-
-    if provider == "codex":
-        if block_reason:
-            return 0, json.dumps({"decision": "block", "reason": block_reason}), ""
-        return 0, "", ""
-
-    # Claude Code
-    if block_reason:
-        return 2, "", block_reason + "\n"
-    return 0, "", ""
+        decision = "deny" if event == "PreToolUse" else "continue"
+    return 0, json.dumps({"decision": decision, "reason": block_reason}), ""
 
 
 def _decode_payload(raw):
@@ -474,16 +515,20 @@ def _fast_allow(provider, event, payload):
     if event != "PreToolUse":
         return True
     tool, cmd, _ = _extract_tool_info(provider, payload)
-    if tool not in SHELL_TOOLS or not cmd or any(c in cmd for c in ";&|<>()$\n\r" + chr(96)):
+    if tool not in SHELL_TOOLS or not cmd:
         return False
-    words = cmd.casefold().split()
-    if not words or {"spawn", "push", "merge", "ready"}.intersection(words):
+    lower = cmd.casefold()
+    # Conservative prefilter only. Send every potential mutation or integration
+    # to the full checks, regardless of where it occurs in a pipeline.
+    if any(word in lower for word in (
+        "spawn", "push", "merge", "ready", ">", "\\\n", chr(96), "content", "out-file",
+        "-item", "write", "append", "open(", "output", "apply_patch", "delete", "branch",
+        "sed ", "truncate", "tee", "mkdir", "touch", "checkout", "switch", "restore", "reset",
+        "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",
+    )):
         return False
-    if words[0] == "git":
-        return len(words) > 1 and words[1] in {"status", "diff", "log", "show", "ls-files", "rev-parse"}
-    return words[0] in {"ls", "pwd", "cat", "head", "tail", "rg", "grep", "echo", "date", "whoami",
-                        "get-content", "get-childitem", "write-host", "get-command", "get-date",
-                        "get-location", "select-string", "test-path"}
+    tokens = lower.translate(str.maketrans({char: " " for char in ";|&()'\"./\\-"})).split()
+    return not {"sc", "ac", "rm", "del", "mv", "cp", "add", "sed", "open"}.intersection(tokens)
 
 
 def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int:

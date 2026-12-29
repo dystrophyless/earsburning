@@ -116,6 +116,40 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertFalse(rejected["ok"])
 
     @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_conflicting_launch_is_rejected_while_reserved(self):
+        def launch(*args, **kwargs):
+            duplicate = dispatch.dispatch_role(self.repo, "pm", 42, spawn_fn=lambda *a, **kw: "thr_duplicate")
+            self.assertFalse(duplicate["ok"])
+            self.assertIn("Conflicting dispatch", duplicate["errors"][0])
+            return "thr_first"
+
+        first = dispatch.dispatch_role(self.repo, "pm", 42, spawn_fn=launch)
+        self.assertTrue(first["ok"])
+        state = dispatch.load_gate_state(self.repo, 42)
+        self.assertEqual([r["thread_id"] for r in state["runs"]], ["thr_first"])
+        self.assertFalse(state["pending"])
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_completed_concurrent_dispatch_invalidates_slow_precheck(self):
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Prepare review inputs")
+        def slow_precheck(*args, **kwargs):
+            completed = dispatch.dispatch_role(
+                self.repo, "qa", 42, precheck_fn=lambda *a, **kw: {"ok": True},
+                spawn_fn=lambda *a, **kw: "thr_first",
+            )
+            self.assertTrue(completed["ok"])
+            return {"ok": True}
+
+        stale = dispatch.dispatch_role(self.repo, "qa", 42, precheck_fn=slow_precheck,
+                                       spawn_fn=lambda *a, **kw: "thr_duplicate")
+        self.assertFalse(stale["ok"])
+        self.assertIn("evidence changed", stale["errors"][0])
+        state = dispatch.load_gate_state(self.repo, 42)
+        self.assertEqual([r["thread_id"] for r in state["runs"]], ["thr_first"])
+        self.assertFalse(state["pending"])
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
     def test_overlapping_dispatch_keeps_both_roles_for_hook_processes(self):
         def spawn_pm(*args, **kwargs):
             result = dispatch.dispatch_role(

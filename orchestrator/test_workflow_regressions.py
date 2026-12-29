@@ -156,7 +156,8 @@ class WorkflowRegressions(unittest.TestCase):
             self.assertIn("Blocked shell write", blocked)
         self.assertEqual(evaluate("git -c user.name=Test push", gitleaks_fn=lambda _: "scan"), "scan")
         self.assertEqual(evaluate("git -C . push", gitleaks_fn=lambda _: "scan"), "scan")
-        for command in ("gh  pr merge 31", "gh -R o/r pr merge 31"):
+        for command in ("gh  pr merge 31", "gh -R o/r pr merge 31", "gh pr -R o/r merge 31",
+                        "gh pr --repo o/r ready 31", "gh pr --repo=o/r merge 31", "gh pr -Ro/r merge 31"):
             self.assertEqual(evaluate(command, clean_tree_fn=lambda _: None,
                                       merge_audit_fn=lambda *_: "audit"), "audit")
 
@@ -168,7 +169,7 @@ class WorkflowRegressions(unittest.TestCase):
 
         for cmd in (
             'id=$(bb thread spawn --title "#4 qa")', "(bb thread spawn)", 'echo "$(bb thread spawn)"',
-            "bash -lc 'bb thread spawn'", 'pwsh -Command "bb thread spawn"', '"$BB_CLI" thread spawn',
+            'eval "bb thread spawn"', "bash -lc 'bb thread spawn'", 'pwsh -Command "bb thread spawn"', '"$BB_CLI" thread spawn',
             r'C:\tools\bb.exe thread spawn', r'& "C:\Program Files\bb.exe" thread spawn',
             '& $env:BB_CLI thread spawn', '"${BB_CLI}" thread spawn', "id=`bb thread spawn`",
         ):
@@ -192,11 +193,28 @@ class WorkflowRegressions(unittest.TestCase):
             self.assertEqual(decoded, json.loads(raw))
             return hooks._fast_allow("claude", "PreToolUse", decoded)
 
+        for cmd in ("git status", "git log --oneline | head -5", "python -B -m unittest orchestrator.test_gates"):
+            for provider in ("codex", "claude", "antigravity"):
+                data = {**payload, "tool_input": {"command": cmd},
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
+                self.assertTrue(hooks._fast_allow(provider, "PreToolUse", hooks._decode_payload(json.dumps(data))),
+                                (provider, cmd))
         self.assertTrue(fast(json.dumps(payload)))
         for cmd in ("id=$(bb thread spawn)", "git push", "Set-Content file value", "gh pr merge 31"):
             raw = json.dumps({**payload, "tool_input": {"command": cmd}})
             self.assertFalse(fast(raw.replace("spawn", r"\u0073pawn")), cmd)
         self.assertFalse(fast(json.dumps({**payload, "tool_name": "apply_patch"})))
+
+    def test_readonly_writes_and_external_cwd(self):
+        for cmd in ("git diff --output=x.txt", "git log --output out", "sed -E -i s/a/b/ file",
+                    "truncate -s 0 file", "find . -delete", "git branch -D old", "git status | tee log"):
+            payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
+            self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), cmd)
+            self.assertIsNotNone(hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"}), cmd)
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [{"role": "qa", "thread_id": "thr_qa"}]})
+        write = {"tool_name": "Write", "cwd": str(self.repo.parent),
+                 "tool_input": {"file_path": str(self.repo / "mod_a.py")}}
+        self.assertIsNotNone(hooks.evaluate_pre_tool("claude", write, env={"BB_THREAD_ID": "thr_qa"}))
 
     def test_readonly_redirection(self):
         for suffix, allowed in (("2>/dev/null", True), ("2>log", False), ("2>/dev/null.txt", False),
@@ -227,6 +245,13 @@ class WorkflowRegressions(unittest.TestCase):
         with patch.object(gates, "audit_run", return_value={"ok": True, "head_sha": self.base}), \
                 patch.object(subprocess, "run", side_effect=run):
             self.assertIsNone(hooks._check_merge_audit(str(self.repo), command))
+            for option in ("-R ", "--repo ", "--repo=", "-R"):
+                scoped = command.replace("pr merge", f"pr {option}dystrophyless/earsburning merge")
+                self.assertIsNone(hooks._check_merge_audit(str(self.repo), scoped))
+                wrong = scoped.replace("dystrophyless/earsburning", "other/repo")
+                self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), wrong))
+            quoted = 'gh pr merge 31 --subject "title --match-head-commit ' + self.base + ' more"'
+            self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), quoted))
             self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), "gh pr merge 31"))
             info["body"] = "Closes #99"
             self.assertIsNotNone(hooks._check_merge_audit(str(self.repo), command))
@@ -246,6 +271,17 @@ class WorkflowRegressions(unittest.TestCase):
         _git(self.repo, "commit", "-m", "Synthetic control")
         other = _git(self.repo, "rev-parse", "HEAD")
         _git(self.repo, "checkout", "main")
+        _git(self.repo, "update-ref", "refs/remotes/origin/main", self.base)
+        for branch, expected in (("main", 0), ("other", 2)):
+            for redirect in ("2>&1", "2>&1 | tail -5", "> push.log 2>&1"):
+                payload = {"tool_name": "Bash", "tool_input": {"command": f"git push -u origin {branch} {redirect}"}}
+                result = subprocess.run([sys.executable, "-B", "-S", str(ROOT / "orchestrator/hooks.py"),
+                                         "claude", "PreToolUse"], cwd=self.repo, input=json.dumps(payload),
+                                        env={"PATH": os.environ["PATH"], "SystemRoot": os.environ.get("SystemRoot", "")},
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, expected, (branch, redirect, result.stderr))
+                if expected:
+                    self.assertIn("gitleaks detected", result.stderr)
         for commit, expected in ((clean, 0), (other, 1)):
             proc = subprocess.run([sys.executable, "-B", "-S", str(ROOT / "orchestrator/hooks.py"), "pre-push"],
                                   cwd=self.repo, input=f"refs/heads/other {commit} refs/heads/other {self.base}\n",
