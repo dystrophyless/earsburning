@@ -22,6 +22,10 @@ def install_push_guard():
     path = git("rev-parse", "--git-path", "hooks/pre-push")
     if configured.returncode != 1 or path.returncode or (ROOT / path.stdout.strip()).exists():
         raise SystemExit("Existing Git hook configuration: integrate .githooks/pre-push manually.")
+    # A new hooks path would silently switch off every other hook already installed.
+    folder = (ROOT / path.stdout.strip()).parent
+    if folder.is_dir() and any(item.suffix != ".sample" for item in folder.iterdir()):
+        raise SystemExit("Existing Git hooks: integrate .githooks/pre-push manually.")
     subprocess.run(["git", "config", "--local", "core.hooksPath", ".githooks"], cwd=ROOT, check=True)
 
 

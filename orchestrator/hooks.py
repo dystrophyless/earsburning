@@ -555,35 +555,210 @@ def _visibly_guarded(command):
     return any(pattern.search(text) for text in texts)
 
 
-# Programs that write files without a redirection or a file cmdlet.
-_OTHER_WRITERS = (
-    r"(?i)(?:^|[\s;|&('\"])(?:export-(?:csv|clixml)|(?:expand|compress)-archive"
-    r"|git(?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:archive\b[^;|&\n]*\s(?:-o|--output)|format-patch\b(?![^;|&\n]*\s--stdout))"
-    # Only valueless flags may precede o, so -XPOST is not an output option.
-    r"|curl\b[^;|&\n]*\s(?:--output|--remote-name|-[sfklvign46#]*o(?!\s*(?:/dev/null|\$null|nul\b|-(?:\s|$))))"
-    r"|wget\b(?![^;|&\n]*(?:--spider|-[a-z]*O\s*-(?:\s|$)))"
-    r"|(?:invoke-webrequest|invoke-restmethod|iwr|irm)\b[^;|&\n]*\s-outfile\b"
-    r"|tar\s+(?:--extract|--create|-?[a-z]*[xc][a-z]*(?=\s))"
-    r"|unzip\b(?!\s+-[a-z]*[lptz]))"
+# Programs whose ordinary use creates, changes or removes files.
+_WRITERS = frozenset((
+    "rm", "mv", "cp", "mkdir", "rmdir", "touch", "truncate", "tee", "unlink", "shred", "dd", "install", "ln",
+    "link", "rsync", "scp", "chmod", "chown", "patch", "split", "gzip", "gunzip", "zip", "apply_patch",
+    "set-content", "add-content", "out-file", "new-item", "ni", "remove-item", "ri", "del", "erase", "rd", "md",
+    "copy-item", "cpi", "copy", "move-item", "mi", "move", "rename-item", "rni", "ren", "clear-content", "clc",
+    "sc", "ac", "set-itemproperty", "export-csv", "epcsv", "export-clixml", "tee-object", "expand-archive",
+    "compress-archive", "start-transcript",
+))
+_WRAPPERS = frozenset(("command", "env", "sudo", "xargs", "timeout", "nice", "nohup", "time", "builtin"))
+_GIT_WRITERS = frozenset((
+    "add", "rm", "mv", "checkout", "switch", "restore", "reset", "commit", "merge", "clean", "apply", "rebase",
+    "cherry-pick", "pull", "push", "revert", "am", "init", "clone", "update-ref", "gc",
+))
+# Files written from inside an interpreter or through .NET.
+_CODE_WRITES = (
+    r"\.write_(?:text|bytes)\s*\(|\bopen\([^)]*,\s*['\"][wax]|\.(?:unlink|mkdir|touch|rmdir)\s*\("
+    r"|\bos\.(?:remove|unlink|rename|replace|mkdir|makedirs|rmdir|removedirs)\s*\("
+    r"|\bshutil\.(?:rmtree|move|copy\w*)\s*\("
+    r"|\b(?:writeFile|appendFile|rm|unlink|mkdir|rename|copyFile)(?:Sync)?\s*\("
+    r"|(?i:\[(?:system\.)?io\.(?:file|directory)\]::(?:write|append|delete|move|copy|create|replace)\w*)"
+    r"|(?i:\.(?:writealltext|writeallbytes|appendalltext)\()"
 )
 
 
-def _mutation(cmd, tool):
+def _redirects_to_file(text, tool):
     import re
 
+    text = re.sub(_QUOTED, " q ", text)
     sink = r"\$null" if tool == "powershell" else "/dev/null"
-    cmd = re.sub(r"(?i)\.exe(?=[\s\"'])", "", cmd)
-    cmd = re.sub(r">&?[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
-    return re.search(_OTHER_WRITERS, cmd) or re.search(
-        r"(?i)(?:^|[\s;|&('\"])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
-        r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|"
-        r"sed\s+(?:-\S+\s+)*-(?:[a-z]*i|-in-place)|find\s+[^;|\n]*\s-delete|"
-        r"git\s+[^;|\n]*(?:--output(?:=|\s)|branch\s+[^;|\n]*-(?:[a-z]*d|-delete)\b)|"
-        r"git\s+(?:(?:-c|-C)\s+(?:\"[^\"]*\"|'[^']*'|\S+)\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge(?!-base|-tree)|clean|"
-        r"apply|rebase|stash|cherry-pick|pull|push))\b"
-        r"|(?<![=-])>(?![=&])|>&(?![\d\s-])|>&\s+(?![\d-])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
-        r"""|\bopen\([^)]*,\s*['"][wax]""", cmd,
-    )
+    text = re.sub(r"(?i)(?:\d|\*|&)?>>?&?[ \t]*" + sink + r"(?=$|[\s;|&)])", " ", text)
+    text = re.sub(r"(?:\d|\*)?>&[ \t]*(?:\d|-)(?=$|[\s;|&)])", " ", text)
+    return ">" in text
+
+
+def _cluster(args, letters):
+    """True when a single-dash flag cluster contains one of the letters."""
+    return any(arg.startswith("-") and not arg.startswith("--") and set(arg[1:].split(".")[0]) & set(letters)
+               for arg in args)
+
+
+def _curl_writes(args):
+    sinks = ("-", "/dev/null", "$null", "nul")
+    for index, arg in enumerate(args):
+        name, _, value = arg.partition("=")
+        if name in ("--remote-name", "--remote-name-all"):
+            return True
+        if name in ("--output", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii"):
+            value = value or "".join(args[index + 1:index + 2])
+            if value.casefold() not in sinks:
+                return True
+        if not arg.startswith("-") or arg.startswith("--"):
+            continue
+        for position, letter in enumerate(arg[1:], 1):
+            if letter == "O":
+                return True
+            if letter in "oDc":
+                value = arg[position + 1:] or "".join(args[index + 1:index + 2])
+                if value.casefold() not in sinks:
+                    return True
+                break
+            if letter in "XHdubAeFmrwKTCEPxyYzU":
+                break  # The rest of the cluster is this flag's value.
+    return False
+
+
+def _git_writes(args):
+    rest = list(args)
+    while rest and rest[0].startswith("-"):
+        option = rest.pop(0)
+        if option in ("-c", "-C", "--git-dir", "--work-tree", "--namespace") and rest:
+            rest.pop(0)
+    if not rest:
+        return False
+    sub, options = rest[0], rest[1:]
+    words = [arg for arg in options if not arg.startswith("-")]
+    if any(arg == "--output" or arg.startswith("--output=") for arg in options):
+        return True
+    if sub in _GIT_WRITERS:
+        return True
+    if sub == "fetch":
+        return "--dry-run" not in options
+    if sub == "format-patch":
+        return "--stdout" not in options
+    if sub == "archive":
+        return any(arg.startswith("-o") for arg in options)
+    if sub == "stash":
+        return words[:1] not in (["list"], ["show"])
+    if sub == "worktree":
+        return words[:1] != ["list"]
+    if sub == "bundle":
+        return words[:1] == ["create"]
+    if sub == "bisect":
+        return words[:1] not in (["log"], ["view"], ["visualize"], [])
+    if sub == "submodule":
+        return words[:1] not in (["status"], ["summary"], [])
+    if sub in ("notes", "remote"):
+        return bool(words) and words[0] in (
+            "add", "append", "copy", "edit", "remove", "merge", "prune", "rename", "set-url", "set-head", "update")
+    listing = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verify", "--show-current",
+               "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"}
+    listed = any(arg.partition("=")[0] in listing or arg.startswith("-n") for arg in options)
+    if sub == "tag":
+        return "--delete" in options or _cluster(options, "dasfm") or bool(words) and not listed
+    if sub == "branch":
+        return (bool({"--delete", "--move", "--copy", "--force", "--unset-upstream"} & set(options))
+                or any(arg.startswith("--set-upstream") for arg in options)
+                or _cluster(options, "dDmMcCfu") or bool(words) and not listed)
+    if sub == "config":
+        if {"--unset", "--unset-all", "--add", "--replace-all", "--remove-section", "--rename-section"} & set(options):
+            return True
+        if words[:1] in (["set"], ["unset"]):
+            return True
+        reading = any(arg.startswith("--get") or arg in ("-l", "--list") for arg in options)
+        return len(words) > 1 and not reading and words[0] not in ("get", "list")
+    return False
+
+
+def _program_writes(words):
+    """Judge one simple command by its program and arguments."""
+    import re
+
+    words = list(words)
+    while words:
+        head = _executable(words[0].lstrip("\\"))
+        if re.match(r"[A-Za-z_]\w*=", words[0]) or head in ("{", "}", "if", "then", "else", "elif", "while",
+                                                             "until", "do", "!"):
+            words.pop(0)
+        elif head in _WRAPPERS:
+            words.pop(0)
+            while words and (words[0].startswith("-") or words[0] in ("{}",) or words[0].isdigit()):
+                flag = words.pop(0)
+                if head == "xargs" and flag in ("-I", "-n", "-P", "-L") and words:
+                    words.pop(0)
+        else:
+            break
+    if not words:
+        return False
+    name, args = _executable(words[0].lstrip("\\")), words[1:]
+    if "{" in args and _program_writes(args[args.index("{") + 1:]):
+        return True
+    if name in _WRITERS:
+        return True
+    if name == "git":
+        return _git_writes(args)
+    if name == "sed":
+        return any(a.startswith("--in-place") or re.match(r"-[a-hj-zE]*i", a) for a in args)
+    if name in ("perl", "ruby"):
+        return any(re.match(r"-[a-hj-z0-9]*i", a) for a in args)
+    if name in ("awk", "gawk"):
+        return "-iinplace" in args or "-i" in args and "inplace" in args
+    if name == "sort":
+        return any(a.startswith("--output") for a in args) or _cluster(args, "o")
+    if name == "uniq":
+        return len([a for a in args if not a.startswith("-")]) > 1
+    if name == "find":
+        if any(a == "-delete" or a.startswith("-fprint") or a == "-fls" for a in args):
+            return True
+        return any(a in ("-exec", "-execdir", "-ok") and _program_writes(args[i + 1:]) for i, a in enumerate(args))
+    if name == "curl":
+        return _curl_writes(args)
+    if name == "wget":
+        joined = " ".join(args)
+        return not re.search(r"--spider|(?:^|\s)-[a-z]*O\s*-(?:\s|$)|--output-document[= ]-(?:\s|$)", joined)
+    if name in ("invoke-webrequest", "invoke-restmethod", "iwr", "irm"):
+        return any(a.casefold().startswith("-outf") for a in args)
+    if name == "tar":
+        clusters = [a.lstrip("-") for i, a in enumerate(args) if not a.startswith("--") and (i == 0 or a[:1] == "-")]
+        return (bool({"--extract", "--create", "--append", "--update", "--get"} & set(args))
+                or any(re.fullmatch(r"[a-zA-Z]*[xcru][a-zA-Z]*", c) for c in clusters))
+    if name == "unzip":
+        return not _cluster(args, "lptzZ")
+    if name == "7z":
+        return args[:1] != ["l"] and args[:1] != ["t"]
+    if name == "ruff":
+        return "--fix" in args or "format" in args and not {"--check", "--diff"} & set(args)
+    return False
+
+
+def _mutation(cmd, tool):
+    """Would this command write files? Unreadable text falls back to a coarse search."""
+    import re
+
+    interpreted = tool == "powershell" or re.search(r"(?i)(?<![\w-])(?:python[\d.]*|py|node|pwsh|powershell)\b", cmd)
+    if interpreted and re.search(_CODE_WRITES, cmd):
+        return True
+    try:
+        pending, depth = [cmd], 0
+        while pending and depth < 8:
+            depth += 1
+            text = pending.pop()
+            if _redirects_to_file(text, tool):
+                return True
+            for words in _command_segments(text):
+                if _program_writes(words):
+                    return True
+                pending.extend(_nested_commands(words))
+        return bool(pending)
+    except ValueError:
+        return bool(_redirects_to_file(cmd, tool) or re.search(
+            r"(?i)(?:^|[\s;|&(])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
+            r"tee|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|sed\s+(?:-\S+\s+)*-[a-z]*i|"
+            r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|checkout|switch|restore|reset|commit|merge(?!-)|clean|apply|"
+            r"rebase|stash|cherry-pick|pull|push))(?![\w-])", cmd))
 
 
 def _needs_inspection(lower):
@@ -844,15 +1019,18 @@ def _fast_allow(provider, event, payload):
     # Conservative prefilter only. Send every potential mutation or integration
     # to the full checks, regardless of where it occurs in a pipeline.
     if _needs_inspection(lower) or any(word in lower for word in (
-        ">", "\\\n", chr(96), "content", "out-file",
-        "-item", "write", "append", "open(", "output", "apply_patch", "delete", "branch",
-        "sed ", "truncate", "tee", "mkdir", "touch", "checkout", "switch", "restore", "reset",
-        "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",
-        "export-", "archive", "format-patch", "curl", "wget", "-outfile", "unzip",
+        ">", "\\\n", chr(96), "content", "out-file", "-item", "-archive", "export-", "-outfile", "-itemproperty",
+        "write", "append", "open(", "output", "apply_patch", "delete", "branch", "remove", "unlink", "rmtree",
+        "shutil", "rename", "mkdir", "touch", "[io.", "[system.io", "format",
     )):
         return False
-    tokens = lower.translate(str.maketrans({char: " " for char in ";|&()'\"./\\-"})).split()
-    return not {"sc", "ac", "rm", "del", "mv", "cp", "add", "sed", "open", "tar"}.intersection(tokens)
+    tokens = lower.translate(str.maketrans({char: " " for char in ";|&(){}'\"./\\="})).split()
+    words = _WRITERS | _GIT_WRITERS | {
+        "sed", "perl", "ruby", "awk", "gawk", "sort", "uniq", "find", "curl", "wget", "iwr", "irm", "tar",
+        "unzip", "7z", "ruff", "open", "fetch", "archive", "stash", "worktree", "bundle", "bisect", "submodule",
+        "notes", "remote", "tag", "config",
+    }
+    return not words.intersection(tokens)
 
 
 def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int:

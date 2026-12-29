@@ -385,6 +385,42 @@ class WorkflowRegressions(unittest.TestCase):
             reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
             self.assertEqual(reason is None, allowed, command)
 
+    def test_readonly_write_table(self):
+        writes = (
+            "echo a > f", "echo a >| f", "echo a &>> f", "echo a >& f", "cat a<>f", "sort -o f g", "sort -uo f g",
+            "uniq a b", "dd if=a of=f", "ln -s a b", "/bin/rm f", "\\rm f", "unlink f", "xargs rm", "env X=1 rm f",
+            "find . -exec rm {} ;", "rsync a b", "chmod +x f", "patch -p1 < x", "gzip f", "zip a.zip f",
+            "perl -pi -e s/a/b/ f", "ruby -i -pe 1 f", "awk -i inplace 1 f", "sed -ni p f", "git init",
+            "git clone u", "git fetch", "git tag v1", "git tag -d v1", "git branch new", "git branch -m a b",
+            "git config user.name x", "git update-ref refs/heads/x HEAD", "git revert HEAD", "git stash",
+            "git worktree add d", "git notes add -m x", "git --no-pager commit -m x", "git remote add a b",
+            "curl -LJO u", "curl -D headers u", "curl -c jar u", "tar --directory d -x -f a", "ruff format .",
+            "ruff check --fix .", "python3 -c \"import shutil; shutil.rmtree('d')\"",
+            "python -c \"import os; os.remove('f')\"", "node -e \"require('fs').writeFileSync('f','')\"",
+            "bash -c 'echo a > f'", "for i in 1; do rm f; done", "python - <<'X'\nopen('f','w')\nX",
+        )
+        powershell = (
+            "ni f", "ri f", "erase f", "rd d", "md d", "cpi a b", "copy a b", "mi a b", "move a b", "rni a b",
+            "ren a b", "clc f", "ls | epcsv f", "Set-ItemProperty f IsReadOnly $true", "'a' *> f",
+            "[IO.File]::WriteAllText('f','a')", "[System.IO.File]::Delete('f')", "Start-Transcript f",
+            "ls | % { Remove-Item $_ }",
+        )
+        reads = (
+            "git stash list", "git grep -n rm", "git log --grep \"touch up\"", "rg \"rm -rf\" docs",
+            "git log --format='%h %an <%ae>'", "git branch -a", "git branch --contains HEAD", "git tag -l",
+            "git config --get user.name", "git worktree list", "sort f | uniq -c", "find . -name '*.py'",
+            "curl -sI u", "curl -XPOST u", "curl -s -o /dev/null u", "echo a >&2", "echo a &> /dev/null",
+            "echo \"a -> b\"", "sed -n 1,5p f", "awk '{print $1}' f", "ruff check .", "ruff format --check .",
+            "python -B -m unittest x", "rg -o pat f", "git log -1",
+        )
+        cases = [(c, "Bash", False) for c in writes] + [(c, "PowerShell", False) for c in powershell]
+        for command, tool, allowed in cases + [(c, "Bash", True) for c in reads]:
+            payload = {"tool_name": tool, "tool_input": {"command": command}}
+            if not allowed:
+                self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), command)
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
+            self.assertEqual(reason is None, allowed, command)
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):
