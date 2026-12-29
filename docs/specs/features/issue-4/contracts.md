@@ -43,6 +43,11 @@ the regression suite and its command matrix; other shell grammar is follow-up
 work unless it breaks one of these rules. A message that quotes a complete
 guarded command in an unrecognized form can still be blocked.
 
+For read-only roles, criterion 4 covers the file tools, shell redirection and
+the writing commands the regression tests name. Any program can write a file,
+so further commands are follow-up work. The pre-merge audit still rejects a
+worktree with uncommitted changes.
+
 For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
 set and synthetic Windows transcript paths, session and tool IDs, permission
 mode and cwd. Include git status, git branch --show-current, git log piped to

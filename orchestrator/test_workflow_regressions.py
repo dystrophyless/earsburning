@@ -361,6 +361,25 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("gitleaks detected", proc.stderr)
         self.assertIn("unavailable", hooks._check_gitleaks(str(self.repo), ["1" * 40 + ".." + head]))
 
+    def test_readonly_blocks_other_common_writers(self):
+        writes = (
+            "Get-ChildItem | Export-Csv files.csv", "git archive HEAD -o snapshot.zip", "git format-patch -1",
+            "git -C x archive --output=a.zip HEAD", "curl -sSLo out.bin https://example.com",
+            "curl -O https://example.com/a", "wget https://example.com/a", "iwr https://example.com -OutFile a",
+            "tar -xzf a.tgz", "tar czf a.tgz docs", "unzip a.zip", "Expand-Archive a.zip -DestinationPath d",
+        )
+        reads = (
+            "git archive HEAD | tar -t", "git format-patch -1 --stdout", "curl -s https://example.com",
+            "curl -s -o /dev/null -w '%{http_code}' https://example.com", "wget --spider https://example.com",
+            "tar -tzf a.tgz", "unzip -l a.zip",
+        )
+        for command, allowed in [(c, False) for c in writes] + [(c, True) for c in reads]:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            if not allowed:
+                self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), command)
+            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
+            self.assertEqual(reason is None, allowed, command)
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):

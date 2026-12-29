@@ -555,12 +555,24 @@ def _visibly_guarded(command):
     return any(pattern.search(text) for text in texts)
 
 
+# Programs that write files without a redirection or a file cmdlet.
+_OTHER_WRITERS = (
+    r"(?i)(?:^|[\s;|&('\"])(?:export-(?:csv|clixml)|(?:expand|compress)-archive"
+    r"|git(?:\s+-[cC]\s+\S+)*\s+(?:archive\b[^;|&\n]*\s(?:-o|--output)|format-patch\b(?![^;|&\n]*\s--stdout))"
+    r"|curl\b[^;|&\n]*\s(?:--output|--remote-name|-[a-z]*o(?![a-z])(?!\s*(?:/dev/null|\$null|nul\b|-(?:\s|$))))"
+    r"|wget\b(?![^;|&\n]*(?:--spider|-[a-z]*O\s*-(?:\s|$)))"
+    r"|(?:invoke-webrequest|invoke-restmethod|iwr|irm)\b[^;|&\n]*\s-outfile\b"
+    r"|tar\s+(?:--extract|--create|-?[a-z]*[xc][a-z]*(?=\s))"
+    r"|unzip\b(?!\s+-[a-z]*[lptz]))"
+)
+
+
 def _mutation(cmd, tool):
     import re
 
     sink = r"\$null" if tool == "powershell" else "/dev/null"
     cmd = re.sub(r">[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
-    return re.search(
+    return re.search(_OTHER_WRITERS, cmd) or re.search(
         r"(?i)(?:^|[\s;|&('\"])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
         r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|"
         r"sed\s+(?:-\S+\s+)*-(?:[a-z]*i|-in-place)|find\s+[^;|\n]*\s-delete|"
@@ -834,10 +846,11 @@ def _fast_allow(provider, event, payload):
         "-item", "write", "append", "open(", "output", "apply_patch", "delete", "branch",
         "sed ", "truncate", "tee", "mkdir", "touch", "checkout", "switch", "restore", "reset",
         "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",
+        "export-", "archive", "format-patch", "curl", "wget", "-outfile", "unzip",
     )):
         return False
     tokens = lower.translate(str.maketrans({char: " " for char in ";|&()'\"./\\-"})).split()
-    return not {"sc", "ac", "rm", "del", "mv", "cp", "add", "sed", "open"}.intersection(tokens)
+    return not {"sc", "ac", "rm", "del", "mv", "cp", "add", "sed", "open", "tar"}.intersection(tokens)
 
 
 def main(argv: list[str] | None = None, *, stdin_text: str | None = None) -> int:
