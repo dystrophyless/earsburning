@@ -546,7 +546,11 @@ def _run_step(repo: Path, name: str, argv: list[str]) -> dict:
         errors="replace",
         timeout=300,
     )
-    tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-6:]
+    lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+    tail = lines[-6:]
+    if proc.returncode:
+        failed = [line[:180] for line in lines[:-6] if line.startswith(("FAIL: ", "ERROR: "))]
+        tail = failed[:10] + tail
     return {"name": name, "exit_code": proc.returncode, "output": "\n".join(tail)}
 
 

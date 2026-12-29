@@ -140,12 +140,19 @@ class WorkflowRegressions(unittest.TestCase):
 
     def test_patch_targets_and_shell_variants(self):
         def evaluate(cmd, tool="PowerShell", **kwargs):
+            env = {"EB_ALLOWED_FILES": "a.py"} if tool == "apply_patch" else {}
             return hooks.evaluate_pre_tool("codex", {"tool_name": tool, "tool_input": {"command": cmd}},
-                                           env={"EB_ALLOWED_FILES": "a.py"}, **kwargs)
+                                           env=env, **kwargs)
         source = "*** Begin Patch\n*** Update File: a.py\n"
         self.assertIsNone(evaluate(source, "apply_patch"))
         self.assertIsNotNone(evaluate(source + "*** Move to: b.py\n", "apply_patch"))
         self.assertIsNotNone(evaluate('bb thread spawn --title "QA #4"'))
+        for scope in ({"EB_ROLE_READONLY": "1"}, {"EB_ALLOWED_FILES": "a.py"}):
+            blocked = hooks.evaluate_pre_tool(
+                "codex", {"tool_name": "Bash", "tool_input": {"command": "git -C . push origin other"}},
+                env=scope, gitleaks_fn=lambda _: self.fail("scanned before checking role permissions"),
+            )
+            self.assertIn("Blocked shell write", blocked)
         self.assertEqual(evaluate("git -c user.name=Test push", gitleaks_fn=lambda _: "scan"), "scan")
         self.assertEqual(evaluate("git -C . push", gitleaks_fn=lambda _: "scan"), "scan")
         for command in ("gh  pr merge 31", "gh -R o/r pr merge 31"):
