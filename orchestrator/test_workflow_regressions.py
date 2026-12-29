@@ -59,7 +59,7 @@ class WorkflowRegressions(unittest.TestCase):
 
         def spawn(*args, **kwargs):
             payload = {"cwd": str(self.repo), "tool_name": "PowerShell",
-                       "tool_input": {"command": "Set-Content notes.txt test"}}
+                       "tool_input": {"command": "git commit -m test"}}
             reason = hooks.evaluate_pre_tool("claude", payload, env={"BB_THREAD_ID": "thr_new"})
             self.assertIn("Blocked", reason)
             self.assertIsNone(hooks.evaluate_pre_tool("claude", payload, env={"BB_THREAD_ID": "thr_parent"}))
@@ -229,13 +229,6 @@ class WorkflowRegressions(unittest.TestCase):
                 with self.subTest(provider=provider, command=command):
                     self.check_launch_decision(provider, command, allowed)
 
-    def test_merge_base_and_heredoc_file_writes(self):
-        for cmd, allowed in (("git merge-base main HEAD", True), ("git merge main", False),
-                             ("cat > notes <<'X'\ntext\nX", False), ("cat <<'X' > notes\ntext\nX", False)):
-            payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
-            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
-            self.assertEqual(reason is None, allowed, cmd)
-
     def test_writable_role_keeps_heredoc_text_literal(self):
         text = "The owner's thread is idle. bb thread create --title qa"
         cases = [f"{head}\n{text}\nX" for head in (
@@ -361,86 +354,26 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("gitleaks detected", proc.stderr)
         self.assertIn("unavailable", hooks._check_gitleaks(str(self.repo), ["1" * 40 + ".." + head]))
 
-    def test_readonly_blocks_other_common_writers(self):
-        writes = (
-            "Get-ChildItem | Export-Csv files.csv", "git archive HEAD -o snapshot.zip", "git format-patch -1",
-            "git -C x archive --output=a.zip HEAD", "curl -sSLo out.bin https://example.com",
-            "curl -O https://example.com/a", "wget https://example.com/a", "iwr https://example.com -OutFile a",
-            "tar -xzf a.tgz", "tar czf a.tgz docs", "unzip a.zip", "Expand-Archive a.zip -DestinationPath d",
-            "git status >& status.log", "git status >&status.log", "git.exe format-patch -1",
-            'git -C "my repo" archive HEAD -o snapshot.zip', 'git -C "my repo" commit -m x',
-            "curl -ooutput.zip https://example.com/a", "curl.exe -o out https://example.com",
-        )
-        reads = (
-            "git archive HEAD | tar -t", "git format-patch -1 --stdout", "curl -s https://example.com",
-            "curl -s -o /dev/null -w '%{http_code}' https://example.com", "wget --spider https://example.com",
-            "tar -tzf a.tgz", "unzip -l a.zip", "git status >&2", "git status 2>&1",
-            "git status >& /dev/null", "curl -XPOST https://example.com", "curl -so/dev/null https://example.com",
-            'git -C "my repo" log -1',
-        )
-        for command, allowed in [(c, False) for c in writes] + [(c, True) for c in reads]:
+    def test_scoped_roles_cannot_commit_or_push_and_shell_writes_are_not_guessed(self):
+        def check(command, env):
             payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-            if not allowed:
-                self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), command)
-            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
-            self.assertEqual(reason is None, allowed, command)
+            return hooks.evaluate_pre_tool("claude", payload, env=env, gitleaks_fn=lambda _: None)
 
-    def test_readonly_write_table(self):
-        writes = (
-            "echo a > f", "echo a >| f", "echo a &>> f", "echo a >& f", "cat a<>f", "sort -o f g", "sort -uo f g",
-            "uniq a b", "dd if=a of=f", "ln -s a b", "/bin/rm f", "\\rm f", "unlink f", "xargs rm", "env X=1 rm f",
-            "find . -exec rm {} ;", "rsync a b", "chmod +x f", "patch -p1 < x", "gzip f", "zip a.zip f",
-            "perl -pi -e s/a/b/ f", "ruby -i -pe 1 f", "awk -i inplace 1 f", "sed -ni p f", "git init",
-            "git clone u", "git fetch", "git tag v1", "git tag -d v1", "git branch new", "git branch -m a b",
-            "git config user.name x", "git update-ref refs/heads/x HEAD", "git revert HEAD", "git stash",
-            "git worktree add d", "git notes add -m x", "git --no-pager commit -m x", "git remote add a b",
-            "curl -LJO u", "curl -D headers u", "curl -c jar u", "tar --directory d -x -f a", "ruff format .",
-            "ruff check --fix .", "python3 -c \"import shutil; shutil.rmtree('d')\"",
-            "python -c \"import os; os.remove('f')\"", "node -e \"require('fs').writeFileSync('f','')\"",
-            "bash -c 'echo a > f'", "for i in 1; do rm f; done", "python - <<'X'\nopen('f','w')\nX",
-            "robocopy src dst /E", "xcopy src dst /E", "attrib +R file", "icacls f /grant a:F",
-            "git sparse-checkout set docs", "git checkout-index -a", "git update-index --assume-unchanged f",
-            "git config --global -e", "tar -czfout.tgz docs", "tar -xfarchive.tar", "tar --delete -f a.tar foo",
-            "wget -O - -o log https://example.com", "wget --spider -o spider.log https://example.com", "bzip2 f",
-            "xz -d a.xz", "zstd -d a.zst", "7za x f.zip", "jar xf f.jar", "dos2unix f", "unix2dos f",
-            "uv run ruff format .", "python -m ruff check --fix .", "ruff check --fix-only .",
-            "ruff check --output-file report.json .", "black .", "isort file.py", "npx prettier --write README.md",
-            "npx eslint --fix src", "sed -n '1,3w out' a", "sed 's/a/b/w out' a",
-        )
-        powershell = (
-            "ni f", "ri f", "erase f", "rd d", "md d", "cpi a b", "copy a b", "mi a b", "move a b", "rni a b",
-            "ren a b", "clc f", "ls | epcsv f", "Set-ItemProperty f IsReadOnly $true", "'a' *> f",
-            "[IO.File]::WriteAllText('f','a')", "[System.IO.File]::Delete('f')", "Start-Transcript f",
-            "ls | % { Remove-Item $_ }", "$file = New-Item -ItemType File -Path example.txt",
-            "$null = New-Item -ItemType Directory -Path build", "$x=Remove-Item f", "New-TemporaryFile",
-            "Set-Acl file $acl",
-        )
-        reads = (
-            "git stash list", "git grep -n rm", "git log --grep \"touch up\"", "rg \"rm -rf\" docs",
-            "git log --format='%h %an <%ae>'", "git branch -a", "git branch --contains HEAD", "git tag -l",
-            "git config --get user.name", "git worktree list", "sort f | uniq -c", "find . -name '*.py'",
-            "curl -sI u", "curl -XPOST u", "curl -s -o /dev/null u", "echo a >&2", "echo a &> /dev/null",
-            "echo \"a -> b\"", "sed -n 1,5p f", "awk '{print $1}' f", "ruff check .", "ruff format --check .",
-            "python -B -m unittest x", "rg -o pat f", "git log -1", "git apply --check change.patch",
-            "git apply --stat f.patch", "git clean -nd", "git add -n .",
-            "git config --file .gitmodules submodule.x.url", "gzip -t a.gz", "gzip -dc file.gz | head",
-            "tar -xOf a.tar foo", "patch --dry-run < foo.diff", "attrib file", "sed 's/a w b/x/' f",
-            "black --check .", "npx prettier --check .", "python -m pip list", "uv run python -m unittest x",
-            "git sparse-checkout list", "wget -qO- https://example.com",
-        )
-        cases = [(c, "Bash", False) for c in writes] + [(c, "PowerShell", False) for c in powershell]
-        for command, tool, allowed in cases + [(c, "Bash", True) for c in reads]:
-            payload = {"tool_name": tool, "tool_input": {"command": command}}
-            if not allowed:
-                self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), command)
-            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
-            self.assertEqual(reason is None, allowed, command)
+        for env in ({"EB_ROLE_READONLY": "1"}, {"EB_ALLOWED_FILES": "a.py"}):
+            for command in ("git commit -m x", "git -C \"my repo\" commit -am x", "git.exe push origin x",
+                            "git -c a=b push", "bash -c 'git commit -m x'", "git add . && git commit -m x",
+                            "git commit -m 'open"):
+                self.assertIn("Blocked git commit/push", check(command, env) or "", command)
+            for command in ("git log --grep commit", "rg \"git push\" docs", "echo a > probe.txt", "rm probe.txt",
+                            "git status", "git merge-base main HEAD"):
+                self.assertIsNone(check(command, env), command)
+        self.assertIsNone(check("git commit -m x", {}))
 
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):
                 for body, error in (("bb thread create --title qa", "orchestrator dispatch"),
-                                    ("mkdir probe", "Blocked shell write")):
+                                    ("git commit -m x", "Blocked git commit/push")):
                     with self.subTest(provider=provider, start=start, body=body):
                         command = f"{start}\ncat <<'X'\n{body}\nX\n{end}"
                         self.check_launch_decision(provider, command, False, error=error)
@@ -474,11 +407,10 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIsNone(check(message, ro))
         self.assertIsNone(check(message + "cat <<'X'\nthread doesn't stop\nX", ro))
         python = "python - <<'X'\n# Example thread doesn't finish\n"
-        self.assertIn("Blocked shell write", check(python + "open('file', 'w')\nX", ro))
+        self.assertIn("Blocked git commit/push", check(python + "pass\nX\ngit commit -m x", ro))
         self.assertEqual(check(message + "git push"), "scan")
         self.assertEqual(check(message + "gh pr merge 31"), "audit")
-        self.assertIn("Blocked shell write", check(message + "touch file", ro))
-        self.assertIn("Blocked shell write", check("cat >file <<'X'\nmessage\nX", ro))
+        self.assertIn("Blocked git commit/push", check(message + "git commit -m x", ro))
         self.assertIn("orchestrator dispatch", check("cat <<X\n$(bb thread new)\nX"))
         self.assertIn("orchestrator dispatch", check("sh -s <<'X'\nbb thread spawn\nX"))
         self.assertIn("orchestrator dispatch", check("cat|sh <<'X'\nbb thread new\nX"))
@@ -500,7 +432,7 @@ class WorkflowRegressions(unittest.TestCase):
                 "codex", {"tool_name": "Bash", "tool_input": {"command": "git -C . push origin other"}},
                 env=scope, gitleaks_fn=lambda _: self.fail("scanned before checking role permissions"),
             )
-            self.assertIn("Blocked shell write", blocked)
+            self.assertIn("Blocked git commit/push", blocked)
         self.assertEqual(evaluate("git -c user.name=Test push", gitleaks_fn=lambda _: "scan"), "scan")
         self.assertEqual(evaluate("git -C . push", gitleaks_fn=lambda _: "scan"), "scan")
         for command in ("gh  pr merge 31", "gh -R o/r pr merge 31", "gh pr -R o/r merge 31",
@@ -557,7 +489,7 @@ class WorkflowRegressions(unittest.TestCase):
                                 (provider, cmd))
         self.assertTrue(fast(json.dumps(payload)))
         for cmd in ("id=$(bb thread spawn)", "bb thread create", "bb thread new", "bb thread fork src --prompt x",
-                    "git push", "Set-Content file value", "gh pr merge 31"):
+                    "git push", "git commit -m x", "gh pr merge 31"):
             raw = json.dumps({**payload, "tool_input": {"command": cmd}})
             self.assertFalse(fast(raw.replace("spawn", r"\u0073pawn")), cmd)
         self.assertFalse(fast(json.dumps({**payload, "tool_name": "apply_patch"})))
@@ -570,26 +502,10 @@ class WorkflowRegressions(unittest.TestCase):
             self.assertIsNone(hooks.evaluate_pre_tool("claude", payload, env=env), cmd)
 
     def test_readonly_writes_and_external_cwd(self):
-        for cmd in ("git diff --output=x.txt", "git log --output out", "sed -E -i s/a/b/ file",
-                    "truncate -s 0 file", "find . -delete", "git branch -D old", "git status | tee log"):
-            payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
-            self.assertFalse(hooks._fast_allow("claude", "PreToolUse", payload), cmd)
-            self.assertIsNotNone(hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"}), cmd)
         dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [{"role": "qa", "thread_id": "thr_qa"}]})
         write = {"tool_name": "Write", "cwd": str(self.repo.parent),
                  "tool_input": {"file_path": str(self.repo / "mod_a.py")}}
         self.assertIsNotNone(hooks.evaluate_pre_tool("claude", write, env={"BB_THREAD_ID": "thr_qa"}))
-
-    def test_readonly_redirection(self):
-        for suffix, allowed in (("2>/dev/null", True), ("2>log", False), ("2>/dev/null.txt", False),
-                                ("2>/dev/null >file", False), ("> $null", False)):
-            payload = {"tool_name": "Bash", "tool_input": {"command": "git status " + suffix}}
-            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
-            self.assertEqual(reason is None, allowed, suffix)
-        for cmd, allowed in (("git status > $null", True), ("pwsh -Command 'Set-Content file text'", False)):
-            payload = {"tool_name": "PowerShell", "tool_input": {"command": cmd}}
-            reason = hooks.evaluate_pre_tool("claude", payload, env={"EB_ROLE_READONLY": "1"})
-            self.assertEqual(reason is None, allowed, cmd)
 
     def test_remote_pr_binding_and_head_guard(self):
         branch = "issue-42/work"

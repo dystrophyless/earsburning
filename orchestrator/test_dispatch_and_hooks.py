@@ -318,6 +318,10 @@ class DispatchAndGatesTests(unittest.TestCase):
         dispatch.save_gate_state(self.repo, 42, complete)
         self.assertTrue(audit()["ok"])
         actual = {**metadata, "thr_dev": {**metadata["thr_dev"], "executionOptions": {"model": review["model"]}}}
+        (self.repo / "left_by_reviewer.txt").write_text("x\n", encoding="utf8")
+        dirty = audit()
+        self.assertIn("Worktree has uncommitted changes.", dirty["errors"])
+        (self.repo / "left_by_reviewer.txt").unlink()
         lied = audit(lambda *args: actual[args[-1]] if args[:2] == ("thread", "show") else passing_output(*args))
         self.assertTrue(any("dev author thread" in e for e in lied["errors"]), lied)
         dispatch.save_gate_state(self.repo, 42, {**complete, "pending": [{"role": "qa"}]})

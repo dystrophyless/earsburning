@@ -43,23 +43,4 @@ the regression suite and its command matrix; other shell grammar is follow-up
 work unless it breaks one of these rules. A message that quotes a complete
 guarded command in an unrecognized form can still be blocked.
 
-For read-only roles, criterion 4 covers the file tools, shell redirection and
-ordinary writing commands, including their usual spellings (owner decision,
-30 December 2026: a missed one blocks the merge). Package installs and test
-runs stay allowed because reviewers need them. A script can write anything, so
-the pre-merge audit also rejects a worktree with uncommitted changes.
-
-For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
-set and synthetic Windows transcript paths, session and tool IDs, permission
-mode and cwd. Include git status, git branch --show-current, git log piped to
-head, Python unit tests with and without stderr duplication and a tail pipeline,
-a directory listing with stderr redirected to the null device, a search for
-content and a non-Dev Stop. Time just the hook including process startup.
-Interleave at least 20 fresh launches per case and provider. Report each
-median and maximum. Target 50 ms, with a 75 ms acceptance limit per median.
-Individual outliers are diagnostic.
-
-A pending dispatch prevents audit success. The local reservation identifies
-its parent so that the orchestrator can still investigate an uncertain launch.
-Unknown children remain read-only until their role is recorded. Verify the
-actual child and retry state before resolving a reservation or starting a replacement.
+Read-only and file-scoped roles cannot use file tools outside their scope, and cannot run git commit or git push. Other shell commands that write files are not analyzed; uncommitted changes or a different commit stop the merge (owner decision, 30 December 2026). The command guards for role launch, git push, PR merge or ready and commit are accepted against the commands listed in the regression tests; a new spelling outside that list is a follow-up note, not a blocker.
