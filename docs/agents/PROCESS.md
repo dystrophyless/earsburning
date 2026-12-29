@@ -50,7 +50,7 @@ This applies to every change, including Track `S`, documentation and "do it your
    - **`D0` (Mechanical):** only `docs/HANDOFF.md` or AST-identical Python formatting (never CI/workflow/tests/rules/prod behavior) → green `precheck` + green CI suffices.
    - **`D1` (Delta):** bounded non-sensitive fix (≤3 prod files, ≤150 prod lines) or test-only change with byte-identical prod code → run the blocking role first; after it passes, run a targeted delta check of the other role only if its scope changed (or one independent test-equivalence check for test-only changes).
    - **`D2` (Full):** everything else (sensitive paths, deleted tests, >3 prod files, >150 prod lines, contract/state changes, merge conflicts) → full fresh QA and final review.
-5. Once both roles pass for the current head SHA (or its verified delta), mark the PR ready (`gh pr ready <pr>`) and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
+5. Run `python -B -m orchestrator gate audit-run --issue N` from the Issue worktree. The latest QA and final review must each report a single passing verdict and the full SHA they checked. An earlier pass cannot replace a missing or failed result. Once both pass for the current head SHA (or its verified delta), mark the PR ready (`gh pr ready <pr>`) and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
 6. Check `https://earsburning.app/release.json` and report completion using the [reporting rule](#reporting-rule).
 
 - A new commit restarts checks under the `gate delta` classification above; never carry an old `PASS` onto an unclassified commit.
@@ -122,8 +122,8 @@ On **Fast Track (`S`)**, if `Dev` finds the work exceeds 3 files or touches any 
 | Feature Planner | [team/pm.md](team/pm.md) | `pm` | No |
 | Designer | [team/designer.md](team/designer.md) | `designer` | Feature views and styles, prototype and mocks, `ui-spec.md` and design screenshots only |
 | Design Critic | [team/design-critic.md](team/design-critic.md) | `design_critic` | No |
-| Engineering & Consistency Reviewer | [team/reviewer.md](team/reviewer.md) | `consistency_review` | No |
-| Dev | [team/dev.md](team/dev.md) | `dev` | Assigned task files only |
+| Engineering & Consistency Reviewer | [team/reviewer.md](team/reviewer.md) | `consistency_review` (`plan_review_complex` on high-risk plans) | No |
+| Dev | [team/dev.md](team/dev.md) | `dev` (`dev_critical` on stateful, auth, billing, parser or concurrency cards) | Assigned task files only |
 | QA | [team/qa.md](team/qa.md) | `qa` | No |
 
 The orchestrator writes the planning documents from the planner's replies, records design approval (`owner` or `team`) in the UI spec, commits, pushes, opens the PR and merges under the [merge rule](#merge-rule). It never writes product code or tests.
@@ -140,7 +140,7 @@ The orchestrator writes the planning documents from the planner's replies, recor
 
 ### Starting a role
 
-Run `python -B -m orchestrator roles` to validate the role policy and `bb pool status` before launching roles. Launch each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
+Run `python -B -m orchestrator roles` to validate the role policy and `bb pool status` before launching roles. Prefer `python -B -m orchestrator dispatch <role> --issue N [--task ID] [--prev-thread ID] [--replace-thread ID]` so pre-spawn gates, distinct author/reviewer models, recorded contract fixtures and `.runtime/gates/issue-N.json` tracking are enforced automatically (unified `type: command` hooks in `.claude/settings.json`, `.codex/hooks.json` and `.agents/hooks.json` guard raw role spawns, `git push` secrets and unverified `gh pr merge`). Under the hood it launches each role as a child of the current thread with the role's provider, model and reasoning level from `.bb/roles.json`:
 
 ```sh
 bb thread spawn --project "$BB_PROJECT_ID" --parent-self --permission-mode auto \
@@ -149,6 +149,8 @@ bb thread spawn --project "$BB_PROJECT_ID" --parent-self --permission-mode auto 
 ```
 
 For Antigravity (`acp-antigravity`), which has no `auto` mode, pass `--permission-mode full`. Role threads keep `auto`, and `full` on Antigravity, also in Telegram work. Receiving chats and feature orchestrators never use Antigravity.
+
+Hooks use `BB_THREAD_ID` to find the role in the worktree's gate file. A pending launch reserves its model and file snapshot before spawning. Unknown threads have read-only access during that gap. After an uncertain launch, reconcile the thread list and gate record before retrying. Hooks cover provider-reported commands and file edits, including PowerShell and patch paths. They do not sandbox arbitrary scripts. Run setup in a trusted checkout to install the Git pre-push guard. It checks Git's outgoing revisions with Gitleaks. Retain a pre-existing custom hook and integrate the guard manually in that case. If `--replace-thread` reports incomplete cleanup, inspect the old thread and its queue before proceeding. Do not start a replacement until the old thread is stopped, its queue is empty and it is archived.
 
 The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. End the turn with one short line (or the status block for a feature orchestrator) so bb wakes you when the role finishes, then read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 
@@ -221,11 +223,11 @@ flowchart TD
     review -->|"second BLOCK"| stuck
     review -->|"PASS or notes"| dev["Dev: up to 3 independent tasks in parallel"]
     dev -->|"tasks left"| dev
-    dev --> sync["Merge origin/main and commit handoff"]
-    sync --> qa["Fresh QA and fresh final review on same SHA"]
+    dev --> sync["Merge origin/main, handoff, gate precheck & Draft PR CI"]
+    sync --> qa["Fresh QA and fresh final review on green SHA"]
     qa -->|"FAIL or BLOCK, at most 3 rounds"| dev
     qa -->|"third failure"| stuck
-    qa -->|"PASS"| merge["Push, checks, merge rule, check release.json and report"]
+    qa -->|"PASS"| merge["gate audit-run, mark ready, merge rule, check release.json and report"]
 ```
 
 Send the planner **one step per message** and wait for its reply before the next step. Never ask for the specification, plan and tasks together.
@@ -233,12 +235,12 @@ Send the planner **one step per message** and wait for its reply before the next
 1. **Questions.** Launch the planner in the main checkout with the owner's intent verbatim. Ask only for product questions whose answer changes the result. Relay them to the owner in plain language with the planner's options and recommendation. Send the answers back to the same planner thread. After three rounds the planner takes its recommendations. Skip only when the planner replies `NO QUESTIONS`.
 2. **Specification.** Ask the same planner thread for the specification, including `Track:` (`fast`, `standard` or `full`), [UI class](#ui-classes) and `Owner pictures: yes|no` in Constraints. Do not wait for approval.
 3. **Issue.** Send the "This is what I understood" message ([Request flow](#request-flow)). Run the publication check, then create the Issue in the team's own words (never quoting the owner), using the specification sections as headings. Follow [the Issue template](#issue-template) and [CONTRIBUTING.md](../../CONTRIBUTING.md). Run `python -B -m orchestrator watch mark --issue N`. Create `issue-N/<slug>` from current `main` in its own worktree under `.worktrees/`. Save the specification as `docs/specs/features/issue-N/spec.md` and commit it.
-   - **3a. Fast Track (`Track: fast`).** Skip steps 4–6 (`plan.md`, `tasks.md` and plan review). Go straight to step 7 with a single Dev thread reading `spec.md`, then step 8 (sync, handoff, fresh QA and fresh final review) and step 9 ([merge rule](#merge-rule)). If Dev reports `BLOCKED` because the change exceeds 3 files or touches restricted areas or visual UI, escalate to step 3b/4.
+   - **3a. Fast Track (`Track: fast`).** Skip steps 4–6 (`plan.md`, `tasks.md` and plan review). Go straight to step 7 with a single Dev thread reading `spec.md`, then step 8 (sync, handoff, `gate precheck`, Draft PR CI, fresh QA and fresh final review) and step 9 ([merge rule](#merge-rule)). If Dev reports `BLOCKED` because the change exceeds 3 files or touches restricted areas or visual UI, escalate to step 3b/4.
    - **3b. Design (`UI: required`).** Run the [design step](#design-step) in the Issue worktree. Commit the approved design (`Approved by: owner` or `Approved by: team`) to the Issue branch before asking for a plan.
 4. **Plan.** Ask the planner for the implementation plan using the [planner message](#planner-messages). For `UI: required`, the planner stops without producing a plan or task cards if the absolute worktree path is missing or its `ui-spec.md` lacks `Status: Approved`. Save the plan as `plan.md`. Save each ADR draft under `docs/adr/` with the next free number. See [ADR rules](../adr/README.md).
 5. **Tasks.** Use the planner message to ask for task cards. Save them as `tasks.md`. Check that every criterion is covered and that no two tasks own the same file. Cards for `UI: required` cite the approved screen IDs and exclude Designer-owned files. Use the same message format to send problems back for revision.
 6. **Plan review.** Launch a fresh reviewer in the Issue worktree with the Issue number and the planning file paths, including the UI spec for `UI: required`. The reviewer blocks on a mismatch with the UI class, misuse of `UI: minor`, `UI: required` cards without an approved UI spec, or a Dev card that lists a Designer-owned file. `PASS` and `PASS WITH NOTES` continue. On the first `BLOCK`, send only the blockers in a `revise` message to the planner, which reissues the affected documents. Then launch a new reviewer. A second `BLOCK` follows [When the team is stuck](#when-the-team-is-stuck). Commit the planning documents.
-7. **Dev.** On Track `M`/`L`, launch one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), passing the Issue number, its task card and the paths of `spec.md` and `plan.md`. On Track `S` (Fast Track), launch a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave check that every Dev changed only allowed files. Then commit the wave.
+7. **Dev.** On Track `M`/`L`, launch one Dev thread per ready task in the Issue worktree (at most three in parallel with disjoint files), using `dev_critical` for stateful, concurrency, parser, auth, billing or migration cards and `dev` otherwise, via `python -B -m orchestrator dispatch dev|dev-critical --issue N --task <id>`. On Track `S` (Fast Track), launch a single Dev thread with the Issue number and `spec.md` only (at most 3 changed files). After each wave run `python -B -m orchestrator gate verify-wave --issue N --tasks <ids>` to verify allowed files, syntax, imports, lint and targeted tests, then commit the wave. The gate runs affected Python and Node test files. A card can also list existing test files on a comma-separated `- Tests:` line. On Fast Track omit `--tasks` and declare `Track: fast` in the specification. Use `python -B -m orchestrator gate cleanup-thread <id>` when retiring or replacing a failed child thread.
 8. **Sync, precheck, Draft PR CI, QA and final review.** Merge `origin/main` with `git merge origin/main -m "Merge main into issue-N for #N"`, update the matching row in [the handoff](../HANDOFF.md) with the Issue and next action, and commit it. Run `python -B -m orchestrator gate precheck --issue N`, run the publication check, push the branch, open a **Draft PR** (`Closes #N`, or `Refs #N` if any criterion is `pending live` or work is partial), and wait for `gh pr checks <pr> --watch --fail-fast` to pass before launching expensive roles. Then launch a **fresh** QA thread and a **fresh** final review (`consistency_review` role) thread on that green head SHA (round 1 in parallel; round 2+ sequential blocking-role-first using `python -B -m orchestrator gate delta <passed_sha> HEAD`). Include the [design checklist](design-checklist.md) for `UI: required` and `UI: minor`. On `FAIL` or `BLOCK`, send each finding to the Dev thread that owns the failed criterion, commit the fix, re-run `precheck` and CI, and verify the new SHA. Use the [design change path](#design-changes-during-dev-or-qa) for findings that require changing the approved design. After three QA or final-review failures, follow [When the team is stuck](#when-the-team-is-stuck). Criteria the plan names as provable only after merge are reported as `pending live`.
 9. **Delivery.** Follow the [merge rule](#merge-rule): update the PR body with the QA result, final review, commands run and any fallback, mark the Draft PR ready (`gh pr ready <pr>`), verify `gh pr checks <pr> --watch --fail-fast` exits `0`, and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`. Check `https://earsburning.app/release.json` and report completion using the [reporting rule](#reporting-rule). Run `python -B -m orchestrator watch done` once delivered or cancelled. Never deploy by hand; undo a bad change by a revert through a new Issue.
 

@@ -97,10 +97,26 @@ class DeltaClassifierTests(unittest.TestCase):
         head_many = _commit(self.repo, "Touch 4 prod files")
         self.assertEqual(gates.classify_delta(self.repo, self.base, head_many)["delta_class"], "D2")
 
-        # Invalid SHA must fail closed as D2 with an error (never D0).
+        # Invalid SHA must fail closed as D2 with an error (never D0), and CLI exits 1.
         bad = gates.classify_delta(self.repo, "deadbeef" * 5, "HEAD")
         self.assertEqual(bad["delta_class"], "D2")
         self.assertIn("error", bad)
+        out_bad = io.StringIO()
+        with contextlib.redirect_stdout(out_bad):
+            self.assertEqual(gates.main(["delta", "deadbeef" * 5, "HEAD"], repo=self.repo), 1)
+
+        # Merge commit touching production files between passed_sha and head_sha -> D2.
+        _git(self.repo, "reset", "--hard", self.base)
+        _git(self.repo, "checkout", "-b", "side")
+        (self.repo / "side_mod.py").write_text("S = 1\n", encoding="utf8")
+        _commit(self.repo, "Side prod commit")
+        _git(self.repo, "checkout", "main")
+        (self.repo / "app_mod.py").write_text("def add(a, b):\n    return a + b + 1\n", encoding="utf8")
+        passed_main = _commit(self.repo, "Main prod commit")
+        _git(self.repo, "merge", "--no-ff", "side", "-m", "Merge side")
+        merged_head = _git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(gates.classify_delta(self.repo, passed_main, merged_head)["delta_class"], "D2")
+        self.assertIsNone(gates.SAFE_REF_RE.fullmatch("--leading-dash"))
 
         # Deleting a non-Python test line and deleting one duplicate-named Python method in a second class -> D2.
         _git(self.repo, "reset", "--hard", self.base)
@@ -180,9 +196,17 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         self.assertTrue(any("missing contract artifact" in e for e in errs), errs)
         self.assertTrue(any("not covered" in e for e in errs), errs)
 
-        # Fix everything -> clean pass
+        # Row 2 missing a fallback cell in Unproven table must still fail.
         (folder / "fixtures").mkdir()
         (folder / "fixtures" / "missing.json").write_text("{}\n", encoding="utf8")
+        (folder / "plan.md").write_text(
+            "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n"
+            "| --- | --- | --- | --- |\n| x | a | wave 1 | reject |\n| y | b | wave 1 |  |\n",
+            encoding="utf8",
+        )
+        self.assertTrue(any("Unproven" in e for e in gates.validate_planning(self.repo, 999)))
+
+        # Fix everything -> clean pass
         (folder / "plan.md").write_text(
             "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n| x | a | wave 1 | reject |\n",
             encoding="utf8",

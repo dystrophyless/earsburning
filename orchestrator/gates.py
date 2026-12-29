@@ -5,11 +5,14 @@ import argparse
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+
+from . import policy
 
 SENSITIVE_EXACT = frozenset({
     "AGENTS.md",
@@ -17,9 +20,15 @@ SENSITIVE_EXACT = frozenset({
     ".bb/roles.json",
     ".gitleaks.toml",
     ".gitleaksignore",
+    ".claude/settings.json",
+    ".codex/hooks.json",
+    ".agents/hooks.json",
+    ".githooks/pre-push",
     "docs/specs/openapi.yaml",
     "orchestrator/checks.py",
+    "orchestrator/dispatch.py",
     "orchestrator/gates.py",
+    "orchestrator/hooks.py",
     "orchestrator/policy.py",
     "orchestrator/Verifier.Dockerfile",
 })
@@ -33,7 +42,7 @@ SENSITIVE_PREFIXES = (
 )
 SENSITIVE_TOKENS = ("auth", "billing", "schema", "contract", "state")
 SAFETY_CONST_HINTS = ("SOURCE_MARK", "SECRET", "TOKEN", "FORBIDDEN", "APPROVAL_MARK")
-SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^-]+$")
+SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^][A-Za-z0-9._/~^-]*$")
 MAX_D1_PROD_FILES = 3
 MAX_D1_PROD_LINES = 150
 
@@ -307,31 +316,58 @@ def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
     return fakes, tautologies
 
 
-def check_test_quality(repo: Path, base: str = "origin/main") -> list[str]:
+def check_test_quality(
+    repo: Path,
+    base: str = "origin/main",
+    *,
+    include_uncommitted: bool = False,
+) -> list[str]:
     """Flag duplicate Fake* harnesses and safety-constant tautologies in changed tests."""
+    changed_set: set[str] = set()
     try:
-        changed = _changed_files(repo, base, "HEAD", triple=True)
+        changed_set.update(_changed_files(repo, base, "HEAD", triple=True))
     except RuntimeError as exc:
-        return [f"Cannot inspect changed test files against '{base}': {exc}"]
+        if not include_uncommitted:
+            return [f"Cannot inspect changed test files against '{base}': {exc}"]
+    if include_uncommitted:
+        changed_set.update(_uncommitted_files(repo))
     files = [
         rel
-        for rel in changed
+        for rel in sorted(changed_set)
         if rel.endswith(".py") and _is_test_path(rel) and (repo / rel).is_file()
     ]
-    fake_locations: dict[str, list[str]] = {}
+    names: set[str] = set()
     errors: list[str] = []
     for rel in files:
         fakes, tautologies = _scan_test_file(repo / rel, rel)
-        for name in set(fakes):
-            fake_locations.setdefault(name, []).append(rel)
+        names.update(fakes)
         errors.extend(tautologies)
-    for name, locs in sorted(fake_locations.items()):
-        if len(locs) > 1:
+    for name in sorted(names):
+        now = _defining_tests(repo, name)
+        before = _defining_tests(repo, name, base)
+        if before is None:
+            before = _defining_tests(repo, name, "HEAD") or []
+        # Duplication that already existed at the base is left alone.
+        if len(now) > max(len(before), 1):
             errors.append(
-                f"Duplicate fake class '{name}' defined across multiple changed test files: "
-                f"{', '.join(locs)}. Extract a shared test harness."
+                f"Duplicate fake class '{name}' defined in several test files: "
+                f"{', '.join(now)}. Extract a shared test harness."
             )
     return errors
+
+
+def _defining_tests(repo: Path, name: str, revision: str | None = None) -> list[str] | None:
+    """Test files that define the class, in the worktree or at a revision."""
+    where = [revision] if revision else []
+    extra = [] if revision else ["--untracked"]
+    found = subprocess.run(
+        ["git", "grep", "-l", *extra, "-E", f"^[[:space:]]*class {name}[(:]", *where, "--", "*.py"],
+        cwd=repo, capture_output=True, text=True, encoding="utf8", errors="replace",
+    )
+    if found.returncode > 1:
+        return None
+    paths = [line.removeprefix(f"{revision}:") for line in found.stdout.splitlines()]
+    return sorted(path for path in paths if _is_test_path(path))
 
 
 def _extract_contract_refs(val: str, issue: int) -> list[str]:
@@ -356,11 +392,16 @@ def _parse_task_cards(text: str, issue: int = 0) -> list[dict]:
     for line in text.splitlines():
         heading = re.match(r"^###\s+([a-z0-9][a-z0-9_-]*)\s*$", line)
         if heading:
-            current = {"id": heading.group(1), "files": [], "criteria": [], "contracts": []}
+            current = {"id": heading.group(1), "files": [], "criteria": [], "contracts": [], "fields": {}}
             cards.append(current)
             continue
         if current is None:
             continue
+        field = re.match(r"^-\s+(\w+):\s*(.*)$", line)
+        if field:
+            current["fields"][field[1]] = field[2].strip()
+        elif line.startswith("  - ") and "Verification" in current["fields"]:
+            current["fields"]["Verification"] += line.strip()
         files_match = re.match(r"^-\s+Files:\s*(.+)$", line)
         if files_match:
             raw = files_match.group(1)
@@ -373,6 +414,58 @@ def _parse_task_cards(text: str, issue: int = 0) -> list[dict]:
         if contract_match:
             current["contracts"].extend(_extract_contract_refs(contract_match.group(1).strip(), issue))
     return cards
+
+
+def is_fast_track(repo: Path, issue: int) -> bool:
+    folder = repo / "docs/specs/features" / f"issue-{issue}"
+    spec = folder / "spec.md"
+    if not spec.is_file() or any((folder / name).exists() for name in ("plan.md", "tasks.md")):
+        return False
+    tracks = re.findall(r"(?im)^Track:[ \t]*(.*)$", spec.read_text(encoding="utf8"))
+    return [track.strip().lower() for track in tracks] == ["fast"]
+
+
+def task_scope(repo: Path, issue: int, ids: list[str]) -> tuple[list[dict], list[str]]:
+    """Dispatch and wave verification require executable cards, even in older Issues."""
+    folder = repo / "docs/specs/features" / f"issue-{issue}"
+    if is_fast_track(repo, issue):
+        return [], ["Fast Track has no named tasks"] if ids else []
+    if not (folder / "plan.md").is_file():
+        return [], ["Missing plan.md (only explicit Fast Track is exempt)"]
+    errors = validate_planning(repo, issue)
+    if errors:
+        return [], errors
+    text = (folder / "tasks.md").read_text(encoding="utf8")
+    cards = _parse_task_cards(text, issue)
+    known = {card["id"] for card in cards}
+    if len(known) != len(cards):
+        errors.append("Duplicate task IDs")
+    missing = set(ids) - known
+    if missing:
+        errors.append(f"Requested task ids not found in tasks.md: {sorted(missing)}")
+    owned = set()
+    for card in cards:
+        errors.extend(_card_errors(card, owned, repo))
+    return [c for c in cards if not ids or c["id"] in ids], errors
+
+
+def _card_errors(card: dict, owned: set, repo: Path) -> list[str]:
+    errors = []
+    for key in ("Goal", "Files", "Depends", "Criteria", "Contracts", "Verification"):
+        if not card["fields"].get(key):
+            errors.append(f"Task {card['id']} missing {key}")
+    if not card["criteria"] or not card["files"]:
+        errors.append(f"Task {card['id']} requires criteria and explicit allowed files")
+    for rel in card["files"]:
+        key = rel.replace("\\", "/")
+        if (not key or key.lower() == "none" or key.startswith("/") or ":" in key
+                or any(part in ("", ".", "..", ".git", ".runtime") for part in key.split("/"))
+                or any(c in key for c in "*?[]") or not (repo / key).resolve().is_relative_to(repo.resolve())):
+            errors.append(f"Invalid task file: {rel}")
+        if key.casefold() in owned:
+            errors.append(f"Duplicate task file: {rel}")
+        owned.add(key.casefold())
+    return errors
 
 
 def _parse_table_cells(line: str) -> list[str]:
@@ -400,9 +493,16 @@ def _check_unproven_table(plan_text: str) -> list[str]:
             ):
                 if pos + 2 < len(lines):
                     sep = _parse_table_cells(lines[pos + 1])
-                    row = _parse_table_cells(lines[pos + 2])
                     if sep and all(set(c) <= {"-", ":"} and "-" in c for c in sep):
-                        if len(row) >= 4 and all(row[:4]):
+                        data_rows: list[list[str]] = []
+                        cur = pos + 2
+                        while cur < len(lines):
+                            row = _parse_table_cells(lines[cur])
+                            if not row:
+                                break
+                            data_rows.append(row)
+                            cur += 1
+                        if data_rows and all(len(r) >= 4 and all(r[:4]) for r in data_rows):
                             return []
     return [
         "plan.md mentions Unproven assumptions without a complete "
@@ -464,7 +564,11 @@ def _run_step(repo: Path, name: str, argv: list[str]) -> dict:
         errors="replace",
         timeout=300,
     )
-    tail = (proc.stdout + "\n" + proc.stderr).strip().splitlines()[-6:]
+    lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+    tail = lines[-6:]
+    if proc.returncode:
+        failed = [line[:180] for line in lines[:-6] if line.startswith(("FAIL: ", "ERROR: "))]
+        tail = failed[:10] + tail
     return {"name": name, "exit_code": proc.returncode, "output": "\n".join(tail)}
 
 
@@ -615,6 +719,384 @@ def run_check_pr(repo: Path, *, base: str = "origin/main") -> dict:
     return {"ok": not errors, "errors": errors, "checked_issues": sorted(touched_issues)}
 
 
+def _uncommitted_files(repo: Path) -> list[str]:
+    proc = _git(repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
+    if proc.returncode != 0:
+        raise RuntimeError("Cannot verify working tree: git status failed")
+    files: list[str] = []
+    for line in proc.stdout.split("\0"):
+        if len(line) < 4:
+            continue
+        norm = line[3:].replace("\\", "/")
+        if norm.startswith(".runtime/") or norm == ".runtime":
+            continue
+        files.append(norm)
+    return files
+
+
+def _extract_bb_output(raw: object) -> str:
+    """Extract plain text from bb thread output (--json returns {'output': '...'})."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, dict):
+        for key in ("output", "text", "content"):
+            val = raw.get(key)
+            if isinstance(val, str):
+                return val
+    return json.dumps(raw)
+
+
+def _module_name_for_path(repo: Path, rel: str) -> str | None:
+    path = Path(rel)
+    if path.suffix != ".py":
+        return None
+    parts = list(path.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    if not parts or not all(p.isidentifier() for p in parts):
+        return None
+    # Verify intermediate directories are Python packages so relative imports resolve.
+    cur = repo
+    for part in parts[:-1]:
+        cur = cur / part
+        if not (cur / "__init__.py").is_file():
+            return None
+    return ".".join(parts)
+
+
+def _import_targets(repo: Path, changed: list[str]) -> tuple[list[str], list[str]]:
+    """Include callers of removed modules so a broken import cannot disappear with its target."""
+    files = [f for f in changed if f.endswith(".py") and (repo / f).is_file()]
+    deleted = {Path(f).stem for f in changed if f.endswith(".py") and f not in files}
+    if deleted:
+        tracked = _git(repo, "ls-files", "-z", "--", "*.py")
+        if tracked.returncode:
+            return files, ["Could not enumerate Python importers"]
+        for rel in filter(None, tracked.stdout.split("\0")):
+            if rel in files or not (repo / rel).is_file():
+                continue
+            source = (repo / rel).read_text(encoding="utf8")
+            if any(re.search(rf"(?m)^\s*(?:from|import)\s+.*\b{re.escape(name)}\b", source) for name in deleted):
+                files.append(rel)
+    return files, []
+
+
+def _check_imports(repo: Path, changed: list[str]) -> list[str]:
+    files, errors = _import_targets(repo, changed)
+    if not files or errors:
+        return errors
+    script = """
+import importlib, runpy, sys
+from pathlib import Path
+for name, path in zip(sys.argv[1::2], sys.argv[2::2]):
+    if name:
+        importlib.import_module(name)
+    else:
+        sys.path.insert(0, str(Path(path).parent))
+        try:
+            runpy.run_path(path, run_name='_wave_import')
+        finally:
+            sys.path.pop(0)
+print('wave imports complete')
+"""
+    args = [arg for path in files for arg in (_module_name_for_path(repo, path) or "", path)]
+    step = _run_step(repo, "imports", [sys.executable, "-B", "-c", script, *args])
+    if step["exit_code"] or "wave imports complete" not in step["output"]:
+        return [f"Import check failed:\n{step['output']}"]
+    return []
+
+
+def _targeted_tests(repo: Path, cards: list[dict], changed: list[str]) -> list[str]:
+    tests = {rel for rel in changed if _is_test_path(rel) and (repo / rel).is_file()}
+    for card in cards:
+        tests.update(rel for rel in card["files"] if _is_test_path(rel) and (repo / rel).is_file())
+        tests.update(t.strip().strip(chr(96)) for t in card["fields"].get("Tests", "").split(",") if t.strip())
+    errors = []
+    for rel in sorted(tests):
+        path = repo / rel
+        if (not path.is_file() or not path.resolve().is_relative_to(repo.resolve())
+                or rel.startswith("-") or not _is_test_path(rel)):
+            errors.append(f"Invalid test target: {rel}")
+            continue
+        if rel.endswith(".py"):
+            if importlib.util.find_spec("pytest"):
+                cmd = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", rel]
+            else:
+                cmd = [sys.executable, "-B", "-m", "unittest", "discover", "-s", str(path.parent), "-p", path.name]
+        elif rel.endswith((".js", ".mjs", ".cjs")):
+            cmd = ["node", "--test", rel]
+        else:
+            errors.append(f"No supported targeted test runner for {rel}")
+            continue
+        result = _run_step(repo, "targeted", cmd)
+        if result["exit_code"] or "Ran 0 tests" in result["output"]:
+            errors.append(f"Targeted check failed for {rel}:\n{result['output']}")
+    return errors
+
+
+def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) -> dict:
+    """Check ownership before running anything from the wave."""
+    changed = _uncommitted_files(repo)
+    cards, errors = task_scope(repo, issue, task_ids or [])
+    if not cards and is_fast_track(repo, issue) and len(changed) > 3:
+        errors.append("Fast Track permits at most three files")
+    if cards:
+        allowed = {f.replace("\\", "/") for card in cards for f in card["files"]}
+        outside = sorted(set(changed) - allowed)
+        if outside:
+            errors.append(f"Files modified outside wave task cards: {', '.join(outside)}")
+    if errors:
+        return {"ok": False, "changed_files": changed, "errors": errors}
+
+    parsed_py: list[str] = []
+    for rel in changed:
+        full = repo / rel
+        if rel.endswith(".py") and full.is_file():
+            try:
+                ast.parse(full.read_text(encoding="utf8"), filename=rel)
+                parsed_py.append(rel)
+            except (OSError, SyntaxError) as exc:
+                errors.append(f"Syntax/compile error in {rel}: {exc}")
+
+    if not errors:
+        errors.extend(_check_imports(repo, changed))
+    if not errors:
+        errors.extend(_targeted_tests(repo, cards, changed))
+    if parsed_py and shutil.which("ruff"):
+        step = _run_step(repo, "ruff", ["ruff", "check", "--isolated", *parsed_py])
+        if step["exit_code"] != 0:
+            errors.append(f"ruff failed:\n{step['output']}")
+    return {"ok": not errors, "changed_files": changed, "errors": errors}
+
+
+def cleanup_thread(thread_id: str, *, call=policy.command) -> dict:
+    """Serialize retirements. On retry, read state again rather than replaying archived work."""
+    from . import watchdog
+
+    actions: list[str] = []
+    errors: list[str] = []
+
+    def response(*args):
+        data = call(*args)
+        if not isinstance(data, dict) or not data or data.get("ok", True) is not True:
+            raise ValueError("Unconfirmed bb response")
+        if data.get("threadId", thread_id) != thread_id:
+            raise ValueError("Wrong thread")
+        return data
+
+    def info():
+        row = response("thread", "show", thread_id)["thread"]
+        if row["id"] != thread_id or "archivedAt" not in row:
+            raise ValueError("Unknown thread state")
+        return row
+
+    def queue_ids():
+        items = call("thread", "queue", "list", thread_id)
+        if not isinstance(items, list):
+            raise ValueError("Unknown queue response")
+        return [item["id"] for item in items]
+
+    def confirm_idle():
+        if (response("provider-retry", "status", thread_id)["retries"] != []
+                or info()["status"] not in ("idle", "error")):
+            raise ValueError("Retry or helper still active")
+
+    stage = "lock"
+    try:
+        if not re.fullmatch(r"thr_[A-Za-z0-9_-]+", thread_id):
+            raise ValueError("Invalid thread ID")
+        folder = Path.home() / ".earsburning" / "cleanup-locks"
+        folder.mkdir(parents=True, exist_ok=True)
+        with watchdog._exclusive(folder / f"{thread_id}.lock"):
+            stage = "inspect"
+            archived = info()["archivedAt"] is not None
+            if not archived:
+                stage = "cancel-retry"
+                response("provider-retry", "cancel", thread_id)
+                if response("provider-retry", "status", thread_id)["retries"] != []:
+                    raise ValueError(stage)
+                actions.append(stage)
+                stage = "stop"
+                response("thread", "stop", thread_id)
+                confirm_idle()
+                actions.append(stage)
+                stage = "clear queue"
+                for msg_id in queue_ids():
+                    if not isinstance(msg_id, str) or not msg_id:
+                        raise ValueError(stage)
+                    response("thread", "queue", "delete", thread_id, msg_id)
+                    actions.append(f"delete-queue:{msg_id}")
+            stage = "verify idle with empty queue"
+            confirm_idle()
+            if queue_ids():
+                raise ValueError(stage)
+            if not archived:
+                stage = "archive"
+                result = response("thread", "archive", thread_id)
+                if result.get("ok") is not True or result.get("threadId") != thread_id:
+                    raise ValueError(stage)
+                actions.append(stage)
+            stage = "verify retirement"
+            confirm_idle()
+            if not info()["archivedAt"] or queue_ids():
+                raise ValueError(stage)
+    except Exception:
+        errors.append(f"Could not {stage} for {thread_id}; cleanup incomplete.")
+    return {"ok": not errors, "thread_id": thread_id, "actions": actions, "errors": errors}
+
+
+def _latest_role_pass(runs: list[dict], roles: tuple[str, ...], call=policy.command) -> dict | None:
+    for run in reversed(runs):
+        if run.get("role") not in roles:
+            continue
+        tid = run.get("thread_id")
+        if (not isinstance(tid, str) or not tid or not isinstance(run.get("model"), str)
+                or not run["model"] or run.get("verdict") not in (None, "PASS", "PASS WITH NOTES")):
+            return None
+        try:
+            text = _extract_bb_output(call("thread", "output", tid))
+        except Exception:
+            return None
+        verdicts = re.findall(r"^[ \t]*VERDICT:[ \t]*(.*)$", text, re.MULTILINE)
+        allowed = ("PASS",) if run["role"] == "qa" else ("PASS", "PASS WITH NOTES")
+        if len(verdicts) != 1 or verdicts[0].strip() not in allowed:
+            return None
+        if run["role"] in ("qa", "final-review") and run.get("sha"):
+            label = "Verified" if run["role"] == "qa" else "Reviewed"
+            reported = re.findall(rf"^[ \t]*{label} SHA:[ \t]*(.*)$", text, re.MULTILINE)
+            if len(reported) != 1 or reported[0].strip() != run["sha"]:
+                return None
+        return {**run, "verdict": verdicts[0].strip()}
+    return None
+
+
+def _load_gate_runs(repo: Path, issue: int) -> list[dict]:
+    from . import dispatch
+
+    try:
+        data = dispatch.load_gate_state(repo, issue)
+        if data.get("pending"):
+            raise ValueError("Unresolved role dispatch")
+        runs = data["runs"]
+        if any(not isinstance(r, dict) or r.get("role") not in dispatch.ROLE_MAP for r in runs):
+            raise ValueError("Unknown gate run")
+        return runs
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def _check_thread(run, issue, call):
+    """The text alone cannot establish the role, provider or the model used."""
+    try:
+        raw = call("thread", "show", run["thread_id"])
+        thread = raw["thread"]
+        expected = f"#{issue} {run['role']}"
+        return (raw.get("ok", True) is True and thread["id"] == run["thread_id"]
+                and thread["status"] == "idle" and thread["archivedAt"] is None
+                and thread["title"].split()[:2] == expected.split()
+                and thread["providerId"] == run["provider"]
+                and raw["executionOptions"]["model"] == run["model"]
+                and (not os.environ.get("BB_PROJECT_ID") or thread["projectId"] == os.environ["BB_PROJECT_ID"]))
+    except Exception:
+        return False
+
+
+def _check_author(run, issue, call):
+    """A finished or retired author still has to be the model the ledger claims."""
+    try:
+        raw = call("thread", "show", run["thread_id"])
+        thread = raw["thread"]
+        return (raw.get("ok", True) is True and thread["id"] == run["thread_id"]
+                and thread["title"].split()[:2] == f"#{issue} {run['role']}".split()
+                and thread["providerId"] == run["provider"]
+                and raw["executionOptions"]["model"] == run["model"]
+                and (not os.environ.get("BB_PROJECT_ID") or thread["projectId"] == os.environ["BB_PROJECT_ID"]))
+    except Exception:
+        return False
+
+
+def _validate_ledger(runs, errors):
+    seen = set()
+    for run in runs:
+        tid = run.get("thread_id")
+        if not isinstance(tid, str) or not tid or tid in seen:
+            errors.append("Missing or repeated thread identity")
+        else:
+            seen.add(tid)
+        if not all(isinstance(run.get(k), str) and run[k].strip() for k in ("model", "provider")):
+            errors.append(f"Missing role metadata for {run['role']}")
+        if not re.fullmatch(r"[0-9a-f]{40}", str(run.get("sha", ""))):
+            errors.append(f"{run['role']} entry is missing a verified SHA")
+
+
+def _check_plan_pass(repo, issue, runs, call, errors):
+    from . import dispatch
+
+    folder = repo / "docs/specs/features" / f"issue-{issue}"
+    # Direct implementation has neither planning artifacts nor managed Dev runs.
+    has_plan_inputs = any((folder / name).exists() for name in ("spec.md", "plan.md", "tasks.md"))
+    if not has_plan_inputs and not any(r["role"] in ("dev", "dev-critical", "pm", "plan-review",
+                                                      "plan-review-complex") for r in runs):
+        return
+    if is_fast_track(repo, issue):
+        return
+    _, card_errors = task_scope(repo, issue, [])
+    errors.extend(card_errors)
+    plan = _latest_role_pass(runs, ("plan-review", "plan-review-complex"), call=call)
+    digest = dispatch.planning_digest(repo, issue)
+    if (not digest or not plan or plan.get("planning_hash") != digest or not _check_thread(plan, issue, call)):
+        errors.append("Missing current verified plan-review PASS")
+    elif any(r.get("model") == plan["model"] for r in runs if r["role"] == "pm"):
+        errors.append("Plan review model matches PM model")
+
+
+def _audit_verdicts(repo, issue, head, runs, call):
+    errors = []
+    authors = [r for r in runs if r["role"] in ("dev", "dev-critical")]
+    for run in runs:
+        if run["role"] in ("dev", "dev-critical", "pm") and not _check_author(run, issue, call):
+            errors.append(f"Cannot verify {run['role']} author thread metadata")
+    deltas = []
+    for label in ("qa", "final-review"):
+        entry = _latest_role_pass(runs, (label,), call=call)
+        if not entry:
+            errors.append(f"Missing verified {label} PASS in .runtime/gates/issue-{issue}.json")
+            continue
+        if any(r.get("model") == entry["model"] for r in authors):
+            errors.append(f"{label} model '{entry['model']}' matches a Dev author model")
+        if not _check_thread(entry, issue, call):
+            errors.append(f"Cannot verify {label} thread metadata")
+        sha = entry.get("sha", "")
+        if not re.fullmatch("[0-9a-f]{40}", str(sha)) or _git(repo, "merge-base", "--is-ancestor", sha, head).returncode:
+            errors.append(f"{label} is missing a verified SHA in HEAD history")
+            continue
+        delta = "HEAD" if sha == head else classify_delta(repo, sha, head)["delta_class"]
+        deltas.append(delta)
+        if delta not in ("D0", "D1", "HEAD"):
+            errors.append(f"{label} passed on stale SHA {sha[:7]} (D2 change to {head[:7]})")
+    if "D1" in deltas and "HEAD" not in deltas:
+        errors.append("Across a D1 change at least one role must verify HEAD")
+    return errors
+
+
+def audit_run(repo: Path, issue: int, *, call=policy.command, base: str = "origin/main") -> dict:
+    """Confirm planning, evidence and an unchanged HEAD before allowing integration."""
+    errors = check_test_quality(repo, base=base) + validate_planning(repo, issue)
+    head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    if not re.fullmatch("[0-9a-f]{40}", head):
+        errors.append("Cannot resolve HEAD commit SHA.")
+    runs = _load_gate_runs(repo, issue)
+    _validate_ledger(runs, errors)
+    if not errors:
+        _check_plan_pass(repo, issue, runs, call, errors)
+    errors.extend(_audit_verdicts(repo, issue, head, runs, call))
+    if _uncommitted_files(repo):
+        errors.append("Worktree has uncommitted changes.")
+    if head != _git(repo, "rev-parse", "HEAD").stdout.strip() or runs != _load_gate_runs(repo, issue):
+        errors.append("HEAD or review records changed during audit")
+    return {"ok": not errors, "head_sha": head, "errors": errors}
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m orchestrator gate", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -633,36 +1115,91 @@ def _build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("check-pr", help="Run PR diff test-quality and planning checks")
     pr.add_argument("--base", default="origin/main")
     pr.add_argument("--json", action="store_true")
+
+    wave = sub.add_parser("verify-wave", help="Verify Dev wave scope, imports, targeted tests and lint")
+    wave.add_argument("--issue", type=int, required=True)
+    wave.add_argument("--tasks", default="")
+    wave.add_argument("--json", action="store_true")
+
+    audit = sub.add_parser("audit-run", help="Audit pre-merge verdicts and model distinctness")
+    audit.add_argument("--issue", type=int, required=True)
+    audit.add_argument("--base", default="origin/main")
+    audit.add_argument("--json", action="store_true")
+
+    clean = sub.add_parser("cleanup-thread", help="Cancel retries, stop, clear queue and archive thread")
+    clean.add_argument("thread_id")
+    clean.add_argument("--json", action="store_true")
     return parser
+
+
+def _print_result(result: dict, *, as_json: bool, ok_msg: str, err_prefix: str) -> int:
+    if as_json:
+        print(json.dumps(result, indent=2))
+    elif result.get("errors"):
+        for err in result["errors"]:
+            print(f"{err_prefix}: {err}", file=sys.stderr)
+    else:
+        print(ok_msg)
+    return 0 if result.get("ok") else 1
+
+
+def _cmd_precheck(root: Path, args: argparse.Namespace) -> int:
+    result = run_precheck(root, issue=args.issue, base=args.base, fast=args.fast)
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0 if result["ok"] else 1
+    for item in result["checks"]:
+        status = "PASS" if item["exit_code"] == 0 else f"FAIL ({item['exit_code']})"
+        print(f"{item['name']}: {status}")
+        if item["exit_code"] != 0 and item["output"]:
+            print(item["output"], file=sys.stderr)
+    return 0 if result["ok"] else 1
+
+
+def _cmd_delta(root: Path, args: argparse.Namespace) -> int:
+    result = classify_delta(root, args.passed_sha, args.head_sha)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(f"{result['delta_class']}: {'; '.join(result['reasons'])}")
+    return 1 if result.get("error") else 0
+
+
+def _cmd_cleanup(args: argparse.Namespace) -> int:
+    result = cleanup_thread(args.thread_id)
+    return _print_result(
+        result, as_json=args.json, err_prefix="CLEANUP FAIL",
+        ok_msg=f"Cleaned {result['thread_id']}: {', '.join(result['actions'])}",
+    )
 
 
 def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:
     args = _build_parser().parse_args(argv)
     root = repo or Path.cwd()
     if args.cmd == "delta":
-        result = classify_delta(root, args.passed_sha, args.head_sha)
-        if args.json:
-            print(json.dumps(result, indent=2))
-        else:
-            print(f"{result['delta_class']}: {'; '.join(result['reasons'])}")
-        return 1 if result.get("error") else 0
+        return _cmd_delta(root, args)
     if args.cmd == "check-pr":
-        result = run_check_pr(root, base=args.base)
-        if args.json:
-            print(json.dumps(result, indent=2))
-        elif result["errors"]:
-            for err in result["errors"]:
-                print(f"FAIL: {err}", file=sys.stderr)
-        else:
-            print("PR gate checks passed.")
-        return 0 if result["ok"] else 1
-    result = run_precheck(root, issue=args.issue, base=args.base, fast=args.fast)
-    if args.json:
-        print(json.dumps(result, indent=2))
-    else:
-        for item in result["checks"]:
-            status = "PASS" if item["exit_code"] == 0 else f"FAIL ({item['exit_code']})"
-            print(f"{item['name']}: {status}")
-            if item["exit_code"] != 0 and item["output"]:
-                print(item["output"], file=sys.stderr)
-    return 0 if result["ok"] else 1
+        return _print_result(
+            run_check_pr(root, base=args.base),
+            as_json=args.json,
+            ok_msg="PR gate checks passed.",
+            err_prefix="FAIL",
+        )
+    if args.cmd == "verify-wave":
+        task_ids = [t.strip() for t in args.tasks.split(",") if t.strip()]
+        return _print_result(
+            verify_wave(root, args.issue, task_ids=task_ids or None),
+            as_json=args.json,
+            ok_msg="Wave verification passed.",
+            err_prefix="WAVE FAIL",
+        )
+    if args.cmd == "audit-run":
+        return _print_result(
+            audit_run(root, args.issue, base=args.base),
+            as_json=args.json,
+            ok_msg="Audit passed.",
+            err_prefix="AUDIT FAIL",
+        )
+    if args.cmd == "cleanup-thread":
+        return _cmd_cleanup(args)
+    return _cmd_precheck(root, args)

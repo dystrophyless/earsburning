@@ -1,0 +1,23 @@
+{
+  "orchestrator-workflow-gates": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -B -S -c \"import os,sys; root=lambda d: d if os.path.exists(os.path.join(d,'.git')) or d==os.path.dirname(d) else root(os.path.dirname(d)); sys.path.insert(0,root(os.getcwd())); from orchestrator import hooks; sys.exit(hooks.main())\" antigravity PreToolUse",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -B -S -c \"import os,sys; root=lambda d: d if os.path.exists(os.path.join(d,'.git')) or d==os.path.dirname(d) else root(os.path.dirname(d)); sys.path.insert(0,root(os.getcwd())); from orchestrator import hooks; sys.exit(hooks.main())\" antigravity Stop",
+        "timeout": 120
+      }
+    ]
+  }
+}
