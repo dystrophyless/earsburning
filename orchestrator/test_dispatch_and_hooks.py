@@ -159,6 +159,19 @@ class DispatchAndGatesTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "No available distinct model"):
             dispatch.select_model("qa", state)
 
+    def test_new_copy_of_an_existing_fake_is_reported_and_old_copies_are_not(self):
+        for name in ("test_one.py", "test_two.py"):
+            (self.repo / name).write_text("class FakeOld:\n    pass\n", encoding="utf8")
+        (self.repo / "test_single.py").write_text("class FakeOne:\n    pass\n", encoding="utf8")
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Existing harnesses")
+        (self.repo / "test_one.py").write_text("class FakeOld:\n    value = 1\n", encoding="utf8")
+        self.assertEqual(gates.check_test_quality(self.repo, base="HEAD", include_uncommitted=True), [])
+        (self.repo / "test_new.py").write_text("class FakeOne(object):\n    pass\n", encoding="utf8")
+        errors = gates.check_test_quality(self.repo, base="HEAD", include_uncommitted=True)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("test_new.py, test_single.py", errors[0])
+
     @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
     def test_overlapping_dispatch_keeps_both_roles_for_hook_processes(self):
         def spawn_pm(*args, **kwargs):
@@ -171,8 +184,10 @@ class DispatchAndGatesTests(unittest.TestCase):
         dispatch.dispatch_role(self.repo, "pm", 42, spawn_fn=spawn_pm)
         runs = dispatch.load_gate_state(self.repo, 42)["runs"]
         self.assertEqual([entry["thread_id"] for entry in runs], ["thr_designer", "thr_planner"])
-        payload = {"cwd": str(self.folder), "tool_name": "Write", "tool_input": {"file_path": "spec.md"}}
-        for thread, expected in (("thr_designer", 0), ("thr_planner", 2)):
+        design = str(self.repo / "docs/specs/features/issue-42/ui-spec.md")
+        for thread, target, expected in (("thr_designer", design, 0), ("thr_designer", "spec.md", 2),
+                                         ("thr_planner", "spec.md", 2)):
+            payload = {"cwd": str(self.folder), "tool_name": "Write", "tool_input": {"file_path": target}}
             process = subprocess.run(
                 [sys.executable, "-B", "-S", str(Path(hooks.__file__).resolve()), "claude", "PreToolUse"],
                 env={**os.environ, "BB_THREAD_ID": thread}, cwd=self.repo,
@@ -180,7 +195,16 @@ class DispatchAndGatesTests(unittest.TestCase):
             )
             self.assertEqual(process.returncode, expected, process.stderr)
             if expected:
-                self.assertIn("read-only", process.stderr)
+                self.assertIn("read-only" if thread == "thr_planner" else "outside", process.stderr)
+        for thread in ("thr_designer", "thr_planner"):
+            for provider, call in (
+                ("claude", {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}),
+                ("codex", {"tool_name": "Bash", "tool_input": {"command": "git push"}}),
+                ("antigravity", {"toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}}),
+            ):
+                reason = hooks.evaluate_pre_tool(provider, {"cwd": str(self.repo), **call},
+                                                 env={"BB_THREAD_ID": thread})
+                self.assertIn("does not commit", reason or "", (thread, provider))
 
     @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
     def test_replacement_requires_confirmed_cleanup(self):

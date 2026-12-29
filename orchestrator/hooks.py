@@ -285,7 +285,9 @@ def _check_write_guard(cwd: str, file_path: str, env: dict[str, str]) -> str | N
             rel = file_path.replace("\\", "/")
     else:
         rel = file_path.replace("\\", "/")
-    if rel not in allowed:
+    from fnmatch import fnmatchcase
+
+    if not any(rel == entry or fnmatchcase(rel, entry) for entry in allowed):
         return f"Blocked file write: '{rel}' is outside EB_ALLOWED_FILES ({', '.join(sorted(allowed))})."
     return None
 
@@ -725,7 +727,7 @@ def evaluate_pre_tool(
     scoped = cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES")
     if scoped and ("commit" in lower or "push" in lower) and _commits(cmd):
         role = _role_environment(payload, cur_env)
-        if role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
+        if role.get("EB_ROLE") or role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
             return "Blocked git commit/push: this role does not commit."
     if not _needs_inspection(cmd.casefold()):
         return None

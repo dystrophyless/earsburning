@@ -404,6 +404,16 @@ def dispatch_role(
         "reasoning": spec["reasoning"],
         "at": int(time.time()),
     }
+    if role == "designer":
+        # The design files of docs/agents/team/designer.md.
+        entry["allowed_files"] = [
+            f"docs/specs/features/issue-{issue}/ui-spec.md",
+            f"docs/specs/features/issue-{issue}/design/*",
+            "app/src/views/*View.tsx",
+            "app/src/views/*.css",
+            f"app/src/prototypes/issue-{issue}.tsx",
+            f"app/src/prototypes/issue-{issue}.mocks.ts",
+        ]
     if task and role in ("dev", "dev-critical"):
         cards, errors = gates.task_scope(repo, issue, [task])
         if errors:

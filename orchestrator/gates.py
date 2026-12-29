@@ -336,20 +336,38 @@ def check_test_quality(
         for rel in sorted(changed_set)
         if rel.endswith(".py") and _is_test_path(rel) and (repo / rel).is_file()
     ]
-    fake_locations: dict[str, list[str]] = {}
+    names: set[str] = set()
     errors: list[str] = []
     for rel in files:
         fakes, tautologies = _scan_test_file(repo / rel, rel)
-        for name in set(fakes):
-            fake_locations.setdefault(name, []).append(rel)
+        names.update(fakes)
         errors.extend(tautologies)
-    for name, locs in sorted(fake_locations.items()):
-        if len(locs) > 1:
+    for name in sorted(names):
+        now = _defining_tests(repo, name)
+        before = _defining_tests(repo, name, base)
+        if before is None:
+            before = _defining_tests(repo, name, "HEAD") or []
+        # Duplication that already existed at the base is left alone.
+        if len(now) > max(len(before), 1):
             errors.append(
-                f"Duplicate fake class '{name}' defined across multiple changed test files: "
-                f"{', '.join(locs)}. Extract a shared test harness."
+                f"Duplicate fake class '{name}' defined in several test files: "
+                f"{', '.join(now)}. Extract a shared test harness."
             )
     return errors
+
+
+def _defining_tests(repo: Path, name: str, revision: str | None = None) -> list[str] | None:
+    """Test files that define the class, in the worktree or at a revision."""
+    where = [revision] if revision else []
+    extra = [] if revision else ["--untracked"]
+    found = subprocess.run(
+        ["git", "grep", "-l", *extra, "-E", f"^[[:space:]]*class {name}[(:]", *where, "--", "*.py"],
+        cwd=repo, capture_output=True, text=True, encoding="utf8", errors="replace",
+    )
+    if found.returncode > 1:
+        return None
+    paths = [line.removeprefix(f"{revision}:") for line in found.stdout.splitlines()]
+    return sorted(path for path in paths if _is_test_path(path))
 
 
 def _extract_contract_refs(val: str, issue: int) -> list[str]:
