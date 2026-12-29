@@ -398,12 +398,22 @@ class WorkflowRegressions(unittest.TestCase):
             "ruff check --fix .", "python3 -c \"import shutil; shutil.rmtree('d')\"",
             "python -c \"import os; os.remove('f')\"", "node -e \"require('fs').writeFileSync('f','')\"",
             "bash -c 'echo a > f'", "for i in 1; do rm f; done", "python - <<'X'\nopen('f','w')\nX",
+            "robocopy src dst /E", "xcopy src dst /E", "attrib +R file", "icacls f /grant a:F",
+            "git sparse-checkout set docs", "git checkout-index -a", "git update-index --assume-unchanged f",
+            "git config --global -e", "tar -czfout.tgz docs", "tar -xfarchive.tar", "tar --delete -f a.tar foo",
+            "wget -O - -o log https://example.com", "wget --spider -o spider.log https://example.com", "bzip2 f",
+            "xz -d a.xz", "zstd -d a.zst", "7za x f.zip", "jar xf f.jar", "dos2unix f", "unix2dos f",
+            "uv run ruff format .", "python -m ruff check --fix .", "ruff check --fix-only .",
+            "ruff check --output-file report.json .", "black .", "isort file.py", "npx prettier --write README.md",
+            "npx eslint --fix src", "sed -n '1,3w out' a", "sed 's/a/b/w out' a",
         )
         powershell = (
             "ni f", "ri f", "erase f", "rd d", "md d", "cpi a b", "copy a b", "mi a b", "move a b", "rni a b",
             "ren a b", "clc f", "ls | epcsv f", "Set-ItemProperty f IsReadOnly $true", "'a' *> f",
             "[IO.File]::WriteAllText('f','a')", "[System.IO.File]::Delete('f')", "Start-Transcript f",
-            "ls | % { Remove-Item $_ }",
+            "ls | % { Remove-Item $_ }", "$file = New-Item -ItemType File -Path example.txt",
+            "$null = New-Item -ItemType Directory -Path build", "$x=Remove-Item f", "New-TemporaryFile",
+            "Set-Acl file $acl",
         )
         reads = (
             "git stash list", "git grep -n rm", "git log --grep \"touch up\"", "rg \"rm -rf\" docs",
@@ -411,7 +421,12 @@ class WorkflowRegressions(unittest.TestCase):
             "git config --get user.name", "git worktree list", "sort f | uniq -c", "find . -name '*.py'",
             "curl -sI u", "curl -XPOST u", "curl -s -o /dev/null u", "echo a >&2", "echo a &> /dev/null",
             "echo \"a -> b\"", "sed -n 1,5p f", "awk '{print $1}' f", "ruff check .", "ruff format --check .",
-            "python -B -m unittest x", "rg -o pat f", "git log -1",
+            "python -B -m unittest x", "rg -o pat f", "git log -1", "git apply --check change.patch",
+            "git apply --stat f.patch", "git clean -nd", "git add -n .",
+            "git config --file .gitmodules submodule.x.url", "gzip -t a.gz", "gzip -dc file.gz | head",
+            "tar -xOf a.tar foo", "patch --dry-run < foo.diff", "attrib file", "sed 's/a w b/x/' f",
+            "black --check .", "npx prettier --check .", "python -m pip list", "uv run python -m unittest x",
+            "git sparse-checkout list", "wget -qO- https://example.com",
         )
         cases = [(c, "Bash", False) for c in writes] + [(c, "PowerShell", False) for c in powershell]
         for command, tool, allowed in cases + [(c, "Bash", True) for c in reads]:
