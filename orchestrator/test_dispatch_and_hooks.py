@@ -196,6 +196,19 @@ class DispatchAndGatesTests(unittest.TestCase):
             self.assertEqual(process.returncode, expected, process.stderr)
             if expected:
                 self.assertIn("read-only" if thread == "thr_planner" else "outside", process.stderr)
+        folder = "docs/specs/features/issue-42/"
+        for target, allowed in ((folder + "design/screens/home.png", True), ("app/src/views/HomeView.tsx", True),
+                                (folder + "design/notes.md", False), (folder + "design/screens/old/a.png", False),
+                                ("app/src/views/old/HomeView.tsx", False)):
+            path = str(self.repo / target)
+            for provider, call in (
+                ("claude", {"tool_name": "Write", "tool_input": {"file_path": path}}),
+                ("codex", {"tool_name": "Write", "tool_input": {"file_path": path}}),
+                ("antigravity", {"toolCall": {"name": "write_to_file", "args": {"TargetFile": path}}}),
+            ):
+                reason = hooks.evaluate_pre_tool(provider, {"cwd": str(self.repo), **call},
+                                                 env={"BB_THREAD_ID": "thr_designer"})
+                self.assertEqual(reason is None, allowed, (provider, target, reason))
         for thread in ("thr_designer", "thr_planner"):
             for provider, call in (
                 ("claude", {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}),

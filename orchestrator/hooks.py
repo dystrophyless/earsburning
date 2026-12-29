@@ -287,7 +287,7 @@ def _check_write_guard(cwd: str, file_path: str, env: dict[str, str]) -> str | N
         rel = file_path.replace("\\", "/")
     from fnmatch import fnmatchcase
 
-    if not any(rel == entry or fnmatchcase(rel, entry) for entry in allowed):
+    if not any(rel == entry or (rel.count("/") == entry.count("/") and fnmatchcase(rel, entry)) for entry in allowed):
         return f"Blocked file write: '{rel}' is outside EB_ALLOWED_FILES ({', '.join(sorted(allowed))})."
     return None
 

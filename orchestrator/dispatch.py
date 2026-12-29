@@ -408,7 +408,7 @@ def dispatch_role(
         # The design files of docs/agents/team/designer.md.
         entry["allowed_files"] = [
             f"docs/specs/features/issue-{issue}/ui-spec.md",
-            f"docs/specs/features/issue-{issue}/design/*",
+            f"docs/specs/features/issue-{issue}/design/screens/*",
             "app/src/views/*View.tsx",
             "app/src/views/*.css",
             f"app/src/prototypes/issue-{issue}.tsx",
