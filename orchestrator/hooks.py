@@ -647,7 +647,7 @@ def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False):
                 elif option.startswith(("--git-dir", "--work-tree")):
                     return "Push from the target worktree directly"
             if tail and tail[0] == "push":
-                if cwd is None:
+                if cwd is None or foreign:
                     return UNKNOWN_TARGET
                 reason = _push(cwd, tail[1:], scan)
                 if reason:
@@ -728,9 +728,11 @@ def evaluate_pre_tool(
     try:
         segments = _command_segments(cmd)
         foreign = False
-        if "GH_" in cmd:
+        if "GH_" in cmd or "GIT_" in cmd:
             import re
 
+            # These point git at another repository or history than the one scanned.
+            foreign = bool(re.search(r"\bGIT_(?:DIR|WORK_TREE|COMMON_DIR|NAMESPACE)\b\s*=", cmd))
             for name, value in re.findall(r"""\bGH_(REPO|HOST)\b\s*=\s*["']?([^\s"';&|]*)""", cmd):
                 foreign = foreign or value != ("dystrophyless/earsburning" if name == "REPO" else "github.com")
         while True:

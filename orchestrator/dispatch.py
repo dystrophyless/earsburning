@@ -347,9 +347,12 @@ def dispatch_role(
     if replace_thread:
         family = {role, role.removesuffix("-critical").removesuffix("-complex")}
         family |= {f"{name}-critical" for name in family} | {f"{name}-complex" for name in family}
-        if not any(run.get("thread_id") == replace_thread and run.get("role") in family
-                   and run.get("task") == task for run in state["runs"]):
+        owned = next((run for run in state["runs"] if run.get("thread_id") == replace_thread
+                      and run.get("role") in family and run.get("task") == task), None)
+        if not owned:
             return {"ok": False, "errors": [f"{replace_thread} is not a recorded {role} run for this Issue and task"]}
+        if not _owns_thread(owned, issue, call):
+            return {"ok": False, "errors": [f"Cannot confirm that {replace_thread} is this Issue's thread in bb"]}
     spec = select_model(
         role, state, avoid_models=avoid_models, unavailable_providers=unavailable_providers
     )
@@ -427,6 +430,18 @@ def dispatch_role(
     if not _release(repo, issue, entry, thread_id):
         return {"ok": False, "thread_id": thread_id, "errors": ["Inputs changed while starting role"]}
     return {"ok": True, "thread_id": thread_id, "spec": spec, "title": title}
+
+
+def _owns_thread(run, issue, call):
+    """The ledger can be wrong. Ask bb before anything destructive."""
+    try:
+        thread = call("thread", "show", run["thread_id"])["thread"]
+        expected = [f"#{issue}", run["role"]] + ([run["task"]] if run.get("task") else [])
+        project = os.environ.get("BB_PROJECT_ID")
+        return (thread["id"] == run["thread_id"] and thread["title"].split() == expected
+                and (not project or thread["projectId"] == project))
+    except Exception:
+        return False
 
 
 def _release(repo, issue, entry, thread_id=None):

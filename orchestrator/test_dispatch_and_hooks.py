@@ -201,7 +201,27 @@ class DispatchAndGatesTests(unittest.TestCase):
             self.assertIn("not a recorded pm run", result["errors"][0])
         dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [
             {"role": "pm", "thread_id": "thr_old", "task": None, "model": "claude-sonnet-5-6"}]})
+        own = {"id": "thr_old", "title": "#42 pm", "projectId": os.environ.get("BB_PROJECT_ID")}
+        foreign = [{**own, "id": "thr_x"}, {**own, "title": "#93 qa"}, {**own, "title": "#42 qa"}]
+        if os.environ.get("BB_PROJECT_ID"):
+            foreign.append({**own, "projectId": "proj_other"})
+
+        def only_show(row):
+            def call(*args):
+                self.assertEqual(args[:2], ("thread", "show"), "acted on a foreign thread")
+                return {"thread": row}
+            return call
+
+        for row in foreign:
+            result = dispatch.dispatch_role(self.repo, "pm", 42, replace_thread="thr_old", call=only_show(row),
+                                            spawn_fn=lambda *args, **kwargs: self.fail("spawned"))
+            self.assertIn("Cannot confirm", result["errors"][0], row)
+
         for response in (unavailable, lambda *args: {"ok": True}, lambda *args: [{"id": "retry"}]):
+            def answer(*args, response=response):
+                return {"thread": own} if args[:2] == ("thread", "show") else response(*args)
+
+            response = answer
             with self.subTest(response=response):
                 result = dispatch.dispatch_role(
                     self.repo, "pm", 42, replace_thread="thr_old", call=response,

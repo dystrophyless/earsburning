@@ -341,6 +341,10 @@ class WorkflowRegressions(unittest.TestCase):
                         "export GH_HOST=example.com; gh pr merge 31", "$env:GH_REPO = 'other/repo'; gh pr merge 31"):
             self.assertIn("Cannot tell which repository", check(command) or "", command)
         self.assertIsNone(check("GH_REPO=dystrophyless/earsburning gh pr ready 31"))
+        for command in ("GIT_DIR=../../.git git push", "export GIT_WORK_TREE=..; git push",
+                        "$env:GIT_DIR = 'x'; git push", "GIT_COMMON_DIR=x git push origin y"):
+            self.assertIn("Cannot tell which repository", check(command) or "", command)
+        self.assertIsNone(check('GIT_COMMITTER_DATE="x" git push'))
 
     @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks required for scanner integration")
     def test_native_push_scans_history_when_the_remote_tip_is_unknown(self):
