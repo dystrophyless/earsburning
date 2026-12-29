@@ -522,6 +522,24 @@ def _command_segments(command):
         yield from _shell_segments(re.sub(r"(?m)^[ \t]*#.*$", "", command))
 
 
+def _visibly_guarded(command):
+    """Search text the shell parser cannot read for a complete guarded command."""
+    import re
+
+    text = re.sub(r"""['"\x60]""", "", command)
+    end = r"(?![\w-])"
+    bb = r"(?:(?<![\w.-])bb(?:\.exe|\.cmd)?|\$\{?(?:env:)?bb_cli\}?)"
+    git = r"(?<![\w.-])git(?:\.exe)?(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*"
+    repo = r"(?:\s+(?:-R|--repo)(?:=|\s*)\S+)*"
+    gh = r"(?<![\w.-])gh(?:\.exe)?" + repo
+    return re.search(
+        rf"(?i){bb}\s+thread\s+(?:(?:spawn|create|new){end}|fork{end}[^\n;&|]*--prompt)"
+        rf"|{git}\s+push{end}"
+        rf"|{gh}\s+pr{repo}\s+(?:merge|ready){end}"
+        rf"|{gh}\s+api{end}(?=[^\n;&|]*PUT)[^\n;&|]*/pulls/[^\s/]+/merge", text,
+    )
+
+
 def _mutation(cmd, tool):
     import re
 
@@ -657,7 +675,17 @@ def evaluate_pre_tool(
         return None
     cwd = _cwd_from_payload(payload)
     try:
-        for args in _command_segments(cmd):
+        segments = _command_segments(cmd)
+        while True:
+            try:
+                args = next(segments, None)
+            except ValueError:
+                # Only the parser failed. Words in message text are no reason to block.
+                if _visibly_guarded(cmd):
+                    return "Cannot verify command or required evidence. Run the guarded command on its own."
+                break
+            if args is None:
+                break
             reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn)
             if reason:
                 return reason

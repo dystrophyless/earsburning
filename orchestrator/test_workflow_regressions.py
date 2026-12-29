@@ -291,6 +291,35 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("orchestrator dispatch", check(here + "; bb thread new", "PowerShell"))
         self.assertIn("orchestrator dispatch", check("iex @'\nbb thread new\n'@", "PowerShell"))
 
+    def test_unreadable_commands_block_only_visible_guarded_commands(self):
+        def check(command):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            return hooks.evaluate_pre_tool("claude", payload, env={}, gitleaks_fn=lambda _: "scan")
+
+        text = "The owner's check is already done; merge-ready thread, push later."
+        for head in (
+            "git -C D:/x commit -F - <<'X'", "git -c user.name=a interpret-trailers -F - <<'X'",
+            "git commit -am \"$(cat <<'X'", "git commit -qm \"$(cat <<'X'", "ls | sort\ngh pr comment 4 -F - <<'X'",
+            "for i in 1 2\ndo\n  echo $i\ndone\ngh pr comment 4 --body-file - <<'X'",
+            "bb thread tell thr_1 \"$(cat <<'X'", "gh api repos/o/r/issues --input - <<'X'",
+        ):
+            tail = "\nX\n)\"" if "$(" in head else "\nX"
+            with self.subTest(head=head):
+                self.assertIsNone(check(f"{head}\n{text}{tail}"))
+        for guarded in (
+            "bb thread new", "\"$BB_CLI\" thread spawn", "bb thread fork a --prompt b", "git -C d -c a=b push",
+            "gh pr merge 31", "gh -R o/r pr --repo=o/r ready 31", "gh api -X PUT repos/o/r/pulls/31/merge",
+        ):
+            for command in (f"{guarded} 'open", f"cat <<'X' | sort | sh\nit's\n{guarded}\nX"):
+                with self.subTest(command=command):
+                    self.assertIsNotNone(check(command))
+
+        def broken(_):
+            raise ValueError("scanner failed")
+
+        payload = {"tool_name": "Bash", "tool_input": {"command": "git push"}}
+        self.assertIsNotNone(hooks.evaluate_pre_tool("claude", payload, env={}, gitleaks_fn=broken))
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):

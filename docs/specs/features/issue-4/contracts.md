@@ -34,6 +34,15 @@ pipe into head or tail, must be judged correctly. Commands deliberately
 disguised to slip past the text checks are out of scope and do not fail
 criterion 4.
 
+A command the parser cannot read is blocked only when the remaining text shows a
+complete guarded command: a role launch, git push, a PR merge or ready, or the
+merge API call. Incidental words such as thread or ready pass. A failure while
+verifying a readable command still blocks. This supersedes the requirement above
+to prove the shell context before an unreadable command may pass. Acceptance is
+the regression suite and its command matrix; other shell grammar is follow-up
+work unless it breaks one of these rules. A message that quotes a complete
+guarded command in an unrecognized form can still be blocked.
+
 For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
 set and synthetic Windows transcript paths, session and tool IDs, permission
 mode and cwd. Include git status, git branch --show-current, git log piped to
