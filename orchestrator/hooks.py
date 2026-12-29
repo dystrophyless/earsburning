@@ -42,6 +42,33 @@ def _cwd_from_payload(payload: dict) -> str:
     return os.getcwd()
 
 
+def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
+    thread_id = env.get("BB_THREAD_ID")
+    if not thread_id:
+        return env
+    import json
+    from pathlib import Path
+
+    cwd = Path(_cwd_from_payload(payload))
+    for root in (cwd, *cwd.parents):
+        folder = root / ".runtime" / "gates"
+        if folder.is_dir():
+            for ledger in folder.glob("issue-*.json"):
+                try:
+                    runs = json.loads(ledger.read_text(encoding="utf8"))["runs"]
+                    for run in reversed(runs):
+                        if run["thread_id"] == thread_id:
+                            result = {**env, "EB_ROLE": run["role"]}
+                            if run.get("readonly", run["role"] not in DEV_ROLES | {"designer"}):
+                                result["EB_ROLE_READONLY"] = "1"
+                            return result
+                except (OSError, ValueError, KeyError, TypeError):
+                    return {**env, "EB_ROLE_READONLY": "1"}
+        if (root / ".git").exists():
+            break
+    return env
+
+
 def _check_gitleaks(cwd: str) -> str | None:
     import shutil
     import subprocess
@@ -85,7 +112,7 @@ def _check_clean_tree(cwd: str) -> str | None:
         timeout=15,
     )
     if proc.returncode != 0:
-        return None
+        return "Blocked gh pr merge/ready: git status failed."
     dirty = []
     for line in proc.stdout.splitlines():
         if len(line) < 4:
@@ -123,10 +150,10 @@ def _detect_issue_number(cwd: str, cmd: str) -> int | None:
 def _check_merge_audit(cwd: str, cmd: str) -> str | None:
     issue_num = _detect_issue_number(cwd, cmd)
     if issue_num is None:
-        return None
+        return "Blocked gh pr merge/ready: cannot determine the Issue."
     gate_file = os.path.join(cwd, ".runtime", "gates", f"issue-{issue_num}.json")
     if not os.path.isfile(gate_file):
-        return None
+        return f"Blocked unverified gh pr merge/ready: missing gate state for #{issue_num}."
     from pathlib import Path
 
     gates = _load_gates()
@@ -169,6 +196,7 @@ def evaluate_pre_tool(
     tool_name, cmd, file_path = _extract_tool_info(provider, payload)
 
     if tool_name in WRITE_TOOLS:
+        cur_env = _role_environment(payload, cur_env)
         if cur_env.get("EB_ROLE_READONLY") != "1" and not cur_env.get("EB_ALLOWED_FILES"):
             return None
         return _check_write_guard(_cwd_from_payload(payload), file_path, cur_env)
@@ -205,7 +233,7 @@ def evaluate_pre_tool(
         if leak:
             return leak
 
-    if cur_env.get("EB_SKIP_HOOK_AUDIT") != "1" and re.search(r"\bgh\s+pr\s+(?:merge|ready)\b", cmd):
+    if re.search(r"\bgh\s+pr\s+(?:merge|ready\b(?![^;&|\n]*--undo\b))\b", cmd):
         dirty = clean_tree_fn(cwd)
         if dirty:
             return dirty
@@ -224,7 +252,7 @@ def evaluate_stop(
     base: str = "origin/main",
 ) -> str | None:
     """Return a continuation reason if Dev left test-theater defects, else None."""
-    cur_env = env if env is not None else os.environ
+    cur_env = _role_environment(payload, env if env is not None else os.environ)
     if cur_env.get("EB_ROLE") not in DEV_ROLES:
         return None
     if payload.get("continuationActive") or payload.get("stop_hook_active"):
@@ -266,12 +294,14 @@ def format_response(provider: str, event: str, block_reason: str | None) -> tupl
 def _fast_allow_raw(provider: str, event: str, raw: str) -> bool:
     """Return True when raw stdin can safely allow without importing json/re/subprocess."""
     if event == "Stop":
-        return os.environ.get("EB_ROLE") not in DEV_ROLES
+        return not os.environ.get("BB_THREAD_ID") and os.environ.get("EB_ROLE") not in DEV_ROLES
     if event != "PreToolUse":
         return True
     if os.environ.get("EB_ROLE_READONLY") == "1" or os.environ.get("EB_ALLOWED_FILES"):
         return False
     if "\\u" in raw:
+        return False
+    if os.environ.get("BB_THREAD_ID") and any(name in raw.casefold() for name in WRITE_TOOLS):
         return False
     return not any(tok in raw for tok in FAST_SHELL_TOKENS)
 

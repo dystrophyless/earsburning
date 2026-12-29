@@ -641,17 +641,14 @@ def run_check_pr(repo: Path, *, base: str = "origin/main") -> dict:
 
 
 def _uncommitted_files(repo: Path) -> list[str]:
-    proc = _git(repo, "status", "--porcelain")
+    proc = _git(repo, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
     if proc.returncode != 0:
-        return []
+        raise RuntimeError("Cannot verify working tree: git status failed")
     files: list[str] = []
-    for line in proc.stdout.splitlines():
+    for line in proc.stdout.split("\0"):
         if len(line) < 4:
             continue
-        raw = line[3:].strip()
-        if " -> " in raw:
-            raw = raw.split(" -> ", 1)[1].strip()
-        norm = raw.replace("\\", "/")
+        norm = line[3:].replace("\\", "/")
         if norm.startswith(".runtime/") or norm == ".runtime":
             continue
         files.append(norm)
@@ -725,12 +722,16 @@ def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) ->
         cards = _parse_task_cards(tasks_path.read_text(encoding="utf8"), issue=issue)
         selected = [c for c in cards if not task_ids or c["id"] in task_ids]
         allowed = {f.replace("\\", "/") for c in selected for f in c["files"]}
-        if task_ids and not selected:
-            errors.append(f"Requested task ids not found in tasks.md: {', '.join(task_ids)}")
-        elif allowed:
-            outside = [f for f in changed if f not in allowed]
-            if outside:
-                errors.append(f"Files modified outside wave task cards: {', '.join(outside)}")
+        missing = sorted(set(task_ids or []) - {card["id"] for card in selected})
+        if missing:
+            errors.append(f"Requested task ids not found in tasks.md: {', '.join(missing)}")
+        if not selected or any(not card["files"] for card in selected):
+            errors.append("Wave requires task cards with explicit allowed files.")
+        outside = [rel for rel in changed if rel not in allowed]
+        if outside:
+            errors.append(f"Files modified outside wave task cards: {', '.join(outside)}")
+    elif task_ids:
+        errors.append("Cannot verify named tasks without tasks.md.")
 
     parsed_py: list[str] = []
     for rel in changed:
@@ -752,60 +753,70 @@ def verify_wave(repo: Path, issue: int, *, task_ids: list[str] | None = None) ->
 
 
 def cleanup_thread(thread_id: str, *, call=policy.command) -> dict:
-    """Cancel pending provider retries, stop, clear queue, and archive a retired thread."""
+    """Retire a thread only after confirming that its queued work is gone."""
     actions: list[str] = []
-    for label, argv in (
-        ("cancel-retry", ("provider-retry", "cancel", thread_id)),
-        ("stop", ("thread", "stop", thread_id)),
-    ):
-        try:
-            call(*argv)
-            actions.append(label)
-        except Exception:
-            pass
-    try:
+    errors: list[str] = []
+
+    def queue_ids() -> list[str]:
         rows = call("thread", "queue", "list", thread_id)
-        items = (
-            rows
-            if isinstance(rows, list)
-            else rows.get("messages", [])
-            if isinstance(rows, dict)
-            else []
-        )
-        for item in items:
-            msg_id = item.get("id") if isinstance(item, dict) else None
-            if msg_id:
-                try:
-                    call("thread", "queue", "delete", thread_id, str(msg_id))
-                    actions.append(f"delete-queue:{msg_id}")
-                except Exception:
-                    pass
-    except Exception:
-        pass
+        items = rows.get("messages") if isinstance(rows, dict) else rows
+        if not isinstance(items, list):
+            raise ValueError("Unknown queue response")
+        ids = [item["id"] for item in items]
+        if not all(isinstance(msg_id, str) and msg_id for msg_id in ids):
+            raise ValueError("Missing queue message id")
+        return ids
+
+    def perform(label: str, *argv: str) -> None:
+        result = call(*argv)
+        if isinstance(result, dict) and result.get("ok") is False:
+            raise RuntimeError(label)
+        actions.append(label)
+
+    stage = "cancel-retry"
     try:
-        call("thread", "archive", thread_id)
-        actions.append("archive")
+        try:
+            perform(stage, "provider-retry", "cancel", thread_id)
+        except Exception:
+            if call("provider-retry", "status", thread_id).get("retries") != []:
+                raise
+        stage = "stop"
+        perform(stage, "thread", "stop", thread_id)
+        stage = "list queue"
+        for msg_id in queue_ids():
+            stage = "delete queue message"
+            perform(f"delete-queue:{msg_id}", "thread", "queue", "delete", thread_id, msg_id)
+        stage = "verify empty queue"
+        if queue_ids():
+            raise RuntimeError(stage)
+        stage = "archive"
+        perform(stage, "thread", "archive", thread_id)
     except Exception:
-        pass
-    return {"ok": True, "thread_id": thread_id, "actions": actions}
+        errors.append(f"Could not {stage} for {thread_id}; cleanup incomplete.")
+    return {"ok": not errors, "thread_id": thread_id, "actions": actions, "errors": errors}
 
 
 def _latest_role_pass(runs: list[dict], roles: tuple[str, ...], call=policy.command) -> dict | None:
     for run in reversed(runs):
         if run.get("role") not in roles:
             continue
-        if run.get("verdict") in ("PASS", "PASS WITH NOTES"):
-            return run
         tid = run.get("thread_id")
-        if tid:
-            try:
-                out = call("thread", "output", tid)
-                text = _extract_bb_output(out)
-                match = re.search(r"^VERDICT:\s*(PASS WITH NOTES|PASS)\b", text, re.MULTILINE)
-                if match:
-                    return {**run, "verdict": match.group(1)}
-            except Exception:
-                pass
+        if not tid or not run.get("model") or run.get("verdict") not in (None, "PASS", "PASS WITH NOTES"):
+            return None
+        try:
+            text = _extract_bb_output(call("thread", "output", tid))
+        except Exception:
+            return None
+        verdicts = re.findall(r"^VERDICT:[ \t]*(.*)$", text, re.MULTILINE)
+        allowed = ("PASS",) if run["role"] == "qa" else ("PASS", "PASS WITH NOTES")
+        if len(verdicts) != 1 or verdicts[0].strip() not in allowed:
+            return None
+        if run["role"] in ("qa", "final-review") and run.get("sha"):
+            label = "Verified" if run["role"] == "qa" else "Reviewed"
+            reported = re.findall(rf"^{label} SHA:[ \t]*(.*)$", text, re.MULTILINE)
+            if len(reported) != 1 or reported[0].strip() != run["sha"]:
+                return None
+        return {**run, "verdict": verdicts[0].strip()}
     return None
 
 
@@ -937,11 +948,10 @@ def _cmd_delta(root: Path, args: argparse.Namespace) -> int:
 
 def _cmd_cleanup(args: argparse.Namespace) -> int:
     result = cleanup_thread(args.thread_id)
-    if args.json:
-        print(json.dumps(result, indent=2))
-    else:
-        print(f"Cleaned {result['thread_id']}: {', '.join(result['actions'])}")
-    return 0
+    return _print_result(
+        result, as_json=args.json, err_prefix="CLEANUP FAIL",
+        ok_msg=f"Cleaned {result['thread_id']}: {', '.join(result['actions'])}",
+    )
 
 
 def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:

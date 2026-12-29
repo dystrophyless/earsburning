@@ -50,7 +50,7 @@ This applies to every change, including Track `S`, documentation and "do it your
    - **`D0` (Mechanical):** only `docs/HANDOFF.md` or AST-identical Python formatting (never CI/workflow/tests/rules/prod behavior) → green `precheck` + green CI suffices.
    - **`D1` (Delta):** bounded non-sensitive fix (≤3 prod files, ≤150 prod lines) or test-only change with byte-identical prod code → run the blocking role first; after it passes, run a targeted delta check of the other role only if its scope changed (or one independent test-equivalence check for test-only changes).
    - **`D2` (Full):** everything else (sensitive paths, deleted tests, >3 prod files, >150 prod lines, contract/state changes, merge conflicts) → full fresh QA and final review.
-5. Once both roles pass for the current head SHA (or its verified delta), mark the PR ready (`gh pr ready <pr>`) and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
+5. Run `python -B -m orchestrator gate audit-run --issue N` from the Issue worktree. The latest QA and final review must each report a single passing verdict and the full SHA they checked. An earlier pass cannot replace a missing or failed result. Once both pass for the current head SHA (or its verified delta), mark the PR ready (`gh pr ready <pr>`) and run `gh pr merge <pr> --merge --match-head-commit <sha> --subject "Merge PR #<pr> for #N"`.
 6. Check `https://earsburning.app/release.json` and report completion using the [reporting rule](#reporting-rule).
 
 - A new commit restarts checks under the `gate delta` classification above; never carry an old `PASS` onto an unclassified commit.
@@ -149,6 +149,8 @@ bb thread spawn --project "$BB_PROJECT_ID" --parent-self --permission-mode auto 
 ```
 
 For Antigravity (`acp-antigravity`), which has no `auto` mode, pass `--permission-mode full`. Role threads keep `auto`, and `full` on Antigravity, also in Telegram work. Receiving chats and feature orchestrators never use Antigravity.
+
+Hooks use `BB_THREAD_ID` to find the role in the worktree's gate file. They only see events the provider forwards. If `--replace-thread` reports incomplete cleanup, inspect the old thread and its queue before proceeding. Do not start a replacement until the old thread is stopped, its queue is empty and it is archived.
 
 The first message always starts with `Read docs/agents/team/<role>.md and act only as that role.` Then it gives the step and the inputs. End the turn with one short line (or the status block for a feature orchestrator) so bb wakes you when the role finishes, then read the reply with `bb thread output <id>`. Continue the same thread with `bb thread tell <id> --message-file -`.
 

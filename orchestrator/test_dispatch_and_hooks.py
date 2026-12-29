@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from orchestrator import dispatch, gates, hooks, policy
 
@@ -95,6 +97,47 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertIn("Allowed files: mod_a.py", res_dev["prompt"])
         self.assertIn("1. [blocker] Fix edge case", res_dev["prompt"])
         self.assertNotIn('{"output":', res_dev["prompt"])
+        state["runs"].append({**state["runs"][0], "thread_id": "thr_block", "verdict": "BLOCK"})
+        dispatch.save_gate_state(self.repo, 42, state)
+        rejected = dispatch.dispatch_role(self.repo, "dev", 42, task="core", dry_run=True, call=fake_bb)
+        self.assertFalse(rejected["ok"])
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_overlapping_dispatch_keeps_both_roles_for_hook_processes(self):
+        def spawn_pm(*args, **kwargs):
+            result = dispatch.dispatch_role(
+                self.repo, "designer", 42, spawn_fn=lambda *args, **kwargs: "thr_designer",
+            )
+            self.assertTrue(result["ok"])
+            return "thr_planner"
+
+        dispatch.dispatch_role(self.repo, "pm", 42, spawn_fn=spawn_pm)
+        runs = dispatch.load_gate_state(self.repo, 42)["runs"]
+        self.assertEqual([entry["thread_id"] for entry in runs], ["thr_designer", "thr_planner"])
+        payload = {"cwd": str(self.folder), "tool_name": "Write", "tool_input": {"file_path": "spec.md"}}
+        for thread, expected in (("thr_designer", 0), ("thr_planner", 2)):
+            process = subprocess.run(
+                [sys.executable, "-B", "-S", str(Path(hooks.__file__).resolve()), "claude", "PreToolUse"],
+                env={**os.environ, "BB_THREAD_ID": thread}, cwd=self.repo,
+                capture_output=True, text=True, input=json.dumps(payload),
+            )
+            self.assertEqual(process.returncode, expected, process.stderr)
+            if expected:
+                self.assertIn("read-only", process.stderr)
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_replacement_requires_confirmed_cleanup(self):
+        def unavailable(*args):
+            raise RuntimeError("bb unreachable")
+
+        for response in (unavailable, lambda *args: {"ok": True}, lambda *args: [{"id": "retry"}]):
+            with self.subTest(response=response):
+                result = dispatch.dispatch_role(
+                    self.repo, "pm", 42, replace_thread="thr_old", call=response,
+                    spawn_fn=lambda *args, **kwargs: self.fail("spawned before cleanup"),
+                )
+                self.assertFalse(result["ok"])
+                self.assertIn("cleanup incomplete", result["errors"][0])
 
     def test_verify_wave_audit_run_and_cleanup_thread(self):
         (self.folder / "tasks.md").write_text(
@@ -102,6 +145,10 @@ class DispatchAndGatesTests(unittest.TestCase):
         )
         _git(self.repo, "add", ".")
         _git(self.repo, "commit", "-m", "Commit plan for #42")
+
+        unknown = gates.verify_wave(self.repo, 42, task_ids=["core", "missing"])
+        self.assertFalse(unknown["ok"])
+        self.assertIn("missing", unknown["errors"][0])
 
         # Out-of-scope file fails verify_wave.
         (self.repo / "stray.py").write_text("Y = 2\n", encoding="utf8")
@@ -124,91 +171,61 @@ class DispatchAndGatesTests(unittest.TestCase):
         _git(self.repo, "commit", "-m", "Update mod_a for #42")
         head = _git(self.repo, "rev-parse", "HEAD")
 
+        def passing_output(*args):
+            label = "Verified" if args[-1] == "thr_qa" else "Reviewed"
+            return {"output": f"VERDICT: PASS\n{label} SHA: {head}\n"}
+
+        def audit(call=passing_output):
+            return gates.audit_run(self.repo, 42, base=self.base, call=call)
+
+        qa = {"role": "qa", "thread_id": "thr_qa", "model": "claude-opus-5-6", "sha": head}
+        review = {"role": "final-review", "thread_id": "thr_fr", "model": "gpt-6.3-astra", "sha": head}
+        dev = {"role": "dev", "model": "gemini-helium", "sha": head}
+
         # audit_run fails without QA/Review PASS and fails closed when sha is missing.
-        self.assertFalse(gates.audit_run(self.repo, 42, base=self.base)["ok"])
-        dispatch.save_gate_state(
-            self.repo,
-            42,
-            {
-                "issue": 42,
-                "runs": [
-                    {"role": "dev", "model": "gemini-helium", "sha": head},
-                    {"role": "qa", "model": "claude-opus-5-6", "verdict": "PASS"},
-                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
-                ],
-            },
-        )
-        missing_sha = gates.audit_run(self.repo, 42, base=self.base)
+        self.assertFalse(audit()["ok"])
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, {**qa, "sha": ""}, review]})
+        missing_sha = audit()
         self.assertFalse(missing_sha["ok"])
         self.assertTrue(any("missing a verified SHA" in e for e in missing_sha["errors"]), missing_sha)
 
         # audit_run resolves uncached PASS verdicts from real bb --json {"output": ...} responses.
-        dispatch.save_gate_state(
-            self.repo,
-            42,
-            {
-                "issue": 42,
-                "runs": [
-                    {"role": "dev", "model": "gemini-helium", "sha": head},
-                    {"role": "qa", "thread_id": "thr_qa", "model": "claude-opus-5-6", "sha": head},
-                    {"role": "final-review", "thread_id": "thr_fr", "model": "gpt-6.3-astra", "sha": head},
-                ],
-            },
-        )
-        self.assertTrue(
-            gates.audit_run(
-                self.repo,
-                42,
-                base=self.base,
-                call=lambda *a: {"output": "Verified cleanly.\nVERDICT: PASS\n"},
-            )["ok"]
-        )
+        latest = {**qa, "thread_id": "thr_latest", "verdict": "PASS"}
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, qa, review, latest]})
+        for output in ("VERDICT: FAIL", "", f"VERDICT: PASS\nVerified SHA: {self.base}",
+                       f"VERDICT: PASS\nVerified SHA: {head}\nVERDICT: FAIL"):
+            with self.subTest(output=output):
+                result = audit(lambda *args: {"output": output} if args[-1] == "thr_latest"
+                               else passing_output(*args))
+                self.assertFalse(result["ok"])
+                self.assertTrue(any("qa PASS" in error for error in result["errors"]))
         # audit_run rejects matching dev/qa models, passes once distinct PASS entries exist.
-        dispatch.save_gate_state(
-            self.repo,
-            42,
-            {
-                "issue": 42,
-                "runs": [
-                    {"role": "dev", "model": "gemini-helium", "sha": head},
-                    {"role": "qa", "model": "gemini-helium", "sha": head, "verdict": "PASS"},
-                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
-                ],
-            },
-        )
-        same_model = gates.audit_run(self.repo, 42, base=self.base)
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, {**qa, "model": dev["model"]}, review]})
+        same_model = audit()
         self.assertFalse(same_model["ok"])
         self.assertTrue(any("matches a Dev author model" in e for e in same_model["errors"]))
 
-        dispatch.save_gate_state(
-            self.repo,
-            42,
-            {
-                "issue": 42,
-                "runs": [
-                    {"role": "dev", "model": "gemini-helium", "sha": head},
-                    {"role": "qa", "model": "claude-opus-5-6", "sha": head, "verdict": "PASS"},
-                    {"role": "final-review", "model": "gpt-6.3-astra", "sha": head, "verdict": "PASS"},
-                ],
-            },
-        )
-        self.assertTrue(gates.audit_run(self.repo, 42, base=self.base)["ok"])
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [dev, qa, review]})
+        self.assertTrue(audit()["ok"])
 
         # Both qa and final-review stale across a D1 prod change -> fails audit_run.
         (self.repo / "mod_a.py").write_text("X = 3\n", encoding="utf8")
         _git(self.repo, "add", "mod_a.py")
         _git(self.repo, "commit", "-m", "Follow-up fix for #42")
-        stale_res = gates.audit_run(self.repo, 42, base=self.base)
+        stale_res = audit()
         self.assertFalse(stale_res["ok"])
         self.assertTrue(any("D1 change" in e for e in stale_res["errors"]))
 
         # cleanup_thread cancels retry, stops, clears queue, and archives in order.
         calls: list[tuple[str, ...]] = []
+        queue = [{"id": "msg_1"}]
 
         def fake_bb(*args):
             calls.append(args)
             if args[:3] == ("thread", "queue", "list"):
-                return [{"id": "msg_1"}]
+                return queue
+            if args[:3] == ("thread", "queue", "delete"):
+                queue.remove({"id": args[-1]})
             return {"ok": True}
 
         res = gates.cleanup_thread("thr_old", call=fake_bb)
@@ -220,6 +237,7 @@ class DispatchAndGatesTests(unittest.TestCase):
                 ("thread", "stop", "thr_old"),
                 ("thread", "queue", "list", "thr_old"),
                 ("thread", "queue", "delete", "thr_old", "msg_1"),
+                ("thread", "queue", "list", "thr_old"),
                 ("thread", "archive", "thr_old"),
             ],
         )
@@ -279,12 +297,15 @@ class HooksTests(unittest.TestCase):
             repo = Path(tmp_dir)
             _init_repo(repo)
             _git(repo, "checkout", "-b", "issue-42/test-merge")
-            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": []})
             payload = {
                 "cwd": str(repo),
                 "tool_name": "Bash",
                 "tool_input": {"command": "gh pr merge 99 --merge"},
             }
+            self.assertIn("missing gate state", hooks.evaluate_pre_tool("claude", payload, env={}))
+            undo = {**payload, "tool_input": {"command": "gh pr ready 99 --undo"}}
+            self.assertIsNone(hooks.evaluate_pre_tool("claude", undo, env={}))
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": []})
             reason = hooks.evaluate_pre_tool("claude", payload, env={})
             self.assertIsNotNone(reason)
             self.assertIn("Missing verified qa PASS", reason)
@@ -337,6 +358,11 @@ class HooksTests(unittest.TestCase):
             base = _init_repo(repo)
             (repo / "test_alpha.py").write_text("class FakeClient:\n    pass\n", encoding="utf8")
             (repo / "test_beta.py").write_text("class FakeClient:\n    pass\n", encoding="utf8")
+            dispatch.save_gate_state(repo, 42, {
+                "issue": 42, "runs": [{"thread_id": "thr_dev", "role": "dev-critical"}],
+            })
+            reason = hooks.evaluate_stop("codex", {"cwd": str(repo)}, env={"BB_THREAD_ID": "thr_dev"}, base=base)
+            self.assertIn("FakeClient", reason)
             for role_name in ("dev", "dev-critical"):
                 reason = hooks.evaluate_stop(
                     "claude", {"cwd": str(repo)}, env={"EB_ROLE": role_name}, base=base

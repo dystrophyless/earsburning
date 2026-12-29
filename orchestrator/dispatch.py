@@ -6,12 +6,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import time
 
-from . import gates, policy
+from . import gates, policy, watchdog
 
 ROLE_MAP = {
     "pm": ("pm", "docs/agents/team/pm.md", True),
@@ -44,19 +43,20 @@ def load_gate_state(repo: Path, issue: int) -> dict:
     path = _gate_path(repo, issue)
     if not path.is_file():
         return {"issue": issue, "runs": []}
-    try:
-        data = json.loads(path.read_text(encoding="utf8"))
-        if isinstance(data, dict) and isinstance(data.get("runs"), list):
-            return data
-    except (OSError, json.JSONDecodeError):
-        pass
-    return {"issue": issue, "runs": []}
+    data = json.loads(path.read_text(encoding="utf8"))
+    if not isinstance(data, dict) or data.get("issue") != issue or not isinstance(data.get("runs"), list):
+        raise ValueError(f"Invalid gate state for #{issue}")
+    return data
 
 
 def save_gate_state(repo: Path, issue: int, state: dict) -> None:
-    path = _gate_path(repo, issue)
+    watchdog._write_json(_gate_path(repo, issue), state)
+
+
+def _gate_lock(repo: Path, issue: int):
+    path = _gate_path(repo, issue).with_suffix(".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf8")
+    return watchdog._exclusive(path)
 
 
 def planning_digest(repo: Path, issue: int) -> str | None:
@@ -102,37 +102,6 @@ def _discover_contracts(repo: Path, issue: int) -> list[str]:
     return found
 
 
-def _parse_verdict(text: str) -> str | None:
-    match = re.search(r"^VERDICT:\s*(PASS WITH NOTES|PASS|FAIL|BLOCK)\b", text, re.MULTILINE)
-    return match.group(1) if match else None
-
-
-def _has_plan_pass(
-    repo: Path, issue: int, digest: str, state: dict, call=policy.command
-) -> bool:
-    for run in reversed(state.get("runs", [])):
-        if run.get("role") not in ("plan-review", "plan-review-complex"):
-            continue
-        if run.get("planning_hash") != digest:
-            continue
-        verdict = run.get("verdict")
-        if verdict in ("PASS", "PASS WITH NOTES"):
-            return True
-        tid = run.get("thread_id")
-        if tid:
-            try:
-                out = call("thread", "output", tid)
-                text = gates._extract_bb_output(out)
-                parsed = _parse_verdict(text)
-                if parsed in ("PASS", "PASS WITH NOTES"):
-                    run["verdict"] = parsed
-                    save_gate_state(repo, issue, state)
-                    return True
-            except Exception:
-                pass
-    return False
-
-
 def check_pre_spawn(
     repo: Path,
     role: str,
@@ -158,7 +127,10 @@ def check_pre_spawn(
     elif role in ("dev", "dev-critical") and plan_exists:
         errors.extend(gates.validate_planning(repo, issue))
         digest = planning_digest(repo, issue)
-        if digest and not _has_plan_pass(repo, issue, digest, cur_state, call=call):
+        review = gates._latest_role_pass(
+            cur_state.get("runs", []), ("plan-review", "plan-review-complex"), call=call
+        )
+        if not digest or not review or review.get("planning_hash") != digest:
             errors.append(
                 "Plan Review PASS not recorded for current plan.md + tasks.md. "
                 "Run plan-review on the current planning files before dispatching Dev."
@@ -359,19 +331,24 @@ def dispatch_role(
             "prompt": prompt,
         }
 
-    if replace_thread:
-        gates.cleanup_thread(replace_thread, call=call)
-
     project_id = os.environ.get("BB_PROJECT_ID", "")
     if not project_id:
         return {"ok": False, "errors": ["BB_PROJECT_ID is not set"]}
+
+    if replace_thread:
+        cleanup = gates.cleanup_thread(replace_thread, call=call)
+        if not cleanup["ok"]:
+            return {"ok": False, "errors": cleanup["errors"]}
 
     if spawn_fn is _spawn_bb:
         thread_id = _spawn_bb(repo, title, spec, prompt, project_id=project_id, call=call)
     else:
         thread_id = spawn_fn(repo, title, spec, prompt, project_id=project_id)
+    if not thread_id:
+        return {"ok": False, "errors": ["Missing thread ID; reconcile bb state before retrying."]}
     entry = {
         "role": role,
+        "readonly": ROLE_MAP[role][2],
         "task": task,
         "thread_id": thread_id,
         "provider": spec["provider"],
@@ -381,19 +358,22 @@ def dispatch_role(
         "planning_hash": planning_digest(repo, issue),
         "at": int(time.time()),
     }
-    state.setdefault("runs", []).append(entry)
-    save_gate_state(repo, issue, state)
+    with _gate_lock(repo, issue):
+        state = load_gate_state(repo, issue)
+        state["runs"].append(entry)
+        save_gate_state(repo, issue, state)
     return {"ok": True, "thread_id": thread_id, "spec": spec, "title": title}
 
 
 def record_verdict(repo: Path, issue: int, thread_id: str, verdict: str) -> bool:
     """Record a verified verdict onto an existing gate run entry."""
-    state = load_gate_state(repo, issue)
-    for run in reversed(state.get("runs", [])):
-        if run.get("thread_id") == thread_id:
-            run["verdict"] = verdict
-            save_gate_state(repo, issue, state)
-            return True
+    with _gate_lock(repo, issue):
+        state = load_gate_state(repo, issue)
+        for run in reversed(state["runs"]):
+            if run.get("thread_id") == thread_id:
+                run["verdict"] = verdict
+                save_gate_state(repo, issue, state)
+                return True
     return False
 
 
