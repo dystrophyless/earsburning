@@ -190,6 +190,17 @@ class DispatchAndGatesTests(unittest.TestCase):
         def unavailable(*args):
             raise RuntimeError("bb unreachable")
 
+        for runs in ([], [{"role": "qa", "thread_id": "thr_old", "task": None}],
+                     [{"role": "pm", "thread_id": "thr_other", "task": None}]):
+            dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": runs})
+            result = dispatch.dispatch_role(
+                self.repo, "pm", 42, replace_thread="thr_old",
+                call=lambda *args: self.fail("touched an unowned thread"),
+                spawn_fn=lambda *args, **kwargs: self.fail("spawned"),
+            )
+            self.assertIn("not a recorded pm run", result["errors"][0])
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": [
+            {"role": "pm", "thread_id": "thr_old", "task": None, "model": "claude-sonnet-5-6"}]})
         for response in (unavailable, lambda *args: {"ok": True}, lambda *args: [{"id": "retry"}]):
             with self.subTest(response=response):
                 result = dispatch.dispatch_role(
@@ -286,6 +297,9 @@ class DispatchAndGatesTests(unittest.TestCase):
         complete = {"issue": 42, "runs": [plan, dev, qa, review]}
         dispatch.save_gate_state(self.repo, 42, complete)
         self.assertTrue(audit()["ok"])
+        actual = {**metadata, "thr_dev": {**metadata["thr_dev"], "executionOptions": {"model": review["model"]}}}
+        lied = audit(lambda *args: actual[args[-1]] if args[:2] == ("thread", "show") else passing_output(*args))
+        self.assertTrue(any("dev author thread" in e for e in lied["errors"]), lied)
         dispatch.save_gate_state(self.repo, 42, {**complete, "pending": [{"role": "qa"}]})
         self.assertFalse(audit()["ok"])
         dispatch.save_gate_state(self.repo, 42, complete)

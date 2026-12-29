@@ -106,6 +106,9 @@ def _check_gitleaks(cwd: str, refs=None) -> str | None:
     if not os.path.isfile(os.path.join(cwd, ".gitleaks.toml")) or not shutil.which("gitleaks"):
         return "Blocked git push: missing gitleaks or project configuration."
     for ref in refs if refs is not None else ["origin/main..HEAD"]:
+        # gitleaks exits 0 after scanning nothing when a revision is missing.
+        if ref != "--all" and not all(_has_commit(cwd, rev) for rev in ref.split("..")):
+            return "Blocked git push: an outgoing revision is unavailable. Fetch and retry."
         proc = subprocess.run(
             ["gitleaks", "git", "--config", ".gitleaks.toml", f"--log-opts={ref}",
              "--redact=100", "--exit-code", "1", "."],
@@ -114,6 +117,13 @@ def _check_gitleaks(cwd: str, refs=None) -> str | None:
         if proc.returncode:
             return "Blocked git push: gitleaks detected a possible secret or the scan failed."
     return None
+
+
+def _has_commit(cwd, rev):
+    import subprocess
+
+    return not subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", rev + "^{commit}"],
+                              cwd=cwd, capture_output=True, timeout=10).returncode
 
 
 def _native_push(stream):
@@ -127,7 +137,8 @@ def _native_push(stream):
             return "Invalid Git pre-push update."
         new, old = parts[1], parts[3]
         if new != "0" * 40:
-            revisions.append(new if old == "0" * 40 else f"{old}..{new}")
+            known = old != "0" * 40 and _has_commit(os.getcwd(), old)
+            revisions.append(f"{old}..{new}" if known else new)
     return _check_gitleaks(os.getcwd(), revisions) if revisions else None
 
 
@@ -586,7 +597,39 @@ def _raw_role_launch(args):
     return len(titles) != 1 or not titles[0].startswith("feature: ")
 
 
-def _inspect_segment(args, cwd, env, scan, clean, audit):
+def _directory(cwd, target):
+    """Resolve a literal directory argument. Return None when the shell alone knows it."""
+    import re
+
+    path = os.path.expandvars(os.path.expanduser(target))
+    if cwd is None or path == "-" or "$" in path or "%" in path or chr(96) in path:
+        return None
+    if os.name == "nt":
+        path = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:/", path)
+    path = os.path.abspath(os.path.join(cwd, path))
+    return path if os.path.isdir(path) else None
+
+
+def _moved(args, cwd):
+    """The directory after this segment."""
+    import re
+
+    words = list(args)
+    while words and re.match(r"[A-Za-z_]\w*=", words[0]):
+        words = words[1:]
+    verb = words[0].casefold() if words else ""
+    if verb == "popd":
+        return None
+    if verb not in ("cd", "pushd", "set-location", "sl", "chdir"):
+        return cwd
+    paths = [word for word in words[1:] if word == "-" or not word.startswith("-")]
+    return _directory(cwd, paths[-1] if paths else "~")
+
+
+UNKNOWN_TARGET = "Cannot tell which repository this targets. Use a literal directory and the default repository."
+
+
+def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False):
     import shlex
 
     for i, value in enumerate(args):
@@ -600,10 +643,12 @@ def _inspect_segment(args, cwd, env, scan, clean, audit):
                 if option in ("-c", "-C") and tail:
                     arg = tail.pop(0)
                     if option == "-C":
-                        cwd = os.path.abspath(os.path.join(cwd, arg))
+                        cwd = _directory(cwd, arg)
                 elif option.startswith(("--git-dir", "--work-tree")):
                     return "Push from the target worktree directly"
             if tail and tail[0] == "push":
+                if cwd is None:
+                    return UNKNOWN_TARGET
                 reason = _push(cwd, tail[1:], scan)
                 if reason:
                     return reason
@@ -614,6 +659,8 @@ def _inspect_segment(args, cwd, env, scan, clean, audit):
         if tool == "gh" and "pr" in tail:
             sub, _ = _pr_arguments(tail)
             if sub and (sub[0] == "merge" or (sub[0] == "ready" and "--undo" not in sub)):
+                if cwd is None or foreign:
+                    return UNKNOWN_TARGET
                 root = _root(cwd)
                 reason = clean(root) or audit(root, shlex.join(args[i:]))
                 if reason:
@@ -680,6 +727,12 @@ def evaluate_pre_tool(
     cwd = _cwd_from_payload(payload)
     try:
         segments = _command_segments(cmd)
+        foreign = False
+        if "GH_" in cmd:
+            import re
+
+            for name, value in re.findall(r"""\bGH_(REPO|HOST)\b\s*=\s*["']?([^\s"';&|]*)""", cmd):
+                foreign = foreign or value != ("dystrophyless/earsburning" if name == "REPO" else "github.com")
         while True:
             try:
                 args = next(segments, None)
@@ -690,9 +743,10 @@ def evaluate_pre_tool(
                 break
             if args is None:
                 break
-            reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn)
+            reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn, foreign)
             if reason:
                 return reason
+            cwd = _moved(args, cwd)
     except Exception:
         return "Cannot verify command or required evidence"
     return None

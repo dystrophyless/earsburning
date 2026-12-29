@@ -323,6 +323,40 @@ class WorkflowRegressions(unittest.TestCase):
         payload = {"tool_name": "Bash", "tool_input": {"command": "git push"}}
         self.assertIsNotNone(hooks.evaluate_pre_tool("claude", payload, env={}, gitleaks_fn=broken))
 
+    def test_guarded_commands_follow_the_effective_target(self):
+        other = self.repo / "other dir"
+        (other / ".git").mkdir(parents=True)
+        scanned = []
+
+        def check(command, cwd=None):
+            payload = {"tool_name": "Bash", "cwd": str(cwd or self.repo), "tool_input": {"command": command}}
+            return hooks.evaluate_pre_tool("claude", payload, env={}, gitleaks_fn=lambda root: scanned.append(root),
+                                           clean_tree_fn=lambda _: None, merge_audit_fn=lambda *_: None)
+
+        for command in ('cd "other dir" && git push', "pushd 'other dir'; git push", 'git -C "other dir" push'):
+            self.assertIsNone(check(command), command)
+            self.assertEqual(os.path.realpath(scanned.pop()), os.path.realpath(other), command)
+        for command in ('cd "$UNSET_DIR" && git push', "cd missing && gh pr merge 31", "cd - && git push",
+                        'git -C "$UNSET_DIR" push', "GH_REPO=other/repo gh pr ready 31",
+                        "export GH_HOST=example.com; gh pr merge 31", "$env:GH_REPO = 'other/repo'; gh pr merge 31"):
+            self.assertIn("Cannot tell which repository", check(command) or "", command)
+        self.assertIsNone(check("GH_REPO=dystrophyless/earsburning gh pr ready 31"))
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks required for scanner integration")
+    def test_native_push_scans_history_when_the_remote_tip_is_unknown(self):
+        (self.repo / ".gitleaks.toml").write_text(
+            '[[rules]]\nid="fixture"\ndescription="control"\nregex="wave_control_[0-9]{6}"\n')
+        (self.repo / "leak.txt").write_text("wave_control_123456\n")
+        _git(self.repo, "add", ".")
+        _git(self.repo, "commit", "-m", "Synthetic control")
+        head = _git(self.repo, "rev-parse", "HEAD")
+        proc = subprocess.run([sys.executable, "-B", "-S", str(ROOT / "orchestrator/hooks.py"), "pre-push"],
+                              cwd=self.repo, input=f"refs/heads/x {head} refs/heads/x {'1' * 40}\n",
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("gitleaks detected", proc.stderr)
+        self.assertIn("unavailable", hooks._check_gitleaks(str(self.repo), ["1" * 40 + ".." + head]))
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):

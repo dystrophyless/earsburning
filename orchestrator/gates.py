@@ -983,6 +983,20 @@ def _check_thread(run, issue, call):
         return False
 
 
+def _check_author(run, issue, call):
+    """A finished or retired author still has to be the model the ledger claims."""
+    try:
+        raw = call("thread", "show", run["thread_id"])
+        thread = raw["thread"]
+        return (raw.get("ok", True) is True and thread["id"] == run["thread_id"]
+                and thread["title"].split()[:2] == f"#{issue} {run['role']}".split()
+                and thread["providerId"] == run["provider"]
+                and raw["executionOptions"]["model"] == run["model"]
+                and (not os.environ.get("BB_PROJECT_ID") or thread["projectId"] == os.environ["BB_PROJECT_ID"]))
+    except Exception:
+        return False
+
+
 def _validate_ledger(runs, errors):
     seen = set()
     for run in runs:
@@ -1021,6 +1035,9 @@ def _check_plan_pass(repo, issue, runs, call, errors):
 def _audit_verdicts(repo, issue, head, runs, call):
     errors = []
     authors = [r for r in runs if r["role"] in ("dev", "dev-critical")]
+    for run in runs:
+        if run["role"] in ("dev", "dev-critical", "pm") and not _check_author(run, issue, call):
+            errors.append(f"Cannot verify {run['role']} author thread metadata")
     deltas = []
     for label in ("qa", "final-review"):
         entry = _latest_role_pass(runs, (label,), call=call)

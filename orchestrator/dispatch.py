@@ -344,6 +344,12 @@ def dispatch_role(
     if errors:
         return {"ok": False, "errors": errors}
 
+    if replace_thread:
+        family = {role, role.removesuffix("-critical").removesuffix("-complex")}
+        family |= {f"{name}-critical" for name in family} | {f"{name}-complex" for name in family}
+        if not any(run.get("thread_id") == replace_thread and run.get("role") in family
+                   and run.get("task") == task for run in state["runs"]):
+            return {"ok": False, "errors": [f"{replace_thread} is not a recorded {role} run for this Issue and task"]}
     spec = select_model(
         role, state, avoid_models=avoid_models, unavailable_providers=unavailable_providers
     )
