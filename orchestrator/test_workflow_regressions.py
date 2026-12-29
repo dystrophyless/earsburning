@@ -367,11 +367,16 @@ class WorkflowRegressions(unittest.TestCase):
             "git -C x archive --output=a.zip HEAD", "curl -sSLo out.bin https://example.com",
             "curl -O https://example.com/a", "wget https://example.com/a", "iwr https://example.com -OutFile a",
             "tar -xzf a.tgz", "tar czf a.tgz docs", "unzip a.zip", "Expand-Archive a.zip -DestinationPath d",
+            "git status >& status.log", "git status >&status.log", "git.exe format-patch -1",
+            'git -C "my repo" archive HEAD -o snapshot.zip', 'git -C "my repo" commit -m x',
+            "curl -ooutput.zip https://example.com/a", "curl.exe -o out https://example.com",
         )
         reads = (
             "git archive HEAD | tar -t", "git format-patch -1 --stdout", "curl -s https://example.com",
             "curl -s -o /dev/null -w '%{http_code}' https://example.com", "wget --spider https://example.com",
-            "tar -tzf a.tgz", "unzip -l a.zip",
+            "tar -tzf a.tgz", "unzip -l a.zip", "git status >&2", "git status 2>&1",
+            "git status >& /dev/null", "curl -XPOST https://example.com", "curl -so/dev/null https://example.com",
+            'git -C "my repo" log -1',
         )
         for command, allowed in [(c, False) for c in writes] + [(c, True) for c in reads]:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}}

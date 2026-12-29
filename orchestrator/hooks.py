@@ -558,8 +558,9 @@ def _visibly_guarded(command):
 # Programs that write files without a redirection or a file cmdlet.
 _OTHER_WRITERS = (
     r"(?i)(?:^|[\s;|&('\"])(?:export-(?:csv|clixml)|(?:expand|compress)-archive"
-    r"|git(?:\s+-[cC]\s+\S+)*\s+(?:archive\b[^;|&\n]*\s(?:-o|--output)|format-patch\b(?![^;|&\n]*\s--stdout))"
-    r"|curl\b[^;|&\n]*\s(?:--output|--remote-name|-[a-z]*o(?![a-z])(?!\s*(?:/dev/null|\$null|nul\b|-(?:\s|$))))"
+    r"|git(?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+))*\s+(?:archive\b[^;|&\n]*\s(?:-o|--output)|format-patch\b(?![^;|&\n]*\s--stdout))"
+    # Only valueless flags may precede o, so -XPOST is not an output option.
+    r"|curl\b[^;|&\n]*\s(?:--output|--remote-name|-[sfklvign46#]*o(?!\s*(?:/dev/null|\$null|nul\b|-(?:\s|$))))"
     r"|wget\b(?![^;|&\n]*(?:--spider|-[a-z]*O\s*-(?:\s|$)))"
     r"|(?:invoke-webrequest|invoke-restmethod|iwr|irm)\b[^;|&\n]*\s-outfile\b"
     r"|tar\s+(?:--extract|--create|-?[a-z]*[xc][a-z]*(?=\s))"
@@ -571,15 +572,16 @@ def _mutation(cmd, tool):
     import re
 
     sink = r"\$null" if tool == "powershell" else "/dev/null"
-    cmd = re.sub(r">[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
+    cmd = re.sub(r"(?i)\.exe(?=[\s\"'])", "", cmd)
+    cmd = re.sub(r">&?[ \t]*" + sink + r"(?=$|[\s;|&])", " ", cmd)
     return re.search(_OTHER_WRITERS, cmd) or re.search(
         r"(?i)(?:^|[\s;|&('\"])(?:set-content|add-content|out-file|(?:new|remove|copy|move|clear|rename)-item|"
         r"write-output\s+.*\||sc|ac|tee(?:-object)?|rm|del|mv|cp|mkdir|touch|truncate|apply_patch|"
         r"sed\s+(?:-\S+\s+)*-(?:[a-z]*i|-in-place)|find\s+[^;|\n]*\s-delete|"
         r"git\s+[^;|\n]*(?:--output(?:=|\s)|branch\s+[^;|\n]*-(?:[a-z]*d|-delete)\b)|"
-        r"git\s+(?:(?:-c|-C)\s+\S+\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge(?!-base|-tree)|clean|"
+        r"git\s+(?:(?:-c|-C)\s+(?:\"[^\"]*\"|'[^']*'|\S+)\s+)*(?:add|rm|checkout|switch|restore|reset|commit|merge(?!-base|-tree)|clean|"
         r"apply|rebase|stash|cherry-pick|pull|push))\b"
-        r"|(?<![=-])>(?![=&])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
+        r"|(?<![=-])>(?![=&])|>&(?![\d\s-])|>&\s+(?![\d-])|\.write_(?:text|bytes)\s*\(|\.(?:writealltext|writeallbytes|appendalltext)\("
         r"""|\bopen\([^)]*,\s*['"][wax]""", cmd,
     )
 
