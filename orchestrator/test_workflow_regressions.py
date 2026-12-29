@@ -279,6 +279,13 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("orchestrator dispatch", check(f"cat <<'X' && bb thread new\n{text}\nX"))
         self.assertEqual(check(f"git add a && git commit -F - <<'X' && git push\n{text}\nX"), "scan")
 
+        for prelude in ("for i in 1 2; do echo $i; done", "n=$(git rev-parse HEAD)"):
+            self.assertIsNone(check(f"{prelude}\n{comment} <<'X'\n{text}\nX"), prelude)
+        self.assertIsNone(check("# check the owner's thread\ngit status", "PowerShell"))
+        self.assertIn("orchestrator dispatch", check("# the owner's thread\nbb thread new"))
+        self.assertIn("orchestrator dispatch", check(f"n=$(bb thread new)\ncat <<'X'\n{text}\nX"))
+        self.assertIn("orchestrator dispatch", check("for i in 1; do cat; done | sh\ncat <<'X'\nbb thread new\nX"))
+
         here = f"$body = @'\n{text}\n'@\ngh pr comment 4 --body $body"
         self.assertIsNone(check(here, "PowerShell"))
         self.assertIn("orchestrator dispatch", check(here + "; bb thread new", "PowerShell"))

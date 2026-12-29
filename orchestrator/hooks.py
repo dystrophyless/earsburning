@@ -315,7 +315,8 @@ def _segments(line):
     import re
     import shlex
 
-    line = re.sub(r"""(?<![\w])([A-Za-z_]\w*=)"?\$\(gh auth token(?:[ \t]+[\w.-]+)*\)"?""", r"\1x", line)
+    # A substitution closed on this line cannot capture later input. The caller keeps its text visible.
+    line = re.sub(r"\$\([^()$\x60<>]*\)", "x", line)
     line = re.sub(_QUOTED + "|(" + _REDIRECT + ")", lambda m: " " if m[1] else m[0], line)
     if line.rstrip().endswith("\\") or "$(" in line or chr(96) in line:
         return None
@@ -412,7 +413,11 @@ def _python_input(body):
 
 def _standalone_line(line):
     """A complete line of simple commands cannot capture a later here-document."""
+    import re
+
     if not line.strip() or line.lstrip().startswith("#"):
+        return True
+    if re.match(r"[ \t]*(?:(?:for|while)\b.*;[ \t]*done|if\b.*;[ \t]*fi)[ \t]*$", line):
         return True
     return _segments(line) is not None
 
@@ -504,6 +509,17 @@ def _shell_segments(command, depth=0):
                 segment = []
         else:
             segment.append(token)
+
+
+def _command_segments(command):
+    """Yield segments as they parse, so an early guarded command is still found."""
+    try:
+        yield from _shell_segments(command)
+    except ValueError:
+        import re
+
+        # An apostrophe in a full-line comment is not an open quote.
+        yield from _shell_segments(re.sub(r"(?m)^[ \t]*#.*$", "", command))
 
 
 def _mutation(cmd, tool):
@@ -641,7 +657,7 @@ def evaluate_pre_tool(
         return None
     cwd = _cwd_from_payload(payload)
     try:
-        for args in _shell_segments(cmd):
+        for args in _command_segments(cmd):
             reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn)
             if reason:
                 return reason
