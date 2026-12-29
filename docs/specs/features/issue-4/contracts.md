@@ -20,9 +20,12 @@ The bb 0.52.0 command guide lists `spawn`, `create` and `new` as aliases.
 Apply the same role launch check to all three and to `thread fork` with a
 first prompt. A fork without a prompt starts idle. Help requests and the
 documented `feature: ` orchestrator exception remain available.
-For simple bb and cat commands, quoted here-document bodies are literal input.
-Inspect the command itself and all commands after the closing delimiter.
-Keep checking script input to shells and pipelines, including role launches.
+Only skip literal text for a proven top-level data consumer. This includes
+quoted input for bb and cat, GitHub PR and issue bodies from stdin, and
+a quoted cat substitution directly in the GitHub body argument. Keep the
+consumer, subsequent commands and executable Python input visible to the
+guards. Stop removing literal text on encountering an ambiguous context,
+including groups, functions, loops and pipelines feeding a shell.
 
 For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
 set and synthetic Windows transcript paths, session and tool IDs, permission

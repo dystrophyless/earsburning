@@ -300,59 +300,110 @@ def _nested_commands(args):
             yield arg
 
 
-def _literal_input(line):
-    """Recognize a quoted here-document on a simple data consumer only."""
-    import re
+def _simple_words(line):
+    """Only accept complete commands without grouping or shell control operators."""
     import shlex
+
+    if line.endswith("\\") or "$(" in line or chr(96) in line:
+        return []
+    try:
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
+        if any(word and not word.strip(lexer.punctuation_chars) for word in words):
+            return []
+        if "#" in line and words != shlex.split(line, comments=True):
+            return []
+        return words
+    except ValueError:
+        return []
+
+
+def _literal_input(line):
+    """Identify the consumer and delimiter, never a general command substitution."""
+    import re
 
     marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))[ \t]*$""", line)
     if not marker:
         return None
     header = line[:marker.start()]
-    # Pipelines, compound commands and substitutions can feed a shell.
-    if header.endswith("\\") or any(c in header for c in ";|&()<>#" + chr(96)):
+    nested = re.search(r"""(?<!\S)(?:--body|-b)(?:[ \t]+|=)"\$\(cat[ \t]*$""", header)
+    if nested:
+        header = header[:nested.start()] + '--body ""'
+    words = _simple_words(header)
+    if not words:
         return None
+    tool = _executable(words[0])
+    if tool == "gh" and ("pr" in words or "issue" in words):
+        if not nested and not any(arg in ("--body-file", "--body-file=-", "-F") for arg in words):
+            return None
+    elif nested or tool not in ("bb", "cat", "python", "python3"):
+        return None
+    return header, marker[2] or marker[3] or marker[4], bool(marker[1]), tool, bool(nested)
+
+
+def _python_input(body):
+    """Keep executable Python visible, ignoring only full-line comment tokens."""
+    import io
+    import tokenize
+
+    source = "\n".join(body)
     try:
-        words = shlex.split(header)
-    except ValueError:
-        return None
-    if not words or _executable(words[0]) not in ("bb", "cat"):
-        return None
-    return header, marker[2] or marker[3] or marker[4], bool(marker[1])
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.COMMENT and not token.line[:token.start[1]].strip():
+                body[token.start[0] - 1] = ""
+    except (IndentationError, tokenize.TokenError):
+        return source
+    return "\n".join(body)
+
+
+def _standalone_line(line):
+    if not line.strip() or line.lstrip().startswith("#"):
+        return True
+    words = _simple_words(line)
+    return bool(words) and _executable(words[0]) in ("bb", "cat", "cd", "echo", "export", "gh", "git", "pwd", "set")
 
 
 def _commands_only(command):
-    """Keep the consumer and following commands. Never discard executable stdin."""
+    """Consume a proven top-level prefix. Keep all input from the first ambiguous context."""
     if "<<" not in command:
         return command
-    import shlex
-
     lines = iter(command.replace("\r\n", "\n").split("\n"))
     result = []
     for line in lines:
         while line.endswith("\\"):
             line = line[:-1] + next(lines, "")
-        if "<<" not in line:
-            try:
-                shlex.split(line, comments=True)
-            except ValueError:
-                # The next line may start inside a multi-line string.
-                return command
+        if "<<" not in line and _standalone_line(line):
             result.append(line)
             continue
         literal = _literal_input(line)
         if not literal:
-            # An unknown consumer may itself be a shell with nested documents.
             result.append(line)
             result.extend(lines)
             break
-        header, delimiter, strip_tabs = literal
+        header, delimiter, strip_tabs, tool, nested = literal
+        body = []
         for body_line in lines:
             if (body_line.lstrip("\t") if strip_tabs else body_line) == delimiter:
                 break
+            body.append(body_line)
         else:
-            return command  # No reliable boundary.
+            return command
+        if nested:
+            end = next(lines, "").lstrip()
+            if not end.startswith(')"'):
+                # Extra commands within the substitution are executable.
+                result.extend((header, end))
+                result.extend(lines)
+                break
+            header += end[2:]
         result.append(header)
+        if tool in ("python", "python3"):
+            result.append(_python_input(body))
+        if not _standalone_line(header):
+            result.extend(lines)
+            break
     return "\n".join(result)
 
 

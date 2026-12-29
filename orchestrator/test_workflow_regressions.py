@@ -149,13 +149,13 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertRegex(tool, config["matcher"])
         return cmd, tool
 
-    def check_launch_decision(self, provider, command, allowed):
+    def check_launch_decision(self, provider, command, allowed, *, error="orchestrator dispatch"):
         cmd, tool = self.shell_adapter(provider)
         payload = {"tool_name": tool, "tool_input": {"command": command}}
         if provider == "agents":
             payload = {"toolCall": {"name": tool, "args": {"CommandLine": command}}}
         result = subprocess.run(cmd, input=json.dumps(payload), cwd=ROOT / "docs",
-                                env={**os.environ, "EB_DISPATCH_ACTIVE": "0"},
+                                env={**os.environ, "EB_DISPATCH_ACTIVE": "0", "EB_ROLE_READONLY": "1"},
                                 text=True, capture_output=True)
         if allowed:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -173,7 +173,7 @@ class WorkflowRegressions(unittest.TestCase):
             data = json.loads(result.stdout)
             self.assertEqual(data["decision"], "deny" if provider == "agents" else "block")
             reason = data["reason"]
-        self.assertIn("orchestrator dispatch", reason)
+        self.assertIn(error, reason)
 
     def test_launch_aliases_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
@@ -191,6 +191,11 @@ class WorkflowRegressions(unittest.TestCase):
             (f"{tell} <<'EOF'\n{raw}\nEOF", True),
             (f"{feature} <<'PROMPT'\n{text}\nPROMPT", True),
             (f"cat <<'EOF'\n{text}\nEOF", True),
+            (f"gh pr create --body-file - <<'X'\n{text}\nX", True),
+            (f"gh issue comment 4 --body-file - <<'X'\n{text}\nX", True),
+            (f"gh pr create --title 'Feature (#4)' --body-file - <<'X'\n{text}\nX", True),
+            (f"gh pr create --body \"$(cat <<'EOF'\n{text}\nEOF\n)\"", True),
+            ("python - <<'EOF'\n# The thread doesn't stop\nprint(1)\nEOF", True),
             (f"bash <<'EOF'\n{raw}\nEOF", False),
             (f"cat <<'EOF' | sh\n{raw}\nEOF", False),
             (f"{tell} <<'EOF'\n{text}\nEOF\n{raw}", False),
@@ -200,6 +205,33 @@ class WorkflowRegressions(unittest.TestCase):
             for command, allowed in cases:
                 with self.subTest(provider=provider, command=command):
                     self.check_launch_decision(provider, command, allowed)
+
+    def test_grouped_input_through_configured_adapters(self):
+        for provider in ("claude", "codex", "agents"):
+            for start, end in (("{", "} | sh"), ("(", ") | bash")):
+                for body, error in (("bb thread create --title qa", "orchestrator dispatch"),
+                                    ("mkdir probe", "Blocked shell write")):
+                    with self.subTest(provider=provider, start=start, body=body):
+                        command = f"{start}\ncat <<'X'\n{body}\nX\n{end}"
+                        self.check_launch_decision(provider, command, False, error=error)
+
+    def test_compound_commands_preserve_input(self):
+        def check(command, **kwargs):
+            return hooks.evaluate_pre_tool("claude", {"tool_name": "Bash", "tool_input": {"command": command}},
+                                           env={}, **kwargs)
+
+        launch = "cat <<'SCRIPT'\nbb thread new\nSCRIPT"
+        for start, end in (("out=$(", ")\neval \"$out\""), ("run() {", "}\nrun | sh"),
+                           ("for i in 1; do", "done | sh"), ("if true; then", "fi | sh"),
+                           ("while read line; do", "done | sh"), ("case x in\nx)", ";;\nesac | sh")):
+            with self.subTest(start=start):
+                self.assertIn("orchestrator dispatch", check(f"{start}\n{launch}\n{end}"))
+        body = "gh pr create --body \"$(cat <<'EOF'\nThis doesn't merge yet.\nEOF\n)\""
+        self.assertEqual(check(body + " && git push", gitleaks_fn=lambda _: "scan"), "scan")
+        self.assertEqual(check(body + "\ngh pr merge 31", clean_tree_fn=lambda _: None,
+                               merge_audit_fn=lambda *_: "audit"), "audit")
+        self.assertIn("orchestrator dispatch", check(body.replace('\n)"', '\nbb thread new\n)"')))
+        self.assertIn("orchestrator dispatch", check("bash -c \"$(" + launch + "\n)\""))
 
     def test_literal_input_boundaries(self):
         def check(command, env=None):
@@ -211,12 +243,15 @@ class WorkflowRegressions(unittest.TestCase):
         message = 'bb thread tell thr_1 --message-file - <<-"END"\r\n\tgit push\r\n\tEND\r\n'
         self.assertIsNone(check(message, ro))
         self.assertIsNone(check(message + "cat <<'X'\nthread doesn't stop\nX", ro))
+        python = "python - <<'X'\n# Example thread doesn't finish\n"
+        self.assertIn("Blocked shell write", check(python + "open('file', 'w')\nX", ro))
         self.assertEqual(check(message + "git push"), "scan")
         self.assertEqual(check(message + "gh pr merge 31"), "audit")
         self.assertIn("Blocked shell write", check(message + "touch file", ro))
         self.assertIn("Blocked shell write", check("cat >file <<'X'\nmessage\nX", ro))
         self.assertIn("orchestrator dispatch", check("cat <<X\n$(bb thread new)\nX"))
         self.assertIn("orchestrator dispatch", check("sh -s <<'X'\nbb thread spawn\nX"))
+        self.assertIn("orchestrator dispatch", check("cat|sh <<'X'\nbb thread new\nX"))
         self.assertIn("orchestrator dispatch", check("cat <<'X'\nX\nbb thread new\nX"))
         self.assertIn("orchestrator dispatch", check("echo \"line\ncat <<'X'\n\"\nbb thread new\nX"))
         self.assertIn("orchestrator dispatch", check("cat \\<<'X'\nbb thread new\nX"))
