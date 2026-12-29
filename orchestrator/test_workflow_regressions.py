@@ -139,34 +139,87 @@ class WorkflowRegressions(unittest.TestCase):
                     decision = "deny" if name == "agents" else "block"
                     self.assertEqual(json.loads(result.stdout)["decision"], decision)
 
+    def shell_adapter(self, provider):
+        path = ROOT / (".claude/settings.json" if provider == "claude" else f".{provider}/hooks.json")
+        config = next(iter(json.loads(path.read_text()).values()))["PreToolUse"][0]
+        cmd = shlex.split(config["hooks"][0]["command"])
+        cmd[0] = sys.executable
+        cmd = [arg.replace("$" + "{CLAUDE_PROJECT_DIR}", str(ROOT)) for arg in cmd]
+        tool = {"claude": "PowerShell", "codex": "Bash", "agents": "run_command"}[provider]
+        self.assertRegex(tool, config["matcher"])
+        return cmd, tool
+
+    def check_launch_decision(self, provider, command, allowed):
+        cmd, tool = self.shell_adapter(provider)
+        payload = {"tool_name": tool, "tool_input": {"command": command}}
+        if provider == "agents":
+            payload = {"toolCall": {"name": tool, "args": {"CommandLine": command}}}
+        result = subprocess.run(cmd, input=json.dumps(payload), cwd=ROOT / "docs",
+                                env={**os.environ, "EB_DISPATCH_ACTIVE": "0"},
+                                text=True, capture_output=True)
+        if allowed:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if provider == "agents":
+                self.assertEqual(json.loads(result.stdout)["decision"], "allow")
+            else:
+                self.assertFalse(result.stdout.strip())
+            return
+        if provider == "claude":
+            self.assertEqual(result.returncode, 2, result.stderr)
+            reason = result.stderr
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(result.stdout.strip(), "Missing launch denial")
+            data = json.loads(result.stdout)
+            self.assertEqual(data["decision"], "deny" if provider == "agents" else "block")
+            reason = data["reason"]
+        self.assertIn("orchestrator dispatch", reason)
+
     def test_launch_aliases_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
-            path = ROOT / (".claude/settings.json" if provider == "claude" else f".{provider}/hooks.json")
-            config = next(iter(json.loads(path.read_text()).values()))["PreToolUse"][0]
-            cmd = shlex.split(config["hooks"][0]["command"])
-            cmd[0] = sys.executable
-            cmd = [arg.replace("$" + "{CLAUDE_PROJECT_DIR}", str(ROOT)) for arg in cmd]
-            tool = {"claude": "PowerShell", "codex": "Bash", "agents": "run_command"}[provider]
-            self.assertRegex(tool, config["matcher"])
             for verb in ("spawn", "create", "new", "fork source"):
                 with self.subTest(provider=provider, verb=verb):
-                    command = f"bb thread {verb} --title qa --prompt sample"
-                    payload = {"tool_name": tool, "tool_input": {"command": command}}
-                    if provider == "agents":
-                        payload = {"toolCall": {"name": tool, "args": {"CommandLine": command}}}
-                    env = {**os.environ, "EB_DISPATCH_ACTIVE": "0"}
-                    result = subprocess.run(cmd, input=json.dumps(payload), cwd=ROOT / "docs",
-                                            env=env, text=True, capture_output=True)
-                    if provider == "claude":
-                        self.assertEqual(result.returncode, 2, result.stderr)
-                        reason = result.stderr
-                    else:
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertTrue(result.stdout.strip(), "Missing launch denial")
-                        data = json.loads(result.stdout)
-                        self.assertEqual(data["decision"], "deny" if provider == "agents" else "block")
-                        reason = data["reason"]
-                    self.assertIn("orchestrator dispatch", reason)
+                    self.check_launch_decision(provider, f"bb thread {verb} --title qa --prompt sample", False)
+
+    def test_literal_messages_through_configured_adapters(self):
+        tell = "bb thread tell thr_1 --message-file -"
+        feature = 'bb thread spawn --title "feature: example" --prompt-file -'
+        text = "The plan doesn't cover criterion 2.\nExample: bb thread create --title qa"
+        raw = "bb thread create --title qa"
+        cases = (
+            (f"{tell} <<'EOF'\n{text}\nEOF", True),
+            (f"{tell} <<'EOF'\n{raw}\nEOF", True),
+            (f"{feature} <<'PROMPT'\n{text}\nPROMPT", True),
+            (f"cat <<'EOF'\n{text}\nEOF", True),
+            (f"bash <<'EOF'\n{raw}\nEOF", False),
+            (f"cat <<'EOF' | sh\n{raw}\nEOF", False),
+            (f"{tell} <<'EOF'\n{text}\nEOF\n{raw}", False),
+            (f"{raw} --prompt-file - <<'EOF'\n{text}\nEOF", False),
+        )
+        for provider in ("claude", "codex", "agents"):
+            for command, allowed in cases:
+                with self.subTest(provider=provider, command=command):
+                    self.check_launch_decision(provider, command, allowed)
+
+    def test_literal_input_boundaries(self):
+        def check(command, env=None):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            return hooks.evaluate_pre_tool("claude", payload, env=env or {}, gitleaks_fn=lambda _: "scan",
+                                           clean_tree_fn=lambda _: None, merge_audit_fn=lambda *_: "audit")
+
+        ro = {"EB_ROLE_READONLY": "1"}
+        message = 'bb thread tell thr_1 --message-file - <<-"END"\r\n\tgit push\r\n\tEND\r\n'
+        self.assertIsNone(check(message, ro))
+        self.assertIsNone(check(message + "cat <<'X'\nthread doesn't stop\nX", ro))
+        self.assertEqual(check(message + "git push"), "scan")
+        self.assertEqual(check(message + "gh pr merge 31"), "audit")
+        self.assertIn("Blocked shell write", check(message + "touch file", ro))
+        self.assertIn("Blocked shell write", check("cat >file <<'X'\nmessage\nX", ro))
+        self.assertIn("orchestrator dispatch", check("cat <<X\n$(bb thread new)\nX"))
+        self.assertIn("orchestrator dispatch", check("sh -s <<'X'\nbb thread spawn\nX"))
+        self.assertIn("orchestrator dispatch", check("cat <<'X'\nX\nbb thread new\nX"))
+        self.assertIn("orchestrator dispatch", check("echo \"line\ncat <<'X'\n\"\nbb thread new\nX"))
+        self.assertIn("orchestrator dispatch", check("cat \\<<'X'\nbb thread new\nX"))
 
     def test_patch_targets_and_shell_variants(self):
         def evaluate(cmd, tool="PowerShell", **kwargs):

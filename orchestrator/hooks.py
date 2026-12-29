@@ -300,6 +300,62 @@ def _nested_commands(args):
             yield arg
 
 
+def _literal_input(line):
+    """Recognize a quoted here-document on a simple data consumer only."""
+    import re
+    import shlex
+
+    marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))[ \t]*$""", line)
+    if not marker:
+        return None
+    header = line[:marker.start()]
+    # Pipelines, compound commands and substitutions can feed a shell.
+    if header.endswith("\\") or any(c in header for c in ";|&()<>#" + chr(96)):
+        return None
+    try:
+        words = shlex.split(header)
+    except ValueError:
+        return None
+    if not words or _executable(words[0]) not in ("bb", "cat"):
+        return None
+    return header, marker[2] or marker[3] or marker[4], bool(marker[1])
+
+
+def _commands_only(command):
+    """Keep the consumer and following commands. Never discard executable stdin."""
+    if "<<" not in command:
+        return command
+    import shlex
+
+    lines = iter(command.replace("\r\n", "\n").split("\n"))
+    result = []
+    for line in lines:
+        while line.endswith("\\"):
+            line = line[:-1] + next(lines, "")
+        if "<<" not in line:
+            try:
+                shlex.split(line, comments=True)
+            except ValueError:
+                # The next line may start inside a multi-line string.
+                return command
+            result.append(line)
+            continue
+        literal = _literal_input(line)
+        if not literal:
+            # An unknown consumer may itself be a shell with nested documents.
+            result.append(line)
+            result.extend(lines)
+            break
+        header, delimiter, strip_tabs = literal
+        for body_line in lines:
+            if (body_line.lstrip("\t") if strip_tabs else body_line) == delimiter:
+                break
+        else:
+            return command  # No reliable boundary.
+        result.append(header)
+    return "\n".join(result)
+
+
 def _shell_text(command):
     """Keep quoted arguments intact. Descriptor duplication is not a pipeline or a ref."""
     import re
@@ -449,7 +505,7 @@ def evaluate_pre_tool(
         return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
-    cmd = cmd.replace("\\\n", "").replace(chr(96) + "\n", "")
+    cmd = _commands_only(cmd).replace("\\\n", "").replace(chr(96) + "\n", "")
     if cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES"):
         if _mutation(cmd, tool_name):
             role = _role_environment(payload, cur_env)
