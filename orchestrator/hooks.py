@@ -353,16 +353,39 @@ def _mutation(cmd, tool):
     )
 
 
+def _needs_inspection(lower):
+    # Both entry points must route thread commands through the same argument parser.
+    return "thread" in lower or any(word in lower for word in ("spawn", "push", "merge", "ready"))
+
+
+def _raw_role_launch(args):
+    if len(args) < 2 or args[0] != "thread":
+        return False
+    verb, options = args[1], args[2:]
+    if options in (["-h"], ["--help"]):
+        return False
+    if verb == "fork":
+        if not any(arg.partition("=")[0] in ("--prompt", "--prompt-file") for arg in options):
+            return False  # No first turn on an idle fork.
+    elif verb not in ("spawn", "create", "new"):
+        return False
+    titles = []
+    for i, arg in enumerate(options):
+        if arg == "--title":
+            titles.append(options[i + 1] if i + 1 < len(options) else "")
+        elif arg.startswith("--title="):
+            titles.append(arg.partition("=")[2])
+    return len(titles) != 1 or not titles[0].startswith("feature: ")
+
+
 def _inspect_segment(args, cwd, env, scan, clean, audit):
     import shlex
 
     for i, value in enumerate(args):
         tool = _executable(value)
         tail = args[i + 1:]
-        if tool == "bb" and tail[:2] == ["thread", "spawn"]:
-            title = tail[tail.index("--title") + 1] if "--title" in tail[:-1] else ""
-            if not title.startswith("feature: ") and env.get("EB_DISPATCH_ACTIVE") != "1":
-                return "Blocked raw role launch. Use python -B -m orchestrator dispatch."
+        if tool == "bb" and _raw_role_launch(tail) and env.get("EB_DISPATCH_ACTIVE") != "1":
+            return "Blocked raw role launch. Use python -B -m orchestrator dispatch."
         if tool == "git" and "push" in tail:
             while tail and tail[0].startswith("-"):
                 option = tail.pop(0)
@@ -432,7 +455,7 @@ def evaluate_pre_tool(
             role = _role_environment(payload, cur_env)
             if role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
                 return "Blocked shell write: use the scoped file tools in a writable role."
-    if not any(word in cmd.casefold() for word in ("spawn", "push", "merge", "ready")):
+    if not _needs_inspection(cmd.casefold()):
         return None
     cwd = _cwd_from_payload(payload)
     try:
@@ -520,8 +543,8 @@ def _fast_allow(provider, event, payload):
     lower = cmd.casefold()
     # Conservative prefilter only. Send every potential mutation or integration
     # to the full checks, regardless of where it occurs in a pipeline.
-    if any(word in lower for word in (
-        "spawn", "push", "merge", "ready", ">", "\\\n", chr(96), "content", "out-file",
+    if _needs_inspection(lower) or any(word in lower for word in (
+        ">", "\\\n", chr(96), "content", "out-file",
         "-item", "write", "append", "open(", "output", "apply_patch", "delete", "branch",
         "sed ", "truncate", "tee", "mkdir", "touch", "checkout", "switch", "restore", "reset",
         "commit", "clean", "apply", "rebase", "stash", "cherry-pick", "pull",

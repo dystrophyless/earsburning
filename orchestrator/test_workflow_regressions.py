@@ -139,6 +139,35 @@ class WorkflowRegressions(unittest.TestCase):
                     decision = "deny" if name == "agents" else "block"
                     self.assertEqual(json.loads(result.stdout)["decision"], decision)
 
+    def test_launch_aliases_through_configured_adapters(self):
+        for provider in ("claude", "codex", "agents"):
+            path = ROOT / (".claude/settings.json" if provider == "claude" else f".{provider}/hooks.json")
+            config = next(iter(json.loads(path.read_text()).values()))["PreToolUse"][0]
+            cmd = shlex.split(config["hooks"][0]["command"])
+            cmd[0] = sys.executable
+            cmd = [arg.replace("$" + "{CLAUDE_PROJECT_DIR}", str(ROOT)) for arg in cmd]
+            tool = {"claude": "PowerShell", "codex": "Bash", "agents": "run_command"}[provider]
+            self.assertRegex(tool, config["matcher"])
+            for verb in ("spawn", "create", "new", "fork source"):
+                with self.subTest(provider=provider, verb=verb):
+                    command = f"bb thread {verb} --title qa --prompt sample"
+                    payload = {"tool_name": tool, "tool_input": {"command": command}}
+                    if provider == "agents":
+                        payload = {"toolCall": {"name": tool, "args": {"CommandLine": command}}}
+                    env = {**os.environ, "EB_DISPATCH_ACTIVE": "0"}
+                    result = subprocess.run(cmd, input=json.dumps(payload), cwd=ROOT / "docs",
+                                            env=env, text=True, capture_output=True)
+                    if provider == "claude":
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        reason = result.stderr
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertTrue(result.stdout.strip(), "Missing launch denial")
+                        data = json.loads(result.stdout)
+                        self.assertEqual(data["decision"], "deny" if provider == "agents" else "block")
+                        reason = data["reason"]
+                    self.assertIn("orchestrator dispatch", reason)
+
     def test_patch_targets_and_shell_variants(self):
         def evaluate(cmd, tool="PowerShell", **kwargs):
             env = {"EB_ALLOWED_FILES": "a.py"} if tool == "apply_patch" else {}
@@ -175,6 +204,15 @@ class WorkflowRegressions(unittest.TestCase):
         ):
             with self.subTest(cmd=cmd):
                 self.assertIn("orchestrator dispatch", check(cmd))
+        for verb in ("spawn", "create", "new"):
+            self.assertIn("orchestrator dispatch", check(f'id=$("$BB_CLI" thread {verb} --title qa)'))
+            self.assertIn("orchestrator dispatch", check(f"bash -c 'bb thread {verb} --prompt x'"))
+            self.assertIsNone(check(f'bb thread {verb} --title "feature: example"'))
+            self.assertIsNone(check(f"bb thread {verb} --help"))
+        self.assertIsNone(check("bb thread fork source"))
+        self.assertIsNone(check("bb thread fork --help"))
+        self.assertIn("orchestrator dispatch", check("bb thread fork source --prompt-file=-"))
+        self.assertIn("orchestrator dispatch", check("bb thread create --prompt=--help"))
         for cmd in ("out=$(gh pr merge 31 --merge)", "(gh pr ready 31)", "sh -c 'gh pr merge 31'"):
             self.assertEqual(check(cmd), "audit", cmd)
         self.assertEqual(check('cmd /c "git push origin HEAD"'), "scan")
@@ -200,10 +238,18 @@ class WorkflowRegressions(unittest.TestCase):
                 self.assertTrue(hooks._fast_allow(provider, "PreToolUse", hooks._decode_payload(json.dumps(data))),
                                 (provider, cmd))
         self.assertTrue(fast(json.dumps(payload)))
-        for cmd in ("id=$(bb thread spawn)", "git push", "Set-Content file value", "gh pr merge 31"):
+        for cmd in ("id=$(bb thread spawn)", "bb thread create", "bb thread new", "bb thread fork src --prompt x",
+                    "git push", "Set-Content file value", "gh pr merge 31"):
             raw = json.dumps({**payload, "tool_input": {"command": cmd}})
             self.assertFalse(fast(raw.replace("spawn", r"\u0073pawn")), cmd)
         self.assertFalse(fast(json.dumps({**payload, "tool_name": "apply_patch"})))
+
+    def test_normal_reads_with_role_metadata(self):
+        env = {"BB_THREAD_ID": "thr_probe", "EB_ROLE_READONLY": "1"}
+        for cmd in ("git branch --show-current", "python -B -m unittest orchestrator.test_gates 2>&1 | tail -5",
+                    "ls docs 2>/dev/null | head", "rg -n content src"):
+            payload = {"tool_name": "Bash", "cwd": str(self.repo), "tool_input": {"command": cmd}}
+            self.assertIsNone(hooks.evaluate_pre_tool("claude", payload, env=env), cmd)
 
     def test_readonly_writes_and_external_cwd(self):
         for cmd in ("git diff --output=x.txt", "git log --output out", "sed -E -i s/a/b/ file",

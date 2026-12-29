@@ -16,11 +16,20 @@ in `tool_input.command`. The [Claude Code protocol](https://code.claude.com/docs
 provides a project directory and exit status 2 for blocking commands.
 Antigravity examples cover the local adapter shape, with no claim of live provider enforcement.
 The tests invoke the configured commands from a nested directory.
-For the startup benchmark, pass a complete synthetic PreToolUse request with a
-Windows transcript path, session and tool IDs, permission mode, cwd and a normal
-command. Include git status, a Python unit test command and a git log pipeline
-to exercise both simple and compound reads. Time fresh processes with the configured interpreter
-flags and report the median and maximum separately for each provider.
+The bb 0.52.0 command guide lists `spawn`, `create` and `new` as aliases.
+Apply the same role launch check to all three and to `thread fork` with a
+first prompt. A fork without a prompt starts idle. Help requests and the
+documented `feature: ` orchestrator exception remain available.
+
+For criterion 4, measure the configured hook processes with `BB_THREAD_ID`
+set and synthetic Windows transcript paths, session and tool IDs, permission
+mode and cwd. Include git status, git branch --show-current, git log piped to
+head, Python unit tests with and without stderr duplication and a tail pipeline,
+a directory listing with stderr redirected to the null device, a search for
+content and a non-Dev Stop. Time just the hook including process startup.
+Interleave at least 20 fresh launches per case and provider. Report each
+median and maximum. Target 50 ms, with a 75 ms acceptance limit per median.
+Individual outliers are diagnostic.
 
 A pending dispatch prevents audit success. The local reservation identifies
 its parent so that the orchestrator can still investigate an uncertain launch.

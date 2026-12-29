@@ -149,6 +149,16 @@ class DispatchAndGatesTests(unittest.TestCase):
         self.assertEqual([r["thread_id"] for r in state["runs"]], ["thr_first"])
         self.assertFalse(state["pending"])
 
+    def test_qa_skips_models_used_by_authors_in_order(self):
+        primary, first, last = policy._candidates(policy.policy()["qa"])
+        state = {"runs": [{"role": "dev", "model": primary["model"]}]}
+        self.assertEqual(dispatch.select_model("qa", state), first)
+        state["runs"].append({"role": "dev-critical", "model": first["model"]})
+        self.assertEqual(dispatch.select_model("qa", state), last)
+        state["runs"].append({"role": "dev", "model": last["model"]})
+        with self.assertRaisesRegex(RuntimeError, "No available distinct model"):
+            dispatch.select_model("qa", state)
+
     @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
     def test_overlapping_dispatch_keeps_both_roles_for_hook_processes(self):
         def spawn_pm(*args, **kwargs):
