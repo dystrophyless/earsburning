@@ -255,6 +255,35 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertIn("orchestrator dispatch", check('$x = "`n"; bb thread new'))
         self.assertIn("orchestrator dispatch", check("b`b thread new"))
 
+    def test_heredoc_data_inside_simple_command_chains(self):
+        def check(command, tool="Bash"):
+            payload = {"tool_name": tool, "tool_input": {"command": command}}
+            return hooks.evaluate_pre_tool("claude", payload, env={}, gitleaks_fn=lambda _: "scan")
+
+        text = "The owner's check is already done."
+        comment = "gh pr comment 4 --body-file -"
+        for head in (
+            f"git status && {comment} <<'X'", "bb status && bb thread tell thr_1 --message-file - <<'X'",
+            f"GH_TOKEN=x\n{comment} <<'X'", f"ls docs\n{comment} <<'X'", "git add a && git commit -F - <<'X'",
+            "cd docs; bb thread tell thr_1 --message-file - <<'X'", f"{comment} <<'X' && bb status",
+            f"{comment} <<'X' || true", f"{comment} <<'X' | jq .", f"{comment} <<'X' | grep ok",
+            f"timeout 60 {comment} <<'X'", "gh api repos/o/r/issues/4/comments -F body=@- <<'X'",
+        ):
+            with self.subTest(head=head):
+                self.assertIsNone(check(f"{head}\n{text}\nX"))
+        self.assertIsNone(check(f"git add a && git commit -m \"$(cat <<'X'\n{text}\nX\n)\""))
+        for head in ("git status && bash <<'X'", "ls; cat <<'X' | sh", "cat <<'X' && bash -s <<'Y'",
+                     "cat <<'X' | grep . | bash", "git status &&\nbash <<'X'"):
+            with self.subTest(head=head):
+                self.assertIn("orchestrator dispatch", check(f"{head}\nbb thread new\nX"))
+        self.assertIn("orchestrator dispatch", check(f"cat <<'X' && bb thread new\n{text}\nX"))
+        self.assertEqual(check(f"git add a && git commit -F - <<'X' && git push\n{text}\nX"), "scan")
+
+        here = f"$body = @'\n{text}\n'@\ngh pr comment 4 --body $body"
+        self.assertIsNone(check(here, "PowerShell"))
+        self.assertIn("orchestrator dispatch", check(here + "; bb thread new", "PowerShell"))
+        self.assertIn("orchestrator dispatch", check("iex @'\nbb thread new\n'@", "PowerShell"))
+
     def test_grouped_input_through_configured_adapters(self):
         for provider in ("claude", "codex", "agents"):
             for start, end in (("{", "} | sh"), ("(", ") | bash")):

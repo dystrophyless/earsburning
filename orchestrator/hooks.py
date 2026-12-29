@@ -300,69 +300,92 @@ def _nested_commands(args):
             yield arg
 
 
-def _simple_words(line):
-    """Only accept complete commands without grouping or shell control operators."""
+# A file redirection of the command itself. Substitutions stay ambiguous.
+_QUOTED = r"""'[^']*'|"(?:\\.|[^"\\])*\""""
+_REDIRECT = r"""(?<!\S)\d*>(?:&\d+|>?[ \t]*(?:"(?:[^"$\x60]|\$\w+)*"|'[^']*'|[^\s;&|()<>'"$\x60]+))(?=$|[\s;&|])"""
+# Words that open a compound command or can redefine what a later word runs.
+_OPENERS = frozenset((
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+    "select", "function", "coproc", "!", "eval", "exec", "alias",
+))
+
+
+def _segments(line):
+    """Split a line of simple commands on &&, || and ;. Return None for any other shell syntax."""
+    import re
     import shlex
 
-    if line.endswith("\\") or "$(" in line or chr(96) in line:
-        return []
+    line = re.sub(r"""(?<![\w])([A-Za-z_]\w*=)"?\$\(gh auth token(?:[ \t]+[\w.-]+)*\)"?""", r"\1x", line)
+    line = re.sub(_QUOTED + "|(" + _REDIRECT + ")", lambda m: " " if m[1] else m[0], line)
+    if line.rstrip().endswith("\\") or "$(" in line or chr(96) in line:
+        return None
     try:
         lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
         lexer.commenters = ""
         words = list(lexer)
-        if any(word and not word.strip(lexer.punctuation_chars) for word in words):
-            return []
         if "#" in line and words != shlex.split(line, comments=True):
-            return []
-        return words
+            # Punctuation splits words differently. Only a real comment is ambiguous.
+            if any(word.startswith("#") for word in words):
+                return None
     except ValueError:
-        return []
-
-
-# A file redirection of the command itself. Substitutions stay ambiguous.
-_REDIRECT = r"""[ \t]+>>?[ \t]*(?:"(?:[^"$\x60]|\$\w+)*"|'[^']*'|[^\s;&|()<>'"$\x60]+)"""
-
-
-def _plain_words(line):
-    """Words of a command without a `cd dir &&` prefix, assignments or file redirections."""
-    import re
-
-    plain = r"""(?:"[^"$\x60\\]*"|'[^']*'|[^\s;&|()<>'"$\x60]+)"""
-    token = r"""\$\(gh auth token(?:[ \t]+[\w.-]+)*\)"""
-    value = rf"""(?:"{token}"|{token}|{plain})?"""
-    prefix = rf"""^[ \t]*(?:cd[ \t]+{plain}[ \t]*&&[ \t]*)?(?:[A-Za-z_]\w*={value}[ \t]+)*"""
-    command = line[re.match(prefix, line).end():]
-    words = _simple_words(re.sub(_REDIRECT + r"(?=$|[ \t])", "", command))
-    # Only cat may redirect. A quoted ">" elsewhere is an ordinary argument.
-    if words and _executable(words[0]) == "cat":
-        return words
-    return _simple_words(command)
+        return None
+    segments, joiners = [[]], [";"]
+    for word in words:
+        if word in ("&&", "||", ";", "|"):
+            segments.append([])
+            joiners.append(word)
+        elif word and not word.strip("();<>&|"):
+            return None
+        else:
+            segments[-1].append(word)
+    if len(segments) > 1 and not segments[-1] and joiners[-1] == ";":
+        segments.pop()
+    result = []
+    for joiner, segment in zip(joiners, segments):
+        if not segment:
+            return None
+        while segment and re.match(r"[A-Za-z_]\w*=", segment[0]):
+            segment = segment[1:]
+        if segment[:1] == ["timeout"]:
+            segment = segment[2:]
+        if segment and (segment[0] in _OPENERS or "{" in segment or "}" in segment):
+            return None
+        # A pipe may only feed a program that reads its input as data.
+        if joiner == "|" and (not segment or _executable(segment[0]) not in ("head", "tail", "grep", "jq", "wc")):
+            return None
+        result.append(segment)
+    return result
 
 
 def _literal_input(line):
     """Identify the consumer and delimiter, never a general command substitution."""
     import re
 
-    reader = r"""(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:head|tail)(?:[ \t]+-n)?(?:[ \t]+-?\d+)?)?"""
-    marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))"""
-                       + "(" + _REDIRECT + ")?" + reader + r"[ \t]*$", line)
+    marker = re.search(r"""(?<!<)<<(-?)[ \t]*(?:'([\w.-]+)'|"([\w.-]+)"|\\([\w.-]+))(?=$|[ \t;&|])""", line)
     if not marker:
         return None
-    header = line[:marker.start()]
+    header, rest = line[:marker.start()], line[marker.end():]
     nested = re.search(r"""(?<!\S)(--body|-b|--message|-m)(?:[ \t]+|=)"\$\(cat[ \t]*$""", header)
     if nested:
         header = header[:nested.start()] + nested[1] + ' ""'
-    header += marker[5] or ""
-    words = _plain_words(header)
-    if not words:
+        if rest.strip():
+            return None
+    before = _segments(header)
+    header += rest
+    segments = _segments(header)
+    if not before or not segments or not segments[len(before) - 1]:
         return None
+    words = segments[len(before) - 1]
     tool = _executable(words[0])
     flag = nested[1] if nested else None
     if tool == "gh" and ("pr" in words or "issue" in words):
         if flag not in (None, "--body", "-b"):
             return None
         if not flag and not any(arg in ("--body-file", "--body-file=-", "-F") for arg in words):
+            return None
+    elif tool == "gh" and "api" in words:
+        if nested or not any(arg.endswith("=@-") for arg in words):
             return None
     elif tool == "git" and words[1:2] in (["commit"], ["interpret-trailers"]):
         if flag not in (None, "--message", "-m"):
@@ -388,10 +411,20 @@ def _python_input(body):
 
 
 def _standalone_line(line):
+    """A complete line of simple commands cannot capture a later here-document."""
     if not line.strip() or line.lstrip().startswith("#"):
         return True
-    words = _plain_words(line)
-    return bool(words) and _executable(words[0]) in ("bb", "cat", "cd", "echo", "export", "gh", "git", "pwd", "set")
+    return _segments(line) is not None
+
+
+def _powershell_data(cmd):
+    """Here-strings are data unless the same command can run them."""
+    import re
+
+    stripped = re.sub(r"""(?s)@'[ \t]*\r?\n.*?\r?\n'@|@"[ \t]*\r?\n(?:(?!\$\().)*?\r?\n"@""", "''", cmd)
+    if re.search(r"(?i)(?<![\w.-])(iex|invoke-expression|pwsh|powershell|cmd|bash|sh|python3?|node)(?![\w-])", stripped):
+        return cmd
+    return stripped
 
 
 def _commands_only(command):
@@ -586,6 +619,8 @@ def evaluate_pre_tool(
         return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
+    if tool_name == "powershell" and ("@'" in cmd or '@"' in cmd):
+        cmd = _powershell_data(cmd)
     cmd = _commands_only(cmd)
     if "\\\n" in cmd:
         import re
