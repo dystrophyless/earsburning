@@ -526,18 +526,22 @@ def _visibly_guarded(command):
     """Search text the shell parser cannot read for a complete guarded command."""
     import re
 
-    text = re.sub(r"""['"\x60]""", "", command)
+    # Also read each quoted value as one word, so a path with a space stays an option value.
+    joined = re.sub(r"""(?<![^\s=])(?:"[^"\n]*"|'[^'\n]*')""", lambda m: m[0].replace(" ", "_"), command)
+    texts = [re.sub(r"""['"\x60]""", "", value) for value in (command, joined)]
     end = r"(?![\w-])"
     bb = r"(?:(?<![\w.-])bb(?:\.exe|\.cmd)?|\$\{?(?:env:)?bb_cli\}?)"
-    git = r"(?<![\w.-])git(?:\.exe)?(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*"
+    git = (r"(?<![\w.-])git(?:\.exe)?(?:\s+(?:-[cC]|--git-dir|--work-tree|--namespace)\s+\S+"
+           r"|\s+--?[\w-]+(?:=\S+)?)*")
     repo = r"(?:\s+(?:-R|--repo)(?:=|\s*)\S+)*"
     gh = r"(?<![\w.-])gh(?:\.exe)?" + repo
-    return re.search(
+    pattern = re.compile(
         rf"(?i){bb}\s+thread\s+(?:(?:spawn|create|new){end}|fork{end}[^\n;&|]*--prompt)"
         rf"|{git}\s+push{end}"
         rf"|{gh}\s+pr{repo}\s+(?:merge|ready){end}"
-        rf"|{gh}\s+api{end}(?=[^\n;&|]*PUT)[^\n;&|]*/pulls/[^\s/]+/merge", text,
+        rf"|{gh}\s+api{end}(?=[^\n;&|]*PUT)[^\n;&|]*/pulls/[^\s/]+/merge"
     )
+    return any(pattern.search(text) for text in texts)
 
 
 def _mutation(cmd, tool):

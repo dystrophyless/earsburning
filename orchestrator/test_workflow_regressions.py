@@ -309,6 +309,9 @@ class WorkflowRegressions(unittest.TestCase):
         for guarded in (
             "bb thread new", "\"$BB_CLI\" thread spawn", "bb thread fork a --prompt b", "git -C d -c a=b push",
             "gh pr merge 31", "gh -R o/r pr --repo=o/r ready 31", "gh api -X PUT repos/o/r/pulls/31/merge",
+            'git -C "D:/my dir" push origin x', "git -C 'D:/my dir' push", 'git -c user.name="A B" push',
+            'git -c "user.name=A B" push', "git --git-dir x push", 'git --work-tree "a b" --no-pager push',
+            '"C:/Program Files/bb.exe" thread spawn', 'gh --repo "o/r" pr merge 31', "bash -c 'git push'",
         ):
             for command in (f"{guarded} 'open", f"cat <<'X' | sort | sh\nit's\n{guarded}\nX"):
                 with self.subTest(command=command):
