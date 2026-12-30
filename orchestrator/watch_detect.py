@@ -1,13 +1,21 @@
 """Pure failure classification, pool availability and recovery timing rules."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 import math
 import re
 
 WAIT_LIMIT = timedelta(minutes=30)
 WAIT_ERROR = timedelta(minutes=15)
+
+# Helper watch limits; a rule fires at exactly its limit.
+HANG = timedelta(minutes=30)
+STALL = timedelta(minutes=30)
+UNHANDLED = timedelta(minutes=10)
+FAILED = timedelta(minutes=15)
 
 _WARNING_PREFIX = "⚠ "
 _WARNING_PHRASES = ("quota reached", "usage limit reached")
@@ -19,6 +27,14 @@ _RESET_RE = re.compile(
     re.IGNORECASE,
 )
 _POOL_PROVIDERS = {"claude": "claude-code"}
+
+_FEATURE_RE = re.compile(r"(?:#[0-9]+ )?feature: ([a-z0-9]+(?:-[a-z0-9]+)*)")
+_STATUS_RE = re.compile(r"STATUS [a-z0-9]+(?:-[a-z0-9]+)* issue=(?:[0-9]+|none) state=(\S+)")
+_WAITING_RE = re.compile(r"waiting:(?:#[0-9]+|[a-z0-9]+(?:-[a-z0-9]+)*)")
+_NEEDS_STATES = ("needs-owner", "waiting:order", "done", "cancelled", "cannot-continue")
+_OWNER_END = ("Items:", "Coordination:", "Next:")
+_TOKEN_RE = re.compile(r"wd-[0-9a-f]{12}")
+_HEARD_LIMIT = 20
 
 
 @dataclass(frozen=True)
@@ -366,3 +382,263 @@ def decide(
     if own_utc > now_utc:
         return Decision("wait", own_utc)
     return Decision("resume", None)
+
+
+@dataclass(frozen=True)
+class Report:
+    kind: str  # "needs" | "working" | "other"
+    working: bool
+    items: tuple[str, ...]
+
+
+def feature_slug(title: object) -> str | None:
+    """Return the slug of a feature orchestrator title, or None."""
+    match = _FEATURE_RE.fullmatch(title) if isinstance(title, str) else None
+    return match.group(1) if match else None
+
+
+def parse_status(text: object) -> Report | None:
+    """Parse the status block of a feature orchestrator reply."""
+    if not isinstance(text, str):
+        return None
+    lines = [line.rstrip() for line in text.splitlines()]
+    for index, line in enumerate(lines):
+        match = _STATUS_RE.fullmatch(line)
+        if match:
+            break
+    else:
+        return None
+    state = match.group(1)
+    if state not in _NEEDS_STATES and state != "working" and not _WAITING_RE.fullmatch(state):
+        return None
+
+    owner: list[str] | None = None
+    in_owner = False
+    items: tuple[str, ...] | None = None
+    for line in lines[index + 1 :]:
+        if line.startswith(_OWNER_END):
+            in_owner = False
+            if items is None and line.startswith("Items:"):
+                items = tuple(dict.fromkeys(re.findall(r"[0-9]+", line)))
+        elif owner is None and line.startswith("Owner:"):
+            owner = [line[len("Owner:") :]]
+            in_owner = True
+        elif in_owner:
+            owner.append(line)
+
+    listed = "\n".join(owner or []).strip() not in ("", "none")
+    working = state == "working"
+    if state in _NEEDS_STATES or listed:
+        kind = "needs"
+    else:
+        kind = "working" if working else "other"
+    return Report(kind, working, items or ())
+
+
+def queue_state(row: object) -> str:
+    """Return "terminal" for a queued message bb will never send, else "live"."""
+    if isinstance(row, dict):
+        waiting = row.get("waitingOn")
+        if row.get("state") == "failed_exhausted" or (
+            isinstance(waiting, dict) and waiting.get("kind") == "superseded"
+        ):
+            return "terminal"
+    return "live"
+
+
+def tell_outcome(reply: object) -> str:
+    """Classify a `thread tell` reply: "dispatched", "pending" or "uncertain"."""
+    if isinstance(reply, dict):
+        if reply.get("delivery") == "sent" and _is_int(reply.get("messageSequence")):
+            return "dispatched"
+        if reply.get("delivery") == "queued":
+            return "pending"
+    return "uncertain"
+
+
+def _new_digest() -> dict:
+    return {
+        "cursor": -1,
+        "turn_at": None,
+        "turn_seq": -1,
+        "done_at": None,
+        "turn_start_seq": -1,
+        "error_seq": -1,
+        "stop_seq": -1,
+        "active_at": None,
+        "active_seq": -1,
+        "report": None,
+        "spans": {},
+        "heard": {},
+        "tokens": [],
+        # The turn still open: its start time and its latest parsed reply.
+        "start_at": None,
+        "pending": None,
+    }
+
+
+def log_digest(previous: dict | None, events: list[dict]) -> dict:
+    """Merge events after the previous cursor into a new digest without message text."""
+    digest = _new_digest()
+    digest.update(json.loads(json.dumps(previous or {})))
+    cursor = digest["cursor"]
+    fresh = sorted(
+        (
+            event
+            for event in events
+            if isinstance(event, dict) and _is_int(event.get("seq")) and event["seq"] > cursor
+        ),
+        key=lambda event: event["seq"],
+    )
+    for event in fresh:
+        _merge_event(digest, event)
+    return digest
+
+
+def _merge_event(digest: dict, event: dict) -> None:
+    seq = event["seq"]
+    kind = event.get("type")
+    data = _event_data(event)
+    created = event.get("createdAt")
+    at = int(created) if _is_number(created) else None
+    digest["cursor"] = seq
+
+    progress = True
+    if kind == "client/turn/requested":
+        target = data.get("target")
+        progress = isinstance(target, dict) and target.get("kind") in ("new-turn", "thread-start")
+        _merge_request(digest, data, at)
+    elif kind == "turn/started":
+        digest["turn_start_seq"] = seq
+        digest["start_at"] = at
+        digest["pending"] = None
+    elif kind == "item/completed":
+        item = data.get("item")
+        if isinstance(item, dict) and item.get("type") == "agentMessage":
+            report = parse_status(item.get("text"))
+            digest["pending"] = {
+                "report": None if report is None else {**asdict(report), "items": list(report.items)}
+            }
+    elif kind == "turn/completed":
+        _complete_turn(digest, seq, at, data.get("status"))
+    elif kind in ("provider/error", "system/error"):
+        digest["error_seq"] = seq
+    elif _is_manual_stop(event):
+        digest["stop_seq"] = seq
+
+    if progress and at is not None:
+        digest["active_at"] = at
+        digest["active_seq"] = seq
+
+
+def _merge_request(digest: dict, data: dict, at: int | None) -> None:
+    sender = data.get("senderThreadId")
+    if isinstance(sender, str) and sender and at is not None:
+        digest["heard"][sender] = [*digest["heard"].get(sender, []), at][-_HEARD_LIMIT:]
+    parts = data.get("input")
+    for part in parts if isinstance(parts, list) else []:
+        text = part.get("text") if isinstance(part, dict) else None
+        if isinstance(text, str):
+            for found in _TOKEN_RE.findall(text):
+                if found not in digest["tokens"]:
+                    digest["tokens"].append(found)
+
+
+def _complete_turn(digest: dict, seq: int, at: int | None, status: object) -> None:
+    digest["turn_seq"] = seq
+    if at is not None:
+        digest["turn_at"] = at
+        if status == "completed":
+            digest["done_at"] = at
+    pending, start = digest["pending"], digest["start_at"]
+    digest["pending"] = digest["start_at"] = None
+    if pending is None:
+        return
+    report = digest["report"] = pending["report"]
+    if report is None:
+        return
+    if report["kind"] == "needs" and not report["items"]:
+        report["items"] = [f"t{seq}"]
+    if at is not None:
+        for item in report["items"]:
+            digest["spans"].setdefault(item, [at if start is None else start, at])
+
+
+def manually_stopped(digest: dict) -> bool:
+    """True when the owner stopped the thread and nothing has started or failed since."""
+    return digest["stop_seq"] > max(digest["turn_start_seq"], digest["error_seq"])
+
+
+def failed_episode_key(failure: Failure, digest: dict) -> str:
+    """Separate retries that keep the same `Failure.key`."""
+    return (
+        f"{failure.key}|err:{digest['error_seq']}"
+        f"|start:{digest['turn_start_seq']}|done:{digest['turn_seq']}"
+    )
+
+
+def token(work: str, subject: str, reason: str, key: str) -> str:
+    """Return the identity of one wake-up."""
+    value = json.dumps([work, subject, reason, key]).encode("utf-8")
+    return f"wd-{hashlib.sha256(value).hexdigest()[:12]}"
+
+
+def report_at(span: list[int], heard_times: list[int]) -> int:
+    """Earliest message heard inside the turn span, else the span's end."""
+    start, end = span
+    return min((at for at in heard_times if start <= at <= end), default=end)
+
+
+def _reached(since_ms: int | None, limit: timedelta, now: datetime) -> bool:
+    if since_ms is None:
+        return False
+    return now - datetime.fromtimestamp(since_ms / 1000.0, tz=timezone.utc) >= limit
+
+
+def _report_field(report: Report | dict, name: str):
+    """Read a Report or its JSON form from a digest."""
+    return report[name] if isinstance(report, dict) else getattr(report, name)
+
+
+def hung_key(row: dict, digest: dict, now: datetime) -> str | None:
+    if row.get("status") not in ("active", "starting") or row.get("hasPendingInteraction"):
+        return None
+    if manually_stopped(digest) or not _reached(digest["active_at"], HANG, now):
+        return None
+    return f"seq:{digest['active_seq']}"
+
+
+def failed_key(failure: Failure | None, digest: dict, usable: object, now: datetime) -> str | None:
+    if failure is None or not usable or now - failure.since < FAILED:
+        return None
+    return failed_episode_key(failure, digest)
+
+
+def unhandled_items(
+    report: Report | dict | None,
+    times: dict[str, int],
+    done_at: int | None,
+    now: datetime,
+) -> list[str]:
+    """Current items of a `needs` report that are old enough and not yet taken in."""
+    if report is None or _report_field(report, "kind") != "needs":
+        return []
+    return [
+        item
+        for item in _report_field(report, "items")
+        if _reached(times.get(item), UNHANDLED, now)
+        and (done_at is None or times[item] >= done_at)
+    ]
+
+
+def stall_key(report: Report | dict | None, digest: dict, held: bool, now: datetime) -> str | None:
+    if report is not None and not _report_field(report, "working"):
+        return None
+    if held or manually_stopped(digest):
+        return None
+    since = digest["turn_at"] if digest["turn_at"] is not None else digest["active_at"]
+    if not _reached(since, STALL, now):
+        return None
+    if digest["turn_seq"] >= 0:
+        return f"turn:{digest['turn_seq']}"
+    return f"seq:{digest['active_seq']}"
