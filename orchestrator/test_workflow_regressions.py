@@ -234,15 +234,46 @@ class WorkflowRegressions(unittest.TestCase):
                 with self.subTest(provider=provider, verb=verb):
                     self.check_launch_decision(provider, f"bb thread {verb} --title qa --prompt sample", False)
 
+    def test_advisor_titles_through_configured_adapters(self):
+        allowed_cases = (
+            'bb thread spawn --title "advisor: topic" --prompt sample',
+            'bb thread create --title "advisor: topic" --prompt sample',
+            'bb thread new --title "advisor: topic" --prompt sample',
+            'bb thread fork source --title "advisor: topic" --prompt sample',
+            'bb thread spawn --title="advisor: topic" --prompt sample',
+            'bb thread spawn --title "feature: example" --prompt sample',
+        )
+        blocked_cases = (
+            'bb thread spawn --title "#1 qa" --prompt sample',
+            'bb thread spawn --title "advisor:" --prompt sample',
+            'bb thread spawn --title "Advisor: topic" --prompt sample',
+            'bb thread spawn --title "advisor topic" --prompt sample',
+            'bb thread spawn --title " advisor: topic" --prompt sample',
+            'bb thread spawn --title "advisor: one" --title "advisor: two" --prompt sample',
+            'bb thread spawn --title "advisor: one" --title="#1 qa" --prompt sample',
+            'bb thread spawn --prompt sample',
+            'bb thread spawn --prompt sample --title',
+            'bb thread fork source --prompt sample',
+        )
+        for provider in ("claude", "codex", "agents"):
+            for command in allowed_cases:
+                with self.subTest(provider=provider, allowed=True, command=command):
+                    self.check_launch_decision(provider, command, True)
+            for command in blocked_cases:
+                with self.subTest(provider=provider, allowed=False, command=command):
+                    self.check_launch_decision(provider, command, False)
+
     def test_literal_messages_through_configured_adapters(self):
         tell = "bb thread tell thr_1 --message-file -"
         feature = 'bb thread spawn --title "feature: example" --prompt-file -'
+        advisor = 'bb thread spawn --title "advisor: example" --prompt-file -'
         text = "The plan doesn't cover criterion 2.\nExample: bb thread create --title qa"
         raw = "bb thread create --title qa"
         cases = (
             (f"{tell} <<'EOF'\n{text}\nEOF", True),
             (f"{tell} <<'EOF'\n{raw}\nEOF", True),
             (f"{feature} <<'PROMPT'\n{text}\nPROMPT", True),
+            (f"{advisor} <<'PROMPT'\n{text}\nPROMPT", True),
             (f"cat <<'EOF'\n{text}\nEOF", True),
             (f"gh pr create --body-file - <<'X'\n{text}\nX", True),
             (f"gh issue comment 4 --body-file - <<'X'\n{text}\nX", True),
@@ -511,6 +542,7 @@ class WorkflowRegressions(unittest.TestCase):
             self.assertIn("orchestrator dispatch", check(f'id=$("$BB_CLI" thread {verb} --title qa)'))
             self.assertIn("orchestrator dispatch", check(f"bash -c 'bb thread {verb} --prompt x'"))
             self.assertIsNone(check(f'bb thread {verb} --title "feature: example"'))
+            self.assertIsNone(check(f'bb thread {verb} --title "advisor: example"'))
             self.assertIsNone(check(f"bb thread {verb} --help"))
         self.assertIsNone(check("bb thread fork source"))
         self.assertIsNone(check("bb thread fork --help"))

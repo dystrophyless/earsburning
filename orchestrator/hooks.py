@@ -600,7 +600,7 @@ def _raw_role_launch(args):
             titles.append(options[i + 1] if i + 1 < len(options) else "")
         elif arg.startswith("--title="):
             titles.append(arg.partition("=")[2])
-    return len(titles) != 1 or not titles[0].startswith("feature: ")
+    return len(titles) != 1 or not titles[0].startswith(("feature: ", "advisor: "))
 
 
 def _directory(cwd, target):
