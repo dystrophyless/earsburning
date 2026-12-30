@@ -532,16 +532,20 @@ def _merge_event(digest: dict, event: dict) -> None:
 
 
 def _merge_request(digest: dict, data: dict, at: int | None) -> None:
-    sender = data.get("senderThreadId")
-    if isinstance(sender, str) and sender and at is not None:
-        digest["heard"][sender] = [*digest["heard"].get(sender, []), at][-_HEARD_LIMIT:]
+    report = None
     parts = data.get("input")
     for part in parts if isinstance(parts, list) else []:
         text = part.get("text") if isinstance(part, dict) else None
         if isinstance(text, str):
+            report = report or parse_status(text)
             for found in _TOKEN_RE.findall(text):
                 if found not in digest["tokens"]:
                     digest["tokens"].append(found)
+    sender = data.get("senderThreadId")
+    if isinstance(sender, str) and sender and at is not None:
+        # What the message's own status block reported: item numbers, never text.
+        heard = [at, list(report.items), report.kind == "needs"] if report else [at, [], False]
+        digest["heard"][sender] = [*digest["heard"].get(sender, []), heard][-_HEARD_LIMIT:]
 
 
 def _complete_turn(digest: dict, seq: int, at: int | None, status: object) -> None:
@@ -561,7 +565,7 @@ def _complete_turn(digest: dict, seq: int, at: int | None, status: object) -> No
         report["items"] = [f"t{seq}"]
     if at is not None:
         for item in report["items"]:
-            digest["spans"].setdefault(item, [at if start is None else start, at])
+            digest["spans"].setdefault(item, [at if start is None else start, at, item])
 
 
 def manually_stopped(digest: dict) -> bool:
@@ -583,10 +587,21 @@ def token(work: str, subject: str, reason: str, key: str) -> str:
     return f"wd-{hashlib.sha256(value).hexdigest()[:12]}"
 
 
-def report_at(span: list[int], heard_times: list[int]) -> int:
-    """Earliest message heard inside the turn span, else the span's end."""
-    start, end = span
-    return min((at for at in heard_times if start <= at <= end), default=end)
+def report_at(span: list, heard: list[list]) -> int:
+    """Earliest message inside the turn span that reported the item, else the span's end.
+
+    A message reports a numbered item only if its own status block lists it, and a
+    `t<turn_seq>` item only if that block is a `needs` report.
+    """
+    start, end, item = span
+    return min(
+        (
+            at
+            for at, items, needs in heard
+            if start <= at <= end and (needs if item.startswith("t") else item in items)
+        ),
+        default=end,
+    )
 
 
 def _reached(since_ms: int | None, limit: timedelta, now: datetime) -> bool:

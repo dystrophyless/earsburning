@@ -89,6 +89,10 @@ def _detail(err: Exception) -> str:
     return str(err) if isinstance(err, RuntimeError) else type(err).__name__
 
 
+def _chats(record: dict) -> set:
+    return {record["thread"], *(entry.get("thread") for entry in record["superseded"])}
+
+
 def verify_hung(
     bb: Callable, caller: str, project: str, thread: str, now: datetime
 ) -> str | None:
@@ -161,6 +165,23 @@ class _Pass:
             }
         )
 
+    def work_start(self, record: dict) -> float:
+        """When an earlier work of the same chats was last closed, in milliseconds.
+
+        A closed record is never written again, so its file time is the close time.
+        Threads created before it belong to that work.
+        """
+        chats = _chats(record)
+        start = 0.0
+        for other in self.records:
+            if other["closed"] and chats & _chats(other):
+                try:
+                    path = self.store.records_dir / f"{other['work']}.json"
+                    start = max(start, path.stat().st_mtime * 1000)
+                except OSError:
+                    continue
+        return start
+
     def run_all(self) -> None:
         scope = [
             record for record in self.records
@@ -211,31 +232,38 @@ class _Pass:
         excluded = {r["thread"] for r in self.records}
         excluded.update(e["thread"] for r in self.records for e in r["superseded"])
 
-        def helpers_of(parent: str) -> list[dict]:
+        def helpers_of(parent: str, start: float) -> list[dict]:
             return [
                 row for thread_id, row in rows.items()
                 if row.get("parentThreadId") == parent
                 and thread_id not in excluded and not _gone(row)
+                # Without a readable creation time the thread stays watched.
+                and not (
+                    isinstance(row.get("createdAt"), (int, float))
+                    and row["createdAt"] < start
+                )
             ]
 
         for record in records:
+            start = self.work_start(record)
             found: list[tuple[dict, str | None]] = []
-            for row in helpers_of(record["thread"]):
+            for row in helpers_of(record["thread"], start):
                 slug = feature_slug(row.get("title"))
                 found.append((row, slug))
                 if slug:
                     self.orchestrators.add(row["id"])
-                    found.extend((child, None) for child in helpers_of(row["id"]))
+                    found.extend((child, None) for child in helpers_of(row["id"], start))
             self.helpers.update(row["id"] for row, _ in found)
             for row, slug in found:
                 try:
                     self.helper(record, row, slug, rows)
                 except CALL_ERRORS as err:
                     self.error(f"{record['work']}: {row['id']}", err)
-            try:
-                self.waits(record, rows)
-            except CALL_ERRORS as err:
-                self.error(f"{record['work']}: waits", err)
+            for wait in list(record.get("waits", [])):
+                try:
+                    self.wait(record, wait, rows)
+                except CALL_ERRORS as err:
+                    self.error(f"{record['work']}: wait {wait.get('id')}", err)
             self.save()
 
     def helper(self, record: dict, row: dict, slug: str | None, rows: dict) -> None:
@@ -305,17 +333,35 @@ class _Pass:
         key = failed_key(failure, digest, usable, self.now)
         if not key:
             return
-        # A retry can run out without adding to the log. That is a new episode.
-        entry = self.state["threads"][row["id"]]
+        for episode in self.episodes(row["id"], failure, key):
+            self.add(record, parent, "failed", row["id"], episode, row["id"])
+
+    def episodes(self, thread_id: str, failure: Failure, key: str) -> list[str]:
+        """One key per exhausted retry of this failure, else the failure's own key.
+
+        A retry can run out without adding to the log. Seen rows are remembered,
+        so a row that is deleted later does not bring back an older key.
+        """
+        entry = self.state["threads"][thread_id]
         entry["episode"] = key
-        if any(
-            queue_state(queued) == "terminal" and not _text(queued).startswith(_PREFIX)
-            for queued in _queue(self.bb, row["id"])
-        ):
-            entry["exhausted"] = key
-        if entry.get("exhausted") == key:
-            key += "|exhausted"
-        self.add(record, parent, "failed", row["id"], key, row["id"])
+        known = entry.get("exhausted")
+        rows = known["rows"] if isinstance(known, dict) and known.get("episode") == key else []
+        for queued in _queue(self.bb, thread_id):
+            if queue_state(queued) != "terminal":
+                continue
+            payload = queued.get("payload")
+            if (
+                isinstance(payload, dict)
+                and payload.get("retryOfTurnRequestId") == failure.key
+                and isinstance(queued.get("id"), str)
+                and queued["id"] not in rows
+            ):
+                rows = [*rows, queued["id"]]
+        if not rows:
+            return [key]
+        entry["exhausted"] = {"episode": key, "rows": rows}
+        # `key` starts with the turn request id the rows retry.
+        return [f"{key}|exhausted:{row_id}" for row_id in rows]
 
     def unhandled(self, record: dict, row: dict, slug: str, digest: dict) -> None:
         report = digest["report"]
@@ -373,41 +419,54 @@ class _Pass:
             f"{row['id']} (feature {slug})",
         )
 
-    def waits(self, record: dict, rows: dict) -> None:
-        for wait in list(record.get("waits", [])):
-            wait_id = wait.get("id")
-            if wait.get("kind") == "issue":
-                held = any(
-                    not other["closed"] and wait.get("issue") in other["issues"]
-                    for other in self.records
-                )
-                if not held:
-                    self.add(
-                        record, record["thread"], "wait-finished", wait_id, wait_id,
-                        f"#{wait.get('issue')}", wait=wait_id,
-                    )
-                continue
-            if wait.get("kind") != "providers":
-                continue
-            thread_id = wait.get("thread")
-            if thread_id and _gone(rows.get(thread_id)):
-                if not self.run.dry_run:
-                    self.drop_waits(record, {wait_id})
-                continue
-            not_before = _parse_iso(wait.get("not_before"))
-            if not_before is None or self.now < not_before:
-                continue
-            usable = {spec[0] for spec in _usable(self.run.available(), self.now)}
-            if self.run.providers["gemini_guess"]:
-                usable.discard(GEMINI)
-            if not usable.intersection(wait.get("providers") or []):
-                continue
-            target = thread_id or record["thread"]
-            suffix = f", for {wait['key']}" if wait.get("key") else ""
-            self.add(
-                record, target, "providers-back", wait_id, wait_id,
-                f"{target} (role {wait.get('role')}{suffix})", wait=wait_id,
+    def confirmed_gone(self, project: str, thread_id: str) -> bool:
+        """True only when bb says the thread is archived or deleted."""
+        found = self.bb(
+            "thread", "list", "--project", project, "--thread", thread_id,
+            "--include-hidden", "--include-archived",
+        )
+        if not isinstance(found, list):
+            raise RuntimeError("bb thread list returned an unexpected shape")
+        return found == [] or any(
+            isinstance(row, dict) and row.get("id") == thread_id and _gone(row)
+            for row in found
+        )
+
+    def wait(self, record: dict, wait: dict, rows: dict) -> None:
+        wait_id = wait.get("id")
+        if wait.get("kind") == "issue":
+            held = any(
+                not other["closed"] and wait.get("issue") in other["issues"]
+                for other in self.records
             )
+            if not held:
+                self.add(
+                    record, record["thread"], "wait-finished", wait_id, wait_id,
+                    f"#{wait.get('issue')}", wait=wait_id,
+                )
+            return
+        if wait.get("kind") != "providers":
+            return
+        thread_id = wait.get("thread")
+        # A row can be unreadable or slip between pages; the wait then stays.
+        if thread_id and _gone(rows.get(thread_id)):
+            if self.confirmed_gone(record["project"], thread_id) and not self.run.dry_run:
+                self.drop_waits(record, {wait_id})
+            return
+        not_before = _parse_iso(wait.get("not_before"))
+        if not_before is None or self.now < not_before:
+            return
+        usable = {spec[0] for spec in _usable(self.run.available(), self.now)}
+        if self.run.providers["gemini_guess"]:
+            usable.discard(GEMINI)
+        if not usable.intersection(wait.get("providers") or []):
+            return
+        target = thread_id or record["thread"]
+        suffix = f", for {wait['key']}" if wait.get("key") else ""
+        self.add(
+            record, target, "providers-back", wait_id, wait_id,
+            f"{target} (role {wait.get('role')}{suffix})", wait=wait_id,
+        )
 
     # --- delivery ------------------------------------------------------
 

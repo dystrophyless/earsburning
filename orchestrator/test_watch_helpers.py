@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 from datetime import timedelta
 import json
+import os
 from pathlib import Path
 import unittest
 
@@ -60,11 +61,14 @@ class HelperBB(FakeBB):
         self.event(thread_id, "client/turn/requested", minutes, senderThreadId=sender,
                    target={"kind": "new-turn"}, input=[{"type": "text", "text": text}])
 
-    def queued(self, thread_id: str, text: str, state: str = "waiting") -> None:
+    def queued(
+        self, thread_id: str, text: str, state: str = "waiting", retry_of: str = "creq_1"
+    ) -> None:
         rows = self.queue.setdefault(thread_id, [])
         row = dict(fixture("queue-list.json")[1])
         row.update(id=f"qmsg_{len(rows)}", state=state, waitingOn={"kind": "time"},
-                   content=[{"type": "text", "text": text}])
+                   content=[{"type": "text", "text": text}],
+                   payload={**row["payload"], "retryOfTurnRequestId": retry_of})
         rows.append(row)
 
     def __call__(self, *args: str, prompt: str | None = None, timeout: int = 30):
@@ -88,6 +92,8 @@ class HelperBB(FakeBB):
             self.received(target, prompt, 40)
         if mode in ("queued", "raise-after-queue"):
             self.queued(target, prompt)
+        if mode == "sent-unlogged":
+            mode = "sent"
         if mode.startswith("raise"):
             raise RuntimeError("bb thread tell failed")
         return {
@@ -333,6 +339,19 @@ class FailedTests(HelperBase):
         self.helpers(30)
         self.assert_told(2)
 
+    def test_each_exhausted_retry_of_one_failure_wakes_once(self):
+        self.bb.queued("thr_role", "old", "failed_exhausted", retry_of="creq_old")
+        self.helpers(15)
+        self.helpers(16)
+        self.assert_told(1)
+        for told, minutes in ((2, 20), (3, 25)):
+            self.bb.queued("thr_role", "Please continue.", "failed_exhausted")
+            self.helpers(minutes)
+            self.helpers(minutes + 1)
+            self.assert_told(told, "thr_orch", "- failed: thr_role")
+            self.assertEqual(self.message().count("[wd-"), 1)
+        self.assertEqual(len(self.bb.queue["thr_role"]), 3)
+
     def test_idle_gemini_quota_warning(self):
         self.bb.threads["thr_role"].update(
             status="idle", providerId="acp-antigravity", failedTurn=None
@@ -369,7 +388,7 @@ class ReportTests(HelperBase):
 
     def test_taken_in_including_a_message_sent_mid_turn(self):
         self.report(status("needs-owner", "1"), 0, 8)
-        self.bb.received("thr_main", "question", 1, sender="thr_orch")
+        self.bb.received("thr_main", status("needs-owner", "1"), 1, sender="thr_orch")
         self.bb.turn("thr_main", "noted", 2, 3)
         self.helpers(30, only=self.work)
         self.assertNotIn("unhandled-report", "".join(text for _, text in self.bb.told))
@@ -424,6 +443,59 @@ class ReportTests(HelperBase):
         self.assert_told(0)
 
 
+class ReusedChatTests(HelperBase):
+    """The receiving chat ran an earlier work with the same slug and item number."""
+
+    def closed_work(self, closed_minutes: float) -> None:
+        old = watchdog._new_record(
+            work="w-0", project="proj_1", thread="thr_main", closed=True
+        )
+        self.store.save_record(old)
+        at = (NOW + timedelta(minutes=closed_minutes)).timestamp()
+        os.utime(self.store.records_dir / "w-0.json", (at, at))
+
+    def test_earlier_work_supplies_no_helpers_and_no_item_times(self):
+        self.closed_work(-60)
+        self.orch("thr_old", createdAt=ms(NOW - timedelta(minutes=200)))
+        self.bb.turn("thr_old", status("needs-owner", "1"), -100)
+        self.bb.turn("thr_main", "handled", -90)
+        self.orch(createdAt=ms(NOW))
+        self.bb.turn("thr_orch", status("needs-owner", "1"), 0)
+        self.helpers(40)
+        self.assert_told(1, "thr_main", "- unhandled-report: thr_orch")
+        self.assertNotIn("thr_old", self.message())
+        self.assertEqual(self.bb.did("thread", "log", "thr_old"), [])
+
+    def test_children_adopted_across_a_handover_stay_watched(self):
+        self.closed_work(-60)
+        record = next(r for r in self.store.load_records() if r["work"] == "w-1")
+        record.update(thread="thr_next", superseded=[{"thread": "thr_main"}])
+        self.store.save_record(record)
+        self.bb.add("thr_next")
+        self.orch(parentThreadId="thr_next", createdAt=ms(NOW - timedelta(minutes=30)))
+        self.bb.turn("thr_orch", status("needs-owner", "1"), 0)
+        self.helpers(10)
+        self.assert_told(1, "thr_next", "- unhandled-report: thr_orch")
+
+
+class RecordedShapeTests(HelperBase):
+    def test_recorded_thread_list_and_show(self):
+        record = self.record()
+        record.update(project="proj_sample", thread="thr_receiving1")
+        self.store.save_record(record)
+        self.bb.add("thr_receiving1", projectId="proj_sample")
+        for row in fixture("thread-list.json"):
+            self.bb.threads[row["id"]] = row
+        shown = fixture("thread-show.json")["thread"]
+        self.bb.threads["thr_role00001"].update(
+            status=shown["status"], failedTurn=shown["failedTurn"]
+        )
+        self.bb.event("thr_role00001", "provider/error", 0, errorInfo={})
+        self.helpers(15)
+        self.assert_told(1, "thr_feature001", "- failed: thr_role00001")
+        self.assertEqual(self.errors, [])
+
+
 class WaitTests(HelperBase):
     def test_issue_wait_fires_once_when_released(self):
         other = watchdog._new_record(
@@ -456,6 +528,22 @@ class WaitTests(HelperBase):
         self.assert_told(1, "thr_orch", "- providers-back: thr_orch (role dev, for card-a)",
                          "(role dev, for card-b)")
         self.assertEqual(self.record()["waits"], [])
+
+    def test_wait_is_removed_only_when_archival_or_deletion_is_confirmed(self):
+        self.orch()
+        self.bb.turn("thr_orch", status("waiting:provider"))
+        self.provider_wait(thread="thr_orch")
+        row = self.bb.threads["thr_orch"]
+        row["status"] = None  # the listing skips the row
+        self.helpers(1)
+        self.assertEqual(len(self.record()["waits"]), 1)
+        row.update(status="idle", archivedAt=ms(NOW))
+        self.helpers(2)
+        self.assertEqual(self.record()["waits"], [])
+        self.provider_wait("p2", thread="thr_deleted")
+        self.helpers(3)
+        self.assertEqual(self.record()["waits"], [])
+        self.assert_told(0)
 
     def test_guessed_gemini_reset_does_not_count(self):
         providers = self.store.load_providers()
@@ -540,6 +628,15 @@ class DeliveryTests(HelperBase):
         self.helpers(2)
         self.assert_told(1)
         self.assert_kept()
+
+    def test_a_confirmed_send_is_not_repeated_without_a_log_entry(self):
+        self.bb.tell_mode = "sent-unlogged"
+        (wait,) = self.record()["waits"]
+        self.helpers(1)
+        self.add_wait(**wait)  # as if the wait removal was lost
+        self.helpers(2)
+        self.assert_told(1)
+        self.assertEqual(self.record()["waits"], [])
 
     def test_rejected_or_unreadable_is_tried_again(self):
         self.bb.tell_mode = "reject"

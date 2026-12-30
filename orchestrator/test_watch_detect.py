@@ -598,6 +598,14 @@ def _turn(seq, text, status="completed"):
     ]
 
 
+def _tell(seq, text, at, sender="thr_orch"):
+    return _event(
+        seq, "client/turn/requested", at, senderThreadId=sender,
+        target={"kind": "new-turn"},
+        input=[{"type": "text", "text": f"[bb message from thread:{sender}]\n\n{text}"}],
+    )
+
+
 def _stop(seq):
     return _event(seq, "system/thread/interrupted", reason="manual-stop")
 
@@ -673,8 +681,12 @@ class DigestTests(unittest.TestCase):
         self.assertEqual(digest["done_at"], events[3]["createdAt"])
         self.assertEqual((digest["active_seq"], digest["error_seq"]), (6, -1))
         self.assertEqual(digest["report"], {"kind": "needs", "working": False, "items": ["1"]})
-        self.assertEqual(digest["spans"], {"1": [events[1]["createdAt"], events[3]["createdAt"]]})
-        self.assertEqual(digest["heard"], {"thr_receiving1": [events[0]["createdAt"]]})
+        self.assertEqual(
+            digest["spans"], {"1": [events[1]["createdAt"], events[3]["createdAt"], "1"]}
+        )
+        self.assertEqual(
+            digest["heard"], {"thr_receiving1": [[events[0]["createdAt"], [], False]]}
+        )
         self.assertEqual(digest["tokens"], ["wd-0123456789ab"])
         self.assertTrue(manually_stopped(digest))
         stored = json.dumps(digest)
@@ -697,7 +709,7 @@ class DigestTests(unittest.TestCase):
             *_turn(4, _status(owner="2. new; 1. reworded", items="2, 1")),
         ]
         digest = log_digest({}, events)
-        self.assertEqual(digest["spans"], {"1": [1000, 3000], "2": [4000, 6000]})
+        self.assertEqual(digest["spans"], {"1": [1000, 3000, "1"], "2": [4000, 6000, "2"]})
         self.assertNotEqual(token("w", "s", "unhandled-report", "1"),
                             token("w", "s", "unhandled-report", "2"))
         self.assertRegex(token("w", "s", "hung", "seq:1"), r"^wd-[0-9a-f]{12}$")
@@ -705,7 +717,7 @@ class DigestTests(unittest.TestCase):
     def test_needs_report_without_items_and_turns_without_a_reply_or_status(self):
         digest = log_digest({}, _turn(1, _status("done", "none", None), status="failed"))
         self.assertEqual(digest["report"]["items"], ["t3"])
-        self.assertEqual(digest["spans"], {"t3": [1000, 3000]})
+        self.assertEqual(digest["spans"], {"t3": [1000, 3000, "t3"]})
         self.assertIsNone(digest["done_at"])
 
         silent = log_digest(digest, [_event(4, "turn/started"),
@@ -723,7 +735,10 @@ class DigestTests(unittest.TestCase):
 
     def test_heard_keeps_the_last_twenty_per_sender(self):
         events = [_event(n, "client/turn/requested", senderThreadId="thr_a") for n in range(1, 26)]
-        self.assertEqual(log_digest({}, events)["heard"]["thr_a"], [n * 1000 for n in range(6, 26)])
+        self.assertEqual(
+            log_digest({}, events)["heard"]["thr_a"],
+            [[n * 1000, [], False] for n in range(6, 26)],
+        )
 
     def test_manual_stop_and_provider_error_orders(self):
         def error(seq):
@@ -780,8 +795,50 @@ class HelperRuleTests(unittest.TestCase):
         self.assertEqual(unhandled_items(None, times, None, NOW), [])
 
     def test_report_time_of_a_message_sent_mid_turn(self):
-        self.assertEqual(report_at([10, 20], [5, 18, 12, 25]), 12)
-        self.assertEqual(report_at([10, 20], [5, 25]), 20)
+        text = _status("needs-owner", "1. question", "1")
+        receiving = log_digest({}, [
+            _tell(1, text, 5), _tell(2, text, 18), _tell(3, text, 12), _tell(4, text, 25),
+        ])
+        heard = receiving["heard"]["thr_orch"]
+        self.assertEqual(report_at([10, 20, "1"], heard), 12)
+        self.assertEqual(report_at([30, 40, "1"], heard), 40)
+        self.assertNotIn("question", json.dumps(receiving))
+
+    def test_only_a_status_block_listing_the_item_dates_it(self):
+        heard = log_digest({}, [
+            _tell(1, "Issue number 29", 11),
+            _tell(2, _status("working", "none", "none"), 12),
+            _tell(3, _status("working", "none", "2"), 13),
+            _tell(4, _status("done", "none", "none"), 14),
+            _tell(5, _status("needs-owner", "1. q", "1"), 15),
+        ])["heard"]["thr_orch"]
+        self.assertEqual(report_at([10, 20, "1"], heard), 15)
+        self.assertEqual(report_at([10, 20, "2"], heard), 13)
+        self.assertEqual(report_at([10, 20, "3"], heard), 20)
+        self.assertEqual(report_at([10, 20, "t9"], heard), 14)
+
+    def test_an_earlier_message_without_the_item_does_not_take_it_in(self):
+        def at(minute):
+            return _ms(NOW + timedelta(minutes=minute))
+
+        receiving = log_digest({}, [
+            _tell(1, _status("working", "none", "none"), at(1)),
+            _event(2, "turn/completed", at(3), status="completed"),
+        ])
+        orchestrator = log_digest({}, [
+            _event(1, "turn/started", at(0)),
+            _reply(2, _status("needs-owner", "1. question", "1"), at(20)),
+            _event(3, "turn/completed", at(20), status="completed"),
+        ])
+        times = {"1": report_at(orchestrator["spans"]["1"], receiving["heard"]["thr_orch"])}
+        self.assertEqual(times, {"1": at(20)})
+        self.assertEqual(
+            unhandled_items(
+                orchestrator["report"], times, receiving["done_at"],
+                NOW + timedelta(minutes=120),
+            ),
+            ["1"],
+        )
 
     def test_stall_key_limit_holds_and_fallback(self):
         since = _ms(NOW - STALL)
