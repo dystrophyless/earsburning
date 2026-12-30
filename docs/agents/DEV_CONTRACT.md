@@ -6,7 +6,7 @@ How a QA-passed pull request reaches a DEV preview. The Platform, SRE & Load Lea
 
 ## Current gap
 
-No permanent DEV verification is closed yet. The disposable preview of [#62](https://github.com/dystrophyless/earsburning/issues/62) ([runbook](../../infra/dev/README.md)) was verified on AWS at `dev.earsburning.app` and then removed manually; see the [cleanup record](../infra/pilot.md#remaining-project-requirements). Standing DEV infrastructure is tracked in [#164](https://github.com/dystrophyless/earsburning/issues/164). Until live verification is recorded, a human or the Platform owner confirms the deployment for the exact PR SHA.
+No permanent DEV verification is closed yet. The disposable preview of [#62](https://github.com/dystrophyless/earsburning/issues/62) (retired AWS runbook; see [server.md](../infra/server.md)) was verified on AWS at `dev.earsburning.app` and then removed manually; see the [cleanup record](../infra/pilot.md#remaining-project-requirements). Standing DEV infrastructure is tracked in [#164](https://github.com/dystrophyless/earsburning/issues/164). Until live verification is recorded, a human or the Platform owner confirms the deployment for the exact PR SHA.
 
 ## Inputs
 

@@ -1,0 +1,15 @@
+{
+  "thread": {
+    "id": "review",
+    "projectId": "example",
+    "title": "#4 final-review",
+    "providerId": "codex",
+    "status": "idle",
+    "archivedAt": null
+  },
+  "executionOptions": {
+    "model": "gpt-6.3-astra",
+    "permissionMode": "auto",
+    "reasoningLevel": "medium"
+  }
+}

@@ -1,0 +1,46 @@
+# Role and hook contracts for #4
+
+The thread fixture is a projection of `bb thread show <id> --json` from bb 0.52.0.
+Thread and project IDs are replaced. The status and provider belong to `thread`.
+The model comes from `executionOptions`, which describes the configured next turn.
+It cannot prove which model ran every historical turn. Require a completed thread
+with matching metadata and a separate unambiguous verdict from `bb thread output`.
+The latter returns a JSON object with an `output` string. Local reads of
+`provider-retry status` and `thread queue list` returned `{"retries":[]}` and `[]`
+respectively. Recheck those postconditions and archival status after cleanup.
+Unknown outcomes stop replacement. Tests simulate destructive responses.
+
+The input examples are synthetic, stripped to fields used by the command handlers.
+The [Codex protocol](https://learn.chatgpt.com/docs/hooks) passes patch text
+in `tool_input.command`. The [Claude Code protocol](https://code.claude.com/docs/en/hooks)
+provides a project directory and exit status 2 for blocking commands.
+Antigravity examples cover the local adapter shape, with no claim of live provider enforcement.
+The tests invoke the configured commands from a nested directory.
+The bb 0.52.0 command guide lists `spawn`, `create` and `new` as aliases.
+Apply the same role launch check to all three and to `thread fork` with a
+first prompt. A fork without a prompt starts idle. Help requests and the
+documented `feature: ` orchestrator exception remain available.
+Only skip literal text for a proven top-level data consumer. This includes
+quoted input for bb and cat, GitHub PR and issue bodies from stdin, and
+a quoted cat substitution directly in the GitHub body argument. Keep the
+consumer, subsequent commands and executable Python input visible to the
+guards. Stop removing literal text on encountering an ambiguous context,
+including groups, functions, loops and pipelines feeding a shell.
+
+The hooks are a safety net against an agent's accidental mistakes, not a
+security boundary (owner decision, 29 December 2026). Ordinary command forms,
+including a `cd dir &&` or variable prefix, a file redirection for cat and a
+pipe into head or tail, must be judged correctly. Commands deliberately
+disguised to slip past the text checks are out of scope and do not fail
+criterion 4.
+
+A command the parser cannot read is blocked only when the remaining text shows a
+complete guarded command: a role launch, git push, a PR merge or ready, or the
+merge API call. Incidental words such as thread or ready pass. A failure while
+verifying a readable command still blocks. This supersedes the requirement above
+to prove the shell context before an unreadable command may pass. Acceptance is
+the regression suite and its command matrix; other shell grammar is follow-up
+work unless it breaks one of these rules. A message that quotes a complete
+guarded command in an unrecognized form can still be blocked.
+
+Read-only and file-scoped roles cannot use file tools outside their scope, and cannot run git commit or git push. No role thread commits or pushes, and the Designer is scoped to its design files. Other shell commands that write files are not analyzed; uncommitted changes or a different commit stop the merge (owner decision, 30 December 2026). The command guards for role launch, git push, PR merge or ready and commit are accepted against the commands listed in the regression tests; a new spelling outside that list is a follow-up note, not a blocker.

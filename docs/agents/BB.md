@@ -78,9 +78,14 @@ any fallback used in the PR body.
   follow `wait` (reset under 30 minutes), `resume` (once), or `switch` (reset
   30 minutes or more away or unknown, or non-limit failure after 15 minutes)
   without asking the owner.
-- When all three providers are unavailable, run
-  `python -B -m orchestrator watch outage` and schedule a self-message for the
-  printed retry time (nearest known reset, else 30 minutes).
+- When no allowed provider can start a helper, run
+  `python -B -m orchestrator watch wait --providers <ids> --role <role> --for <key>`
+  (using the dispatch name such as `dev-critical` or `plan-review-complex`,
+  not the underscore config key) and end the turn — no self-message. Run
+  `python -B -m orchestrator watch outage` first when all three providers are
+  unavailable. Run `python -B -m orchestrator watch wait --clear --role <role> --for <key>`
+  when starting or cancelling a launch that had a provider wait. See
+  [Watchdog wake-ups](PROCESS.md#watchdog-wake-ups).
 - Feature orchestrators are restored the same way by the receiving chat,
   using the main session model order above (always in `auto`, never
   Antigravity; `watch mark` and `watch check` exit `6` for an unsafe chat).

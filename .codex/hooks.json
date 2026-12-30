@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -B -S -c \"import os,sys; root=lambda d: d if os.path.exists(os.path.join(d,'.git')) or d==os.path.dirname(d) else root(os.path.dirname(d)); sys.path.insert(0,root(os.getcwd())); from orchestrator import hooks; sys.exit(hooks.main())\" codex PreToolUse",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -B -S -c \"import os,sys; root=lambda d: d if os.path.exists(os.path.join(d,'.git')) or d==os.path.dirname(d) else root(os.path.dirname(d)); sys.path.insert(0,root(os.getcwd())); from orchestrator import hooks; sys.exit(hooks.main())\" codex Stop",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
