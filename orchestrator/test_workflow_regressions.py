@@ -102,6 +102,59 @@ class WorkflowRegressions(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("cancel-retry", result["errors"][0])
 
+    def test_cleanup_skips_cancel_when_no_retry_is_pending(self):
+        calls: list[tuple[str, ...]] = []
+        queue = [{"id": "msg_1"}]
+
+        def respond(*args):
+            calls.append(args)
+            if args[:2] == ("provider-retry", "cancel"):
+                raise RuntimeError("bb provider-retry cancel failed: no pending retry")
+            if args[:2] == ("provider-retry", "status"):
+                return {"retries": []}
+            if args[:2] == ("thread", "show"):
+                archived = ("thread", "archive", "thr_old") in calls
+                return {"thread": {"id": "thr_old", "archivedAt": 123 if archived else None, "status": "idle"}}
+            if args[:3] == ("thread", "queue", "list"):
+                return list(queue)
+            if args[:3] == ("thread", "queue", "delete"):
+                queue[:] = [item for item in queue if item["id"] != args[-1]]
+            return {"ok": True, "threadId": "thr_old"}
+
+        with patch.object(Path, "home", return_value=self.repo):
+            result = gates.cleanup_thread("thr_old", call=respond)
+        self.assertTrue(result["ok"], result)
+        self.assertNotIn(("provider-retry", "cancel", "thr_old"), calls)
+        self.assertEqual(result["actions"], ["stop", "delete-queue:msg_1", "archive"])
+        self.assertEqual(queue, [])
+
+    def test_cleanup_cancels_pending_retry_and_blocks_on_unknown_or_remaining_retry(self):
+        cases = (
+            ("unreadable-nonlist", lambda *args: {"retries": None}, None),
+            ("unreadable-error", lambda *args: (_ for _ in ()).throw(RuntimeError("boom")), None),
+            ("still-pending", lambda *args: {"retries": [{"id": "r1"}]}, ("provider-retry", "cancel", "thr_old")),
+        )
+        for label, status_fn, expected_cancel in cases:
+            with self.subTest(label=label):
+                calls: list[tuple[str, ...]] = []
+
+                def respond(*args, status_fn=status_fn, calls=calls):
+                    calls.append(args)
+                    if args[:2] == ("thread", "show"):
+                        return {"thread": {"id": "thr_old", "archivedAt": None, "status": "idle"}}
+                    if args[:2] == ("provider-retry", "status"):
+                        return status_fn(*args)
+                    if args[:2] == ("provider-retry", "cancel"):
+                        return {"ok": True, "threadId": "thr_old"}
+                    self.fail(f"mutated thread after failed retry check: {args}")
+
+                with patch.object(Path, "home", return_value=self.repo):
+                    result = gates.cleanup_thread("thr_old", call=respond)
+                self.assertFalse(result["ok"])
+                self.assertIn("cancel-retry", result["errors"][0])
+                cancel_calls = [c for c in calls if c[:2] == ("provider-retry", "cancel")]
+                self.assertEqual(cancel_calls, [expected_cancel] if expected_cancel else [])
+
     def test_bb_metadata_and_conflicting_verdict(self):
         row = json.loads((FIXTURES / "thread-show.json").read_text())
         row["thread"]["projectId"] = os.getenv("BB_PROJECT_ID")
