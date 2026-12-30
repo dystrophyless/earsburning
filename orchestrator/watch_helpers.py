@@ -11,6 +11,7 @@ from typing import Callable
 from .watch_detect import (
     FAILED,
     Failure,
+    _parse_ms,
     classify,
     failed_key,
     feature_slug,
@@ -337,10 +338,10 @@ class _Pass:
             self.add(record, parent, "failed", row["id"], episode, row["id"])
 
     def episodes(self, thread_id: str, failure: Failure, key: str) -> list[str]:
-        """One key per exhausted retry of this failure, else the failure's own key.
+        """One key per terminal recovery row, else the failure's own key.
 
-        A retry can run out without adding to the log. Seen rows are remembered,
-        so a row that is deleted later does not bring back an older key.
+        A send can fail before adding anything to the log. Remember seen rows
+        so a row removed externally does not bring back an older key.
         """
         entry = self.state["threads"][thread_id]
         entry["episode"] = key
@@ -349,18 +350,23 @@ class _Pass:
         for queued in _queue(self.bb, thread_id):
             if queue_state(queued) != "terminal":
                 continue
+            row_id = queued.get("id")
+            if not isinstance(row_id, str) or row_id in rows or _text(queued).startswith(_PREFIX):
+                continue
             payload = queued.get("payload")
             if (
                 isinstance(payload, dict)
-                and payload.get("retryOfTurnRequestId") == failure.key
-                and isinstance(queued.get("id"), str)
-                and queued["id"] not in rows
+                and (payload.get("kind") == "retry" or "retryOfTurnRequestId" in payload)
+                and payload.get("retryOfTurnRequestId") != failure.key
             ):
-                rows = [*rows, queued["id"]]
+                continue
+            # Scheduled tells, including Gemini retries, carry no failed request ID.
+            queued_at = _parse_ms(queued.get("sendAt")) or _parse_ms(queued.get("createdAt"))
+            if queued_at is None or queued_at >= failure.since:
+                rows = [*rows, row_id]
         if not rows:
             return [key]
         entry["exhausted"] = {"episode": key, "rows": rows}
-        # `key` starts with the turn request id the rows retry.
         return [f"{key}|exhausted:{row_id}" for row_id in rows]
 
     def unhandled(self, record: dict, row: dict, slug: str, digest: dict) -> None:

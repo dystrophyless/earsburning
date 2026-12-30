@@ -362,6 +362,59 @@ class FailedTests(HelperBase):
         self.assert_told(1, "thr_orch", "- failed: thr_role")
         self.assertIsNotNone(self.store.load_providers()["gemini_until"])
 
+    def test_each_terminal_gemini_tell_wakes_once_without_log_progress(self):
+        self.bb.threads["thr_role"].update(
+            status="idle", providerId="acp-antigravity", failedTurn=None
+        )
+        self.bb.logs["thr_role"] = []
+        self.bb.turn("thr_role", "⚠ Quota reached. Resets in 1m.")
+        log = list(self.bb.logs["thr_role"])
+        self.helpers(16)
+        self.assert_told(1, "thr_orch", "- failed: thr_role")
+
+        for count, minutes in ((2, 20), (3, 25)):
+            self.bb.queued("thr_role", "Please continue.", "scheduled")
+            row = self.bb.queue["thr_role"][-1]
+            row.pop("payload")
+            row["sendAt"] = ms(NOW + timedelta(minutes=minutes + 1))
+            self.helpers(minutes)
+            self.assert_told(count - 1)
+            if count == 2:
+                row["state"] = "failed_exhausted"
+            else:
+                row["waitingOn"] = {"kind": "superseded"}
+            self.helpers(minutes + 1)
+            self.helpers(minutes + 2)
+            self.assert_told(count, "thr_orch", "- failed: thr_role")
+            self.assertEqual(self.message().count("[wd-"), 1)
+        self.assertEqual(self.bb.logs["thr_role"], log)
+        self.assertEqual(len(self.bb.queue["thr_role"]), 2)
+        self.assertEqual(self.bb.did("thread", "queue", "delete"), [])
+
+    def test_terminal_rows_older_than_the_failure_do_not_wake_again(self):
+        self.helpers(15)
+        self.assert_told(1, "thr_orch", "- failed: thr_role")
+        earlier = ms(NOW - timedelta(minutes=1))
+        for times in ({"sendAt": earlier}, {"sendAt": None, "createdAt": earlier}):
+            self.bb.queued("thr_role", "Earlier message", "failed_exhausted")
+            row = self.bb.queue["thr_role"][-1]
+            row.pop("payload")
+            row.update(times)
+        self.bb.queued("thr_role", "Earlier native retry", "failed_exhausted")
+        self.bb.queue["thr_role"][-1]["sendAt"] = earlier
+        self.bb.queued("thr_role", "[watchdog] Existing notice", "failed_exhausted")
+        self.bb.queue["thr_role"][-1].pop("payload")
+        self.helpers(20)
+        self.assert_told(1)
+
+        # Even when neither queue timestamp is readable, a terminal tell is eligible.
+        self.bb.queued("thr_role", "Please continue.", "failed_exhausted")
+        self.bb.queue["thr_role"][-1].pop("payload")
+        self.helpers(25)
+        self.helpers(30)
+        self.assert_told(2, "thr_orch", "- failed: thr_role")
+        self.assertEqual(self.message().count("[wd-"), 1)
+
 
 class ReportTests(HelperBase):
     def report(self, text: str, start: float = 0, end: float | None = None) -> None:
