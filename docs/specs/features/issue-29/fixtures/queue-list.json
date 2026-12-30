@@ -1,12 +1,14 @@
 [
   {
     "id": "qmsg_sample01", "threadId": "thr_role00001", "initiator": "system",
+    "content": [{"type": "text", "text": "Please continue.", "mentions": []}],
     "state": "scheduled", "sendAt": 1798620000000, "waitingOn": {"kind": "time"},
     "failureReason": null,
     "payload": {"kind": "retry", "retryOfTurnRequestId": "creq_sample0001", "attempt": 2, "reason": "Rate limited"}
   },
   {
     "id": "qmsg_sample02", "threadId": "thr_role00002", "initiator": "system",
+    "content": [{"type": "text", "text": "Please continue.", "mentions": []}],
     "state": "waiting", "sendAt": null,
     "waitingOn": {"kind": "plugin", "pluginId": "concurrency-limit", "reason": "sample limit"},
     "failureReason": null,
