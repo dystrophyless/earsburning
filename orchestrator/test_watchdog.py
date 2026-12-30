@@ -856,6 +856,15 @@ class ZombieRetrySweepTests(Base):
             set(self.record()["pending_retry_cancels"]), {"thr_39_feat", "thr_39_untagged_kid"}
         )
 
+        # Failed provider-retry status during tick MUST NOT silently clear pending_retry_cancels!
+        self.bb.fail = {("provider-retry", "status")}
+        with self.assertRaises(watchdog.TickError) as status_err:
+            self.tick()
+        self.assertIn("provider-retry status", str(status_err.exception))
+        self.assertEqual(
+            set(self.record()["pending_retry_cancels"]), {"thr_39_feat", "thr_39_untagged_kid"}
+        )
+
         # Next tick cancels persisted #39 retries, clears pending_retry_cancels, and leaves #40 subtree untouched!
         self.bb.fail = set()
         lines = self.tick()
@@ -864,9 +873,22 @@ class ZombieRetrySweepTests(Base):
         self.assertEqual(self.record()["pending_retry_cancels"], [])
         self.assertEqual({r["threadId"] for r in self.bb.retries}, {"thr_40_dev", "thr_40_compat_kid"})
 
-        # Closing the whole work record cancels remaining descendant retries cleanly with exit 0.
-        self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
+        # Failed thread list during `done --issue 40` exits non-zero and persists pending_issue_cancels atomically,
+        # so the next healthy tick discovers and cancels #40's subtree and clears pending_issue_cancels.
+        self.bb.fail = {("thread", "list")}
+        self.assertEqual(self.run_cli("done", "--issue", "40", thread="thr_main"), 1)
+        self.assertEqual(self.record()["issues"], [])
+        self.assertEqual(self.record()["pending_issue_cancels"], [40])
+
+        self.bb.fail = set()
+        lines40 = self.tick()
+        self.assertTrue(any("cancelled zombie retry thr_40_dev" in line for line in lines40), lines40)
+        self.assertTrue(any("cancelled zombie retry thr_40_compat_kid" in line for line in lines40), lines40)
+        self.assertEqual(self.record()["pending_issue_cancels"], [])
         self.assertEqual(self.bb.retries, [])
+
+        # Closing the whole work record exits 0 cleanly once retries are gone.
+        self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
 
 
 if __name__ == "__main__":

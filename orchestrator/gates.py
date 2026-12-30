@@ -577,11 +577,13 @@ def _check_unproven_table(plan_text: str, card_ids: set[str] | None = None) -> l
 
 
 def _unfenced_lines(text: str) -> list[str]:
-    """Return lines outside Markdown fenced code blocks, honoring CommonMark fence lengths."""
+    """Return lines outside Markdown fenced and indented code blocks."""
     out: list[str] = []
     fence_char = ""
     fence_len = 0
     for line in text.splitlines():
+        if not fence_char and re.match(r"^(?: {4,}|\t)", line):
+            continue
         stripped = line.strip()
         if not fence_char:
             opening = re.match(r"^(`{3,}|~{3,})", stripped)
@@ -599,8 +601,13 @@ def _unfenced_lines(text: str) -> list[str]:
 
 
 def _normalize_md_line(line: str) -> str:
-    """Strip Markdown list/quote/emphasis wrappers so placeholders cannot hide in formatting."""
-    cleaned = re.sub(r"^[>*\-+\s]+", "", line.strip())
+    """Strip Markdown list, quote, and emphasis wrappers so placeholders cannot hide in formatting."""
+    cleaned = line.strip()
+    while True:
+        updated = re.sub(r"^(?:[>*\-+]|\d+[.)])\s+", "", cleaned)
+        if updated == cleaned:
+            break
+        cleaned = updated
     cleaned = re.sub(r"[*_`~]+", "", cleaned)
     return " ".join(cleaned.split()).strip(" .:;!-")
 

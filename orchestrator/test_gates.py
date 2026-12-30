@@ -273,7 +273,9 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             "UI: none\n## Atomicity justification\nNone\n",
             "UI: none\n## Atomicity justification\nNot applicable.\n",
             "UI: none\n## Atomicity justification\n**Not applicable**\n",
+            "UI: none\n## Atomicity justification\n1. **Not applicable**\n",
             "UI: none\n## Atomicity justification\n<!-- placeholder comment -->\n",
+            "UI: none\n    ## Atomicity justification\n    Indented code block example.\n",
             "UI: none\n```md\n## Atomicity justification\nExample fenced heading.\n```\n",
             "UI: none\n````md\n```txt\ninner\n```\n## Atomicity justification\nStill inside 4-tick fence.\n````\n",
         ):
