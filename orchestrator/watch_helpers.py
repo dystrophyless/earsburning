@@ -218,7 +218,9 @@ class _Pass:
     # --- finding what is due -------------------------------------------
 
     def project(self, project: str, records: list[dict]) -> None:
-        listed = _list_threads(self.bb, "--project", project, "--include-hidden")
+        listed = _list_threads(
+            self.bb, "--project", project, "--include-hidden", "--include-archived"
+        )
         rows: dict[str, dict] = {}
         for row in listed:
             if (
@@ -566,6 +568,8 @@ def _message(work: str, entries: list[dict]) -> str:
     )
 
 
-def run_helpers(run, records: list[dict], only: str | None = None) -> None:
+def run_helpers(run, records: list[dict], only: str | None = None) -> list[dict]:
     """Check the helpers of open marked chats; report to `run.lines` and `run.errors`."""
-    _Pass(run, records, only).run_all()
+    passed = _Pass(run, records, only)
+    passed.run_all()
+    return list(passed.rows.values())

@@ -30,6 +30,14 @@ SENSITIVE_EXACT = frozenset({
     "orchestrator/gates.py",
     "orchestrator/hooks.py",
     "orchestrator/policy.py",
+    "orchestrator/watchdog.py",
+    "orchestrator/watch_helpers.py",
+    "orchestrator/watch_detect.py",
+    "orchestrator/bridge/textsafety.py",
+    "orchestrator/bridge/questions.py",
+    "orchestrator/bridge/store.py",
+    "orchestrator/bridge/outbound.py",
+    "orchestrator/bridge/router.py",
     "orchestrator/Verifier.Dockerfile",
 })
 SENSITIVE_PREFIXES = (
@@ -45,6 +53,9 @@ SAFETY_CONST_HINTS = ("SOURCE_MARK", "SECRET", "TOKEN", "FORBIDDEN", "APPROVAL_M
 SAFE_REF_RE = re.compile(r"^[A-Za-z0-9._/~^][A-Za-z0-9._/~^-]*$")
 MAX_D1_PROD_FILES = 3
 MAX_D1_PROD_LINES = 150
+MAX_PLAN_CRITERIA = 16
+MAX_PLAN_CARDS = 6
+MAX_PLAN_PROD_FILES = 15
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -68,6 +79,8 @@ def _is_sensitive(rel: str) -> bool:
     norm = rel.replace("\\", "/")
     if norm in SENSITIVE_EXACT or norm.startswith(SENSITIVE_PREFIXES):
         return True
+    if _is_test_path(norm):
+        return False
     parts = [part.lower() for part in norm.split("/")]
     return any(tok in part for part in parts for tok in SENSITIVE_TOKENS)
 
@@ -285,6 +298,12 @@ def _imported_safety_names(tree: ast.AST) -> dict[str, str]:
 
 
 def _needle_safety_const(needle: ast.AST, imported_safety: dict[str, str]) -> str | None:
+    if isinstance(needle, (ast.Tuple, ast.List)):
+        for elt in needle.elts:
+            found = _needle_safety_const(elt, imported_safety)
+            if found:
+                return found
+        return None
     if isinstance(needle, ast.Attribute) and any(
         hint in needle.attr.upper() for hint in SAFETY_CONST_HINTS
     ):
@@ -305,14 +324,32 @@ def _scan_test_file(path: Path, rel: str) -> tuple[list[str], list[str]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and node.name.startswith("Fake"):
             fakes.append(node.name)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if node.func.attr in ("assertIn", "assertNotIn") and node.args:
-                const_name = _needle_safety_const(node.args[0], imported_safety)
-                if const_name:
-                    tautologies.append(
-                        f"{rel}:{node.lineno}: {node.func.attr} uses implementation constant "
-                        f"'{const_name}' instead of an independent expected literal"
-                    )
+        if isinstance(node, ast.Attribute) and node.attr == "co_consts":
+            tautologies.append(
+                f"{rel}:{node.lineno}: inspects bytecode '.co_consts' instead of testing behavior"
+            )
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute):
+                if node.func.attr in ("assertIn", "assertNotIn", "startswith", "endswith") and node.args:
+                    const_name = _needle_safety_const(node.args[0], imported_safety)
+                    if const_name:
+                        tautologies.append(
+                            f"{rel}:{node.lineno}: {node.func.attr} uses implementation constant "
+                            f"'{const_name}' instead of an independent expected literal"
+                        )
+            elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "hasattr"
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+                and node.args[1].value.startswith("_")
+                and not (node.args[1].value.startswith("__") and node.args[1].value.endswith("__"))
+            ):
+                tautologies.append(
+                    f"{rel}:{node.lineno}: hasattr checks private attribute '{node.args[1].value}' "
+                    "instead of observable behavior"
+                )
     return fakes, tautologies
 
 
@@ -475,39 +512,131 @@ def _parse_table_cells(line: str) -> list[str]:
     return [cell.strip() for cell in stripped[1:-1].split("|")]
 
 
-def _check_unproven_table(plan_text: str) -> list[str]:
+def _unproven_table_indices(header: list[str]) -> tuple[int, int, int, int] | None:
+    if len(header) < 4:
+        return None
+    unk = next((i for i, c in enumerate(header) if "unknown" in c), None)
+    own = next((i for i, c in enumerate(header) if "owner" in c), None)
+    ver = next((i for i, c in enumerate(header) if "verify" in c), None)
+    fb = next((i for i, c in enumerate(header) if "fallback" in c), None)
+    if None in (unk, own, ver, fb):
+        return None
+    return (unk, own, ver, fb)
+
+
+def _check_unproven_table(plan_text: str, card_ids: set[str] | None = None) -> list[str]:
     if "unproven" not in plan_text.lower():
         return []
     lines = plan_text.splitlines()
-    for idx, line in enumerate(lines):
-        if "unproven" not in line.lower():
+    found_tables = 0
+    errors: list[str] = []
+    pos = 0
+    while pos < len(lines):
+        header = [c.lower() for c in _parse_table_cells(lines[pos])]
+        cols = _unproven_table_indices(header)
+        if cols is None or pos + 1 >= len(lines):
+            pos += 1
             continue
-        for pos in range(idx, min(idx + 12, len(lines))):
-            header = [c.lower() for c in _parse_table_cells(lines[pos])]
+        sep = _parse_table_cells(lines[pos + 1])
+        if not sep or not all(set(c) <= {"-", ":"} and "-" in c for c in sep):
+            pos += 1
+            continue
+        found_tables += 1
+        unk_i, own_i, ver_i, fb_i = cols
+        req_max = max(cols)
+        data_rows: list[list[str]] = []
+        cur = pos + 2
+        while cur < len(lines):
+            row = _parse_table_cells(lines[cur])
+            if not row:
+                break
+            data_rows.append(row)
+            cur += 1
+        if not data_rows or not all(
+            len(r) > req_max and all(r[idx] for idx in (unk_i, own_i, ver_i, fb_i)) for r in data_rows
+        ):
+            errors.append(
+                "plan.md has an incomplete Unproven '| Unknown | Owner | Verify before | Fallback |' table"
+            )
+        elif card_ids is not None:
+            bad_owners = [
+                r[own_i].strip("` ") for r in data_rows if r[own_i].strip("` ") not in card_ids
+            ]
+            if bad_owners:
+                errors.append(
+                    "plan.md Unproven table Owner(s) not found in tasks.md: " + ", ".join(bad_owners)
+                )
+        pos = cur
+
+    if found_tables == 0:
+        return [
+            "plan.md mentions Unproven assumptions without a complete "
+            "'| Unknown | Owner | Verify before | Fallback |' table with at least one filled row"
+        ]
+    return errors
+
+
+def _unfenced_lines(text: str) -> list[str]:
+    """Return lines outside Markdown fenced and indented code blocks."""
+    out: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        if not fence_char and re.match(r"^(?: {4,}|\t)", line):
+            continue
+        stripped = line.strip()
+        if not fence_char:
+            opening = re.match(r"^(`{3,}|~{3,})", stripped)
+            if opening:
+                fence_char = opening.group(1)[0]
+                fence_len = len(opening.group(1))
+                continue
+            out.append(line)
+        else:
+            closing = re.match(rf"^{re.escape(fence_char)}{{{fence_len},}}\s*$", stripped)
+            if closing:
+                fence_char = ""
+                fence_len = 0
+    return out
+
+
+def _normalize_md_line(line: str) -> str:
+    """Strip Markdown list, quote, and emphasis wrappers so placeholders cannot hide in formatting."""
+    cleaned = line.strip()
+    while True:
+        updated = re.sub(r"^(?:[>*\-+]|\d+[.)])\s+", "", cleaned)
+        if updated == cleaned:
+            break
+        cleaned = updated
+    cleaned = re.sub(r"[*_`~]+", "", cleaned)
+    return " ".join(cleaned.split()).strip(" .:;!-")
+
+
+def _has_atomicity_justification(plan_text: str) -> bool:
+    """Return True only when plan.md has a real Atomicity justification heading with substantive text."""
+    unfenced = "\n".join(_unfenced_lines(plan_text))
+    no_comments = re.sub(r"<!--.*?-->", "", unfenced, flags=re.DOTALL)
+    lines = no_comments.splitlines()
+    placeholder_re = re.compile(
+        r"^(?:none|n/?a|not\s+applicable|tbd|todo|skip(?:ped)?|omitted|"
+        r"no\s+(?:atomicity\s+)?justification\b.*)$",
+        re.IGNORECASE,
+    )
+    for idx, line in enumerate(lines):
+        if not re.match(r"^#{1,6}\s+Atomicity justification\b", line.strip(), re.IGNORECASE):
+            continue
+        for body in lines[idx + 1 :]:
+            bstrip = body.strip()
+            if re.match(r"^#{1,6}\s+", bstrip):
+                break
+            cleaned = _normalize_md_line(bstrip)
             if (
-                len(header) >= 4
-                and any("unknown" in c for c in header)
-                and any("owner" in c for c in header)
-                and any("verify" in c for c in header)
-                and any("fallback" in c for c in header)
+                cleaned
+                and not placeholder_re.match(cleaned)
+                and len(re.findall(r"[A-Za-z0-9]{2,}", cleaned)) >= 2
             ):
-                if pos + 2 < len(lines):
-                    sep = _parse_table_cells(lines[pos + 1])
-                    if sep and all(set(c) <= {"-", ":"} and "-" in c for c in sep):
-                        data_rows: list[list[str]] = []
-                        cur = pos + 2
-                        while cur < len(lines):
-                            row = _parse_table_cells(lines[cur])
-                            if not row:
-                                break
-                            data_rows.append(row)
-                            cur += 1
-                        if data_rows and all(len(r) >= 4 and all(r[:4]) for r in data_rows):
-                            return []
-    return [
-        "plan.md mentions Unproven assumptions without a complete "
-        "'| Unknown | Owner | Verify before | Fallback |' table with at least one filled row"
-    ]
+                return True
+    return False
 
 
 def validate_planning(repo: Path, issue: int) -> list[str]:
@@ -526,28 +655,51 @@ def validate_planning(repo: Path, issue: int) -> list[str]:
         return errors
 
     plan_text = plan_path.read_text(encoding="utf8")
-    errors.extend(_check_unproven_table(plan_text))
-
     cards = _parse_task_cards(tasks_path.read_text(encoding="utf8"), issue=issue)
     if not cards:
+        errors.extend(_check_unproven_table(plan_text))
         errors.append(f"No '### <task-id>' cards found in {tasks_path.relative_to(repo).as_posix()}")
         return errors
 
+    card_ids = {c["id"] for c in cards}
+    errors.extend(_check_unproven_table(plan_text, card_ids=card_ids))
+
     owners: dict[str, str] = {}
     covered: set[int] = set()
+    prod_files: set[str] = set()
     for card in cards:
         covered.update(card["criteria"])
         for rel in card["files"]:
             if rel in owners:
                 errors.append(f"File '{rel}' listed in both '{owners[rel]}' and '{card['id']}'")
             owners[rel] = card["id"]
+            if not _is_test_path(rel) and not _is_doc_path(rel):
+                prod_files.add(rel)
         for ref in card["contracts"]:
             if not (repo / ref).exists():
                 errors.append(f"Card '{card['id']}' references missing contract artifact '{ref}'")
 
+    has_atomicity = _has_atomicity_justification(plan_text)
+    if not has_atomicity:
+        if len(cards) > MAX_PLAN_CARDS:
+            errors.append(
+                f"tasks.md has {len(cards)} Dev cards (budget <= {MAX_PLAN_CARDS}) "
+                "without an Atomicity justification in plan.md"
+            )
+        if len(prod_files) > MAX_PLAN_PROD_FILES:
+            errors.append(
+                f"tasks.md spans {len(prod_files)} production files (budget <= {MAX_PLAN_PROD_FILES}) "
+                "without an Atomicity justification in plan.md"
+            )
+
     if spec_path.is_file():
         spec_text = spec_path.read_text(encoding="utf8")
         criteria_count = len(re.findall(r"^- \[[ xX]\] ", spec_text, re.MULTILINE))
+        if not has_atomicity and criteria_count > MAX_PLAN_CRITERIA:
+            errors.append(
+                f"spec.md has {criteria_count} criteria (budget <= {MAX_PLAN_CRITERIA}) "
+                "without an Atomicity justification in plan.md"
+            )
         missing = [i for i in range(1, criteria_count + 1) if i not in covered]
         if missing:
             errors.append(f"Criteria not covered by tasks.md: {', '.join(str(i) for i in missing)}")
@@ -574,27 +726,30 @@ def _run_step(repo: Path, name: str, argv: list[str]) -> dict:
 
 def _optional_quality_steps(repo: Path, base: str) -> list[dict]:
     results: list[dict] = []
-    if shutil.which("gitleaks") and (repo / ".gitleaks.toml").is_file():
-        if not SAFE_REF_RE.fullmatch(base):
-            results.append({"name": "gitleaks", "exit_code": 1, "output": f"Invalid base ref: {base}"})
-        else:
-            results.append(
-                _run_step(
-                    repo,
-                    "gitleaks",
-                    [
+    if (repo / ".gitleaks.toml").is_file():
+        if shutil.which("gitleaks"):
+            if not SAFE_REF_RE.fullmatch(base):
+                results.append({"name": "gitleaks", "exit_code": 1, "output": f"Invalid base ref: {base}"})
+            else:
+                results.append(
+                    _run_step(
+                        repo,
                         "gitleaks",
-                        "git",
-                        "--config",
-                        ".gitleaks.toml",
-                        f"--log-opts={base}..HEAD",
-                        "--redact=100",
-                        "--exit-code",
-                        "1",
-                        ".",
-                    ],
+                        [
+                            "gitleaks",
+                            "git",
+                            "--config",
+                            ".gitleaks.toml",
+                            f"--log-opts={base}..HEAD",
+                            "--redact=100",
+                            "--exit-code",
+                            "1",
+                            ".",
+                        ],
+                    )
                 )
-            )
+        else:
+            results.append({"name": "gitleaks", "exit_code": 0, "skipped": True, "output": "not installed"})
     if importlib.util.find_spec("xenon"):
         results.append(
             _run_step(
@@ -618,6 +773,8 @@ def _optional_quality_steps(repo: Path, base: str) -> list[dict]:
                 ],
             )
         )
+    else:
+        results.append({"name": "xenon", "exit_code": 0, "skipped": True, "output": "not installed"})
     if importlib.util.find_spec("vulture"):
         results.append(
             _run_step(
@@ -641,6 +798,8 @@ def _optional_quality_steps(repo: Path, base: str) -> list[dict]:
                 ],
             )
         )
+    else:
+        results.append({"name": "vulture", "exit_code": 0, "skipped": True, "output": "not installed"})
     return results
 
 
@@ -1155,7 +1314,12 @@ def _cmd_precheck(root: Path, args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2))
         return 0 if result["ok"] else 1
     for item in result["checks"]:
-        status = "PASS" if item["exit_code"] == 0 else f"FAIL ({item['exit_code']})"
+        if item.get("skipped"):
+            status = f"SKIP ({item.get('output') or 'skipped'})"
+        elif item["exit_code"] == 0:
+            status = "PASS"
+        else:
+            status = f"FAIL ({item['exit_code']})"
         print(f"{item['name']}: {status}")
         if item["exit_code"] != 0 and item["output"]:
             print(item["output"], file=sys.stderr)

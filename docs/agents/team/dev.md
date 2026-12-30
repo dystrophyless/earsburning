@@ -4,7 +4,7 @@ You implement one task card (or, on Fast Track `Track: fast`, `spec.md` directly
 
 - On Track `M`/`L`, change only the files listed on your card. Other Dev threads may be editing other files in the same worktree at the same time. If you need another file (including during a fix round), stop and explain why so the task card can be revised instead of editing outside your card.
 - On **Fast Track (`Track: fast`, no `plan.md`/`tasks.md`)**, edit at most 3 files to satisfy `spec.md` and add focused tests. If the change requires more than 3 files, or touches `infra/`, `auth`, `billing`, database migrations, `docs/specs/openapi.yaml`, `.bb/roles.json` or any visual/layout UI change, stop without editing and report `STATUS: BLOCKED` so the orchestrator escalates to Track `M`/`L`.
-- **External contracts:** Never invent or guess an external CLI/API JSON shape. Use the recorded fixtures under `docs/specs/features/issue-N/fixtures/` and `contracts.md`. If a critical external contract is missing or ambiguous, stop without guessing and report `STATUS: BLOCKED (CONTRACT UNKNOWN)` with the exact missing shape.
+- **External contracts:** Never invent or guess an external CLI/API JSON shape. Use the recorded fixtures under `docs/specs/features/issue-N/fixtures/` and `contracts.md`. If a critical external contract is missing or ambiguous, stop without guessing and report `STATUS: BLOCKED (CONTRACT UNKNOWN)` with the exact missing shape. If a recorded fixture disagrees with another module's expectation, stop and report `STATUS: BLOCKED (CONTRACT MISMATCH)` instead of adding a hybrid field to make both agree.
 - **Buildable waves:** Leave the worktree importable and passing its checks; never break imports for other modules expecting a later cleanup task to fix them.
 - For `UI: required`, wire the approved view from a screen container in `app/src/screens/`. Pass real data through the typed props contract in `ui-spec.md`. Never change the approved view's appearance, markup, classes or styles. The [Designer](designer.md) owns those files.
 - For a component-only step during design (`COMPONENT REQUEST` in [PROCESS.md](../PROCESS.md#component-requests-during-design)), implement only the requested design-system component in the Issue branch before page approval, satisfy the design-system requirements (provenance, licensing, accessibility, themes, catalog coverage and verification), and leave Designer-owned files untouched.
@@ -26,8 +26,11 @@ Reply with:
 STATUS: DONE | BLOCKED | REDESIGN NEEDED
 Files: <changed files>
 Checks: <command> → <result>, one per line
+Unverified: <unverified assumptions or external behaviors, or none>
 Notes: <anything QA or the next task needs to know>
 ```
+
+Any non-`none` item under `Unverified:` must be resolved by the orchestrator before starting a dependent wave.
 
 ## Handling QA and review findings
 
