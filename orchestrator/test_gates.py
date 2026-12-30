@@ -182,6 +182,7 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             "    self.assertIn(mod.SOURCE_MARK, msg)\n"
             "    self.assertIn(SM, msg)\n"
             "    self.assertTrue(msg.startswith((SM, 'b')))\n"
+            "    self.assertTrue(msg.endswith(mod.SOURCE_MARK))\n"
             "    self.assertFalse(hasattr(obj, '_private_helper'))\n"
             "    self.assertNotIn('x', fn.__code__.co_consts)\n",
             encoding="utf8",
@@ -190,8 +191,9 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         _commit(self.repo, "Add duplicate fakes and tautologies")
         errors = gates.check_test_quality(self.repo, base=self.base)
         self.assertTrue(any("Duplicate fake class 'FakeBb'" in e for e in errors), errors)
-        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 3, errors)
+        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 4, errors)
         self.assertTrue(any("startswith" in e for e in errors), errors)
+        self.assertTrue(any("endswith" in e for e in errors), errors)
         self.assertTrue(any("hasattr" in e and "_private_helper" in e for e in errors), errors)
         self.assertTrue(any("co_consts" in e for e in errors), errors)
         # Unresolvable base must fail closed (never silently pass).
@@ -269,12 +271,14 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             "UI: none\nThis plan has no Atomicity justification.\n",
             "UI: none\n## Atomicity justification\n",
             "UI: none\n## Atomicity justification\nNone\n",
+            "UI: none\n## Atomicity justification\nNot applicable.\n",
+            "UI: none\n```md\n## Atomicity justification\nExample fenced heading.\n```\n",
         ):
             (folder / "plan.md").write_text(invalid_plan, encoding="utf8")
             budget_errs = gates.validate_planning(self.repo, 999)
             self.assertTrue(any("budget <= 6" in e for e in budget_errs), (invalid_plan, budget_errs))
 
-        # Exact 16 vs 17 criteria and 15 vs 16 production file boundaries.
+        # Exact 16 vs 17 criteria and 15 vs 16 production file boundaries tested independently.
         (folder / "plan.md").write_text("UI: none\n", encoding="utf8")
         (folder / "spec.md").write_text(
             "## Goal\nG\n## Acceptance criteria\n"
@@ -292,6 +296,7 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         )
         self.assertEqual(gates.validate_planning(self.repo, 999), [])
 
+        # 17 criteria with 15 prod files -> only criteria budget fails.
         (folder / "spec.md").write_text(
             "## Goal\nG\n## Acceptance criteria\n"
             + "\n".join(f"- [ ] Crit {i}" for i in range(1, 18))
@@ -300,15 +305,34 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         )
         (folder / "tasks.md").write_text(
             "### a\n- Files: "
-            + ", ".join(f"`p{i}.py`" for i in range(1, 17))
+            + ", ".join(f"`p{i}.py`" for i in range(1, 16))
             + "\n- Criteria: "
             + ", ".join(str(i) for i in range(1, 18))
             + "\n- Contracts: none\n",
             encoding="utf8",
         )
-        over = gates.validate_planning(self.repo, 999)
-        self.assertTrue(any("budget <= 16" in e for e in over), over)
-        self.assertTrue(any("budget <= 15" in e for e in over), over)
+        over_crit = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("budget <= 16" in e for e in over_crit), over_crit)
+        self.assertFalse(any("budget <= 15" in e for e in over_crit), over_crit)
+
+        # 16 criteria with 16 prod files -> only production file budget fails.
+        (folder / "spec.md").write_text(
+            "## Goal\nG\n## Acceptance criteria\n"
+            + "\n".join(f"- [ ] Crit {i}" for i in range(1, 17))
+            + "\n",
+            encoding="utf8",
+        )
+        (folder / "tasks.md").write_text(
+            "### a\n- Files: "
+            + ", ".join(f"`p{i}.py`" for i in range(1, 17))
+            + "\n- Criteria: "
+            + ", ".join(str(i) for i in range(1, 17))
+            + "\n- Contracts: none\n",
+            encoding="utf8",
+        )
+        over_files = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("budget <= 15" in e for e in over_files), over_files)
+        self.assertFalse(any("budget <= 16" in e for e in over_files), over_files)
 
         # Real Atomicity justification heading with substantive text unlocks the budget.
         (folder / "plan.md").write_text(

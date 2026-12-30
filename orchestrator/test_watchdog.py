@@ -97,6 +97,8 @@ class FakeBB:
             return self.logs.get(args[2], [])
         if args[:2] == ("thread", "list"):
             rows = list(self.threads.values())
+            if option("--project"):
+                rows = [r for r in rows if r.get("projectId") == option("--project")]
             if option("--thread"):
                 rows = [r for r in rows if r["id"] == option("--thread")]
             if option("--parent-thread"):
@@ -711,21 +713,18 @@ class CommandExeTests(unittest.TestCase):
                 policy._bb_prefix(str(wrapper), True)
 
 
+def _retry_row(tid: str, idx: int = 1) -> dict:
+    """Sanitized bb provider-retry status --json entry matching observed {id, threadId, sendAt} shape."""
+    return {"id": f"ret_{idx}", "threadId": tid, "sendAt": ms(NOW + timedelta(minutes=15))}
+
+
 class ZombieRetrySweepTests(Base):
-    def test_tick_sweeps_archived_deleted_and_closed_but_protects_live_and_unmoved_children(self):
+    def test_tick_sweeps_archived_deleted_and_closed_while_protecting_live_and_other_projects(self):
         self.mark(thread="thr_live", issue=39)
         self.bb.add("thr_live_child", parentThreadId="thr_live", status="error")
-        self.bb.add("thr_archived", parentThreadId="thr_live", archivedAt=ms(NOW), status="error")
-
-        # Open record with a superseded chat whose unarchived child could not be reparented:
-        # superseded chat itself is a zombie, but its unarchived child stays live!
-        self.mark(thread="thr_old_sup", issue=41)
-        rec_sup = next(r for r in self.store.load_records() if r["thread"] == "thr_old_sup")
-        self.bb.add("thr_new_owner")
-        rec_sup["superseded"].append({"thread": "thr_old_sup", "at": watchdog._iso(NOW)})
-        rec_sup["thread"] = "thr_new_owner"
-        self.store.save_record(rec_sup)
-        self.bb.add("thr_unmoved_kid", parentThreadId="thr_old_sup", status="error")
+        self.bb.add("thr_archived_idle", parentThreadId=None, archivedAt=ms(NOW), status="idle")
+        # Live thread in an unrelated project must NEVER be cancelled as deleted.
+        self.bb.add("thr_other_proj_live", projectId="proj_other", status="error")
 
         # Closed record with an orphaned descendant, plus a reused chat that opened new work.
         self.mark(thread="thr_closed", issue=38)
@@ -739,37 +738,59 @@ class ZombieRetrySweepTests(Base):
 
         # Deleted helper thread is completely absent from self.bb.threads.
         self.bb.retries = [
-            {"threadId": "thr_live_child"},
-            {"threadId": "thr_unmoved_kid"},
-            {"threadId": "thr_reused_live_kid"},
-            {"threadId": "thr_old_sup"},
-            {"threadId": "thr_archived"},
-            {"threadId": "thr_closed_child"},
-            {"threadId": "thr_deleted_ghost"},
+            _retry_row("thr_live_child", 1),
+            _retry_row("thr_other_proj_live", 2),
+            _retry_row("thr_reused_live_kid", 3),
+            _retry_row("thr_archived_idle", 4),
+            _retry_row("thr_closed_child", 5),
+            _retry_row("thr_deleted_ghost", 6),
         ]
-        # Dry run (headless watchdog automation: BB_THREAD_ID unset) reports zombies without cancelling.
-        with mock.patch.dict(os.environ, {"BB_THREAD_ID": ""}):
+
+        # Even when BB_THREAD_ID is set (running inside bb), global discovery finds deleted & idle archived retries.
+        with mock.patch.dict(os.environ, {"BB_THREAD_ID": "thr_live"}):
             dry_lines = self.tick(dry_run=True)
-            for zombie in ("thr_old_sup", "thr_archived", "thr_closed_child", "thr_deleted_ghost"):
+            for zombie in ("thr_archived_idle", "thr_closed_child", "thr_deleted_ghost"):
                 self.assertTrue(any(zombie in line for line in dry_lines), (zombie, dry_lines))
+            for protected in ("thr_live_child", "thr_other_proj_live", "thr_reused_live_kid"):
+                self.assertFalse(any(protected in line for line in dry_lines), (protected, dry_lines))
             self.assertEqual(self.bb.did("provider-retry", "cancel"), [])
 
-            # Real tick cancels archived, deleted, superseded, and closed-work retries while protecting live ones.
             lines = self.tick()
         cancelled = {call[2] for call in self.bb.did("provider-retry", "cancel")}
-        self.assertEqual(
-            cancelled, {"thr_old_sup", "thr_archived", "thr_closed_child", "thr_deleted_ghost"}
-        )
+        self.assertEqual(cancelled, {"thr_archived_idle", "thr_closed_child", "thr_deleted_ghost"})
         self.assertTrue(any("cancelled zombie retry thr_deleted_ghost" in line for line in lines), lines)
         self.assertEqual(
             {r["threadId"] for r in self.bb.retries},
-            {"thr_live_child", "thr_unmoved_kid", "thr_reused_live_kid"},
+            {"thr_live_child", "thr_other_proj_live", "thr_reused_live_kid"},
         )
+
+    def test_tick_protects_unmoved_child_when_reparent_fails(self):
+        self.mark(thread="thr_old_sup", issue=41)
+        rec = self.record()
+        self.bb.add("thr_new_owner")
+        rec["superseded"].append({"thread": "thr_old_sup", "at": watchdog._iso(NOW)})
+        rec["thread"] = "thr_new_owner"
+        self.store.save_record(rec)
+        self.bb.add("thr_unmoved_kid", parentThreadId="thr_old_sup", status="error")
+        self.bb.retries = [_retry_row("thr_old_sup", 1), _retry_row("thr_unmoved_kid", 2)]
+
+        # Force thread update to fail so thr_unmoved_kid stays parented to thr_old_sup during sweep.
+        self.bb.fail = {("thread", "update")}
+        dry_lines = self.tick(dry_run=True)
+        self.assertTrue(any("thr_old_sup" in line for line in dry_lines), dry_lines)
+        self.assertFalse(any("thr_unmoved_kid" in line for line in dry_lines), dry_lines)
+
+        with self.assertRaises(watchdog.TickError) as caught:
+            self.tick()
+        self.assertIn("could not move child thr_unmoved_kid", str(caught.exception))
+        self.assertEqual(self.bb.threads["thr_unmoved_kid"]["parentThreadId"], "thr_old_sup")
+        # Superseded chat's retry is cancelled, while its unmoved live child's retry is preserved.
+        self.assertEqual([r["threadId"] for r in self.bb.retries], ["thr_unmoved_kid"])
 
     def test_scoped_tick_sweeps_archived_child_and_reports_cancel_errors_honestly(self):
         work = self.mark(thread="thr_main", issue=39)
         self.bb.add("thr_arch_kid", parentThreadId="thr_main", archivedAt=ms(NOW), status="error")
-        self.bb.retries = [{"threadId": "thr_arch_kid"}]
+        self.bb.retries = [_retry_row("thr_arch_kid", 1)]
 
         # Failed cancel must record an error and NOT log cancel-zombie-retry.
         self.bb.fail = {("provider-retry", "cancel")}
@@ -786,23 +807,26 @@ class ZombieRetrySweepTests(Base):
         self.assertTrue(any("cancelled zombie retry thr_arch_kid" in line for line in lines), lines)
         self.assertEqual(self.bb.retries, [])
 
-    def test_done_cancels_matching_issue_subtree_including_idle_under_bb_thread_scope(self):
+    def test_done_cancels_matching_issue_subtree_and_prunes_competing_issue_subtrees(self):
         self.mark(thread="thr_main", issue=39)
         self.assertEqual(self.run_cli("mark", "--issue", "40", thread="thr_main"), 0)
         self.bb.add("thr_39_feat", parentThreadId="thr_main", title="#39 feature: sweep", status="idle")
         self.bb.add("thr_39_untagged_kid", parentThreadId="thr_39_feat", title="helper check", status="idle")
-        self.bb.add("thr_40_dev", parentThreadId="thr_main", title="#40 dev", status="idle")
+        # Competing Issue #40 nested under #39 feature, with its own untagged child -> entire subtree pruned!
+        self.bb.add("thr_40_dev", parentThreadId="thr_39_feat", title="#40 dev", status="idle")
+        self.bb.add("thr_40_helper", parentThreadId="thr_40_dev", title="nested helper", status="idle")
         self.bb.retries = [
-            {"threadId": "thr_39_feat"},
-            {"threadId": "thr_39_untagged_kid"},
-            {"threadId": "thr_40_dev"},
+            _retry_row("thr_39_feat", 1),
+            _retry_row("thr_39_untagged_kid", 2),
+            _retry_row("thr_40_dev", 3),
+            _retry_row("thr_40_helper", 4),
         ]
 
-        # Closing #39 cancels #39 and its untitled descendant even under BB_THREAD_ID scoping, leaving #40.
+        # Closing #39 cancels #39 and its untitled child, while preserving both #40 and #40's untagged helper.
         self.assertEqual(self.run_cli("done", "--issue", "39", thread="thr_main"), 0)
-        self.assertEqual([r["threadId"] for r in self.bb.retries], ["thr_40_dev"])
+        self.assertEqual({r["threadId"] for r in self.bb.retries}, {"thr_40_dev", "thr_40_helper"})
 
-        # Closing the whole work record cancels remaining descendant retry.
+        # Closing the whole work record cancels remaining descendant retries.
         self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
         self.assertEqual(self.bb.retries, [])
 

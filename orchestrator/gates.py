@@ -576,21 +576,44 @@ def _check_unproven_table(plan_text: str, card_ids: set[str] | None = None) -> l
     return errors
 
 
+def _unfenced_lines(text: str) -> list[str]:
+    out: list[str] = []
+    fence_char = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        fence = re.match(r"^(`{3,}|~{3,})", stripped)
+        if fence:
+            if not fence_char:
+                fence_char = fence.group(1)[0]
+            elif stripped.startswith(fence_char * 3):
+                fence_char = ""
+            continue
+        if not fence_char:
+            out.append(line)
+    return out
+
+
 def _has_atomicity_justification(plan_text: str) -> bool:
     """Return True only when plan.md has a real Atomicity justification heading with substantive text."""
-    lines = plan_text.splitlines()
+    lines = _unfenced_lines(plan_text)
     placeholder_re = re.compile(
-        r"^(?:none|n/?a|tbd|todo|no\s+atomicity\s+justification\b.*|-+|\.+)$", re.IGNORECASE
+        r"^(?:none|n/?a|not\s+applicable|tbd|todo|skip(?:ped)?|omitted|"
+        r"no\s+(?:atomicity\s+)?justification\b.*|-+|\.+)\.?$",
+        re.IGNORECASE,
     )
     for idx, line in enumerate(lines):
         if not re.match(r"^#{1,6}\s+Atomicity justification\b", line.strip(), re.IGNORECASE):
             continue
         for body in lines[idx + 1 :]:
-            stripped = body.strip()
-            if re.match(r"^#{1,6}\s+", stripped):
+            bstrip = body.strip()
+            if re.match(r"^#{1,6}\s+", bstrip):
                 break
-            cleaned = stripped.lstrip("-* ").strip()
-            if cleaned and not placeholder_re.match(cleaned) and len(re.findall(r"[A-Za-z0-9]{2,}", cleaned)) >= 2:
+            cleaned = bstrip.lstrip("-* ").strip()
+            if (
+                cleaned
+                and not placeholder_re.match(cleaned)
+                and len(re.findall(r"[A-Za-z0-9]{2,}", cleaned)) >= 2
+            ):
                 return True
     return False
 

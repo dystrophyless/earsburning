@@ -853,7 +853,7 @@ def tick(
 
 
 def _retry_thread_ids(payload: object) -> set[str]:
-    """Extract thread IDs from bb provider-retry status --json output."""
+    """Extract thread IDs from bb provider-retry status --json output ({retries: [{id, threadId, sendAt}]})."""
     items = (
         payload.get("retries", [])
         if isinstance(payload, dict)
@@ -866,10 +866,20 @@ def _retry_thread_ids(payload: object) -> set[str]:
         if isinstance(item, str) and item:
             found.add(item)
         elif isinstance(item, dict):
-            tid = item.get("threadId") or item.get("thread_id") or item.get("id")
+            tid = item.get("threadId") or item.get("thread_id")
             if isinstance(tid, str) and tid:
                 found.add(tid)
     return found
+
+
+def _global_provider_retries(bb: Callable) -> object:
+    """Query bb provider-retry status across all threads regardless of BB_THREAD_ID."""
+    saved = os.environ.pop("BB_THREAD_ID", None)
+    try:
+        return _try(bb, "provider-retry", "status")
+    finally:
+        if saved is not None:
+            os.environ["BB_THREAD_ID"] = saved
 
 
 def _descendants(rows: list[dict], roots: set[str]) -> set[str]:
@@ -954,28 +964,18 @@ def _zombie_retry_candidates(
     return candidates, live_open
 
 
-def _confirm_deleted_or_archived(
-    bb: Callable, tid: str, projects: list[str]
-) -> str | None:
-    """Confirm whether a thread absent from project rows is deleted or archived."""
+def _confirm_deleted_or_archived(bb: Callable, tid: str) -> str | None:
+    """Confirm across all projects whether tid is deleted or archived; preserve unknown states."""
     try:
-        _show_res, thread = _show(bb, tid)
-    except RuntimeError:
-        for project in projects:
-            try:
-                found = _list_threads(
-                    bb, "--project", project, "--thread", tid, "--include-hidden", "--include-archived"
-                )
-            except CALL_ERRORS:
-                return None
-            if any(isinstance(r, dict) and r.get("id") == tid for r in found):
-                return None
-        return "deleted" if projects else None
+        found = _list_threads(bb, "--thread", tid, "--include-hidden", "--include-archived")
     except CALL_ERRORS:
         return None
-    if thread.get("deletedAt"):
+    row = next((r for r in found if isinstance(r, dict) and r.get("id") == tid), None)
+    if row is None:
         return "deleted"
-    if thread.get("archivedAt"):
+    if row.get("deletedAt"):
+        return "deleted"
+    if row.get("archivedAt"):
         return "archived"
     return None
 
@@ -985,7 +985,6 @@ def _pending_retries_for(
     candidates: dict[str, str],
     row_by_id: dict[str, dict],
     live_open: set[str],
-    projects: list[str],
     only: str | None,
 ) -> dict[str, str]:
     """Return {thread_id: work_label} for zombie candidates with a pending provider retry."""
@@ -995,26 +994,16 @@ def _pending_retries_for(
         if isinstance(row.get("failedTurn"), dict) and row["failedTurn"].get("retryQueued"):
             to_cancel[tid] = work
 
-    if not _env_thread():
-        global_pending = _retry_thread_ids(_try(bb, "provider-retry", "status"))
-        for tid in global_pending:
-            if tid in live_open:
-                continue
-            if tid in candidates:
-                to_cancel[tid] = candidates[tid]
-            elif only is None and tid not in row_by_id:
-                kind = _confirm_deleted_or_archived(bb, tid, projects)
-                if kind:
-                    to_cancel[tid] = kind
-    else:
-        for tid, work in candidates.items():
-            if tid in to_cancel:
-                continue
-            row = row_by_id.get(tid) or {}
-            # Avoid polling hundreds of unrelated idle archived threads; always check record-owned zombies.
-            if work != "archived" or _has_retry_signal(row) or tid not in row_by_id:
-                if tid in _retry_thread_ids(_try(bb, "provider-retry", "status", tid)):
-                    to_cancel[tid] = work
+    global_pending = _retry_thread_ids(_global_provider_retries(bb))
+    for tid in global_pending:
+        if tid in live_open:
+            continue
+        if tid in candidates:
+            to_cancel[tid] = candidates[tid]
+        elif only is None and tid not in row_by_id:
+            kind = _confirm_deleted_or_archived(bb, tid)
+            if kind:
+                to_cancel[tid] = kind
     return to_cancel
 
 
@@ -1046,7 +1035,7 @@ def _sweep_zombie_retries(
 
     candidates, live_open = _zombie_retry_candidates(records, rows, only)
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
-    pending = _pending_retries_for(run.bb, candidates, row_by_id, live_open, all_projects, only)
+    pending = _pending_retries_for(run.bb, candidates, row_by_id, live_open, only)
     for tid in sorted(pending):
         work = pending[tid]
         if run.dry_run:
@@ -1062,28 +1051,44 @@ def _sweep_zombie_retries(
         run.lines.append(f"{work}: cancelled zombie retry {tid}")
 
 
+def _title_issue_numbers(title: str) -> set[int]:
+    return {int(m) for m in re.findall(r"(?<!\d)#(\d+)(?!\d)", title)}
+
+
 def _issue_descendants(
     rows: list[dict],
     all_descendants: set[str],
     row_by_id: dict[str, dict],
     issue: int,
-    other_open_issues: set[int],
 ) -> set[str]:
-    """Return descendants matching #issue plus their subtrees, excluding other active Issues."""
-    pat = re.compile(rf"(?<!\d)#{issue}(?!\d)")
-    other_pats = [re.compile(rf"(?<!\d)#{num}(?!\d)") for num in other_open_issues]
+    """Return descendants matching #issue plus their subtrees, pruning subtrees of other Issues."""
+    children_by_parent: dict[str, list[str]] = {}
+    for row in rows:
+        parent = row.get("parentThreadId")
+        tid = row.get("id")
+        if isinstance(parent, str) and isinstance(tid, str) and tid in all_descendants:
+            children_by_parent.setdefault(parent, []).append(tid)
+
     matched_roots = {
-        tid for tid in all_descendants if pat.search(str((row_by_id.get(tid) or {}).get("title") or ""))
+        tid
+        for tid in all_descendants
+        if issue in _title_issue_numbers(str((row_by_id.get(tid) or {}).get("title") or ""))
     }
     if not matched_roots:
         return set()
-    subtree = matched_roots | (_descendants(rows, matched_roots) & all_descendants)
-    selected: set[str] = set()
-    for tid in subtree:
-        title = str((row_by_id.get(tid) or {}).get("title") or "")
-        if tid not in matched_roots and any(op.search(title) for op in other_pats):
-            continue
-        selected.add(tid)
+
+    selected: set[str] = set(matched_roots)
+    stack = list(matched_roots)
+    while stack:
+        cur = stack.pop()
+        for child in children_by_parent.get(cur, ()):
+            if child in selected:
+                continue
+            nums = _title_issue_numbers(str((row_by_id.get(child) or {}).get("title") or ""))
+            if nums and issue not in nums:
+                continue  # prune competing Issue thread and its entire subtree
+            selected.add(child)
+            stack.append(child)
     return selected
 
 
@@ -1108,8 +1113,7 @@ def _cancel_done_retries(
         return
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
     if issue is not None:
-        other_open = {n for n in record.get("issues", []) if n != issue}
-        targets = _issue_descendants(rows, all_desc, row_by_id, issue, other_open)
+        targets = _issue_descendants(rows, all_desc, row_by_id, issue)
     else:
         targets = all_desc
     for tid in sorted(targets):
