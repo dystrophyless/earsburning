@@ -33,7 +33,7 @@ class CliToolsTests(unittest.TestCase):
     def test_roles_exits_zero(self):
         proc = self.invoke("roles")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(len(proc.stdout.strip().splitlines()), 8)
+        self.assertEqual(len(proc.stdout.strip().splitlines()), 9)
 
     def test_removed_start_command_exits_two(self):
         proc = self.invoke("start")

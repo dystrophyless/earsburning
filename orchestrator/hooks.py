@@ -8,6 +8,7 @@ WRITE_TOOLS = frozenset({
     "write_to_file", "replace_file_content", "multi_replace_file_content",
 })
 DEV_ROLES = frozenset({"dev", "dev-critical", "dev_critical"})
+DESIGNER_ROLES = frozenset({"designer", "designer-senior", "designer_senior"})
 
 
 def _root(cwd):
@@ -88,7 +89,7 @@ def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
                     if run["thread_id"] != thread_id:
                         continue
                     result = {**env, "EB_ROLE": run["role"]}
-                    if run.get("readonly", run["role"] not in DEV_ROLES | {"designer"}):
+                    if run.get("readonly", run["role"] not in DEV_ROLES | DESIGNER_ROLES):
                         result["EB_ROLE_READONLY"] = "1"
                     if run.get("allowed_files"):
                         result["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])

@@ -1218,9 +1218,16 @@ def _check_plan_pass(repo, issue, runs, call, errors):
 def _audit_verdicts(repo, issue, head, runs, call):
     errors = []
     authors = [r for r in runs if r["role"] in ("dev", "dev-critical")]
+    design_authors = [r for r in runs if r["role"] in ("designer", "designer-senior")]
     for run in runs:
-        if run["role"] in ("dev", "dev-critical", "pm") and not _check_author(run, issue, call):
+        if run["role"] in ("dev", "dev-critical", "pm", "designer", "designer-senior") and not _check_author(run, issue, call):
             errors.append(f"Cannot verify {run['role']} author thread metadata")
+    last_critic = next((r for r in reversed(runs) if r["role"] == "design-critic"), None)
+    if last_critic:
+        if not _check_author(last_critic, issue, call):
+            errors.append("Cannot verify design-critic thread metadata")
+        if any(r.get("model") == last_critic["model"] for r in design_authors):
+            errors.append(f"design-critic model '{last_critic['model']}' matches a Designer author model")
     deltas = []
     for label in ("qa", "final-review"):
         entry = _latest_role_pass(runs, (label,), call=call)

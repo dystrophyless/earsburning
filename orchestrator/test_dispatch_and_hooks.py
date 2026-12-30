@@ -547,11 +547,243 @@ class HooksTests(unittest.TestCase):
                 json.loads(hooks.format_response("antigravity", "Stop", None)[1])["decision"], "allow"
             )
 
-    def test_policy_includes_eight_roles_with_distinct_pairs(self):
+    def test_policy_includes_nine_roles_with_distinct_pairs(self):
         roles = policy.policy()
         self.assertIn("dev_critical", roles)
         self.assertIn("plan_review_complex", roles)
-        self.assertEqual(len(roles), 8)
+        self.assertIn("designer_senior", roles)
+        self.assertEqual(roles["designer_senior"]["model"], "claude-opus-5-6")
+        self.assertEqual(roles["designer_senior"]["reasoning"], "medium")
+        self.assertEqual(len(roles), 9)
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_designer_senior_scope_hooks_replacement_and_critic_distinctness(self):
+        with TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            base = _init_repo(repo)
+            folder = repo / "docs" / "specs" / "features" / "issue-42"
+            folder.mkdir(parents=True)
+            (folder / "spec.md").write_text("## Acceptance criteria\n- [ ] One\n", encoding="utf8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "Add spec for #42")
+            head = _git(repo, "rev-parse", "HEAD")
+
+            # Concurrent designer + designer-senior is blocked by _reserve.
+            def spawn_senior(*args, **kwargs):
+                overlap = dispatch.dispatch_role(
+                    repo, "designer", 42, spawn_fn=lambda *a, **kw: "thr_overlap"
+                )
+                self.assertFalse(overlap["ok"])
+                self.assertIn("Conflicting dispatch", overlap["errors"][0])
+                return "thr_ds"
+
+            res = dispatch.dispatch_role(repo, "designer-senior", 42, spawn_fn=spawn_senior)
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["spec"]["provider"], "claude-code")
+            self.assertEqual(res["spec"]["model"], "claude-opus-5-6")
+            self.assertEqual(res["spec"]["reasoning"], "medium")
+
+            # Hooks grant designer-senior write access only to Designer files, never git commit.
+            ui_spec = str(repo / "docs/specs/features/issue-42/ui-spec.md")
+            spec_md = str(repo / "docs/specs/features/issue-42/spec.md")
+            for provider, ok_call, bad_call, commit_call in (
+                (
+                    "claude",
+                    {"tool_name": "Write", "tool_input": {"file_path": ui_spec}},
+                    {"tool_name": "Write", "tool_input": {"file_path": spec_md}},
+                    {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}},
+                ),
+                (
+                    "codex",
+                    {"tool_name": "Write", "tool_input": {"file_path": ui_spec}},
+                    {"tool_name": "Write", "tool_input": {"file_path": spec_md}},
+                    {"tool_name": "Bash", "tool_input": {"command": "git push"}},
+                ),
+                (
+                    "antigravity",
+                    {"toolCall": {"name": "write_to_file", "args": {"TargetFile": ui_spec}}},
+                    {"toolCall": {"name": "write_to_file", "args": {"TargetFile": spec_md}}},
+                    {"toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}},
+                ),
+            ):
+                env = {"BB_THREAD_ID": "thr_ds"}
+                self.assertIsNone(hooks.evaluate_pre_tool(provider, {"cwd": str(repo), **ok_call}, env=env))
+                self.assertIsNotNone(hooks.evaluate_pre_tool(provider, {"cwd": str(repo), **bad_call}, env=env))
+                self.assertIn("does not commit", hooks.evaluate_pre_tool(provider, {"cwd": str(repo), **commit_call}, env=env) or "")
+
+            # design-critic automatically avoids claude-opus-5-6 used by designer-senior.
+            state = dispatch.load_gate_state(repo, 42)
+            self.assertEqual(dispatch.select_model("design-critic", state)["model"], "gpt-6.3-astra")
+            self.assertEqual(
+                dispatch.select_model("design-critic", state, unavailable_providers={"codex"})["model"],
+                "gemini-4-neon",
+            )
+            with self.assertRaisesRegex(RuntimeError, "No available distinct model"):
+                dispatch.select_model("design-critic", state, unavailable_providers={"codex", "acp-antigravity"})
+
+            # replace_thread accepts designer-senior replacing a prior designer run (and vice versa).
+            def cleanup_bb(*args):
+                if args[:2] == ("thread", "show"):
+                    return {"thread": {"id": "thr_ds", "title": "#42 designer-senior", "status": "idle",
+                                       "archivedAt": 123, "projectId": "test-project"}}
+                if args[:2] == ("provider-retry", "status"):
+                    return {"retries": []}
+                if args[:3] == ("thread", "queue", "list"):
+                    return []
+                return {"ok": True, "threadId": "thr_ds"}
+
+            with patch.object(Path, "home", return_value=repo):
+                replaced = dispatch.dispatch_role(
+                    repo, "designer", 42, replace_thread="thr_ds", call=cleanup_bb,
+                    spawn_fn=lambda *a, **kw: "thr_d2",
+                )
+            self.assertTrue(replaced["ok"], replaced)
+
+            # audit_run catches design-critic matching designer-senior model and passes when distinct.
+            runs_same = [
+                {"role": "designer-senior", "thread_id": "thr_ds", "provider": "claude-code",
+                 "model": "claude-opus-5-6", "sha": head},
+                {"role": "design-critic", "thread_id": "thr_dc", "provider": "claude-code",
+                 "model": "claude-opus-5-6", "sha": head},
+                {"role": "qa", "thread_id": "thr_qa", "provider": "claude-code",
+                 "model": "claude-opus-5-6", "sha": head},
+                {"role": "final-review", "thread_id": "thr_fr", "provider": "codex",
+                 "model": "gpt-6.3-astra", "sha": head},
+            ]
+            # Fast track spec so plan-review isn't required for this focused audit probe.
+            (folder / "spec.md").write_text("Track: fast\n- [ ] One\n", encoding="utf8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "Mark fast track for #42")
+            head = _git(repo, "rev-parse", "HEAD")
+            for r in runs_same:
+                r["sha"] = head
+
+            def make_call(runs_list):
+                meta = {
+                    r["thread_id"]: {
+                        "thread": {"id": r["thread_id"], "providerId": r["provider"], "status": "idle",
+                                   "archivedAt": None, "projectId": "test-project",
+                                   "title": f"#42 {r['role']}"},
+                        "executionOptions": {"model": r["model"]},
+                    }
+                    for r in runs_list
+                }
+
+                def _call(*args):
+                    if args[:2] == ("thread", "show"):
+                        return meta[args[-1]]
+                    label = "Verified" if args[-1] == "thr_qa" else "Reviewed"
+                    return {"output": f"VERDICT: PASS\n{label} SHA: {head}\n"}
+
+                return _call
+
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": runs_same})
+            bad_audit = gates.audit_run(repo, 42, base=base, call=make_call(runs_same))
+            self.assertFalse(bad_audit["ok"])
+            self.assertTrue(any("matches a Designer author model" in e for e in bad_audit["errors"]), bad_audit)
+
+            runs_ok = [
+                {**r, "provider": "codex", "model": "gpt-6.3-astra"} if r["role"] == "design-critic" else r
+                for r in runs_same
+            ]
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": runs_ok})
+            good_audit = gates.audit_run(repo, 42, base=base, call=make_call(runs_ok))
+            self.assertTrue(good_audit["ok"], good_audit)
+
+    @patch.dict(os.environ, {"BB_PROJECT_ID": "test-project"})
+    def test_owner_model_override_validation_distinctness_and_ledger(self):
+        with TemporaryDirectory() as tmp_dir:
+            repo = Path(tmp_dir)
+            _init_repo(repo)
+            folder = repo / "docs" / "specs" / "features" / "issue-42"
+            folder.mkdir(parents=True)
+            (folder / "spec.md").write_text("Track: fast\n- [ ] One\n", encoding="utf8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "Spec for #42")
+
+            # Valid owner override works on dry-run and real spawn, recording owner_override=True.
+            dry = dispatch.dispatch_role(
+                repo, "designer", 42, owner_model="claude-code/claude-opus-5-6:medium", dry_run=True
+            )
+            self.assertTrue(dry["ok"], dry)
+            self.assertTrue(dry["owner_override"])
+            self.assertEqual(
+                dry["spec"], {"provider": "claude-code", "model": "claude-opus-5-6", "reasoning": "medium"}
+            )
+
+            live = dispatch.dispatch_role(
+                repo, "designer", 42, owner_model="claude-code/claude-opus-5-6:medium",
+                spawn_fn=lambda *a, **kw: "thr_override",
+            )
+            self.assertTrue(live["ok"], live)
+            self.assertTrue(live["owner_override"])
+            saved = dispatch.load_gate_state(repo, 42)["runs"][-1]
+            self.assertTrue(saved["owner_override"])
+            self.assertEqual(saved["model"], "claude-opus-5-6")
+            self.assertIn("docs/specs/features/issue-42/ui-spec.md", saved["allowed_files"])
+
+            # CLI parser accepts --owner-model and prints [owner-override].
+            import io
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = dispatch.main(
+                    ["designer", "--issue", "42", "--owner-model", "codex/gpt-6.3-astra:medium", "--dry-run"],
+                    repo=repo,
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("[owner-override]", buf.getvalue())
+
+            # Malformed specs are rejected cleanly.
+            for bad in (
+                "claude-opus-5-6",
+                "unknown/claude-opus-5-6:medium",
+                "claude-code/claude-opus-5-6:extreme",
+                " claude-code/claude-opus-5-6:medium",
+                "claude-code/Bad_Model:medium",
+                "claude-code/a/b:medium",
+            ):
+                res = dispatch.dispatch_role(repo, "designer", 42, owner_model=bad, dry_run=True)
+                self.assertFalse(res["ok"], bad)
+                self.assertIn("Invalid --owner-model", res["errors"][0])
+
+            # Unavailable provider is rejected.
+            unavail = dispatch.dispatch_role(
+                repo, "designer", 42, owner_model="claude-code/claude-opus-5-6:medium",
+                unavailable_providers={"claude-code"}, dry_run=True,
+            )
+            self.assertFalse(unavail["ok"])
+            self.assertIn("unavailable", unavail["errors"][0])
+
+            # Paired-role collision is blocked even with --owner-model (design-critic vs designer,
+            # qa/final-review vs dev, pm vs plan-review, and explicit --avoid-model).
+            critic_clash = dispatch.dispatch_role(
+                repo, "design-critic", 42, owner_model="claude-code/claude-opus-5-6:low", dry_run=True
+            )
+            self.assertFalse(critic_clash["ok"])
+            self.assertIn("conflicts with paired", critic_clash["errors"][0])
+
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": [
+                {"role": "dev", "thread_id": "thr_d", "provider": "claude-code", "model": "claude-opus-5-6"},
+                {"role": "plan-review", "thread_id": "thr_pr", "provider": "codex", "model": "gpt-6.3-astra"},
+            ]})
+            for role, override in (
+                ("qa", "claude-code/claude-opus-5-6:low"),
+                ("final-review", "claude-code/claude-opus-5-6:medium"),
+                ("pm", "codex/gpt-6.3-astra:high"),
+            ):
+                clash = dispatch.dispatch_role(
+                    repo, role, 42, owner_model=override, dry_run=True,
+                    precheck_fn=lambda *a, **kw: {"ok": True, "checks": []},
+                )
+                self.assertFalse(clash["ok"], (role, override))
+                self.assertIn("conflicts with paired", clash["errors"][0])
+
+            avoid_clash = dispatch.dispatch_role(
+                repo, "pm", 42, owner_model="claude-code/claude-opus-5-6:medium",
+                avoid_models={"claude-opus-5-6"}, dry_run=True,
+            )
+            self.assertFalse(avoid_clash["ok"])
+            self.assertIn("conflicts with paired", avoid_clash["errors"][0])
 
 
 if __name__ == "__main__":
