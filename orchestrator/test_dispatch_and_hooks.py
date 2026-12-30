@@ -611,6 +611,20 @@ class HooksTests(unittest.TestCase):
                 self.assertIsNotNone(hooks.evaluate_pre_tool(provider, {"cwd": str(repo), **bad_call}, env=env))
                 self.assertIn("does not commit", hooks.evaluate_pre_tool(provider, {"cwd": str(repo), **commit_call}, env=env) or "")
 
+            # Fallback DESIGNER_ROLES check still grants designer-senior write access when readonly key is omitted.
+            legacy_state = dispatch.load_gate_state(repo, 42)
+            saved_readonly = legacy_state["runs"][-1].pop("readonly")
+            dispatch.save_gate_state(repo, 42, legacy_state)
+            self.assertIsNone(
+                hooks.evaluate_pre_tool(
+                    "claude",
+                    {"cwd": str(repo), "tool_name": "Write", "tool_input": {"file_path": ui_spec}},
+                    env={"BB_THREAD_ID": "thr_ds"},
+                )
+            )
+            legacy_state["runs"][-1]["readonly"] = saved_readonly
+            dispatch.save_gate_state(repo, 42, legacy_state)
+
             # design-critic automatically avoids claude-opus-5-6 used by designer-senior.
             state = dispatch.load_gate_state(repo, 42)
             self.assertEqual(dispatch.select_model("design-critic", state)["model"], "gpt-6.3-astra")
@@ -681,6 +695,17 @@ class HooksTests(unittest.TestCase):
             bad_audit = gates.audit_run(repo, 42, base=base, call=make_call(runs_same))
             self.assertFalse(bad_audit["ok"])
             self.assertTrue(any("matches a Designer author model" in e for e in bad_audit["errors"]), bad_audit)
+
+            # Earlier critic matching designer-senior model is still caught even when a later critic is distinct.
+            runs_two_critics = [
+                *runs_same,
+                {"role": "design-critic", "thread_id": "thr_dc2", "provider": "codex",
+                 "model": "gpt-6.3-astra", "sha": head},
+            ]
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": runs_two_critics})
+            bad_two = gates.audit_run(repo, 42, base=base, call=make_call(runs_two_critics))
+            self.assertFalse(bad_two["ok"])
+            self.assertTrue(any("matches a Designer author model" in e for e in bad_two["errors"]), bad_two)
 
             runs_ok = [
                 {**r, "provider": "codex", "model": "gpt-6.3-astra"} if r["role"] == "design-critic" else r

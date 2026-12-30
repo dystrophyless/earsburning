@@ -47,8 +47,10 @@ A fresh session checks engineering feasibility and consistency. A different
 model reviews the Dev implementation and the Designer's output. The policy
 check keeps the planner and reviewer, Designer and Design Critic, and Dev and
 QA on different models across primary and every fallback route (for
-`designer_senior`, primary differs from `design_critic` and `dispatch` enforces
-distinct models at runtime). When the owner explicitly requests a specific
+`designer_senior` — automatic escalation when the owner is unsatisfied with
+`designer` output or requests a redesign, as well as explicit owner requests —
+primary differs from `design_critic` and `dispatch` enforces distinct models at
+runtime). When the owner explicitly requests a specific
 model in computer chat, `orchestrator dispatch` also accepts
 `--owner-model <provider>/<model>:<reasoning>` while preserving all gates,
 file scopes and paired model separation (never used autonomously or from
