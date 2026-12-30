@@ -272,7 +272,10 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             "UI: none\n## Atomicity justification\n",
             "UI: none\n## Atomicity justification\nNone\n",
             "UI: none\n## Atomicity justification\nNot applicable.\n",
+            "UI: none\n## Atomicity justification\n**Not applicable**\n",
+            "UI: none\n## Atomicity justification\n<!-- placeholder comment -->\n",
             "UI: none\n```md\n## Atomicity justification\nExample fenced heading.\n```\n",
+            "UI: none\n````md\n```txt\ninner\n```\n## Atomicity justification\nStill inside 4-tick fence.\n````\n",
         ):
             (folder / "plan.md").write_text(invalid_plan, encoding="utf8")
             budget_errs = gates.validate_planning(self.repo, 999)

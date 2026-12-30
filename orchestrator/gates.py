@@ -577,28 +577,42 @@ def _check_unproven_table(plan_text: str, card_ids: set[str] | None = None) -> l
 
 
 def _unfenced_lines(text: str) -> list[str]:
+    """Return lines outside Markdown fenced code blocks, honoring CommonMark fence lengths."""
     out: list[str] = []
     fence_char = ""
+    fence_len = 0
     for line in text.splitlines():
         stripped = line.strip()
-        fence = re.match(r"^(`{3,}|~{3,})", stripped)
-        if fence:
-            if not fence_char:
-                fence_char = fence.group(1)[0]
-            elif stripped.startswith(fence_char * 3):
-                fence_char = ""
-            continue
         if not fence_char:
+            opening = re.match(r"^(`{3,}|~{3,})", stripped)
+            if opening:
+                fence_char = opening.group(1)[0]
+                fence_len = len(opening.group(1))
+                continue
             out.append(line)
+        else:
+            closing = re.match(rf"^{re.escape(fence_char)}{{{fence_len},}}\s*$", stripped)
+            if closing:
+                fence_char = ""
+                fence_len = 0
     return out
+
+
+def _normalize_md_line(line: str) -> str:
+    """Strip Markdown list/quote/emphasis wrappers so placeholders cannot hide in formatting."""
+    cleaned = re.sub(r"^[>*\-+\s]+", "", line.strip())
+    cleaned = re.sub(r"[*_`~]+", "", cleaned)
+    return " ".join(cleaned.split()).strip(" .:;!-")
 
 
 def _has_atomicity_justification(plan_text: str) -> bool:
     """Return True only when plan.md has a real Atomicity justification heading with substantive text."""
-    lines = _unfenced_lines(plan_text)
+    unfenced = "\n".join(_unfenced_lines(plan_text))
+    no_comments = re.sub(r"<!--.*?-->", "", unfenced, flags=re.DOTALL)
+    lines = no_comments.splitlines()
     placeholder_re = re.compile(
         r"^(?:none|n/?a|not\s+applicable|tbd|todo|skip(?:ped)?|omitted|"
-        r"no\s+(?:atomicity\s+)?justification\b.*|-+|\.+)\.?$",
+        r"no\s+(?:atomicity\s+)?justification\b.*)$",
         re.IGNORECASE,
     )
     for idx, line in enumerate(lines):
@@ -608,7 +622,7 @@ def _has_atomicity_justification(plan_text: str) -> bool:
             bstrip = body.strip()
             if re.match(r"^#{1,6}\s+", bstrip):
                 break
-            cleaned = bstrip.lstrip("-* ").strip()
+            cleaned = _normalize_md_line(bstrip)
             if (
                 cleaned
                 and not placeholder_re.match(cleaned)
