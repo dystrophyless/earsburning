@@ -951,7 +951,9 @@ def _zombie_retry_candidates(
     live_open: set[str] = set()
     for rec in records:
         if not rec["closed"] and rec.get("thread"):
-            live_open.add(rec["thread"])
+            root_row = row_by_id.get(rec["thread"])
+            if root_row is None or not (root_row.get("archivedAt") or root_row.get("deletedAt")):
+                live_open.add(rec["thread"])
             sup = {
                 e["thread"]
                 for e in rec.get("superseded", [])
@@ -981,14 +983,15 @@ def _zombie_retry_candidates(
                 work_entry[1].add(rid)
         rec_roots = {rec["thread"], *superseded}
         open_issues = set(rec.get("issues") or [])
-        for closed_issue in rec.get("pending_issue_cancels") or []:
-            if isinstance(closed_issue, int) and closed_issue not in open_issues:
-                found_desc = _issue_descendants(rows, rec_roots, row_by_id, closed_issue)
-                issue_targets[(rec["work"], closed_issue)] = found_desc
-                for tid in found_desc:
-                    candidates[tid] = rec["work"]
-                    work_entry = explicit_map.setdefault(tid, (rec["work"], set()))
-                    work_entry[1].add("")
+        if not rec["closed"]:
+            for closed_issue in rec.get("pending_issue_cancels") or []:
+                if isinstance(closed_issue, int) and closed_issue not in open_issues:
+                    found_desc = _issue_descendants(rows, rec_roots, row_by_id, closed_issue)
+                    issue_targets[(rec["work"], closed_issue)] = found_desc
+                    for tid in found_desc:
+                        candidates[tid] = rec["work"]
+                        work_entry = explicit_map.setdefault(tid, (rec["work"], set()))
+                        work_entry[1].add("")
         if rec["closed"]:
             for tid in rec_roots | _descendants(rows, rec_roots):
                 if tid not in live_open:
@@ -1056,8 +1059,6 @@ def _pending_retries_for(
             if specific:
                 if current_rids & specific:
                     to_cancel[tid] = work
-                elif tid not in live_open and tid in candidates:
-                    to_cancel[tid] = candidates[tid]
             else:
                 to_cancel[tid] = work
             continue
@@ -1259,6 +1260,9 @@ def _cancel_done_retries(
                 n for n in record["pending_issue_cancels"] if n != issue
             ]
             store.save_record(record)
+        elif issue is None and (record.get("pending_issue_cancels") or []):
+            record["pending_issue_cancels"] = []
+            store.save_record(record)
         return True
 
     status_ok, payload = _global_provider_retries(bb)
@@ -1299,6 +1303,9 @@ def _cancel_done_retries(
         record["pending_issue_cancels"] = [
             n for n in record["pending_issue_cancels"] if n != issue
         ]
+        changed = True
+    elif issue is None and (record.get("pending_issue_cancels") or []):
+        record["pending_issue_cancels"] = []
         changed = True
     if changed:
         store.save_record(record)

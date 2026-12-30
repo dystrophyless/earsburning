@@ -922,12 +922,37 @@ class ZombieRetrySweepTests(Base):
         )
 
         # Reopen #55 and replace old retry ret_1 with a brand-new retry ret_2.
-        self.bb.fail = set()
+        # Even if `thread list` fails so live_open is incomplete, exact retry_id matching protects ret_2!
+        self.bb.fail = {("thread", "list")}
         self.assertEqual(self.run_cli("mark", "--issue", "55", thread="thr_main"), 0)
         self.bb.retries = [_retry_row("thr_55_dev", 2)]
-        self.tick()
+        with self.assertRaises(watchdog.TickError):
+            self.tick()
         self.assertEqual(self.bb.retries, [_retry_row("thr_55_dev", 2)])
         self.assertEqual(self.record()["pending_retry_cancels"], [])
+
+        # 3. Failed discovery on `done --issue 55`, then successful plain `done`, must retire pending_issue_cancels
+        # so reopening the same chat and #55 with a new retry does NOT cancel the new retry.
+        self.bb.fail = {("thread", "list")}
+        self.assertEqual(self.run_cli("done", "--issue", "55", thread="thr_main"), 1)
+        self.assertEqual(self.record()["pending_issue_cancels"], [55])
+        self.bb.fail = set()
+        self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
+        self.assertEqual(self.record()["pending_issue_cancels"], [])
+        self.mark(thread="thr_main", issue=55)
+        self.bb.retries = [_retry_row("thr_55_dev", 3)]
+        self.tick()
+        self.assertEqual(self.bb.retries, [_retry_row("thr_55_dev", 3)])
+
+        # 4. Stopped (handover-capped) record whose root thread is archived MUST NOT protect that root's retry.
+        rec = next(r for r in self.store.load_records() if not r["closed"])
+        rec["stopped"] = True
+        self.store.save_record(rec)
+        self.bb.threads["thr_main"]["archivedAt"] = ms(NOW)
+        self.bb.retries = [_retry_row("thr_main", 4)]
+        lines_stop = self.tick()
+        self.assertTrue(any("cancelled zombie retry thr_main" in line for line in lines_stop), lines_stop)
+        self.assertEqual(self.bb.retries, [])
 
 
 if __name__ == "__main__":
