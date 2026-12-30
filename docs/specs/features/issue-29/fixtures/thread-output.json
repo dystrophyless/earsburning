@@ -1,0 +1,5 @@
+[
+  {"output": "STATUS sample-slug issue=12 state=done  \nOwner: sample result to show.  \nCoordination: sample branch.  \nNext: none"},
+  {"output": "STATUS sample-slug issue=12 state=cannot-continue\n\nSample explanation."},
+  {"output": "Waiting for the helper."}
+]

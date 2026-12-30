@@ -1,0 +1,9 @@
+{
+  "thread": {
+    "id": "thr_role00001", "status": "error", "providerId": "claude-code",
+    "parentThreadId": "thr_feature001", "updatedAt": 1798488043306, "queuedMessageCount": 0,
+    "failedTurn": {"turnRequestId": "creq_sample0001", "inputAccepted": true, "retryQueued": false},
+    "runtime": {"displayStatus": "error", "failure": null}
+  },
+  "executionOptions": {"permissionMode": "auto"}
+}

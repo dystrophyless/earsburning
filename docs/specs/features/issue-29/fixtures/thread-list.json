@@ -1,0 +1,20 @@
+[
+  {
+    "id": "thr_feature001", "projectId": "proj_sample", "providerId": "codex",
+    "title": "#12 feature: sample-slug", "status": "idle", "parentThreadId": "thr_receiving1",
+    "visibility": "visible", "parentNotifications": "stuck", "queuedWork": "none",
+    "archivedAt": null, "deletedAt": null,
+    "createdAt": 1798613040458, "updatedAt": 1798613128872, "statusChangedAt": 1798613128872,
+    "hasPendingInteraction": false,
+    "activity": {"activeBackgroundAgentCount": 0, "activeBackgroundCommandCount": 0, "activePlanModeCount": 0, "activeWorkflowCount": 0}
+  },
+  {
+    "id": "thr_role00001", "projectId": "proj_sample", "providerId": "claude-code",
+    "title": "#12 qa", "status": "active", "parentThreadId": "thr_feature001",
+    "visibility": "visible", "parentNotifications": "auto", "queuedWork": "none",
+    "archivedAt": null, "deletedAt": null,
+    "createdAt": 1798613040458, "updatedAt": 1798613128872, "statusChangedAt": 1798613128872,
+    "hasPendingInteraction": false,
+    "activity": {"activeBackgroundAgentCount": 0, "activeBackgroundCommandCount": 0, "activePlanModeCount": 0, "activeWorkflowCount": 0}
+  }
+]

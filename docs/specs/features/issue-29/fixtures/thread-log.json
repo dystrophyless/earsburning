@@ -1,0 +1,7 @@
+[
+  {"id": "evt_1", "seq": 1, "type": "client/turn/requested", "createdAt": 1798613000000, "threadId": "thr_role00001", "scope": {"kind": "thread"}, "data": {"initiator": "agent", "source": "tell"}},
+  {"id": "evt_2", "seq": 2, "type": "turn/started", "createdAt": 1798613001000, "threadId": "thr_role00001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {}},
+  {"id": "evt_3", "seq": 3, "type": "item/completed", "createdAt": 1798613002000, "threadId": "thr_role00001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {"item": {"type": "agentMessage", "text": "sample reply"}}},
+  {"id": "evt_4", "seq": 4, "type": "turn/completed", "createdAt": 1798613003000, "threadId": "thr_role00001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {"status": "completed"}},
+  {"id": "evt_5", "seq": 5, "type": "system/thread/interrupted", "createdAt": 1798613004000, "threadId": "thr_role00001", "scope": {"kind": "thread"}, "data": {"reason": "manual-stop"}}
+]
