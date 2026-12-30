@@ -67,9 +67,11 @@ message: clarifying questions, specification (which sets the track, UI class and
 task cards. On Track `S` (1–3 files, `UI: none` or text-only `UI: minor`, no
 restricted areas), skip `plan.md`, `tasks.md` and plan review and run a single
 Dev thread. Every track runs `python -B -m orchestrator gate precheck` and a
-green Draft PR CI before fresh QA and final review on the same commit, with
-deterministic `gate delta` (D0/D1/D2) sequential re-verification on round 2+
-and contract-compatibility checks when `main` moves before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
+green Draft PR CI before sequential verification on the same commit: Round 1
+runs fresh QA first and launches fresh final review (`consistency_review`) only
+after QA passes; Round 2+ runs the blocking role first followed by the other
+role under deterministic `gate delta` (D0/D1/D2), with contract-compatibility
+checks when `main` moves before merging. Follow [Request flow](docs/agents/PROCESS.md#request-flow),
 [Owner decisions](docs/agents/PROCESS.md#owner-decisions),
 [Design pictures](docs/agents/PROCESS.md#design-pictures),
 [When the team is stuck](docs/agents/PROCESS.md#when-the-team-is-stuck),

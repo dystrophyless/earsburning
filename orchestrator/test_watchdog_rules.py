@@ -5,6 +5,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 PROCESS_MD = ROOT / "docs" / "agents" / "PROCESS.md"
+PARALLEL_MD = ROOT / "docs" / "agents" / "PARALLEL.md"
 BB_MD = ROOT / "docs" / "agents" / "BB.md"
 SKILL_MD = ROOT / ".bb" / "skills" / "eb-workflow" / "SKILL.md"
 AGENTS_MD = ROOT / "AGENTS.md"
@@ -75,7 +76,7 @@ class WatchdogRulesDocsTests(unittest.TestCase):
             "10 minutes after a start",
             "30 minutes apart",
         )
-        for path in (PROCESS_MD, BB_MD, SKILL_MD, WATCHDOG_MD):
+        for path in (PROCESS_MD, PARALLEL_MD, BB_MD, SKILL_MD, WATCHDOG_MD):
             text = path.read_text(encoding="utf8")
             for phrase in banned:
                 self.assertNotIn(
@@ -115,8 +116,9 @@ class WatchdogRulesDocsTests(unittest.TestCase):
         ):
             self.assertIn(needle, wakeups, f"PROCESS.md Watchdog wake-ups missing {needle!r}")
 
-        status_block = process[
-            process.index("#### Status block") : process.index("#### Messages from the receiving chat")
+        parallel = PARALLEL_MD.read_text(encoding="utf8")
+        status_block = parallel[
+            parallel.index("#### Status block") : parallel.index("#### Messages from the receiving chat")
         ]
         self.assertIn("Items: <numbers separated by commas, or none>", status_block)
         self.assertIn("Numbers are never reused in a feature", status_block)
@@ -175,6 +177,7 @@ class WatchdogRulesDocsTests(unittest.TestCase):
         self.assertIn("deletes no queue rows", text)
         self.assertIn("stay in the queue and the wake-up is sent", text)
         self.assertIn("helper retry that ends\nterminally with no new log event wakes the parent once more.", text)
+        self.assertIn("retry cleanup did not finish; `tick` finishes the cleanup", text)
 
 
 if __name__ == "__main__":
