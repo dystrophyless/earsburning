@@ -171,6 +171,10 @@ class WatchdogRulesDocsTests(unittest.TestCase):
         self.assertNotIn("The watchdog does not watch feature orchestrators", text)
         self.assertNotIn("role threads and feature orchestrators", text)
         self.assertNotIn("A thread that still reports working while making no progress.", text)
+        self.assertNotIn("queue delete", text)
+        self.assertIn("deletes no queue rows", text)
+        self.assertIn("stay in the queue and the wake-up is sent", text)
+        self.assertIn("helper retry that ends\nterminally with no new log event wakes the parent once more.", text)
 
 
 if __name__ == "__main__":

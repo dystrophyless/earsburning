@@ -44,10 +44,9 @@ For open marked work (not closed, not stopped and without a pending
 replacement), the script reads threads started by the marked chat and by its
 feature orchestrators (whether dispatched or started directly; gate records are
 not read). It uses fixed times and no model, and when nothing is wrong it sends
-nothing. Its only new action is sending a `[watchdog]` wake-up message to the
-chat that must act (plus best-effort `thread queue delete` of terminally failed
-`[watchdog]` queue rows before resending). It never stops, retries or replaces a
-helper itself.
+nothing. Its only new action is sending a `[watchdog]` wake-up message to the chat that
+must act. It deletes no queue rows and never stops, retries or replaces a helper
+itself.
 
 | Reason | Limit | What triggers it | Who is woken |
 | --- | --- | --- | --- |
@@ -66,7 +65,9 @@ problem remains. Dispatched tokens are recorded once observed in the target's
 log or confirmed via `delivery == "sent"` with an integer `messageSequence`;
 live queued copies (`queued`, `scheduled`, `waiting`, `failed_retrying`,
 `claimed`) suppress duplicates, while terminally failed copies
-(`failed_exhausted` or `superseded`) and handover deletions allow resending.
+(`failed_exhausted` or `superseded`) stay in the queue and the wake-up is sent
+again (handover deletions also allow resending). A helper retry that ends
+terminally with no new log event wakes the parent once more.
 Uncertain send outcomes reconcile on the next tick. One hang, unhandled report,
 stuck failure or finished wait causes one wake-up across repeated checks; new
 progress starts a new episode. A failed wake-up is retried at the next check,
