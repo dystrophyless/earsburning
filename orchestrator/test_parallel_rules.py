@@ -20,10 +20,8 @@ SKILL_MD = ROOT / ".bb" / "skills" / "eb-workflow" / "SKILL.md"
 BB_MD = ROOT / "docs" / "agents" / "BB.md"
 WATCHDOG_MD = ROOT / "docs" / "agents" / "WATCHDOG.md"
 
-HISTORICAL_AGENT_DOCS = frozenset({"bootstrap-review.md", "DEV_CONTRACT.md"})
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
-INLINE_CODE_LINK_RE = re.compile(r"`[^`]*\]\([^`]*`")
 LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 
@@ -57,6 +55,64 @@ def _strip_fenced_code(text: str) -> list[str]:
         if not fence_char:
             lines.append(line)
     return lines
+
+
+def _strip_inline_code(line: str) -> str:
+    """Replace CommonMark inline code spans left-to-right with 'X'."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            out.append(line[i])
+            i += 1
+            continue
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        tick_len = j - i
+        k = j
+        found = -1
+        while k < n:
+            if line[k] == "`":
+                m = k
+                while m < n and line[m] == "`":
+                    m += 1
+                if m - k == tick_len:
+                    found = m
+                    break
+                k = m
+            else:
+                k += 1
+        if found != -1:
+            out.append("X")
+            i = found
+        else:
+            out.append(line[i:j])
+            i = j
+    return "".join(out)
+
+
+def _find_broken_links(sources: list[Path], root: Path) -> list[str]:
+    anchor_cache: dict[Path, set[str]] = {}
+    broken: list[str] = []
+    for source in sources:
+        for line in _strip_fenced_code(source.read_text(encoding="utf8")):
+            scrubbed = _strip_inline_code(line)
+            for target in LINK_RE.findall(scrubbed):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                rel_part, _, anchor = target.partition("#")
+                resolved = source if not rel_part else (source.parent / rel_part).resolve()
+                label = source.relative_to(root).as_posix()
+                if not resolved.exists():
+                    broken.append(f"{label} -> {target} (missing target)")
+                    continue
+                if anchor and resolved.is_file() and resolved.suffix.lower() == ".md":
+                    anchors = anchor_cache.setdefault(resolved, _heading_anchors(resolved))
+                    if anchor not in anchors:
+                        broken.append(f"{label} -> {target} (missing anchor #{anchor})")
+    return broken
 
 
 def _github_slug(heading: str) -> str:
@@ -208,30 +264,36 @@ class ParallelRulesTests(unittest.TestCase):
         sources = sorted((ROOT / "docs" / "agents").glob("*.md"))
         sources.extend(sorted((ROOT / "docs" / "agents" / "team").glob("*.md")))
         sources.extend([AGENTS_MD, BB_AGENTS_MD, SKILL_MD, ROOT / "docs" / "specs" / "README.md"])
-        anchor_cache: dict[Path, set[str]] = {}
-        broken: list[str] = []
-
-        for source in sources:
-            historical = source.parent == (ROOT / "docs" / "agents") and source.name in HISTORICAL_AGENT_DOCS
-            for line in _strip_fenced_code(source.read_text(encoding="utf8")):
-                scrubbed = INLINE_CODE_LINK_RE.sub("", line)
-                for target in LINK_RE.findall(scrubbed):
-                    if target.startswith(("http://", "https://", "mailto:")):
-                        continue
-                    rel_part, _, anchor = target.partition("#")
-                    resolved = source if not rel_part else (source.parent / rel_part).resolve()
-                    if not resolved.exists():
-                        if historical and not rel_part.endswith(("PROCESS.md", "PARALLEL.md", "DESIGN.md", "VERIFICATION.md")):
-                            continue
-                        broken.append(f"{source.relative_to(ROOT).as_posix()} -> {target} (missing target)")
-                        continue
-                    if anchor and resolved.is_file() and resolved.suffix.lower() == ".md":
-                        anchors = anchor_cache.setdefault(resolved, _heading_anchors(resolved))
-                        if anchor not in anchors:
-                            broken.append(
-                                f"{source.relative_to(ROOT).as_posix()} -> {target} (missing anchor #{anchor})"
-                            )
+        broken = _find_broken_links(sources, ROOT)
         self.assertEqual(broken, [], "Broken Markdown links/anchors:\n" + "\n".join(broken))
+
+    def test_link_checker_catches_broken_links_between_inline_code_spans(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target.md"
+            target.write_text("# Valid Heading\n", encoding="utf8")
+            doc = root / "doc.md"
+            doc.write_text(
+                "\n".join([
+                    "See `code` and [broken target](missing.md) and `more`.",
+                    "See `code` and [broken anchor](target.md#missing-anchor) and `more`.",
+                    "See `` `nested` `` and [`backticked`](missing2.md) and `end`.",
+                    "Example `[ignored](nonexistent.md)` inside inline code.",
+                    "Valid `a` and [ok](target.md#valid-heading) and `b`.",
+                ]) + "\n",
+                encoding="utf8",
+            )
+            broken = _find_broken_links([doc], root)
+        self.assertEqual(
+            broken,
+            [
+                "doc.md -> missing.md (missing target)",
+                "doc.md -> target.md#missing-anchor (missing anchor #missing-anchor)",
+                "doc.md -> missing2.md (missing target)",
+            ],
+        )
 
 
 class ParallelWatchdogTests(test_watchdog.Base):

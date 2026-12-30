@@ -26,11 +26,15 @@ yourself" work.
    [PARALLEL.md](PARALLEL.md#quota-concurrency-caps-and-session-hygiene)):
    - **Round 1 (`QA -> Final Review`):** Launch fresh **QA** (`qa`) first on
      the green Draft PR CI head SHA. Launch fresh **Final Review**
-     (`consistency_review`) **only after QA passes** on that SHA. If QA fails,
-     return findings to Dev, commit the fix, re-run `precheck` and Draft PR CI,
-     and pass QA first so Final Review is not wasted on unverified code.
-   - **Round 2+ (blocking role first under `gate delta`):** Classify the diff
-     from the last passed SHA with
+     (`consistency_review`) **only after QA passes** on that SHA. If QA fails
+     before Final Review has ever passed, there is no passed SHA for
+     `gate delta` yet: return findings to Dev, commit the fix, re-run
+     `precheck` and Draft PR CI, re-run fresh QA until it passes, and then
+     launch fresh Final Review once QA passes.
+   - **Round 2+ (blocking role first under `gate delta`):** Once an initial
+     passing verdict exists for the non-blocking role (and both roles must
+     produce an initial passing verdict before any delta-based reuse applies),
+     classify the diff from the last passed SHA with
      `python -B -m orchestrator gate delta <passed_sha> HEAD`:
      - **`D0` (Mechanical):** only `docs/HANDOFF.md` or AST-identical Python
        formatting (never CI/workflow/tests/rules/prod behavior) → green
@@ -78,7 +82,7 @@ ready so workflow thresholds (`D1`/`D2` cutoffs, Dev profile routing and defect
 sources) can be reviewed after 10–15 Issues without extra tooling:
 
 ```text
-Metrics: rounds=QA:<n>/FR:<n>, dev=<dev|dev_critical|diy>, deltas=<D0/D1/D2|none>, defects=<contract|plan|code|ci|none>
+Metrics: rounds=QA:<n>/FR:<n>, dev=<dev|dev_critical|mixed|diy>, deltas=<D0/D1/D2|none>, defects=<contract|plan|code|ci|none>
 ```
 
 - `rounds`: number of QA and Final Review (`FR`) rounds run on this PR.
