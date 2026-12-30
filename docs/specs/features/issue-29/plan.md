@@ -4,7 +4,7 @@ UI: none
 
 ## Approach
 
-Add one helper pass to `watch tick`, after the existing recovery of marked chats. The pass only reads bb and sends `bb thread tell` (plus best-effort deletion of terminally failed `[watchdog]` queue rows before replacing them). The chat that receives the message decides what to do. Recovery of marked chats and handover queue cleanup stay unchanged.
+Add one helper pass to `watch tick`, after the existing recovery of marked chats. The pass only reads bb and sends `bb thread tell`; it never deletes queue rows (terminal rows stay). The chat that receives the message decides what to do. Recovery of marked chats and handover queue cleanup stay unchanged.
 
 ## Files
 
@@ -56,7 +56,7 @@ Keep existing functions (`classify`, `usable_at`, `decide`, `quota_warning`) and
   - `active_at` and `active_seq`: the newest event, ignoring `client/turn/requested` unless its `target.kind` is `new-turn` or `thread-start`. A message added to a running turn is not progress;
   - `report`: parsed from the last `agentMessage` of the newest completed turn that has one;
   - `spans`: for each item, start and end of the first completed turn that listed it. A `needs` report without items gets the item `t<turn_seq>`;
-  - `heard`: recent `client/turn/requested` times by `senderThreadId`;
+  - `heard`: recent `client/turn/requested` entries `[at, items, needs]` by `senderThreadId` (from each message's own status block; `[at, [], False]` when absent, last 20 per sender);
   - `tokens`: wake-up tokens found in `client/turn/requested` input text.
 - `manually_stopped(digest) -> bool`: `digest["stop_seq"] > max(digest["turn_start_seq"], digest["error_seq"])`. Used for `hung`, `stalled`, `unhandled-report` and `providers-back` targeting a feature orchestrator. **Never** used to gate `failed`, which delegates solely to `classify(thread, events)`.
 - `failed_episode_key(failure, digest) -> str`: `f"{failure.key}|err:{digest['error_seq']}|start:{digest['turn_start_seq']}|done:{digest['turn_seq']}"`. Keeps `Failure.key` intact while separating retries that keep the same `turnRequestId`, including failures with unchanged timestamps or without a new `turn/started`.
@@ -98,7 +98,7 @@ Other idle helpers have nothing to detect and are not read. The receiving chat i
 | `wait-finished` | No record that is not closed holds the awaited Issue | wait id | Receiving chat |
 | `providers-back` | `not_before` passed and a listed provider is usable | wait id | The chat that recorded it (or receiving chat when empty) |
 
-- **Report time of an item:** the first message the orchestrator sent the receiving chat during the turn that first listed it, else that turn's end. It is computed once and stored by `work/slug` and number.
+- **Report time of an item:** the first message the orchestrator sent the receiving chat during the turn that first listed it whose own status block lists that item (or is a `needs` report for a `t<turn_seq>` item), else that turn's end. It is computed once and stored by `work/slug` and number.
 - **Taken in:** the receiving chat completed a turn after the item's report time. Later turns that repeat the item do not count, whatever their wording.
 - **Provider usable:** `failed` needs `_confirmed_usable`; a failed orchestrator needs a usable `auto_only` provider. A Gemini warning is first noted with `_note_gemini`.
 - **Stall holds:** any one of these.
@@ -125,7 +125,7 @@ Steps per tick:
 3. Read the target's new log events and `thread queue list`. If either read fails, send nothing.
    - Any token found in the target's log is **dispatched**: save it to `sent`, remove its matching waits and save the record, log `wake`, and drop it.
    - Any token found in a `live` queue row is **pending**: keep its wait, do not save to `sent`, and silently drop it from this tick's send.
-   - Any `terminal` queue row whose text starts with `[watchdog]` and holds a token in this batch gets a best-effort `thread queue delete` (failure is recorded in `run.errors` and does not stop resending).
+   - `terminal` queue rows are kept (not deleted); the token is simply eligible to send again.
 4. If no items remain, stop for this target. Otherwise verify `thread show` still says `idle`, and every `thread interactions list` row is `resolved` or `interrupted`.
 5. Call `thread tell <target> --message-file -` and classify with `tell_outcome(reply)`.
    - `dispatched`: save tokens to `sent`, then remove matching waits and save the record, then `store.log_action(now, "wake", work, target)`, and append `<work>: woke <target> (<reasons>)`.

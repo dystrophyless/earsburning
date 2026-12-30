@@ -19,12 +19,12 @@
     - `active_at`, `active_seq`: newest event, ignoring `client/turn/requested` unless `data.target.kind` is `new-turn` or `thread-start`.
     - `report`: parse each `agentMessage` as it arrives, so a turn split across reads works. At `turn/completed`, the last one of that turn becomes the report. A turn without one keeps the earlier report. Text without a status line gives `None`.
     - `spans`: `{item: [turn start, turn end]}` for the first completed turn listing each item. A `needs` report without items gets `t<turn_seq>`.
-    - `heard`: `{senderThreadId: [createdAt]}` from `client/turn/requested`, the last 20 per sender.
+    - `heard`: `{senderThreadId: [[createdAt, items, needs]]}` from `client/turn/requested` (from the message's own status block; `[createdAt, [], False]` when absent), the last 20 per sender.
     - `tokens`: every `wd-[0-9a-f]{12}` in the `data.input[].text` of `client/turn/requested`.
   - `manually_stopped(digest) -> bool`: `digest["stop_seq"] > max(digest["turn_start_seq"], digest["error_seq"])`. Never used to gate `failed` (which uses `classify`).
   - `failed_episode_key(failure, digest) -> str`: `f"{failure.key}|err:{digest['error_seq']}|start:{digest['turn_start_seq']}|done:{digest['turn_seq']}"`.
   - `token(work, subject, reason, key) -> str`: `wd-` plus 12 hex characters of SHA-256 over the four values.
-  - `report_at(span, heard_times) -> int`: the earliest heard time inside the span, else the span's end.
+  - `report_at(span, heard) -> int`: the earliest `at` inside the span whose own status block lists the item (or is a `needs` report for a `t<turn_seq>` item), else the span's end.
   - Rules:
     - `hung_key(row, digest, now)`: status `active` or `starting`, no pending interaction, not `manually_stopped(digest)`, `HANG` since `active_at`. Returns `f"seq:{active_seq}"` or `None`.
     - `failed_key(failure, digest, usable, now)`: `FAILED` since `failure.since` and usable. Returns `failed_episode_key(failure, digest)` or `None`.
@@ -41,7 +41,7 @@
   - Real boundary / fixture required: the recorded `thread-log.json` and `queue-list.json`.
 
 ### helper-pass
-- Goal: Create `orchestrator/watch_helpers.py`. Use the `detect-rules` functions. It only reads bb, sends `thread tell`, and performs best-effort `thread queue delete` of terminal `[watchdog]` rows; it never stops, retries or replaces a thread.
+- Goal: Create `orchestrator/watch_helpers.py`. Use the `detect-rules` functions. It only reads bb and sends `thread tell`; terminal queue rows stay and it never stops, retries, replaces or deletes anything.
   - `run_helpers(run, records, only=None) -> None`: `run` is `watchdog._Run`, `records` are all records, `only` limits the work processed. The caller holds the store lock. Append to `run.lines` and `run.errors`.
   - **Scope:** records not closed, not stopped, without a pending replacement. One paged `thread list --project <p> --include-hidden` per project (`_list_threads`). Helpers are rows whose parent is the record's chat, plus children of those with a `feature_slug`. Drop archived or deleted rows, ids any record names as its chat, and superseded ids. Do not read gate records.
   - **Reads:** for `active`, `starting`, `error`, idle orchestrators and idle `acp-antigravity` helpers, every tick run `thread log <id> --all`, adding `--after-seq <cursor>` after the first read. Never decide from timestamps whether to read. For `error` and idle Gemini, when status or cursor changed: `thread show`, the full log, `classify`, and `_note_gemini` with `save_providers`. Other idle helpers: no read. The receiving chat: only when something is due for it or a report needs handling. Do not advance a cursor after a failed read.
@@ -57,7 +57,7 @@
     3. Read the target's new log and `thread queue list` (`id`, `state`, `waitingOn.kind`, `content[].text`). If either read fails, send nothing.
        - Token found in the target's log: **dispatched** — save to `sent`, remove matching waits and save the record, `store.log_action(now, "wake", work, target)`, and drop it.
        - Token found in any `live` queue row (`queue_state(row) == "live"`): **pending** — do not save to `sent`, preserve waits, silently drop it from this send.
-       - Any `terminal` queue row whose text starts with `[watchdog]` and contains a token in this batch: best-effort `thread queue delete <target> <row["id"]>` (record failure in `run.errors`, do not block resend).
+       - `terminal` queue rows are kept (not deleted); the token is simply sent again.
     4. If nothing remains to send, stop for this target. Otherwise verify `thread show` still says `idle`; every `thread interactions list` row `resolved` or `interrupted`.
     5. Call `thread tell <target> --message-file -` and classify with `tell_outcome(reply)`.
        - `dispatched` (`delivery == "sent"` and integer `messageSequence`): save tokens to `sent`, then remove matching waits and save the record, then `store.log_action(now, "wake", work, target)`, append `<work>: woke <target> (<reasons>)`.
@@ -132,7 +132,7 @@
       | `providers-back` | Reconcile every listed `(role, for <key>)` launch against current work and existing child threads. Start only launches that are still needed and not already started, and run `watch wait --clear --role <role> --for <key>` after starting or cancelling a wait. |
 
   - **docs/agents/BB.md** and **.bb/skills/eb-workflow/SKILL.md:** remove self-message and check-message wording and point to the same rules.
-  - **docs/agents/WATCHDOG.md:** what is watched (hung helpers, stalled and unhandled orchestrators, stuck failures, finished waits, returned providers); the times 30, 30, 10 and 15 minutes; the script only sends a message (plus best-effort cleanup of terminally failed `[watchdog]` queue rows). Not covered: a receiving chat hung in a turn, log entries without progress, GitHub or pull request state, reminders queued before this change, recovery while bb or the laptop is off. A silent command over 30 minutes is reported. Document `wait` (including `--for` and `--clear`), `verify` and `helpers.json`. Remove the statements that role threads, orchestrators and unproductive threads are not covered.
+  - **docs/agents/WATCHDOG.md:** what is watched (hung helpers, stalled and unhandled orchestrators, stuck failures, finished waits, returned providers); the times 30, 30, 10 and 15 minutes; the script only sends a message (terminal queue rows are kept, not deleted). Not covered: a receiving chat hung in a turn, log entries without progress, GitHub or pull request state, reminders queued before this change, recovery while bb or the laptop is off. A silent command over 30 minutes is reported. Document `wait` (including `--for` and `--clear`), `verify` and `helpers.json`. Remove the statements that role threads, orchestrators and unproductive threads are not covered.
   - **orchestrator/test_parallel_rules.py:** remove only the `"--send-at"` needle.
   - **Pending live:** that a send from the automation starts a turn and shows in the target's log or queue.
 - Files: docs/agents/PROCESS.md, docs/agents/BB.md, .bb/skills/eb-workflow/SKILL.md, docs/agents/WATCHDOG.md, orchestrator/test_parallel_rules.py, orchestrator/test_watchdog_rules.py

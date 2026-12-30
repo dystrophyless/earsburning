@@ -896,9 +896,14 @@ def cleanup_thread(thread_id: str, *, call=policy.command) -> dict:
             raise ValueError("Unknown queue response")
         return [item["id"] for item in items]
 
+    def retries():
+        items = response("provider-retry", "status", thread_id)["retries"]
+        if not isinstance(items, list):
+            raise ValueError("Unknown retry status")
+        return items
+
     def confirm_idle():
-        if (response("provider-retry", "status", thread_id)["retries"] != []
-                or info()["status"] not in ("idle", "error")):
+        if retries() != [] or info()["status"] not in ("idle", "error"):
             raise ValueError("Retry or helper still active")
 
     stage = "lock"
@@ -912,10 +917,11 @@ def cleanup_thread(thread_id: str, *, call=policy.command) -> dict:
             archived = info()["archivedAt"] is not None
             if not archived:
                 stage = "cancel-retry"
-                response("provider-retry", "cancel", thread_id)
-                if response("provider-retry", "status", thread_id)["retries"] != []:
-                    raise ValueError(stage)
-                actions.append(stage)
+                if retries():
+                    response("provider-retry", "cancel", thread_id)
+                    if retries() != []:
+                        raise ValueError(stage)
+                    actions.append(stage)
                 stage = "stop"
                 response("thread", "stop", thread_id)
                 confirm_idle()

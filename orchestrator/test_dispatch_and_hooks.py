@@ -383,7 +383,8 @@ class DispatchAndGatesTests(unittest.TestCase):
                 archived = ("thread", "archive", "thr_old") in calls
                 return {"thread": {"id": "thr_old", "status": "idle", "archivedAt": 123 if archived else None}}
             if args[:2] == ("provider-retry", "status"):
-                return {"retries": []}
+                cancelled = ("provider-retry", "cancel", "thr_old") in calls
+                return {"retries": [] if cancelled else [{"id": "retry_1"}]}
             if args[:3] == ("thread", "queue", "list"):
                 return queue
             if args[:3] == ("thread", "queue", "delete"):
