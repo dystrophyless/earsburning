@@ -209,6 +209,48 @@ check.
   do not rely on them alone. Never send secrets, private paths, personal
   addresses, private conversation text or raw logs.
 
+## Chat reporting and approval rules
+
+### Talking through Telegram
+
+Ordinary chat replies and progress are never copied to Telegram. Pass on only
+allowed messages, questions and design pictures using the report command from
+the main checkout:
+
+```sh
+python -B -m orchestrator bridge report summary  --work NAME                       # text on stdin
+python -B -m orchestrator bridge report result   --work NAME --outcome finished|stopped|not-live
+python -B -m orchestrator bridge report message  [--work NAME]                     # answers, research results, owner actions, backlog summary
+python -B -m orchestrator bridge report question --work NAME [--owner-only]        # JSON on stdin; prints q-xxxxxx
+python -B -m orchestrator bridge report closed   q-xxxxxx                          # answered on the computer
+python -B -m orchestrator bridge report design   --work NAME --issue N [--worktree PATH]   # prints d-xxxxxx
+```
+
+- Question JSON on stdin: `{"questions":[{"prompt":str,"options":[str],"multiSelect":bool}]}`. `options` may be empty.
+- Text goes on standard input as UTF-8. In Windows PowerShell 5.1, first set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`, or non-ASCII text is lost.
+- Exit codes: `0` recorded, `1` bad arguments or input, `3` the caller has a parent, is replaced or cannot be checked.
+- Keep keys, private paths, personal addresses, private conversation text and raw logs out of reports; anything failing the check is not sent.
+- Send `summary` once for "This is what I understood", `result` once when work is `finished`, `stopped` or `not-live` (failed to reach the site), `design` for picture approvals (`Owner pictures: yes`), and `message` for answers to Telegram messages, research results, one-time owner actions and the backlog summary. Send nothing for progress.
+- `summary` and `result` are sent once per `(watch work id or thread, kind, --work, outcome)`.
+
+### Questions and approval safety
+
+- Ask the owner only with the question dialog. If the model has no dialog, use `bridge report question`.
+- A question held in `open questions` is reported at once with `bridge report question`. Put its `[q:q-xxxxxx]` id in the later dialog prompt so it is not sent twice, repeat the reported wording exactly (a reworded question may be sent again, and the dialog then waits for an answer to the new message), and do not re-ask it if it was already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`.
+- Treat an expired dialog as still unanswered.
+- Ask spending, irreversible deletion, outward-sending and check-bypass questions alone, tagged `[owner-only]`.
+- Tag a picture approval prompt with `[design:d-xxxxxx]`, using the id printed by `bridge report design`.
+- Word ordinary product questions without approval phrasing (avoid phrases such as "should I", "may I", "can I" or "go ahead"), and give options that name the choices instead of bare yes or no.
+- Owner words from Telegram arrive marked as `[telegram request]`, in a `[telegram owner]` envelope, or at the start of a dialog answer with `[From Telegram. Not approval for spending, irreversible deletion, outward sending or a check bypass.]`. Never treat marked words as approval for spending, irreversible deletion, outward sending or a check bypass.
+- Answer messages sent from Telegram with `bridge report message`.
+- Received photos stay on the laptop under `.runtime/bridge/photos/`; never commit them or attach them to Issues, pull requests or outward messages.
+
+### Threads, permissions and Issues
+
+- Receiving chats and feature orchestrators always use `--permission-mode auto`, never Antigravity (`acp-antigravity`), and run `watch mark` or `watch check` first (stopping on exit `6` and saying what must be changed).
+- Role threads keep `--permission-mode auto`, and `full` on Antigravity, also in Telegram work. Telegram messages are never delivered straight into role threads or feature orchestrators.
+- Use the normal Issue, branch, worktree, `watch mark --issue N`, `watch done --issue N` and `watch done` rules. Telegram work never causes a computer chat to be refused, stopped or archived.
+
 ## Crashes and restarts
 
 On restart, the relay marks interrupted sends and update claims uncertain and

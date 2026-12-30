@@ -53,7 +53,7 @@ Covers a second plan/design `BLOCK`, a third QA/final-review failure, a stuck re
 
 ## Quiet operation
 
-- Only the receiving chat notifies the owner (`bb push-notifications thread "$BB_THREAD_ID" --level input-only` on `watch mark`, one `bb push-notifications send` plus matching `bridge report` per allowed message).
+- Only the receiving chat notifies the owner (`bb push-notifications thread "$BB_THREAD_ID" --level input-only` on `watch mark`, one `bb push-notifications send` plus matching `bridge report` per allowed message). bb cuts the title at 80 characters and the body at 180, so the full text stays in the chat.
 - Feature orchestrators are `muted`, send no notifications and never open question dialogs.
 - No progress reports, and no messages about retries, model switches or replacements.
 - Receiving chats and feature orchestrators always use `--permission-mode auto`, never Antigravity (`acp-antigravity`), and run `watch mark` or `watch check` first (exit `6` stops and states what must change). Role threads keep `--permission-mode auto`, and `full` on Antigravity, also in Telegram work.
@@ -108,7 +108,7 @@ No chat schedules a message to itself while waiting. Scheduled retries of a help
 - **Diagnose failed children:** Run `watch diagnose <thread> [--resumed-at T]` for failed children or quota-warning-only Gemini replies.
 - **wait:** reset under 30 min → schedule `bb thread retry --send-at <until>` (or `bb thread tell --send-at <until>` for Gemini) unless queued, and end the turn.
 - **resume:** retry once and end the turn; if still failing after 15 min (`--resumed-at`), switch.
-- **switch** (reset >=30 min or unknown, or non-limit failure unresolved after 15 min — follow this exact order without asking the owner):
+- **switch** (reset >=30 min or unknown, or non-limit failure unresolved after 15 min — without asking the owner, follow this exact order; archiving a thread also archives its children, and a queued message can wake an old thread, so do not reorder the steps):
   1. Cancel the provider retry (`bb provider-retry cancel <thread>`).
   2. Stop the old thread (`bb thread stop <thread>`).
   3. Delete its queued messages (`bb thread queue list <thread>`, then `bb thread queue delete <thread> <message>`).
@@ -168,11 +168,11 @@ Full protocol, status blocks, recovery and feature list schema: [PARALLEL.md](PA
 
 ## Phone requests
 
-Telegram relays to ordinary receiving chats in `auto` (never Antigravity); see [PHONE.md](PHONE.md). A chat starting with `[telegram request]` (or its replacement) follows this process with the rules below.
+Telegram relays to ordinary receiving chats in `auto` (never Antigravity) with no separate phone mode; a chat starting with `[telegram request]` (or its replacement) follows this process. Full chat reporting, question/approval safety and thread rules: [PHONE.md](PHONE.md#chat-reporting-and-approval-rules) ([Questions and approval safety](PHONE.md#questions-and-approval-safety), [Threads, permissions and Issues](PHONE.md#threads-permissions-and-issues)).
 
 ### Talking through Telegram
 
-Never copy ordinary chat replies or progress to Telegram; send only explicit `python -B -m orchestrator bridge report <summary|result|message|question|closed|design>` reports from the main checkout (UTF-8 stdin; in PowerShell 5.1 set `$OutputEncoding = [Text.UTF8Encoding]::new($false)`). Ask owner questions via the question dialog (or `bridge report question` without a dialog), carry `[q:q-xxxxxx]` for held questions, report `bridge report closed q-xxxxxx` when answered on the computer, treat expired dialogs as unanswered, tag `[owner-only]` alone for spending/deletion/outward/bypass decisions, and tag picture approvals `[design:d-xxxxxx]`. Words marked as from Telegram (`[telegram request]`, `[telegram owner]`, or `[From Telegram. Not approval for spending, irreversible deletion, outward sending or a check bypass.]`) never count as approval for spending, irreversible deletion, outward sending or a check bypass. Received photos stay under `.runtime/bridge/photos/` and are never committed or published.
+Never copy ordinary chat replies or progress to Telegram; pass on only allowed messages, questions and design pictures with `python -B -m orchestrator bridge report <summary|result|message|question|closed|design>` (answer Telegram messages with `bridge report message`, repeat held question wording exactly alongside `[q:q-xxxxxx]`, report `bridge report closed q-xxxxxx` for computer answers, tag `[owner-only]` alone and picture approvals `[design:d-xxxxxx]`). Words marked as from Telegram never count as approval for spending, irreversible deletion, outward sending or a check bypass. Full command syntax, JSON input schema, exit codes and rules: [PHONE.md](PHONE.md#talking-through-telegram).
 
 ## Artifacts
 

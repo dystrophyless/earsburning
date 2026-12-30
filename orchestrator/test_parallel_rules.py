@@ -13,6 +13,7 @@ PROCESS_MD = ROOT / "docs" / "agents" / "PROCESS.md"
 PARALLEL_MD = ROOT / "docs" / "agents" / "PARALLEL.md"
 DESIGN_MD = ROOT / "docs" / "agents" / "DESIGN.md"
 VERIFICATION_MD = ROOT / "docs" / "agents" / "VERIFICATION.md"
+PHONE_MD = ROOT / "docs" / "agents" / "PHONE.md"
 AGENTS_MD = ROOT / "AGENTS.md"
 BB_AGENTS_MD = ROOT / ".bb" / "AGENTS.md"
 SKILL_MD = ROOT / ".bb" / "skills" / "eb-workflow" / "SKILL.md"
@@ -177,10 +178,24 @@ class ParallelRulesTests(unittest.TestCase):
 
         verification_text = VERIFICATION_MD.read_text(encoding="utf8")
         design_text = DESIGN_MD.read_text(encoding="utf8")
+        phone_text = PHONE_MD.read_text(encoding="utf8")
         self.assertIn("COMPONENT REQUEST", design_text)
+        self.assertIn("needs no owner approval", design_text)
         self.assertIn("Design Critic inputs", design_text)
         self.assertIn("Metrics: rounds=QA:", process_text)
         self.assertIn("Metrics: rounds=QA:", verification_text)
+        self.assertIn("80 characters", process_text)
+        self.assertIn("180", process_text)
+        self.assertIn("archiving a thread also archives its children", process_text)
+        for needle in (
+            "repeat the reported wording exactly",
+            '"multiSelect":bool',
+            "bridge report message",
+            "--outcome finished|stopped|not-live",
+            '"should I"',
+            "never causes a computer chat to be refused, stopped or archived",
+        ):
+            self.assertIn(needle, phone_text, f"PHONE.md missing preserved rule {needle!r}")
 
         for path in (PROCESS_MD, VERIFICATION_MD, AGENTS_MD, SKILL_MD):
             collapsed = _collapse_ws(path.read_text(encoding="utf8")).casefold()

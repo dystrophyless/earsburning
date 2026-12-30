@@ -56,6 +56,7 @@ BANNED_PHRASES = (
     "a human merges",
     "owner decides",
     "owner approval before assigning",
+    "needs owner approval",
     "owner-approved custom component",
     "the owner did not approve",
     "paid-keys",
