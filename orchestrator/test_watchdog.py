@@ -231,7 +231,8 @@ class LeftAloneTests(Base):
         self.bb.add("thr_loose")
         self.bb.error("thr_loose")
         self.assertEqual(self.tick(), [])
-        self.assertEqual(self.bb.calls, [])
+        self.assertEqual(self.bb.did("thread"), [])
+        self.assert_untouched()
 
     def test_idle_and_manually_stopped_chats(self):
         self.mark()
@@ -848,25 +849,36 @@ class ZombieRetrySweepTests(Base):
         ]
 
         # If cancel fails during `done --issue 39`, CLI exits non-zero and retains durable pending_retry_cancels
-        # so the next tick cleans them up even though #40 keeps the record open.
+        # with exact retry IDs so a reopened Issue's brand-new retry is NOT cancelled.
         self.bb.fail = {("provider-retry", "cancel")}
         self.assertEqual(self.run_cli("done", "--issue", "39", thread="thr_main"), 1)
         self.assertEqual(self.record()["issues"], [40])
         self.assertEqual(
-            set(self.record()["pending_retry_cancels"]), {"thr_39_feat", "thr_39_untagged_kid"}
+            {(e["thread"], e["retry_id"]) for e in self.record()["pending_retry_cancels"]},
+            {("thr_39_feat", "ret_1"), ("thr_39_untagged_kid", "ret_2")},
         )
 
-        # Failed provider-retry status during tick MUST NOT silently clear pending_retry_cancels!
+        # Failed provider-retry status OR unexpected shape ({}) MUST NOT silently clear pending_retry_cancels!
         self.bb.fail = {("provider-retry", "status")}
         with self.assertRaises(watchdog.TickError) as status_err:
             self.tick()
         self.assertIn("provider-retry status", str(status_err.exception))
-        self.assertEqual(
-            set(self.record()["pending_retry_cancels"]), {"thr_39_feat", "thr_39_untagged_kid"}
-        )
+        self.assertEqual(len(self.record()["pending_retry_cancels"]), 2)
+
+        self.bb.fail = set()
+        real_bb = self.bb
+
+        def bad_status_bb(*args, **kwargs):
+            if args[:2] == ("provider-retry", "status"):
+                return {}
+            return real_bb(*args, **kwargs)
+
+        with self.assertRaises(watchdog.TickError) as bad_shape_err:
+            watchdog.tick(bad_status_bb, self.store, self.now)
+        self.assertIn("unexpected provider-retry status shape", str(bad_shape_err.exception))
+        self.assertEqual(len(self.record()["pending_retry_cancels"]), 2)
 
         # Next tick cancels persisted #39 retries, clears pending_retry_cancels, and leaves #40 subtree untouched!
-        self.bb.fail = set()
         lines = self.tick()
         self.assertTrue(any("cancelled zombie retry thr_39_feat" in line for line in lines), lines)
         self.assertTrue(any("cancelled zombie retry thr_39_untagged_kid" in line for line in lines), lines)
@@ -889,6 +901,33 @@ class ZombieRetrySweepTests(Base):
 
         # Closing the whole work record exits 0 cleanly once retries are gone.
         self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
+
+    def test_reopened_work_new_retry_is_protected_and_empty_ledger_still_sweeps_archived(self):
+        # 1. Empty watchdog ledger still sweeps archived thread retries on unscoped tick.
+        self.bb.add("thr_orphan_arch", archivedAt=ms(NOW), status="idle")
+        self.bb.retries = [_retry_row("thr_orphan_arch", 99)]
+        lines_empty = self.tick()
+        self.assertTrue(any("cancelled zombie retry thr_orphan_arch" in line for line in lines_empty), lines_empty)
+        self.assertEqual(self.bb.retries, [])
+
+        # 2. Failed cancel on done followed by reopening the chat/issue with a brand-new retry ID
+        # MUST protect the new retry and drop the stale retry ID.
+        self.mark(thread="thr_main", issue=55)
+        self.bb.add("thr_55_dev", parentThreadId="thr_main", title="#55 dev", status="error")
+        self.bb.retries = [_retry_row("thr_55_dev", 1)]
+        self.bb.fail = {("provider-retry", "cancel")}
+        self.assertEqual(self.run_cli("done", "--issue", "55", thread="thr_main"), 1)
+        self.assertEqual(
+            self.record()["pending_retry_cancels"], [{"thread": "thr_55_dev", "retry_id": "ret_1"}]
+        )
+
+        # Reopen #55 and replace old retry ret_1 with a brand-new retry ret_2.
+        self.bb.fail = set()
+        self.assertEqual(self.run_cli("mark", "--issue", "55", thread="thr_main"), 0)
+        self.bb.retries = [_retry_row("thr_55_dev", 2)]
+        self.tick()
+        self.assertEqual(self.bb.retries, [_retry_row("thr_55_dev", 2)])
+        self.assertEqual(self.record()["pending_retry_cancels"], [])
 
 
 if __name__ == "__main__":

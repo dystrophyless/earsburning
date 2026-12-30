@@ -854,8 +854,8 @@ def tick(
         return _tick(bb, store, now, only, treat_as_failed, False)
 
 
-def _retry_thread_ids(payload: object) -> set[str]:
-    """Extract thread IDs from bb provider-retry status --json output ({retries: [{id, threadId, sendAt}]})."""
+def _retry_entries(payload: object) -> dict[str, set[str]]:
+    """Map thread_id -> set of retry IDs from bb provider-retry status --json output."""
     items = (
         payload.get("retries", [])
         if isinstance(payload, dict)
@@ -863,31 +863,54 @@ def _retry_thread_ids(payload: object) -> set[str]:
         if isinstance(payload, list)
         else []
     )
-    found: set[str] = set()
+    found: dict[str, set[str]] = {}
     for item in items:
         if isinstance(item, str) and item:
-            found.add(item)
+            found.setdefault(item, set()).add("")
         elif isinstance(item, dict):
             tid = item.get("threadId") or item.get("thread_id")
             if isinstance(tid, str) and tid:
-                found.add(tid)
+                rid = item.get("id") if isinstance(item.get("id"), str) else ""
+                found.setdefault(tid, set()).add(rid)
     return found
+
+
+def _retry_thread_ids(payload: object) -> set[str]:
+    """Extract thread IDs from bb provider-retry status --json output ({retries: [{id, threadId, sendAt}]})."""
+    return set(_retry_entries(payload))
 
 
 def _global_provider_retries(bb: Callable) -> tuple[bool, object]:
     """Query bb provider-retry status across all threads regardless of BB_THREAD_ID.
 
-    Returns (True, payload) on success, or (False, error_detail) on failure.
+    Returns (True, payload) on a valid {retries: [...]} response, else (False, error_detail).
     """
     saved = os.environ.pop("BB_THREAD_ID", None)
     try:
-        return True, bb("provider-retry", "status")
+        payload = bb("provider-retry", "status")
     except CALL_ERRORS as err:
         detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
         return False, detail
     finally:
         if saved is not None:
             os.environ["BB_THREAD_ID"] = saved
+    if not isinstance(payload, dict) or not isinstance(payload.get("retries"), list):
+        return False, "unexpected provider-retry status shape"
+    return True, payload
+
+
+def _parse_pending_cancels(raw: object) -> list[dict[str, str]]:
+    """Normalize persisted pending_retry_cancels entries to [{'thread': tid, 'retry_id': rid}]."""
+    out: list[dict[str, str]] = []
+    if not isinstance(raw, list):
+        return out
+    for item in raw:
+        if isinstance(item, str) and item:
+            out.append({"thread": item, "retry_id": ""})
+        elif isinstance(item, dict) and isinstance(item.get("thread"), str) and item["thread"]:
+            rid = item.get("retry_id") if isinstance(item.get("retry_id"), str) else ""
+            out.append({"thread": item["thread"], "retry_id": rid})
+    return out
 
 
 def _descendants(rows: list[dict], roots: set[str]) -> set[str]:
@@ -922,8 +945,8 @@ def _has_retry_signal(row: dict) -> bool:
 
 def _zombie_retry_candidates(
     records: list[dict], rows: list[dict], only: str | None
-) -> tuple[dict[str, str], set[str], set[str], dict[tuple[str, int], set[str]]]:
-    """Return (zombie_candidates, live_open, explicit_cancels, issue_cancel_targets)."""
+) -> tuple[dict[str, str], set[str], dict[str, tuple[str, set[str]]], dict[tuple[str, int], set[str]]]:
+    """Return (zombie_candidates, live_open, explicit_map {tid: (work, retry_ids)}, issue_targets)."""
     row_by_id = {r["id"]: r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
     live_open: set[str] = set()
     for rec in records:
@@ -940,7 +963,7 @@ def _zombie_retry_candidates(
                     live_open.add(child)
 
     candidates: dict[str, str] = {}
-    explicit_cancels: set[str] = set()
+    explicit_map: dict[str, tuple[str, set[str]]] = {}
     issue_targets: dict[tuple[str, int], set[str]] = {}
     for rec in records:
         if only is not None and rec["work"] != only:
@@ -950,18 +973,22 @@ def _zombie_retry_candidates(
             for e in rec.get("superseded", [])
             if isinstance(e, dict) and e.get("thread")
         }
-        for tid in rec.get("pending_retry_cancels") or []:
-            if isinstance(tid, str) and tid:
+        for entry in _parse_pending_cancels(rec.get("pending_retry_cancels")):
+            tid, rid = entry["thread"], entry["retry_id"]
+            if rid or tid not in live_open:
                 candidates[tid] = rec["work"]
-                explicit_cancels.add(tid)
+                work_entry = explicit_map.setdefault(tid, (rec["work"], set()))
+                work_entry[1].add(rid)
         rec_roots = {rec["thread"], *superseded}
+        open_issues = set(rec.get("issues") or [])
         for closed_issue in rec.get("pending_issue_cancels") or []:
-            if isinstance(closed_issue, int):
+            if isinstance(closed_issue, int) and closed_issue not in open_issues:
                 found_desc = _issue_descendants(rows, rec_roots, row_by_id, closed_issue)
                 issue_targets[(rec["work"], closed_issue)] = found_desc
                 for tid in found_desc:
                     candidates[tid] = rec["work"]
-                    explicit_cancels.add(tid)
+                    work_entry = explicit_map.setdefault(tid, (rec["work"], set()))
+                    work_entry[1].add("")
         if rec["closed"]:
             for tid in rec_roots | _descendants(rows, rec_roots):
                 if tid not in live_open:
@@ -981,7 +1008,7 @@ def _zombie_retry_candidates(
         for tid, row in row_by_id.items():
             if tid not in live_open and (row.get("archivedAt") or row.get("deletedAt")):
                 candidates.setdefault(tid, "archived")
-    return candidates, live_open, explicit_cancels, issue_targets
+    return candidates, live_open, explicit_map, issue_targets
 
 
 def _confirm_deleted_or_archived(bb: Callable, tid: str) -> str | None:
@@ -1006,11 +1033,13 @@ def _pending_retries_for(
     row_by_id: dict[str, dict],
     live_open: set[str],
     only: str | None,
-    explicit_cancels: set[str],
-) -> tuple[dict[str, str], set[str] | None, str | None]:
-    """Return ({tid: work} to cancel, confirmed pending set or None on status failure, status error)."""
+    explicit_map: dict[str, tuple[str, set[str]]],
+) -> tuple[dict[str, str], dict[str, set[str]] | None, str | None]:
+    """Return ({tid: work} to cancel, confirmed {tid: {retry_ids}} or None on error, status_err)."""
     to_cancel: dict[str, str] = {}
     for tid, work in candidates.items():
+        if tid in live_open:
+            continue
         row = row_by_id.get(tid) or {}
         if isinstance(row.get("failedTurn"), dict) and row["failedTurn"].get("retryQueued"):
             to_cancel[tid] = work
@@ -1019,10 +1048,18 @@ def _pending_retries_for(
     if not status_ok:
         return to_cancel, None, str(payload)
 
-    global_pending = _retry_thread_ids(payload)
-    for tid in global_pending:
-        if tid in explicit_cancels and tid in candidates:
-            to_cancel[tid] = candidates[tid]
+    pending_map = _retry_entries(payload)
+    for tid, current_rids in pending_map.items():
+        if tid in explicit_map:
+            work, allowed_rids = explicit_map[tid]
+            specific = {r for r in allowed_rids if r}
+            if specific:
+                if current_rids & specific:
+                    to_cancel[tid] = work
+                elif tid not in live_open and tid in candidates:
+                    to_cancel[tid] = candidates[tid]
+            else:
+                to_cancel[tid] = work
             continue
         if tid in live_open:
             continue
@@ -1032,39 +1069,49 @@ def _pending_retries_for(
             kind = _confirm_deleted_or_archived(bb, tid)
             if kind:
                 to_cancel[tid] = kind
-    return to_cancel, global_pending | set(to_cancel), None
+    return to_cancel, pending_map, None
 
 
 def _persist_sweep_updates(
     run: _Run,
     records: list[dict],
     only: str | None,
-    cleared: set[str],
+    cancelled_tids: set[str],
     failed_cancels: set[str],
     issue_targets: dict[tuple[str, int], set[str]],
     failed_projects: set[str],
-    status_confirmed: bool,
+    pending_map: dict[str, set[str]] | None,
 ) -> None:
     """Persist cleared retry/issue cleanup markers after a non-dry-run zombie sweep."""
     for rec in records:
         if only is not None and rec["work"] != only:
             continue
         changed = False
-        old_tids = list(rec.get("pending_retry_cancels") or [])
-        new_tids = [tid for tid in old_tids if tid not in cleared]
-        if new_tids != old_tids:
-            rec["pending_retry_cancels"] = new_tids
+        old_entries = _parse_pending_cancels(rec.get("pending_retry_cancels"))
+        new_entries: list[dict[str, str]] = []
+        for entry in old_entries:
+            tid, rid = entry["thread"], entry["retry_id"]
+            if tid in cancelled_tids:
+                continue
+            if pending_map is not None:
+                cur_rids = pending_map.get(tid, set())
+                if not cur_rids or (rid and rid not in cur_rids):
+                    continue  # old retry is already gone or replaced by a newer retry
+            new_entries.append(entry)
+        if new_entries != rec.get("pending_retry_cancels", []):
+            rec["pending_retry_cancels"] = new_entries
             changed = True
 
         old_issues = list(rec.get("pending_issue_cancels") or [])
-        if old_issues and status_confirmed and rec.get("project") not in failed_projects:
+        if old_issues and pending_map is not None and rec.get("project") not in failed_projects:
             for closed_issue in old_issues:
                 still_failed = issue_targets.get((rec["work"], closed_issue), set()) & failed_cancels
                 for tid in sorted(still_failed):
-                    if tid not in new_tids:
-                        new_tids.append(tid)
-            if new_tids != old_tids:
-                rec["pending_retry_cancels"] = new_tids
+                    for rid in sorted(pending_map.get(tid) or {""}):
+                        item = {"thread": tid, "retry_id": rid}
+                        if item not in new_entries:
+                            new_entries.append(item)
+            rec["pending_retry_cancels"] = new_entries
             rec["pending_issue_cancels"] = []
             changed = True
         if changed:
@@ -1079,7 +1126,7 @@ def _sweep_zombie_retries(
     known_rows: list[dict] | None = None,
 ) -> None:
     """Cancel pending provider retries on archived, deleted, superseded, or closed-work threads."""
-    if not records:
+    if only is not None and not any(r["work"] == only for r in records):
         return
     rows: list[dict] = [r for r in (known_rows or []) if isinstance(r, dict)]
     seen_projects = {r.get("projectId") for r in rows if isinstance(r.get("projectId"), str)}
@@ -1099,17 +1146,17 @@ def _sweep_zombie_retries(
             continue
         rows.extend(r for r in listed if isinstance(r, dict))
 
-    candidates, live_open, explicit_cancels, issue_targets = _zombie_retry_candidates(
+    candidates, live_open, explicit_map, issue_targets = _zombie_retry_candidates(
         records, rows, only
     )
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
-    pending, observed_pending, status_err = _pending_retries_for(
-        run.bb, candidates, row_by_id, live_open, only, explicit_cancels
+    pending, pending_map, status_err = _pending_retries_for(
+        run.bb, candidates, row_by_id, live_open, only, explicit_map
     )
-    if status_err and (explicit_cancels or candidates):
+    if status_err and (explicit_map or candidates):
         run.errors.append(f"zombie-retries: provider-retry status: {status_err}")
 
-    cleared: set[str] = (explicit_cancels - observed_pending) if observed_pending is not None else set()
+    cancelled_tids: set[str] = set()
     failed_cancels: set[str] = set()
     for tid in sorted(pending):
         work = pending[tid]
@@ -1123,20 +1170,20 @@ def _sweep_zombie_retries(
             detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
             run.errors.append(f"{work}: cancel zombie retry {tid}: {detail}")
             continue
-        cleared.add(tid)
+        cancelled_tids.add(tid)
         run.store.log_action(run.now, "cancel-zombie-retry", work, tid)
         run.lines.append(f"{work}: cancelled zombie retry {tid}")
 
-    if not run.dry_run:
+    if not run.dry_run and records:
         _persist_sweep_updates(
             run,
             records,
             only,
-            cleared,
+            cancelled_tids,
             failed_cancels,
             issue_targets,
             failed_projects,
-            observed_pending is not None,
+            pending_map,
         )
 
 
@@ -1219,32 +1266,33 @@ def _cancel_done_retries(
         print(f"warning: failed to query provider-retry status: {payload}", file=sys.stderr)
         return False
 
-    global_pending = _retry_thread_ids(payload)
+    pending_map = _retry_entries(payload)
     to_cancel: set[str] = set()
     for tid in targets:
         row = row_by_id.get(tid) or {}
         ft = row.get("failedTurn")
-        if tid in global_pending or (isinstance(ft, dict) and ft.get("retryQueued")):
+        if tid in pending_map or (isinstance(ft, dict) and ft.get("retryQueued")):
             to_cancel.add(tid)
 
-    pending_cancels = list(record.get("pending_retry_cancels") or [])
+    pending_cancels = _parse_pending_cancels(record.get("pending_retry_cancels"))
     ok = True
     for tid in sorted(to_cancel):
         try:
             bb("provider-retry", "cancel", tid)
         except CALL_ERRORS as err:
             ok = False
-            if tid not in pending_cancels:
-                pending_cancels.append(tid)
+            for rid in sorted(pending_map.get(tid) or {""}):
+                item = {"thread": tid, "retry_id": rid}
+                if item not in pending_cancels:
+                    pending_cancels.append(item)
             detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
             print(f"warning: failed to cancel retry for {tid}: {detail}", file=sys.stderr)
             continue
-        if tid in pending_cancels:
-            pending_cancels.remove(tid)
+        pending_cancels = [e for e in pending_cancels if e["thread"] != tid]
         store.log_action(now, "cancel-zombie-retry", record["work"], tid)
 
     # Discovery succeeded; exact failed targets (if any) are now persisted in pending_retry_cancels.
-    changed = pending_cancels != list(record.get("pending_retry_cancels") or [])
+    changed = pending_cancels != _parse_pending_cancels(record.get("pending_retry_cancels"))
     if changed:
         record["pending_retry_cancels"] = pending_cancels
     if issue is not None and issue in (record.get("pending_issue_cancels") or []):
@@ -1371,6 +1419,10 @@ def _cmd_mark(bb: Callable, store: Store, args: argparse.Namespace) -> int:
             )
         if args.issue is not None:
             record["issues"] = sorted({*record["issues"], args.issue})
+            if args.issue in (record.get("pending_issue_cancels") or []):
+                record["pending_issue_cancels"] = [
+                    n for n in record["pending_issue_cancels"] if n != args.issue
+                ]
         record["stopped"] = False
         store.save_record(record)
         store.log_action(now, "mark", record["work"], thread_id)
