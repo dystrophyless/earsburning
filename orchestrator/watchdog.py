@@ -944,22 +944,29 @@ def _has_retry_signal(row: dict) -> bool:
 
 
 def _zombie_retry_candidates(
-    records: list[dict], rows: list[dict], only: str | None
+    records: list[dict],
+    rows: list[dict],
+    only: str | None,
+    failed_projects: set[str] | None = None,
 ) -> tuple[dict[str, str], set[str], dict[str, tuple[str, set[str]]], dict[tuple[str, int], set[str]]]:
     """Return (zombie_candidates, live_open, explicit_map {tid: (work, retry_ids)}, issue_targets)."""
+    failed = failed_projects or set()
     row_by_id = {r["id"]: r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
     live_open: set[str] = set()
     for rec in records:
         if not rec["closed"] and rec.get("thread"):
-            root_row = row_by_id.get(rec["thread"])
-            if root_row is None or not (root_row.get("archivedAt") or root_row.get("deletedAt")):
-                live_open.add(rec["thread"])
+            root_id = rec["thread"]
+            root_row = row_by_id.get(root_id)
+            if rec.get("project") in failed or (
+                root_row is not None and not (root_row.get("archivedAt") or root_row.get("deletedAt"))
+            ):
+                live_open.add(root_id)
             sup = {
                 e["thread"]
                 for e in rec.get("superseded", [])
                 if isinstance(e, dict) and e.get("thread")
             }
-            for child in _descendants(rows, {rec["thread"], *sup}):
+            for child in _descendants(rows, {root_id, *sup}):
                 row = row_by_id.get(child)
                 if row and not (row.get("archivedAt") or row.get("deletedAt")):
                     live_open.add(child)
@@ -997,6 +1004,15 @@ def _zombie_retry_candidates(
                 if tid not in live_open:
                     candidates[tid] = rec["work"]
         else:
+            root_id = rec.get("thread")
+            root_row = row_by_id.get(root_id) if root_id else None
+            if (
+                root_id
+                and root_id not in live_open
+                and root_row is not None
+                and (root_row.get("archivedAt") or root_row.get("deletedAt"))
+            ):
+                candidates[root_id] = rec["work"]
             for tid in superseded:
                 if tid not in live_open:
                     candidates[tid] = rec["work"]
@@ -1037,6 +1053,7 @@ def _pending_retries_for(
     live_open: set[str],
     only: str | None,
     explicit_map: dict[str, tuple[str, set[str]]],
+    scoped_roots: dict[str, str],
 ) -> tuple[dict[str, str], dict[str, set[str]] | None, str | None]:
     """Return ({tid: work} to cancel, confirmed {tid: {retry_ids}} or None on error, status_err)."""
     to_cancel: dict[str, str] = {}
@@ -1066,10 +1083,10 @@ def _pending_retries_for(
             continue
         if tid in candidates:
             to_cancel[tid] = candidates[tid]
-        elif only is None and tid not in row_by_id:
+        elif tid not in row_by_id and (only is None or tid in scoped_roots):
             kind = _confirm_deleted_or_archived(bb, tid)
             if kind:
-                to_cancel[tid] = kind
+                to_cancel[tid] = scoped_roots.get(tid, kind)
     return to_cancel, pending_map, None
 
 
@@ -1148,11 +1165,16 @@ def _sweep_zombie_retries(
         rows.extend(r for r in listed if isinstance(r, dict))
 
     candidates, live_open, explicit_map, issue_targets = _zombie_retry_candidates(
-        records, rows, only
+        records, rows, only, failed_projects
     )
+    scoped_roots = {
+        rec["thread"]: rec["work"]
+        for rec in records
+        if rec.get("thread") and (only is None or rec["work"] == only)
+    }
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
     pending, pending_map, status_err = _pending_retries_for(
-        run.bb, candidates, row_by_id, live_open, only, explicit_map
+        run.bb, candidates, row_by_id, live_open, only, explicit_map, scoped_roots
     )
     if status_err and (explicit_map or candidates):
         run.errors.append(f"zombie-retries: provider-retry status: {status_err}")

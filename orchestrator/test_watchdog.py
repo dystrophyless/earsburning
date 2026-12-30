@@ -944,14 +944,22 @@ class ZombieRetrySweepTests(Base):
         self.tick()
         self.assertEqual(self.bb.retries, [_retry_row("thr_55_dev", 3)])
 
-        # 4. Stopped (handover-capped) record whose root thread is archived MUST NOT protect that root's retry.
+        # 4. Stopped (handover-capped) record whose root thread is archived OR deleted MUST be swept
+        # under both scoped `tick --work` and unscoped `tick`.
         rec = next(r for r in self.store.load_records() if not r["closed"])
         rec["stopped"] = True
         self.store.save_record(rec)
         self.bb.threads["thr_main"]["archivedAt"] = ms(NOW)
         self.bb.retries = [_retry_row("thr_main", 4)]
-        lines_stop = self.tick()
+        lines_stop = self.tick(only=rec["work"])
         self.assertTrue(any("cancelled zombie retry thr_main" in line for line in lines_stop), lines_stop)
+        self.assertEqual(self.bb.retries, [])
+
+        # Deleted stopped root is also confirmed deleted and cancelled on tick.
+        del self.bb.threads["thr_main"]
+        self.bb.retries = [_retry_row("thr_main", 5)]
+        lines_del = self.tick()
+        self.assertTrue(any("cancelled zombie retry thr_main" in line for line in lines_del), lines_del)
         self.assertEqual(self.bb.retries, [])
 
 
