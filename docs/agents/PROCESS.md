@@ -156,6 +156,10 @@ The first message always starts with `Read docs/agents/team/<role>.md and act on
 
 If the primary provider is unavailable, walk the role's ordered `fallbacks` list in `.bb/roles.json` from first to last and use nothing else. Never run a role in the orchestrator session. Never use project defaults instead of the policy. Keep distinct models for the planner and reviewer, Designer and Design Critic, and Dev and QA across primary and every fallback route. When no allowed model is available (for example if all three providers are exhausted at once), follow [Recovery, marking and supersession](#recovery-marking-and-supersession). Record any fallback in the PR body. Recommended session model order: `codex/gpt-6.2-sol` (low), fallback `claude-code/claude-sonnet-5-6` (medium).
 
+#### Advisor threads
+
+An advisor thread is a separate bb thread started **only when the owner asks** for a second opinion, with a single title starting with the exact prefix `advisor: <topic>` (case, colon and space). It only answers a question and proposes a solution: it edits no files and spawns nothing. Its answer is never a role verdict or an owner approval, and it does not replace any role, review or check in the process. The command hook allows direct launches with that single `advisor: ` title prefix (alongside `feature: `); the no-edits and no-spawning limits are process rules only and are not enforced by the hook.
+
 ### Recovery, marking and supersession
 
 Main chats, helpers and child failures use the local recovery tool documented in [WATCHDOG.md](WATCHDOG.md), [ADR 0021](../adr/0021-orchestrator-watchdog.md) and [ADR 0033](../adr/0033-watchdog-watches-helpers.md):
