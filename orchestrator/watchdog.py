@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -20,7 +21,7 @@ else:
     import fcntl
 
 from . import policy
-from .watch_detect import Failure, classify, decide, usable_at
+from .watch_detect import Failure, classify, decide, feature_slug, usable_at
 
 ORDER: tuple[tuple[str, str, str], ...] = (
     ("acp-antigravity", "gemini-helium", "medium"),
@@ -28,6 +29,9 @@ ORDER: tuple[tuple[str, str, str], ...] = (
     ("claude-code", "claude-sonnet-5-6", "medium"),
 )
 GEMINI = "acp-antigravity"
+
+WAIT_ROLE = re.compile(r"[a-z][a-z-]*")
+WAIT_KEY = re.compile(r"[a-z0-9][a-z0-9._:/-]{0,63}")
 
 HANDOVER_LIMIT = 3
 HANDOVER_WINDOW = timedelta(hours=24)
@@ -139,6 +143,7 @@ def _new_record(**values: object) -> dict:
         "pending": None,  # {"token", "from", "at", "reason", "provider", "tried"}
         "stopped": False,
         "closed": False,
+        "waits": [],  # {"id", "kind": "issue" or "providers", ...}
         **values,
     }
 
@@ -865,6 +870,14 @@ def _tick(
             # One broken record must not leave the others unwatched.
             detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
             run.errors.append(f"{record['work']}: {detail}")
+    if not treat_as_failed:
+        try:
+            from . import watch_helpers
+
+            watch_helpers.run_helpers(run, store.load_records(), only=only)
+        except Exception as err:  # a fault here must not undo or hide recovery
+            detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
+            run.errors.append(f"helpers: {detail}")
     # With no open chat there is no turn to wait for.
     if (
         run.providers["outage_notified"]
@@ -1093,6 +1106,128 @@ def _cmd_outage(bb: Callable, store: Store) -> int:
     return 0
 
 
+def _wait_issue(bb: Callable, store: Store, thread_id: str, issue: int) -> int:
+    now = _utc_now()
+    with store.lock(now, LOCK_WAIT_SECONDS):
+        records = store.load_records()
+        record = _own_record(bb, records, thread_id)
+        if record is None:
+            print("refused: not a marked receiving chat", file=sys.stderr)
+            return 5
+        if record["pending"] and record["thread"] == thread_id:
+            print("refused: this chat is being replaced", file=sys.stderr)
+            return 5
+        if issue in record["issues"]:
+            print(f"refused: this chat holds #{issue}", file=sys.stderr)
+            return 5
+        if not any(not r["closed"] and issue in r["issues"] for r in records):
+            print(f"#{issue} is not held; check it now")
+            return 0
+        if not any(w.get("kind") == "issue" and w.get("issue") == issue for w in record["waits"]):
+            record["waits"].append({"id": secrets.token_hex(8), "kind": "issue", "issue": issue})
+            store.save_record(record)
+    print(f"waiting for #{issue}")
+    return 0
+
+
+def _wait_record(bb: Callable, records: list[dict], thread_id: str) -> tuple[dict | None, str]:
+    """The record a provider wait belongs to, and its `thread` value."""
+    record = _own_record(bb, records, thread_id)
+    if record is not None:
+        replaced = record["pending"] and record["thread"] == thread_id
+        return (None if replaced else record), ""
+    thread = _show(bb, thread_id)[1]
+    if feature_slug(thread.get("title")):
+        for record in records:
+            if not record["closed"] and record["thread"] == thread.get("parentThreadId"):
+                return record, thread_id
+    return None, ""
+
+
+def _cmd_wait(bb: Callable, store: Store, args: argparse.Namespace) -> int:
+    given = (
+        args.issue is not None, args.providers is not None, args.clear,
+        args.role is not None, args.key is not None,
+    )
+    if given not in (
+        (True, False, False, False, False),  # --issue
+        (False, True, False, True, True),  # --providers
+        (False, False, True, True, True),  # --clear
+    ):
+        print(
+            "wait takes --issue, --providers with --role and --for, "
+            "or --clear with --role and --for",
+            file=sys.stderr,
+        )
+        return 1
+    providers = [] if args.providers is None else list(dict.fromkeys(args.providers.split(",")))
+    if args.issue is None:
+        known = [spec[0] for spec in ORDER]
+        if any(name not in known for name in providers):
+            print(f"--providers takes a comma list of: {', '.join(known)}", file=sys.stderr)
+            return 1
+        if not WAIT_ROLE.fullmatch(args.role) or not WAIT_KEY.fullmatch(args.key):
+            print("invalid --role or --for", file=sys.stderr)
+            return 1
+    thread_id = _env_thread()
+    if not thread_id:
+        print("wait requires BB_THREAD_ID", file=sys.stderr)
+        return 5
+    if args.issue is not None:
+        return _wait_issue(bb, store, thread_id, args.issue)
+
+    now = _utc_now()
+    with store.lock(now, LOCK_WAIT_SECONDS):
+        record, thread = _wait_record(bb, store.load_records(), thread_id)
+        if record is None:
+            print("refused: not a receiving chat or feature orchestrator", file=sys.stderr)
+            return 5
+        entry = (thread, args.role, args.key)
+        kept = [
+            w for w in record["waits"]
+            if w.get("kind") != "providers"
+            or (w.get("thread"), w.get("role"), w.get("key")) != entry
+        ]
+        if args.clear:
+            found = len(kept) != len(record["waits"])
+            if found:
+                record["waits"] = kept
+                store.save_record(record)
+            print(f"cleared wait for {args.role} ({args.key})" if found else "no matching wait")
+            return 0
+        available = _available(_pool(bb), store.load_providers(), now)
+        looks_usable = any(spec[0] in providers for spec in _usable(available, now))
+        # A provider that looks usable just rejected a start; do not wake at once.
+        not_before = now + RETRY_UNKNOWN if looks_usable else now
+        kept.append(
+            {
+                "id": secrets.token_hex(8), "kind": "providers", "thread": thread,
+                "role": args.role, "key": args.key, "providers": providers,
+                "not_before": _iso(not_before),
+            }
+        )
+        record["waits"] = kept
+        store.save_record(record)
+    print(f"waiting for providers: {','.join(providers)} (role {args.role}, for {args.key})")
+    return 0
+
+
+def _cmd_verify(bb: Callable, args: argparse.Namespace) -> int:
+    from . import watch_helpers
+
+    caller = _env_thread()
+    project = os.environ.get("BB_PROJECT_ID", "").strip()
+    if not caller or not project:
+        print("verify requires BB_THREAD_ID and BB_PROJECT_ID", file=sys.stderr)
+        return 1
+    reason = watch_helpers.verify_hung(bb, caller, project, args.thread, _utc_now())
+    if reason:
+        print(f"not hung: {reason}")
+        return 5
+    print(f"hung {args.thread}")
+    return 0
+
+
 def _cmd_status(store: Store) -> int:
     checkout = main_checkout()
     commit = _git(checkout, "rev-parse", "HEAD")
@@ -1153,6 +1288,14 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check", help="Check whether this chat may act")
     done = sub.add_parser("done", help="Remove an Issue or close the record")
     done.add_argument("--issue", type=int)
+    wait = sub.add_parser("wait", help="Ask to be woken for an Issue or a provider")
+    wait.add_argument("--issue", type=int)
+    wait.add_argument("--providers")
+    wait.add_argument("--clear", action="store_true")
+    wait.add_argument("--role")
+    wait.add_argument("--for", dest="key")
+    verify = sub.add_parser("verify", help="Confirm that a helper is still hung")
+    verify.add_argument("thread")
     diagnose = sub.add_parser("diagnose", help="Print the recovery decision for a thread")
     diagnose.add_argument("thread")
     diagnose.add_argument("--resumed-at")
@@ -1176,6 +1319,8 @@ def main(argv: list[str]) -> int:
         "mark": lambda: _cmd_mark(bb, store, args),
         "check": lambda: _cmd_check(bb, store),
         "done": lambda: _cmd_done(bb, store, args),
+        "wait": lambda: _cmd_wait(bb, store, args),
+        "verify": lambda: _cmd_verify(bb, args),
         "diagnose": lambda: _cmd_diagnose(bb, store, args),
         "outage": lambda: _cmd_outage(bb, store),
         "status": lambda: _cmd_status(store),
