@@ -44,6 +44,7 @@ class FakeBB:
         self.threads: dict[str, dict] = {}
         self.logs: dict[str, list] = {}
         self.queue: dict[str, list] = {}
+        self.retries: list[dict] = []
         self.pool = {"accounts": [account("codex"), account("claude")]}
         self.calls: list[tuple] = []
         self.notifications: list[tuple] = []
@@ -127,6 +128,13 @@ class FakeBB:
                     ("claude-code", full),
                 )
             ]
+        if args[:2] == ("provider-retry", "status"):
+            if len(args) > 2:
+                return {"retries": [r for r in self.retries if r.get("threadId") == args[2]]}
+            return {"retries": list(self.retries)}
+        if args[:2] == ("provider-retry", "cancel"):
+            self.retries = [r for r in self.retries if r.get("threadId") != args[2]]
+            return {}
         if args[:2] == ("pool", "status"):
             return self.pool
         if args[:2] == ("push-notifications", "send"):
@@ -694,6 +702,52 @@ class CommandExeTests(unittest.TestCase):
             script.unlink()
             with self.assertRaisesRegex(RuntimeError, "Missing bb entry point"):
                 policy._bb_prefix(str(wrapper), True)
+
+
+class ZombieRetrySweepTests(Base):
+    def test_tick_sweeps_archived_and_closed_retries_but_leaves_live_open_threads_alone(self):
+        self.mark(thread="thr_live", issue=39)
+        self.bb.add("thr_live_child", parentThreadId="thr_live", status="error")
+        self.bb.add("thr_archived", parentThreadId="thr_live", archivedAt=ms(NOW), status="error")
+
+        # Second record is already closed with an orphaned descendant holding a retry.
+        self.mark(thread="thr_closed", issue=38)
+        self.bb.add("thr_closed_child", parentThreadId="thr_closed", status="error")
+        self.assertEqual(self.run_cli("done", thread="thr_closed"), 0)
+
+        self.bb.retries = [
+            {"threadId": "thr_live_child"},
+            {"threadId": "thr_archived"},
+            {"threadId": "thr_closed_child"},
+        ]
+        # Dry run reports without cancelling.
+        dry_lines = self.tick(dry_run=True)
+        self.assertTrue(any("thr_archived" in line for line in dry_lines), dry_lines)
+        self.assertTrue(any("thr_closed_child" in line for line in dry_lines), dry_lines)
+        self.assertEqual(self.bb.did("provider-retry", "cancel"), [])
+
+        # Real tick cancels archived + closed-record retries, leaving live open child untouched.
+        lines = self.tick()
+        self.assertTrue(any("cancelled zombie retry thr_archived" in line for line in lines), lines)
+        self.assertTrue(any("cancelled zombie retry thr_closed_child" in line for line in lines), lines)
+        cancelled = {call[2] for call in self.bb.did("provider-retry", "cancel")}
+        self.assertEqual(cancelled, {"thr_archived", "thr_closed_child"})
+        self.assertEqual([r["threadId"] for r in self.bb.retries], ["thr_live_child"])
+
+    def test_done_cancels_pending_retries_for_matching_issue_and_closed_work(self):
+        self.mark(thread="thr_main", issue=39)
+        self.assertEqual(self.run_cli("mark", "--issue", "40", thread="thr_main"), 0)
+        self.bb.add("thr_39_dev", parentThreadId="thr_main", title="#39 dev", status="error")
+        self.bb.add("thr_40_dev", parentThreadId="thr_main", title="#40 dev", status="error")
+        self.bb.retries = [{"threadId": "thr_39_dev"}, {"threadId": "thr_40_dev"}]
+
+        # Closing #39 cancels only #39's failed descendant retry.
+        self.assertEqual(self.run_cli("done", "--issue", "39", thread="thr_main"), 0)
+        self.assertEqual([r["threadId"] for r in self.bb.retries], ["thr_40_dev"])
+
+        # Closing the whole work record cancels remaining descendant retry.
+        self.assertEqual(self.run_cli("done", thread="thr_main"), 0)
+        self.assertEqual(self.bb.retries, [])
 
 
 if __name__ == "__main__":

@@ -135,14 +135,35 @@ class DeltaClassifierTests(unittest.TestCase):
         head_cls = _commit(self.repo, "Delete class B duplicate test name")
         self.assertEqual(gates.classify_delta(self.repo, mid, head_cls)["delta_class"], "D2")
 
-        # AST-identical change to verification code (orchestrator/checks.py) is D2, never D0.
+        # AST-identical change to verification/watchdog/bridge safety code is D2, never D0.
         _git(self.repo, "reset", "--hard", self.base)
-        (self.repo / "orchestrator").mkdir(exist_ok=True)
+        (self.repo / "orchestrator" / "bridge").mkdir(parents=True, exist_ok=True)
         (self.repo / "orchestrator" / "checks.py").write_text("X = 1\n", encoding="utf8")
-        c1 = _commit(self.repo, "Add checks.py")
+        (self.repo / "orchestrator" / "watchdog.py").write_text("W = 1\n", encoding="utf8")
+        (self.repo / "orchestrator" / "bridge" / "textsafety.py").write_text("T = 1\n", encoding="utf8")
+        (self.repo / "orchestrator" / "test_telegram_state.py").write_text("def test_ok():\n    pass\n", encoding="utf8")
+        c1 = _commit(self.repo, "Add checks, watchdog, textsafety, and state test")
         (self.repo / "orchestrator" / "checks.py").write_text("# comment\nX = 1\n", encoding="utf8")
         c2 = _commit(self.repo, "Comment checks.py")
         self.assertEqual(gates.classify_delta(self.repo, c1, c2)["delta_class"], "D2")
+
+        _git(self.repo, "reset", "--hard", c1)
+        (self.repo / "orchestrator" / "watchdog.py").write_text("W = 2\n", encoding="utf8")
+        c_wd = _commit(self.repo, "Edit watchdog.py")
+        self.assertEqual(gates.classify_delta(self.repo, c1, c_wd)["delta_class"], "D2")
+
+        _git(self.repo, "reset", "--hard", c1)
+        (self.repo / "orchestrator" / "bridge" / "textsafety.py").write_text("T = 2\n", encoding="utf8")
+        c_ts = _commit(self.repo, "Edit textsafety.py")
+        self.assertEqual(gates.classify_delta(self.repo, c1, c_ts)["delta_class"], "D2")
+
+        # Test file containing 'state' in its name must NOT be falsely marked sensitive D2.
+        _git(self.repo, "reset", "--hard", c1)
+        (self.repo / "orchestrator" / "test_telegram_state.py").write_text(
+            "def test_ok():\n    pass\n\ndef test_more():\n    pass\n", encoding="utf8"
+        )
+        c_test_state = _commit(self.repo, "Extend test_telegram_state.py")
+        self.assertEqual(gates.classify_delta(self.repo, c1, c_test_state)["delta_class"], "D1")
 
 
 class TestQualityAndPlanningGateTests(unittest.TestCase):
@@ -157,14 +178,22 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
     def test_ast_quality_catches_duplicate_fakes_and_safety_constant_tautology(self):
         (self.repo / "test_one.py").write_text(
             "from mod import SOURCE_MARK as SM\nclass FakeBb:\n    pass\n\n"
-            "def test_a(self):\n    self.assertIn(mod.SOURCE_MARK, msg)\n    self.assertIn(SM, msg)\n",
+            "def test_a(self):\n"
+            "    self.assertIn(mod.SOURCE_MARK, msg)\n"
+            "    self.assertIn(SM, msg)\n"
+            "    self.assertTrue(msg.startswith(SM))\n"
+            "    self.assertFalse(hasattr(obj, '_private_helper'))\n"
+            "    self.assertNotIn('x', fn.__code__.co_consts)\n",
             encoding="utf8",
         )
         (self.repo / "test_two.py").write_text("class FakeBb:\n    pass\n", encoding="utf8")
         _commit(self.repo, "Add duplicate fakes and tautologies")
         errors = gates.check_test_quality(self.repo, base=self.base)
         self.assertTrue(any("Duplicate fake class 'FakeBb'" in e for e in errors), errors)
-        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 2, errors)
+        self.assertGreaterEqual(sum("SOURCE_MARK" in e for e in errors), 3, errors)
+        self.assertTrue(any("startswith" in e for e in errors), errors)
+        self.assertTrue(any("hasattr" in e and "_private_helper" in e for e in errors), errors)
+        self.assertTrue(any("co_consts" in e for e in errors), errors)
         # Unresolvable base must fail closed (never silently pass).
         bad_base = gates.check_test_quality(self.repo, base="nonexistent-ref")
         self.assertTrue(bad_base)
@@ -206,6 +235,34 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
         )
         self.assertTrue(any("Unproven" in e for e in gates.validate_planning(self.repo, 999)))
 
+        # Unproven table Owner not matching any task card ID must fail.
+        (folder / "plan.md").write_text(
+            "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n"
+            "| --- | --- | --- | --- |\n| x | ghost-card | wave 1 | reject |\n",
+            encoding="utf8",
+        )
+        (folder / "tasks.md").write_text(
+            "### a\n- Files: `x.py`\n- Criteria: 1\n- Contracts: `fixtures/missing.json`\n"
+            "### b\n- Files: `y.py`\n- Criteria: 2\n- Contracts: none\n",
+            encoding="utf8",
+        )
+        bad_owner = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("ghost-card" in e for e in bad_owner), bad_owner)
+
+        # Exceeding complexity budget (>6 cards) fails without Atomicity justification, passes with it.
+        many_cards = "\n".join(
+            f"### c{i}\n- Files: `f{i}.py`\n- Criteria: {1 if i == 1 else 2}\n- Contracts: none"
+            for i in range(1, 8)
+        )
+        (folder / "plan.md").write_text("UI: none\n", encoding="utf8")
+        (folder / "tasks.md").write_text(many_cards + "\n", encoding="utf8")
+        budget_errs = gates.validate_planning(self.repo, 999)
+        self.assertTrue(any("budget <= 6" in e for e in budget_errs), budget_errs)
+        (folder / "plan.md").write_text(
+            "UI: none\n## Atomicity justification\nSingle schema migration.\n", encoding="utf8"
+        )
+        self.assertEqual(gates.validate_planning(self.repo, 999), [])
+
         # Fix everything -> clean pass
         (folder / "plan.md").write_text(
             "UI: none\n## Unproven\n| Unknown | Owner | Verify before | Fallback |\n| --- | --- | --- | --- |\n| x | a | wave 1 | reject |\n",
@@ -217,6 +274,21 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             encoding="utf8",
         )
         self.assertEqual(gates.validate_planning(self.repo, 999), [])
+
+    def test_optional_quality_steps_report_skipped_when_not_installed(self):
+        (self.repo / ".gitleaks.toml").write_text("[allowlist]\n", encoding="utf8")
+        from unittest import mock
+
+        with (
+            mock.patch.object(gates.shutil, "which", return_value=None),
+            mock.patch.object(gates.importlib.util, "find_spec", return_value=None),
+        ):
+            steps = gates._optional_quality_steps(self.repo, self.base)
+        by_name = {s["name"]: s for s in steps}
+        for tool in ("gitleaks", "xenon", "vulture"):
+            self.assertIn(tool, by_name)
+            self.assertTrue(by_name[tool].get("skipped"))
+            self.assertEqual(by_name[tool]["exit_code"], 0)
 
     def test_cli_check_pr_json_reports_failure_and_success(self):
         folder = self.repo / "docs" / "specs" / "features" / "issue-777"
