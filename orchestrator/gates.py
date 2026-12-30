@@ -298,6 +298,12 @@ def _imported_safety_names(tree: ast.AST) -> dict[str, str]:
 
 
 def _needle_safety_const(needle: ast.AST, imported_safety: dict[str, str]) -> str | None:
+    if isinstance(needle, (ast.Tuple, ast.List)):
+        for elt in needle.elts:
+            found = _needle_safety_const(elt, imported_safety)
+            if found:
+                return found
+        return None
     if isinstance(needle, ast.Attribute) and any(
         hint in needle.attr.upper() for hint in SAFETY_CONST_HINTS
     ):
@@ -506,51 +512,87 @@ def _parse_table_cells(line: str) -> list[str]:
     return [cell.strip() for cell in stripped[1:-1].split("|")]
 
 
+def _unproven_table_indices(header: list[str]) -> tuple[int, int, int, int] | None:
+    if len(header) < 4:
+        return None
+    unk = next((i for i, c in enumerate(header) if "unknown" in c), None)
+    own = next((i for i, c in enumerate(header) if "owner" in c), None)
+    ver = next((i for i, c in enumerate(header) if "verify" in c), None)
+    fb = next((i for i, c in enumerate(header) if "fallback" in c), None)
+    if None in (unk, own, ver, fb):
+        return None
+    return (unk, own, ver, fb)
+
+
 def _check_unproven_table(plan_text: str, card_ids: set[str] | None = None) -> list[str]:
     if "unproven" not in plan_text.lower():
         return []
     lines = plan_text.splitlines()
-    for idx, line in enumerate(lines):
-        if "unproven" not in line.lower():
+    found_tables = 0
+    errors: list[str] = []
+    pos = 0
+    while pos < len(lines):
+        header = [c.lower() for c in _parse_table_cells(lines[pos])]
+        cols = _unproven_table_indices(header)
+        if cols is None or pos + 1 >= len(lines):
+            pos += 1
             continue
-        for pos in range(idx, min(idx + 12, len(lines))):
-            header = [c.lower() for c in _parse_table_cells(lines[pos])]
-            if (
-                len(header) >= 4
-                and any("unknown" in c for c in header)
-                and any("owner" in c for c in header)
-                and any("verify" in c for c in header)
-                and any("fallback" in c for c in header)
-            ):
-                if pos + 2 < len(lines):
-                    sep = _parse_table_cells(lines[pos + 1])
-                    if sep and all(set(c) <= {"-", ":"} and "-" in c for c in sep):
-                        data_rows: list[list[str]] = []
-                        cur = pos + 2
-                        while cur < len(lines):
-                            row = _parse_table_cells(lines[cur])
-                            if not row:
-                                break
-                            data_rows.append(row)
-                            cur += 1
-                        if data_rows and all(len(r) >= 4 and all(r[:4]) for r in data_rows):
-                            if card_ids is None:
-                                return []
-                            bad_owners = [
-                                r[1].strip("` ")
-                                for r in data_rows
-                                if r[1].strip("` ") not in card_ids
-                            ]
-                            if bad_owners:
-                                return [
-                                    "plan.md Unproven table Owner(s) not found in tasks.md: "
-                                    + ", ".join(bad_owners)
-                                ]
-                            return []
-    return [
-        "plan.md mentions Unproven assumptions without a complete "
-        "'| Unknown | Owner | Verify before | Fallback |' table with at least one filled row"
-    ]
+        sep = _parse_table_cells(lines[pos + 1])
+        if not sep or not all(set(c) <= {"-", ":"} and "-" in c for c in sep):
+            pos += 1
+            continue
+        found_tables += 1
+        unk_i, own_i, ver_i, fb_i = cols
+        req_max = max(cols)
+        data_rows: list[list[str]] = []
+        cur = pos + 2
+        while cur < len(lines):
+            row = _parse_table_cells(lines[cur])
+            if not row:
+                break
+            data_rows.append(row)
+            cur += 1
+        if not data_rows or not all(
+            len(r) > req_max and all(r[idx] for idx in (unk_i, own_i, ver_i, fb_i)) for r in data_rows
+        ):
+            errors.append(
+                "plan.md has an incomplete Unproven '| Unknown | Owner | Verify before | Fallback |' table"
+            )
+        elif card_ids is not None:
+            bad_owners = [
+                r[own_i].strip("` ") for r in data_rows if r[own_i].strip("` ") not in card_ids
+            ]
+            if bad_owners:
+                errors.append(
+                    "plan.md Unproven table Owner(s) not found in tasks.md: " + ", ".join(bad_owners)
+                )
+        pos = cur
+
+    if found_tables == 0:
+        return [
+            "plan.md mentions Unproven assumptions without a complete "
+            "'| Unknown | Owner | Verify before | Fallback |' table with at least one filled row"
+        ]
+    return errors
+
+
+def _has_atomicity_justification(plan_text: str) -> bool:
+    """Return True only when plan.md has a real Atomicity justification heading with substantive text."""
+    lines = plan_text.splitlines()
+    placeholder_re = re.compile(
+        r"^(?:none|n/?a|tbd|todo|no\s+atomicity\s+justification\b.*|-+|\.+)$", re.IGNORECASE
+    )
+    for idx, line in enumerate(lines):
+        if not re.match(r"^#{1,6}\s+Atomicity justification\b", line.strip(), re.IGNORECASE):
+            continue
+        for body in lines[idx + 1 :]:
+            stripped = body.strip()
+            if re.match(r"^#{1,6}\s+", stripped):
+                break
+            cleaned = stripped.lstrip("-* ").strip()
+            if cleaned and not placeholder_re.match(cleaned) and len(re.findall(r"[A-Za-z0-9]{2,}", cleaned)) >= 2:
+                return True
+    return False
 
 
 def validate_planning(repo: Path, issue: int) -> list[str]:
@@ -593,7 +635,7 @@ def validate_planning(repo: Path, issue: int) -> list[str]:
             if not (repo / ref).exists():
                 errors.append(f"Card '{card['id']}' references missing contract artifact '{ref}'")
 
-    has_atomicity = bool(re.search(r"atomicity justification", plan_text, re.IGNORECASE))
+    has_atomicity = _has_atomicity_justification(plan_text)
     if not has_atomicity:
         if len(cards) > MAX_PLAN_CARDS:
             errors.append(

@@ -904,14 +904,19 @@ def _has_retry_signal(row: dict) -> bool:
 
 def _zombie_retry_candidates(
     records: list[dict], rows: list[dict], only: str | None
-) -> dict[str, str]:
-    """Map thread_id -> work_id for archived, deleted, closed-work, or superseded threads."""
+) -> tuple[dict[str, str], set[str]]:
+    """Return (zombie_candidates {tid: work}, live_open_threads)."""
     row_by_id = {r["id"]: r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
     live_open: set[str] = set()
     for rec in records:
         if not rec["closed"] and rec.get("thread"):
             live_open.add(rec["thread"])
-            for child in _descendants(rows, {rec["thread"]}):
+            sup = {
+                e["thread"]
+                for e in rec.get("superseded", [])
+                if isinstance(e, dict) and e.get("thread")
+            }
+            for child in _descendants(rows, {rec["thread"], *sup}):
                 row = row_by_id.get(child)
                 if row and not (row.get("archivedAt") or row.get("deletedAt")):
                     live_open.add(child)
@@ -920,46 +925,97 @@ def _zombie_retry_candidates(
     for rec in records:
         if only is not None and rec["work"] != only:
             continue
-        superseded = {e["thread"] for e in rec.get("superseded", []) if isinstance(e, dict) and e.get("thread")}
+        superseded = {
+            e["thread"]
+            for e in rec.get("superseded", [])
+            if isinstance(e, dict) and e.get("thread")
+        }
         if rec["closed"]:
             roots = {rec["thread"], *superseded}
             for tid in roots | _descendants(rows, roots):
                 if tid not in live_open:
                     candidates[tid] = rec["work"]
         else:
-            for tid in superseded | _descendants(rows, superseded):
+            for tid in superseded:
                 if tid not in live_open:
                     candidates[tid] = rec["work"]
+            open_roots = {rec["thread"], *superseded}
+            for child in _descendants(rows, open_roots):
+                row = row_by_id.get(child)
+                if child not in live_open and (
+                    row is None or row.get("archivedAt") or row.get("deletedAt")
+                ):
+                    candidates[child] = rec["work"]
 
     if only is None:
         for tid, row in row_by_id.items():
-            if row.get("archivedAt") or row.get("deletedAt"):
+            if tid not in live_open and (row.get("archivedAt") or row.get("deletedAt")):
                 candidates.setdefault(tid, "archived")
-    return candidates
+    return candidates, live_open
+
+
+def _confirm_deleted_or_archived(
+    bb: Callable, tid: str, projects: list[str]
+) -> str | None:
+    """Confirm whether a thread absent from project rows is deleted or archived."""
+    try:
+        _show_res, thread = _show(bb, tid)
+    except RuntimeError:
+        for project in projects:
+            try:
+                found = _list_threads(
+                    bb, "--project", project, "--thread", tid, "--include-hidden", "--include-archived"
+                )
+            except CALL_ERRORS:
+                return None
+            if any(isinstance(r, dict) and r.get("id") == tid for r in found):
+                return None
+        return "deleted" if projects else None
+    except CALL_ERRORS:
+        return None
+    if thread.get("deletedAt"):
+        return "deleted"
+    if thread.get("archivedAt"):
+        return "archived"
+    return None
 
 
 def _pending_retries_for(
-    bb: Callable, candidates: dict[str, str], row_by_id: dict[str, dict]
-) -> set[str]:
-    """Identify which candidate threads currently have a pending provider retry."""
-    pending: set[str] = set()
-    for tid in candidates:
+    bb: Callable,
+    candidates: dict[str, str],
+    row_by_id: dict[str, dict],
+    live_open: set[str],
+    projects: list[str],
+    only: str | None,
+) -> dict[str, str]:
+    """Return {thread_id: work_label} for zombie candidates with a pending provider retry."""
+    to_cancel: dict[str, str] = {}
+    for tid, work in candidates.items():
         row = row_by_id.get(tid) or {}
         if isinstance(row.get("failedTurn"), dict) and row["failedTurn"].get("retryQueued"):
-            pending.add(tid)
+            to_cancel[tid] = work
 
-    status_payload = _try(bb, "provider-retry", "status")
-    pending.update(_retry_thread_ids(status_payload) & set(candidates))
-
-    if _env_thread():
-        for tid in candidates:
-            if tid in pending:
+    if not _env_thread():
+        global_pending = _retry_thread_ids(_try(bb, "provider-retry", "status"))
+        for tid in global_pending:
+            if tid in live_open:
+                continue
+            if tid in candidates:
+                to_cancel[tid] = candidates[tid]
+            elif only is None and tid not in row_by_id:
+                kind = _confirm_deleted_or_archived(bb, tid, projects)
+                if kind:
+                    to_cancel[tid] = kind
+    else:
+        for tid, work in candidates.items():
+            if tid in to_cancel:
                 continue
             row = row_by_id.get(tid) or {}
-            if _has_retry_signal(row) or row.get("archivedAt") or row.get("deletedAt"):
+            # Avoid polling hundreds of unrelated idle archived threads; always check record-owned zombies.
+            if work != "archived" or _has_retry_signal(row) or tid not in row_by_id:
                 if tid in _retry_thread_ids(_try(bb, "provider-retry", "status", tid)):
-                    pending.add(tid)
-    return pending
+                    to_cancel[tid] = work
+    return to_cancel
 
 
 def _sweep_zombie_retries(
@@ -970,16 +1026,16 @@ def _sweep_zombie_retries(
     known_rows: list[dict] | None = None,
 ) -> None:
     """Cancel pending provider retries on archived, deleted, superseded, or closed-work threads."""
+    if not records:
+        return
     rows: list[dict] = [r for r in (known_rows or []) if isinstance(r, dict)]
     seen_projects = {r.get("projectId") for r in rows if isinstance(r.get("projectId"), str)}
-    missing_projects = sorted(
-        {
-            r["project"]
-            for r in records
-            if r.get("project") and r["project"] not in seen_projects and (only is None or r["work"] == only)
-        }
+    all_projects = sorted(
+        {r["project"] for r in records if r.get("project") and (only is None or r["work"] == only)}
     )
-    for project in missing_projects:
+    for project in all_projects:
+        if project in seen_projects:
+            continue
         try:
             listed = _list_threads(
                 run.bb, "--project", project, "--include-hidden", "--include-archived"
@@ -987,19 +1043,48 @@ def _sweep_zombie_retries(
         except CALL_ERRORS:
             continue
         rows.extend(r for r in listed if isinstance(r, dict))
-    candidates = _zombie_retry_candidates(records, rows, only)
-    if not candidates:
-        return
+
+    candidates, live_open = _zombie_retry_candidates(records, rows, only)
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
-    pending = _pending_retries_for(run.bb, candidates, row_by_id)
+    pending = _pending_retries_for(run.bb, candidates, row_by_id, live_open, all_projects, only)
     for tid in sorted(pending):
-        work = candidates[tid]
+        work = pending[tid]
         if run.dry_run:
             run.lines.append(f"{work}: would cancel zombie retry {tid}")
             continue
-        _try(run.bb, "provider-retry", "cancel", tid)
+        try:
+            run.bb("provider-retry", "cancel", tid)
+        except CALL_ERRORS as err:
+            detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
+            run.errors.append(f"{work}: cancel zombie retry {tid}: {detail}")
+            continue
         run.store.log_action(run.now, "cancel-zombie-retry", work, tid)
         run.lines.append(f"{work}: cancelled zombie retry {tid}")
+
+
+def _issue_descendants(
+    rows: list[dict],
+    all_descendants: set[str],
+    row_by_id: dict[str, dict],
+    issue: int,
+    other_open_issues: set[int],
+) -> set[str]:
+    """Return descendants matching #issue plus their subtrees, excluding other active Issues."""
+    pat = re.compile(rf"(?<!\d)#{issue}(?!\d)")
+    other_pats = [re.compile(rf"(?<!\d)#{num}(?!\d)") for num in other_open_issues]
+    matched_roots = {
+        tid for tid in all_descendants if pat.search(str((row_by_id.get(tid) or {}).get("title") or ""))
+    }
+    if not matched_roots:
+        return set()
+    subtree = matched_roots | (_descendants(rows, matched_roots) & all_descendants)
+    selected: set[str] = set()
+    for tid in subtree:
+        title = str((row_by_id.get(tid) or {}).get("title") or "")
+        if tid not in matched_roots and any(op.search(title) for op in other_pats):
+            continue
+        selected.add(tid)
+    return selected
 
 
 def _cancel_done_retries(
@@ -1018,22 +1103,30 @@ def _cancel_done_retries(
         record["thread"],
         *(e["thread"] for e in record.get("superseded", []) if isinstance(e, dict) and e.get("thread")),
     }
-    targets = _descendants(rows, roots)
-    if not targets:
+    all_desc = _descendants(rows, roots)
+    if not all_desc:
         return
     row_by_id = {r["id"]: r for r in rows if isinstance(r.get("id"), str)}
     if issue is not None:
-        pat = re.compile(rf"(?<!\d)#{issue}(?!\d)")
-        targets = {tid for tid in targets if pat.search(str((row_by_id.get(tid) or {}).get("title") or ""))}
+        other_open = {n for n in record.get("issues", []) if n != issue}
+        targets = _issue_descendants(rows, all_desc, row_by_id, issue, other_open)
+    else:
+        targets = all_desc
     for tid in sorted(targets):
         row = row_by_id.get(tid) or {}
         ft = row.get("failedTurn")
         has_retry = isinstance(ft, dict) and bool(ft.get("retryQueued"))
-        if not has_retry and (_has_retry_signal(row) or row.get("archivedAt") or row.get("deletedAt")):
+        if not has_retry:
             has_retry = tid in _retry_thread_ids(_try(bb, "provider-retry", "status", tid))
-        if has_retry:
-            _try(bb, "provider-retry", "cancel", tid)
-            store.log_action(now, "cancel-zombie-retry", record["work"], tid)
+        if not has_retry:
+            continue
+        try:
+            bb("provider-retry", "cancel", tid)
+        except CALL_ERRORS as err:
+            detail = str(err) if isinstance(err, RuntimeError) else type(err).__name__
+            print(f"warning: failed to cancel retry for {tid}: {detail}", file=sys.stderr)
+            continue
+        store.log_action(now, "cancel-zombie-retry", record["work"], tid)
 
 
 def _tick(
