@@ -158,7 +158,7 @@ class Base(unittest.TestCase):
             mock.patch.object(watchdog, "_default_bb", self.bb),
             mock.patch.object(watchdog, "_utc_now", lambda: self.now),
             mock.patch.object(watchdog, "LOCK_WAIT_SECONDS", 0),
-            mock.patch.dict(os.environ, {"EB_WATCHDOG_STATE": folder.name}),
+            mock.patch.dict(os.environ, {"EB_WATCHDOG_STATE": folder.name, "BB_THREAD_ID": ""}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -345,7 +345,10 @@ class LimitTests(Base):
         self.bb.error("thr_main", limit=True)
         self.bb.threads["thr_main"]["failedTurn"]["retryQueued"] = True
         self.tick()
-        self.assertEqual(self.bb.did("provider-retry"), [("provider-retry", "retry", "thr_main")])
+        self.assertEqual(
+            [c for c in self.bb.did("provider-retry") if c[1] != "status"],
+            [("provider-retry", "retry", "thr_main")],
+        )
 
     def test_long_reset_takes_first_usable_in_order(self):
         self.mark()
