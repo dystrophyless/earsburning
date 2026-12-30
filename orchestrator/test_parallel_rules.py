@@ -33,7 +33,6 @@ class ParallelRulesTests(unittest.TestCase):
         for needle in (
             "--parent-notifications stuck",
             "--level muted",
-            "--send-at",
             "STATUS <slug> issue=<N|none> state=",
             "Owner:",
             "Coordination:",

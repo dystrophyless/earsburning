@@ -158,7 +158,7 @@ If the primary provider is unavailable, walk the role's ordered `fallbacks` list
 
 ### Recovery, marking and supersession
 
-Main chats and child failures use the local recovery tool documented in [WATCHDOG.md](WATCHDOG.md) and [ADR 0021](../adr/0021-orchestrator-watchdog.md):
+Main chats, helpers and child failures use the local recovery tool documented in [WATCHDOG.md](WATCHDOG.md), [ADR 0021](../adr/0021-orchestrator-watchdog.md) and [ADR 0033](../adr/0033-watchdog-watches-helpers.md):
 
 ```sh
 python -B -m orchestrator watch mark [--issue N]
@@ -166,17 +166,23 @@ python -B -m orchestrator watch check
 python -B -m orchestrator watch done [--issue N]
 python -B -m orchestrator watch diagnose <thread> [--resumed-at T]
 python -B -m orchestrator watch outage
+python -B -m orchestrator watch wait --issue N
+python -B -m orchestrator watch wait --providers <ids> --role <role> --for <key>
+python -B -m orchestrator watch wait --clear --role <role> --for <key>
+python -B -m orchestrator watch verify <thread>
 python -B -m orchestrator watch status
 python -B -m orchestrator watch tick [--work ID] [--treat-as-failed] [--dry-run]
 ```
 
-Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting), `4` (unmarked), or `6` (unsafe chat: wrong permission mode or a provider without `auto`). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record), or `6` when the chat is unsafe.
+Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced — prints the new thread id and `@thread:` link, or no link while the replacement is still starting), `4` (unmarked), or `6` (unsafe chat: wrong permission mode or a provider without `auto`). `mark` exits `5` when refused (a thread with a parent, an Issue held by another open record, or a thread listed as superseded in an open record), or `6` when the chat is unsafe. `wait` exits `0` when recorded (or when `--issue N` is not held, or on idempotent `--clear`), `5` when refused (wrong caller, pending replacement, or own record holds `N`), or `1` on bad arguments or error. `verify` exits `0` when hung (`hung <thread>`), `5` when not hung (`not hung: <reason>`), or `1` on error.
 
-- **Mark managed work.** Only the receiving chat runs `watch mark` and `bb push-notifications thread "$BB_THREAD_ID" --level input-only` when taking on managed work, `watch mark --issue N` after creating the Issue, `watch done --issue N` to remove a single delivered or cancelled Issue, and plain `watch done` only when every listed feature is `done` or `cancelled`. On exit `6`, stop without starting managed work and tell the owner what must be changed (switch to the automatic safety check, or choose a model provider that has it). Feature orchestrators never run `watch mark` or `watch done`.
+No chat schedules a message to itself while waiting. Scheduled retries of a helper remain allowed. The watchdog wakes the chat that must act.
+
+- **Mark managed work.** Only the receiving chat runs `watch mark` and `bb push-notifications thread "$BB_THREAD_ID" --level input-only` when taking on managed work, `watch mark --issue N` after creating the Issue, `watch done --issue N` to remove a single delivered or cancelled Issue, and plain `watch done` only when every listed feature is `done` or `cancelled`. On exit `6`, stop without starting managed work and tell the owner what must be changed (switch to the automatic safety check, or choose a model provider that has it). Feature orchestrators may run `watch wait --providers` and `watch wait --clear` for blocked helper launches; they still never run `watch mark` or `watch done`.
 - **Check ownership.** Run `watch check` before any turn that changes something. A replaced chat (exit `3`) makes no change and stops: if woken automatically (for example by re-parenting), it ends without a message to the owner; it replies with the replacement `@thread:` link only when the owner writes to it directly. On exit `6`, stop without changing anything and say what must be changed first.
 - **Diagnose failed children.** Run `watch diagnose <thread> [--resumed-at T]` for a failed child thread, or for an `acp-antigravity` (Gemini) child whose final reply consists only of a quota warning. A reply that merely discusses, quotes or reports on limits alongside other content is normal and does not trigger recovery.
-- **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, plus a self-message 15 minutes later to check the outcome.
-- **resume:** retry once. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
+- **wait:** when a provider reset is under 30 minutes away, schedule a retry at `until` (`bb thread retry --send-at <until>`, or `bb thread tell --send-at <until>` for Gemini) unless one is already queued, and end the turn. Do not schedule a message to yourself; the watchdog wakes you if the helper stays failed 15 minutes after the retry is due.
+- **resume:** retry once and end the turn. If the child is still failing 15 minutes after resuming (re-checked with `--resumed-at`), switch.
 - **switch** (reset 30 minutes or more away or unknown, or a non-limit failure unresolved after 15 minutes): without asking the owner, follow this order. Archiving a thread also archives its children, and a queued message can wake an old thread, so do not reorder the steps.
   1. Cancel the provider retry (`bb provider-retry cancel <thread>`).
   2. Stop the old thread (`bb thread stop <thread>`).
@@ -186,9 +192,24 @@ Exit codes: `check` exits `0` (owner, or pending replacement), `3` (replaced —
   6. Archive the old thread.
   7. Start the next usable fallback from `.bb/roles.json`, keeping author and reviewer models different. Hand it the allowed edits for review and completion.
   8. Move the children from step 5 to the fallback (`bb thread update <child> --parent-thread <new>`).
-- **All providers unavailable:** run `watch outage` (logs the outage without notifying) and schedule a self-message for the printed retry time (nearest known reset, else 30 minutes).
+- **All providers unavailable:** run `watch outage` (logs the outage without notifying), record a provider wait with `watch wait --providers <ids> --role <role> --for <key>` for each blocked launch, and end the turn. Do not schedule a message to yourself.
+- **No allowed provider can start a helper:** run `watch wait --providers <ids> --role <role> --for <key>` and end the turn (after `watch outage` when all three providers are unavailable). The `--role` value is the dispatch name, such as `dev-critical` or `plan-review-complex`, not the underscore config key (matches `[a-z][a-z-]*`); `--for` identifies the feature or task card (matches `[a-z0-9][a-z0-9._:/-]{0,63}`, with no free text or secrets). When starting or cancelling a launch that had a provider wait (including via another wake-up or owner message), run `watch wait --clear --role <role> --for <key>`.
+- **Waiting for another chat's change:** the receiving chat runs `watch wait --issue N` and ends the turn.
 - **Feature orchestrators:** the receiving chat restores them the same way, using the main session model order (always in `auto`, never Antigravity).
 - **Main checkout updates:** after each merge, and before creating the watchdog automation, run `git pull --ff-only` in the main checkout so the automation runs current code.
+
+#### Watchdog wake-ups
+
+A `[watchdog]` message is an automatic check, never an owner answer or approval. On every wake-up, read the latest status (`bb thread output`) of each idle feature orchestrator. Before acting on a helper, confirm with `bb thread show` that it is still your child, not archived and still in the reported state.
+
+| Reason | Action |
+| --- | --- |
+| `hung` | Run `watch verify <thread>`. Only on `hung`, stop it and retry once. The second time, switch. |
+| `failed` | Run `watch diagnose` and follow it. Leave a queued retry that is not yet due. |
+| `unhandled-report` | Read its output and handle every item. |
+| `stalled` | Tell it once to continue or report. If it stalls again, switch. |
+| `wait-finished` | Check the earlier Issue and pull request. If merged or cancelled, send `continue`. Otherwise record the wait again, or tell the owner nobody is working on it. |
+| `providers-back` | Reconcile every listed `(role, for <key>)` launch against current work and existing child threads. Start only launches that are still needed and not already started, and run `watch wait --clear --role <role> --for <key>` after starting or cancelling a wait. |
 
 ## Lifecycle
 
@@ -336,16 +357,16 @@ Terms: the **receiving chat** got the owner's request. A **feature orchestrator*
 - A live-site fix is cleared first, and features that collide with it are told to wait.
 - A chat running its own feature makes the same comparison before it launches Dev.
 - Right after creating an Issue, its orchestrator lists open Issues again, to catch another chat that started at the same moment.
-- Across chats, the waiting side checks the earlier pull request at each check message.
+- Across chats, the waiting side records the wait with `python -B -m orchestrator watch wait --issue N` and checks the earlier pull request when woken with `wait-finished`.
 - The owner is asked about order only when two requests contradict each other in meaning.
 - A blocking owner question dialog is never opened while another local feature can still need clearance (including after a file-list change), completion handling, a start or recovery, so `ORDER` requests are never held behind an open dialog (see [Talking to the owner](#talking-to-the-owner)).
 
 ### Talking to the owner
 
 - Only the receiving chat talks to the owner. Ask only with the question dialog (options plus free text); if the model has no dialog, use `python -B -m orchestrator bridge report question` (see [Phone requests](#phone-requests)). Each question names its feature in plain words, uses choices that name the options instead of bare yes or no, and avoids approval phrasing for ordinary product questions.
-- On the computer, the question dialog blocks the receiving chat's turn until the owner answers, and a cleared `working` feature can still need a new `ORDER` after a file-list change, completion handling (`watch done --issue N` and reporting), or recovery from a failure, quota warning or silent stop. When the receiving chat has any unfinished feature orchestrator, it opens a blocking question dialog only at the end of a turn, after handling every pending status block, `ORDER` request, completion, cancellation, recovery and eligible `queued` start, and only when no unfinished local feature (including any run directly by the receiving chat) is `working`, `waiting:order`, waiting for a provider retry or outage check (kept as `working` here), or `queued` with a free slot and finished dependencies.
+- On the computer, the question dialog blocks the receiving chat's turn until the owner answers, and a cleared `working` feature can still need a new `ORDER` after a file-list change, completion handling (`watch done --issue N` and reporting), or recovery from a failure, quota warning or silent stop. When the receiving chat has any unfinished feature orchestrator, it opens a blocking question dialog only at the end of a turn, after handling every pending status block, `ORDER` request, completion, cancellation, recovery and eligible `queued` start, and only when no unfinished local feature (including any run directly by the receiving chat) is `working`, `waiting:order`, waiting for a provider retry or provider wait (kept as `working` here), or `queued` with a free slot and finished dependencies.
 - Features in `needs-owner`, unrecoverable `cannot-continue`, a `queued` row halted after `muted` failed twice, or waiting directly or indirectly on one of those or on another chat's open Issue or pull request do not hold the dialog back (preventing deadlocks when two features need the owner or another chat is slow).
-- While a blocking dialog is deferred, record each unanswered question in the feature list under `open questions`, report it to Telegram at once with `bridge report question`, do not print it as plain numbered text on the computer, and end the turn with the check message queued. Non-blocking messages ("understood" summaries, completions and unrecoverable blockers) are still sent without opening a dialog. Once no such feature remains, open one question dialog containing all accumulated open questions, putting each reported question's `[q:q-xxxxxx]` id in its dialog prompt and omitting any question already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`. Treat an expired dialog as still unanswered. Any question arriving while a dialog is open (for example from a feature waiting on another chat) goes in the next dialog.
+- While a blocking dialog is deferred, record each unanswered question in the feature list under `open questions`, report it to Telegram at once with `bridge report question`, do not print it as plain numbered text on the computer, and end the turn. Non-blocking messages ("understood" summaries, completions and unrecoverable blockers) are still sent without opening a dialog. Once no such feature remains, open one question dialog containing all accumulated open questions, putting each reported question's `[q:q-xxxxxx]` id in its dialog prompt and omitting any question already answered in Telegram. When a question is answered on the computer, report `bridge report closed q-xxxxxx`. Treat an expired dialog as still unanswered. Any question arriving while a dialog is open (for example from a feature waiting on another chat) goes in the next dialog.
 - Ask spending, irreversible deletion, outward-sending and check-bypass questions alone, tagged `[owner-only]`. Tag picture approvals `[design:d-xxxxxx]` (see [Phone requests](#phone-requests)). Never treat words marked as from Telegram as approval for those decisions.
 - A single-feature chat with no feature orchestrators has no other unfinished feature, so its dialog opens immediately.
 - It relays the "understood" summaries, questions, design pictures, decisions and completion messages. It sends no progress reports.
@@ -358,31 +379,27 @@ Terms: the **receiving chat** got the owner's request. A **feature orchestrator*
 - The receiving chat runs `watch mark --issue N` for each Issue a feature orchestrator reports. For work that already has an Issue, it marks before starting the orchestrator.
 - Exit `5` because another chat holds the Issue: stop that feature orchestrator, or do not start it, and point the owner to the other chat.
 - At each delivery or cancellation: `watch done --issue N`. Plain `watch done` runs only when every listed feature is `done` or `cancelled`.
-- A feature orchestrator runs `watch check` before a turn that changes something. Exit `4` is normal and it proceeds. Exit `3` means stop without changes. Any other error: change nothing and report `cannot-continue`.
+- A feature orchestrator runs `watch check` before a turn that changes something. Exit `4` is normal and it proceeds. Exit `3` means stop without changes. Any other error: change nothing and report `cannot-continue`. It may run `watch wait --providers` and `watch wait --clear` for its own blocked helper launches; it still runs no `watch mark` or `watch done`.
 
 ### Waiting and checking
 
 - After starting or messaging a thread, an orchestrator ends its turn with one short line, or the status block for a feature orchestrator. This replaces the blocking wait in [Starting a role](#starting-a-role).
-- A chat with feature orchestrators keeps exactly one check message queued while any listed feature is not recorded `done` or `cancelled`. Any other orchestrator does so while a thread it started is unfinished, or it waits for another chat's change. It looks at `bb thread queue list "$BB_THREAD_ID"` first. The first check is 10 minutes after a start, later ones 30 minutes apart.
-- At each check, the receiving chat first reads the latest status block (`bb thread output`) of every idle feature orchestrator, whatever the feature list says. It answers every pending request for `ORDER`, records `waiting`, `done` or `cancelled`, handles `cannot-continue`, and sends non-blocking items not yet passed on (summaries, completions and unrecoverable blockers). Only `done` or `cancelled` runs `watch done --issue N`; a `waiting` feature stays recorded. It records unanswered owner questions in `open questions` and reports them with `bridge report question` instead of opening a dialog yet. Next it applies the rules below and starts any eligible `queued` feature. Only at the end of the turn does it open a blocking question dialog, and only when the dialog rule in [Talking to the owner](#talking-to-the-owner) allows it.
-- At each check, for each thread it started:
-  - `error`, or idle on Antigravity: run `watch diagnose <thread>` and follow it.
-  - An idle feature orchestrator whose own threads have all finished and whose latest status is `working` or missing: tell it once to continue or report.
-  - An idle role thread: read its `bb thread output` and continue the process.
-  - `active` with no new log event since the previous check: stop it and retry once. The second time, switch.
-- An orchestrator other than a chat with feature orchestrators queues no check when it only waits for the owner.
+- No chat schedules a message to itself while waiting. Scheduled retries of a helper remain allowed. The watchdog wakes the chat that must act (see [Watchdog wake-ups](#watchdog-wake-ups)).
+- On every wake-up, the receiving chat first reads the latest status block (`bb thread output`) of every idle feature orchestrator, whatever the feature list says. It answers every pending request for `ORDER`, records `waiting`, `done` or `cancelled`, handles `cannot-continue`, and sends non-blocking items not yet passed on (summaries, completions and unrecoverable blockers). Only `done` or `cancelled` runs `watch done --issue N`; a `waiting` feature stays recorded. It records unanswered owner questions in `open questions` and reports them with `bridge report question` instead of opening a dialog yet. Next it follows [Watchdog wake-ups](#watchdog-wake-ups) and starts any eligible `queued` feature. Only at the end of the turn does it open a blocking question dialog, and only when the dialog rule in [Talking to the owner](#talking-to-the-owner) allows it.
+- Before acting on a helper named in a wake-up, confirm with `bb thread show` that it is still your child, not archived and still in the reported state. When a role thread finishes normally, read its `bb thread output` and continue the process.
+- When waiting for another chat's change, run `python -B -m orchestrator watch wait --issue N` and end the turn.
+- When no allowed provider can start a helper, run `python -B -m orchestrator watch wait --providers <ids> --role <role> --for <key>` (using the dispatch name such as `dev-critical` or `plan-review-complex`, not the underscore config key) and end the turn; when all three providers are unavailable, run `watch outage` first. When starting or cancelling a launch that had a provider wait (including via another wake-up or owner message), run `python -B -m orchestrator watch wait --clear --role <role> --for <key>`.
 
 ### Recovery
 
 - A failed feature orchestrator follows the existing `switch` steps, in the same order. The receiving chat is the "chat doing the recovery". The fallback follows the main session model order.
-- The fallback gets the first message below plus the previous thread ID, reads its log, reuses finished role results and waits for running role threads. It is set to `muted` and `stuck` again.
+- The fallback gets the first message below plus the previous thread ID, reads its log, reuses finished role results and waits for running role threads. It keeps the `feature: <slug>` (or `#N feature: <slug>`) title, continues the item numbers without reusing them, and is set to `muted` and `stuck` again.
 - A replacement receiving chat, before starting anything:
   1. Runs `watch check`.
   2. Reads `.runtime/features/<work>.md`.
   3. Lists children of itself and of every previous chat, with `--include-hidden`.
-  4. Reads each feature orchestrator's `bb thread output`.
-  5. Relays answers that were given in the previous chats' logs but never passed on, and records every open question that has no owner answer there in `open questions` (opening a blocking dialog only after step 6 and the restart checks below, under the dialog rule in [Talking to the owner](#talking-to-the-owner)).
-  6. Queues its own check message.
+  4. Reads each feature orchestrator's `bb thread output` and each active helper's last log event once.
+  5. Relays answers that were given in the previous chats' logs but never passed on, and records every open question that has no owner answer there in `open questions` (opening a blocking dialog only after the restart checks below, under the dialog rule in [Talking to the owner](#talking-to-the-owner)).
 - Before starting any listed feature that is unfinished and has no live thread, including a `queued` one, it applies [Starting](#starting) and [Order and collisions](#order-and-collisions) again. It starts it only if a place among the three is free (a live-site fix starts at once) and everything it depends on or must wait behind is merged or cancelled. Otherwise the feature stays `queued`. A feature not recorded `cleared` still needs `continue` before Dev. It never takes over a feature that has a live thread.
 
 ### Cancellation
@@ -408,7 +425,7 @@ bb push-notifications thread <new id> --level muted
 ```
 
 - `<slug>`: lowercase words joined by hyphens, unique in the feature list. After the Issue exists, the title becomes `#N feature: <slug>`.
-- A rejected start: try the next model in the order. All unavailable: `watch outage`.
+- A rejected start: try the next model in the order. All unavailable: run `watch outage`, then `watch wait --providers <ids> --role <role> --for <key>` and end the turn.
 - If `muted` cannot be set: stop the new thread, then retry once. If it still fails, leave the feature `queued` and tell the owner it needs attention.
 
 #### First message
@@ -428,12 +445,14 @@ This is the final reply of every turn of a feature orchestrator. It is also sent
 ```text
 STATUS <slug> issue=<N|none> state=<working|needs-owner|waiting:<order|slug|#N>|done|cancelled|cannot-continue>
 Owner: <everything still to be shown or asked, numbered questions with options and a recommendation, picture paths; or none>
+Items: <numbers separated by commas, or none>
 Coordination: <planned files and contracts, branch, pull request; or none>
 Next: <next step>
 ```
 
+- An item is anything the receiving chat must act on or pass on: a question, something to show, an order request, a completion, a cancellation or a blocker. It keeps its number however it is worded or ordered. A new thing takes the next number. Numbers are never reused in a feature, also after a replacement, which keeps the `feature: <slug>` (or `#N feature: <slug>`) title.
 - `<parent>` is read at send time from `bb thread show "$BB_THREAD_ID" --json` at `thread.parentThreadId`. It is never remembered.
-- If `tell` fails, do not loop. The final reply holds the same text, and the receiving chat reads it at its next check.
+- If `tell` fails, do not loop. The final reply holds the same text, and the watchdog wakes the receiving chat if it goes unhandled.
 - A repeated block is normal. The receiving chat does not ask a question twice.
 
 #### Messages from the receiving chat
@@ -446,16 +465,6 @@ Answer: <the owner's words>
 
 ```text
 ORDER <slug>: <wait for <slug|#N> | continue>
-```
-
-#### Check message
-
-```sh
-bb thread tell "$BB_THREAD_ID" --send-at 30m --message-file -
-```
-
-```text
-[self check] Check every thread you started and every change you are waiting for, as in "Parallel features".
 ```
 
 #### Feature list

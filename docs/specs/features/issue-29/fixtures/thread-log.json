@@ -1,0 +1,8 @@
+[
+  {"id": "evt_1", "seq": 1, "type": "client/turn/requested", "createdAt": 1798613000000, "threadId": "thr_feature001", "scope": {"kind": "thread"}, "data": {"initiator": "agent", "source": "tell", "senderThreadId": "thr_receiving1", "target": {"kind": "new-turn"}, "input": [{"type": "text", "text": "[bb message from thread:thr_receiving1]\n\nsample", "mentions": []}]}},
+  {"id": "evt_2", "seq": 2, "type": "turn/started", "createdAt": 1798613001000, "threadId": "thr_feature001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {}},
+  {"id": "evt_3", "seq": 3, "type": "item/completed", "createdAt": 1798613002000, "threadId": "thr_feature001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {"item": {"type": "agentMessage", "text": "STATUS sample-slug issue=12 state=needs-owner  \nOwner: 1. sample question  \nItems: 1  \nCoordination: none  \nNext: sample step"}}},
+  {"id": "evt_4", "seq": 4, "type": "turn/completed", "createdAt": 1798613003000, "threadId": "thr_feature001", "scope": {"kind": "turn", "turnId": "turn-1"}, "data": {"status": "completed"}},
+  {"id": "evt_5", "seq": 5, "type": "client/turn/requested", "createdAt": 1798613004000, "threadId": "thr_feature001", "scope": {"kind": "thread"}, "data": {"initiator": "user", "source": "tell", "senderThreadId": null, "target": {"kind": "new-turn"}, "input": [{"type": "text", "text": "[watchdog] Work w-00000000. sample\n- hung: thr_role00001 [wd-0123456789ab]", "mentions": []}]}},
+  {"id": "evt_6", "seq": 6, "type": "system/thread/interrupted", "createdAt": 1798613005000, "threadId": "thr_feature001", "scope": {"kind": "thread"}, "data": {"reason": "manual-stop"}}
+]

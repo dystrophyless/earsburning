@@ -3,19 +3,40 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
 import unittest
 
 from orchestrator.watch_detect import (
+    FAILED,
+    HANG,
+    STALL,
+    UNHANDLED,
     Decision,
     Failure,
+    Report,
     classify,
     decide,
+    failed_episode_key,
+    failed_key,
+    feature_slug,
+    hung_key,
+    log_digest,
+    manually_stopped,
+    parse_status,
+    queue_state,
     quota_warning,
+    report_at,
+    stall_key,
+    tell_outcome,
+    token,
+    unhandled_items,
     usable_at,
 )
 
 UTC = timezone.utc
 NOW = datetime(2026, 12, 22, 12, 0, 0, tzinfo=UTC)
+FIXTURES = Path(__file__).resolve().parents[1] / "docs/specs/features/issue-29/fixtures"
 
 
 def _ms(dt: datetime) -> int:
@@ -548,6 +569,290 @@ class DecideTests(unittest.TestCase):
             failure.kind = "limit"  # type: ignore[misc]
         with self.assertRaises(FrozenInstanceError):
             decision.action = "switch"  # type: ignore[misc]
+
+
+def _fixture(name):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _event(seq, kind, at=None, **data):
+    return {"seq": seq, "type": kind, "createdAt": seq * 1000 if at is None else at, "data": data}
+
+
+def _reply(seq, text, at=None):
+    return _event(seq, "item/completed", at, item={"type": "agentMessage", "text": text})
+
+
+def _status(state="needs-owner", owner="1. question", items="1"):
+    lines = [f"STATUS sample issue=12 state={state}", f"Owner: {owner}"]
+    if items is not None:
+        lines.append(f"Items: {items}")
+    return "\n".join([*lines, "Coordination: none", "Next: step"])
+
+
+def _turn(seq, text, status="completed"):
+    return [
+        _event(seq, "turn/started"),
+        _reply(seq + 1, text),
+        _event(seq + 2, "turn/completed", status=status),
+    ]
+
+
+def _tell(seq, text, at, sender="thr_orch"):
+    return _event(
+        seq, "client/turn/requested", at, senderThreadId=sender,
+        target={"kind": "new-turn"},
+        input=[{"type": "text", "text": f"[bb message from thread:{sender}]\n\n{text}"}],
+    )
+
+
+def _stop(seq):
+    return _event(seq, "system/thread/interrupted", reason="manual-stop")
+
+
+class StatusTests(unittest.TestCase):
+    def test_feature_slug(self):
+        self.assertEqual(feature_slug("feature: a-b2"), "a-b2")
+        self.assertEqual(feature_slug("#29 feature: watch"), "watch")
+        for title in (None, "feature: A", "feature: a-", "x feature: a", "feature: a ", "role: dev"):
+            with self.subTest(title=title):
+                self.assertIsNone(feature_slug(title))
+
+    def test_parse_status_table(self):
+        cases = (
+            (_status(), Report("needs", False, ("1",))),
+            (_status("working", "none", "none"), Report("working", True, ())),
+            (_status("working", "", None), Report("working", True, ())),
+            (_status("working", "show the picture", "2, 3"), Report("needs", True, ("2", "3"))),
+            (_status("working", "\n1. on the next line", "1"), Report("needs", True, ("1",))),
+            (_status("waiting:order", "none", "4"), Report("needs", False, ("4",))),
+            (_status("waiting:#7", "none", "none"), Report("other", False, ())),
+            (_status("waiting:other-slug", "none", "none"), Report("other", False, ())),
+            (_status("done", "none", None), Report("needs", False, ())),
+            (_status("cancelled", "none", None), Report("needs", False, ())),
+            (_status("cannot-continue", "none", None), Report("needs", False, ())),
+            ("STATUS s issue=none state=working   ", Report("working", True, ())),
+            (_status("paused"), None),
+            ("no status here", None),
+            (None, None),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(parse_status(text), expected)
+
+
+class DeliveryShapeTests(unittest.TestCase):
+    def test_queue_state_table(self):
+        for row in _fixture("queue-list.json"):
+            self.assertEqual(queue_state(row), "live")
+            self.assertEqual(queue_state({**row, "state": "failed_exhausted"}), "terminal")
+            self.assertEqual(queue_state({**row, "waitingOn": {"kind": "superseded"}}), "terminal")
+        for row in (
+            {}, {"state": "queued"}, {"state": "failed_retrying"}, {"state": "claimed"},
+            {"state": "new-state"}, {"waitingOn": None}, {"waitingOn": "superseded"}, None, "row",
+        ):
+            with self.subTest(row=row):
+                self.assertEqual(queue_state(row), "live")
+
+    def test_tell_outcome_table(self):
+        cases = (
+            ({"delivery": "sent", "messageSequence": 3}, "dispatched"),
+            ({"delivery": "queued", "queuedMessage": {}}, "pending"),
+            ({"delivery": "sent", "messageSequence": None}, "uncertain"),
+            ({"delivery": "sent", "messageSequence": True}, "uncertain"),
+            ({"delivery": "sent", "messageSequence": "3"}, "uncertain"),
+            ({"delivery": "other"}, "uncertain"),
+            ({}, "uncertain"),
+            (None, "uncertain"),
+        )
+        for reply, expected in cases:
+            with self.subTest(reply=reply):
+                self.assertEqual(tell_outcome(reply), expected)
+
+
+class DigestTests(unittest.TestCase):
+    def test_recorded_log(self):
+        events = _fixture("thread-log.json")
+        digest = log_digest({}, events)
+        self.assertEqual(
+            (digest["cursor"], digest["turn_seq"], digest["turn_start_seq"], digest["stop_seq"]),
+            (6, 4, 2, 6),
+        )
+        self.assertEqual(digest["done_at"], events[3]["createdAt"])
+        self.assertEqual((digest["active_seq"], digest["error_seq"]), (6, -1))
+        self.assertEqual(digest["report"], {"kind": "needs", "working": False, "items": ["1"]})
+        self.assertEqual(
+            digest["spans"], {"1": [events[1]["createdAt"], events[3]["createdAt"], "1"]}
+        )
+        self.assertEqual(
+            digest["heard"], {"thr_receiving1": [[events[0]["createdAt"], [], False]]}
+        )
+        self.assertEqual(digest["tokens"], ["wd-0123456789ab"])
+        self.assertTrue(manually_stopped(digest))
+        stored = json.dumps(digest)
+        self.assertNotIn("sample question", stored)
+        self.assertNotIn("sample step", stored)
+
+    def test_split_reads_match_one_read(self):
+        events = _fixture("thread-log.json")
+        whole = log_digest({}, events)
+        for cut in range(len(events) + 1):
+            with self.subTest(cut=cut):
+                first = log_digest({}, events[:cut])
+                saved = json.loads(json.dumps(first))
+                self.assertEqual(log_digest(saved, events), whole)
+                self.assertEqual(saved, first)
+
+    def test_spans_keep_the_first_turn_across_rewording_and_reordering(self):
+        events = [
+            *_turn(1, _status(owner="1. first", items="1")),
+            *_turn(4, _status(owner="2. new; 1. reworded", items="2, 1")),
+        ]
+        digest = log_digest({}, events)
+        self.assertEqual(digest["spans"], {"1": [1000, 3000, "1"], "2": [4000, 6000, "2"]})
+        self.assertNotEqual(token("w", "s", "unhandled-report", "1"),
+                            token("w", "s", "unhandled-report", "2"))
+        self.assertRegex(token("w", "s", "hung", "seq:1"), r"^wd-[0-9a-f]{12}$")
+
+    def test_needs_report_without_items_and_turns_without_a_reply_or_status(self):
+        digest = log_digest({}, _turn(1, _status("done", "none", None), status="failed"))
+        self.assertEqual(digest["report"]["items"], ["t3"])
+        self.assertEqual(digest["spans"], {"t3": [1000, 3000, "t3"]})
+        self.assertIsNone(digest["done_at"])
+
+        silent = log_digest(digest, [_event(4, "turn/started"),
+                                     _event(5, "turn/completed", status="completed")])
+        self.assertEqual((silent["report"], silent["turn_seq"]), (digest["report"], 5))
+        self.assertIsNone(log_digest(silent, _turn(6, "plain reply"))["report"])
+
+    def test_a_message_into_a_silent_turn_is_not_progress(self):
+        digest = log_digest({}, [_event(1, "turn/started")])
+        for seq, kind in ((2, "auto"), (3, "steer")):
+            digest = log_digest(digest, [_event(seq, "client/turn/requested", target={"kind": kind})])
+        self.assertEqual((digest["cursor"], digest["active_seq"], digest["active_at"]), (3, 1, 1000))
+        digest = log_digest(digest, [_event(4, "client/turn/requested", target={"kind": "new-turn"})])
+        self.assertEqual(digest["active_seq"], 4)
+
+    def test_heard_keeps_the_last_twenty_per_sender(self):
+        events = [_event(n, "client/turn/requested", senderThreadId="thr_a") for n in range(1, 26)]
+        self.assertEqual(
+            log_digest({}, events)["heard"]["thr_a"],
+            [[n * 1000, [], False] for n in range(6, 26)],
+        )
+
+    def test_manual_stop_and_provider_error_orders(self):
+        def error(seq):
+            return _event(seq, "provider/error")
+
+        self.assertFalse(manually_stopped(log_digest({}, [_stop(1), error(2)])))
+        self.assertTrue(manually_stopped(log_digest({}, [error(1), _stop(2)])))
+        self.assertFalse(manually_stopped(log_digest({}, [_stop(1), _event(2, "turn/started")])))
+
+
+class HelperRuleTests(unittest.TestCase):
+    def test_failure_attempts_sharing_a_request_get_distinct_keys(self):
+        failure = Failure("error", "codex", "req-1", NOW - FAILED, None)
+        for with_start in (True, False):
+            with self.subTest(with_start=with_start):
+                first = log_digest({}, [_event(1, "turn/started", 5), _event(2, "provider/error", 5)])
+                key = failed_episode_key(failure, first)
+                unrelated = log_digest(first, [_reply(3, "text", 5),
+                                               _event(4, "client/turn/requested", 5)])
+                self.assertEqual(failed_episode_key(failure, unrelated), key)
+                retry = [_event(5, "turn/started", 5)] if with_start else []
+                again = log_digest(unrelated, [*retry, _event(6, "provider/error", 5)])
+                self.assertNotEqual(failed_episode_key(failure, again), key)
+
+    def test_failed_key_limit_and_usability(self):
+        digest = log_digest({}, [_event(1, "provider/error")])
+        failure = Failure("error", "codex", "req-1", NOW - FAILED, None)
+        key = failed_episode_key(failure, digest)
+        self.assertEqual(failed_key(failure, digest, True, NOW), key)
+        self.assertIsNone(failed_key(failure, digest, True, NOW - timedelta(seconds=1)))
+        self.assertIsNone(failed_key(failure, digest, False, NOW))
+        self.assertIsNone(failed_key(None, digest, True, NOW))
+
+    def test_hung_key_limit_and_holds(self):
+        digest = log_digest({}, [_event(7, "turn/started", _ms(NOW - HANG))])
+        row = {"status": "active", "hasPendingInteraction": False}
+        self.assertEqual(hung_key(row, digest, NOW), "seq:7")
+        self.assertEqual(hung_key({**row, "status": "starting"}, digest, NOW), "seq:7")
+        self.assertIsNone(hung_key(row, digest, NOW - timedelta(seconds=1)))
+        self.assertIsNone(hung_key({**row, "status": "idle"}, digest, NOW))
+        self.assertIsNone(hung_key({**row, "hasPendingInteraction": True}, digest, NOW))
+        self.assertIsNone(hung_key(row, log_digest(digest, [_stop(8)]), NOW))
+        self.assertIsNone(hung_key(row, log_digest({}, []), NOW))
+
+    def test_unhandled_items_limit_and_taken_in(self):
+        at = _ms(NOW - UNHANDLED)
+        report = {"kind": "needs", "working": False, "items": ["1", "2"]}
+        times = {"1": at, "2": at + 1}
+        self.assertEqual(unhandled_items(report, times, None, NOW), ["1"])
+        self.assertEqual(unhandled_items(report, times, at, NOW), ["1"])
+        self.assertEqual(unhandled_items(report, times, at + 1, NOW), [])
+        self.assertEqual(unhandled_items(report, times, None, NOW - timedelta(seconds=1)), [])
+        self.assertEqual(unhandled_items(Report("working", True, ("1",)), times, None, NOW), [])
+        self.assertEqual(unhandled_items(None, times, None, NOW), [])
+
+    def test_report_time_of_a_message_sent_mid_turn(self):
+        text = _status("needs-owner", "1. question", "1")
+        receiving = log_digest({}, [
+            _tell(1, text, 5), _tell(2, text, 18), _tell(3, text, 12), _tell(4, text, 25),
+        ])
+        heard = receiving["heard"]["thr_orch"]
+        self.assertEqual(report_at([10, 20, "1"], heard), 12)
+        self.assertEqual(report_at([30, 40, "1"], heard), 40)
+        self.assertNotIn("question", json.dumps(receiving))
+
+    def test_only_a_status_block_listing_the_item_dates_it(self):
+        heard = log_digest({}, [
+            _tell(1, "Issue number 29", 11),
+            _tell(2, _status("working", "none", "none"), 12),
+            _tell(3, _status("working", "none", "2"), 13),
+            _tell(4, _status("done", "none", "none"), 14),
+            _tell(5, _status("needs-owner", "1. q", "1"), 15),
+        ])["heard"]["thr_orch"]
+        self.assertEqual(report_at([10, 20, "1"], heard), 15)
+        self.assertEqual(report_at([10, 20, "2"], heard), 13)
+        self.assertEqual(report_at([10, 20, "3"], heard), 20)
+        self.assertEqual(report_at([10, 20, "t9"], heard), 14)
+
+    def test_an_earlier_message_without_the_item_does_not_take_it_in(self):
+        def at(minute):
+            return _ms(NOW + timedelta(minutes=minute))
+
+        receiving = log_digest({}, [
+            _tell(1, _status("working", "none", "none"), at(1)),
+            _event(2, "turn/completed", at(3), status="completed"),
+        ])
+        orchestrator = log_digest({}, [
+            _event(1, "turn/started", at(0)),
+            _reply(2, _status("needs-owner", "1. question", "1"), at(20)),
+            _event(3, "turn/completed", at(20), status="completed"),
+        ])
+        times = {"1": report_at(orchestrator["spans"]["1"], receiving["heard"]["thr_orch"])}
+        self.assertEqual(times, {"1": at(20)})
+        self.assertEqual(
+            unhandled_items(
+                orchestrator["report"], times, receiving["done_at"],
+                NOW + timedelta(minutes=120),
+            ),
+            ["1"],
+        )
+
+    def test_stall_key_limit_holds_and_fallback(self):
+        since = _ms(NOW - STALL)
+        digest = log_digest({}, [_event(3, "turn/completed", since, status="completed")])
+        working = Report("working", True, ())
+        for report in (None, working, {"kind": "needs", "working": True, "items": ["1"]}):
+            self.assertEqual(stall_key(report, digest, False, NOW), "turn:3")
+        self.assertIsNone(stall_key(working, digest, False, NOW - timedelta(seconds=1)))
+        self.assertIsNone(stall_key(working, digest, True, NOW))
+        self.assertIsNone(stall_key(Report("other", False, ()), digest, False, NOW))
+        self.assertIsNone(stall_key(working, log_digest(digest, [_stop(4)]), False, NOW))
+        unfinished = log_digest({}, [_event(2, "turn/started", since)])
+        self.assertEqual(stall_key(None, unfinished, False, NOW), "seq:2")
+        self.assertIsNone(stall_key(None, log_digest({}, []), False, NOW))
 
 
 if __name__ == "__main__":
