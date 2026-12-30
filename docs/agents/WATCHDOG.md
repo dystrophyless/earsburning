@@ -102,7 +102,7 @@ All commands live under `python -B -m orchestrator watch`:
 | --- | --- | --- |
 | `mark [--issue N]` | Mark the current main chat or attach an Issue | `0`, `5` if refused, `6` if unsafe chat, `1` on error |
 | `check` | Verify whether this chat may act and print the replacement link if not (no link while the replacement is still starting) | `0` owner, `3` replaced, `4` unmarked, `6` if unsafe chat (when otherwise `0` or `4`), `1` on error |
-| `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0`, `3` if this chat is being replaced, `1` on error |
+| `done [--issue N]` | Remove an Issue or close the record (kept for pointers) | `0`, `3` if this chat is being replaced, `1` on error (including when the record was saved but retry cleanup did not finish; `tick` finishes the cleanup) |
 | `diagnose <thread> [--resumed-at T]` | Print JSON decision for a child thread | `0`, or `1` on error |
 | `outage` | Flag when all three providers are unavailable and print next try time | `0`, or `1` on error |
 | `wait --issue N` | Record a wait for an Issue held by another open record | `0` recorded or `#N is not held; check it now`, `5` if refused, `1` on error |

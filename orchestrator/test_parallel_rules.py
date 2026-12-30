@@ -1,7 +1,8 @@
-"""Tests for parallel-feature orchestration rules and supporting watchdog behavior."""
+"""Tests for parallel-feature orchestration rules, modular docs and link integrity."""
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import unittest
 
 from orchestrator import test_watchdog
@@ -9,11 +10,20 @@ from orchestrator import test_watchdog
 ROOT = Path(__file__).resolve().parents[1]
 
 PROCESS_MD = ROOT / "docs" / "agents" / "PROCESS.md"
+PARALLEL_MD = ROOT / "docs" / "agents" / "PARALLEL.md"
+DESIGN_MD = ROOT / "docs" / "agents" / "DESIGN.md"
+VERIFICATION_MD = ROOT / "docs" / "agents" / "VERIFICATION.md"
+PHONE_MD = ROOT / "docs" / "agents" / "PHONE.md"
 AGENTS_MD = ROOT / "AGENTS.md"
 BB_AGENTS_MD = ROOT / ".bb" / "AGENTS.md"
 SKILL_MD = ROOT / ".bb" / "skills" / "eb-workflow" / "SKILL.md"
 BB_MD = ROOT / "docs" / "agents" / "BB.md"
 WATCHDOG_MD = ROOT / "docs" / "agents" / "WATCHDOG.md"
+
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+INLINE_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
 
 
 def _collapse_ws(text: str) -> str:
@@ -26,10 +36,116 @@ def _section(text: str, heading: str, next_heading: str) -> str:
     return text[start:end]
 
 
+def _strip_fenced_code(text: str) -> list[str]:
+    lines: list[str] = []
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        match = FENCE_RE.match(line)
+        if match:
+            token = match.group(1)
+            if not fence_char:
+                fence_char = token[0]
+                fence_len = len(token)
+                continue
+            if token[0] == fence_char and len(token) >= fence_len and line.strip() == token:
+                fence_char = ""
+                fence_len = 0
+                continue
+        if not fence_char:
+            lines.append(line)
+    return lines
+
+
+def _strip_inline_code(line: str) -> str:
+    """Replace CommonMark inline code spans left-to-right with 'X'."""
+    out: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        if line[i] != "`":
+            out.append(line[i])
+            i += 1
+            continue
+        j = i
+        while j < n and line[j] == "`":
+            j += 1
+        tick_len = j - i
+        k = j
+        found = -1
+        while k < n:
+            if line[k] == "`":
+                m = k
+                while m < n and line[m] == "`":
+                    m += 1
+                if m - k == tick_len:
+                    found = m
+                    break
+                k = m
+            else:
+                k += 1
+        if found != -1:
+            out.append("X")
+            i = found
+        else:
+            out.append(line[i:j])
+            i = j
+    return "".join(out)
+
+
+def _find_broken_links(sources: list[Path], root: Path) -> list[str]:
+    anchor_cache: dict[Path, set[str]] = {}
+    broken: list[str] = []
+    for source in sources:
+        for line in _strip_fenced_code(source.read_text(encoding="utf8")):
+            scrubbed = _strip_inline_code(line)
+            for target in LINK_RE.findall(scrubbed):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                rel_part, _, anchor = target.partition("#")
+                resolved = source if not rel_part else (source.parent / rel_part).resolve()
+                label = source.relative_to(root).as_posix()
+                if not resolved.exists():
+                    broken.append(f"{label} -> {target} (missing target)")
+                    continue
+                if anchor and resolved.is_file() and resolved.suffix.lower() == ".md":
+                    anchors = anchor_cache.setdefault(resolved, _heading_anchors(resolved))
+                    if anchor not in anchors:
+                        broken.append(f"{label} -> {target} (missing anchor #{anchor})")
+    return broken
+
+
+def _github_slug(heading: str) -> str:
+    plain = INLINE_LINK_RE.sub(r"\1", heading)
+    plain = plain.replace("`", "").strip().lower()
+    out: list[str] = []
+    for ch in plain:
+        if ch.isalnum() or ch in ("-", "_"):
+            out.append(ch)
+        elif ch == " ":
+            out.append("-")
+    return "".join(out)
+
+
+def _heading_anchors(path: Path) -> set[str]:
+    counts: dict[str, int] = {}
+    anchors: set[str] = set()
+    for line in _strip_fenced_code(path.read_text(encoding="utf8")):
+        match = HEADING_RE.match(line)
+        if not match:
+            continue
+        base = _github_slug(match.group(1))
+        idx = counts.get(base, 0)
+        counts[base] = idx + 1
+        anchors.add(base if idx == 0 else f"{base}-{idx}")
+    return anchors
+
+
 class ParallelRulesTests(unittest.TestCase):
     def test_parallel_features_rules_and_references(self):
         process = PROCESS_MD.read_text(encoding="utf8")
-        parallel = _section(process, "## Parallel features", "## Phone requests")
+        parallel = PARALLEL_MD.read_text(encoding="utf8")
+
         for needle in (
             "--parent-notifications stuck",
             "--level muted",
@@ -48,8 +164,18 @@ class ParallelRulesTests(unittest.TestCase):
             "blocking question dialog",
             "needs-owner",
             "cannot-continue",
+            "1 heavy feature",
+            "2 Gemini Dev",
+            "1 Sonnet Dev",
+            "1 Opus QA",
+            "one fresh feature orchestrator per substantial feature",
         ):
-            self.assertIn(needle, parallel, f"PROCESS.md Parallel features missing {needle!r}")
+            self.assertIn(needle, parallel, f"PARALLEL.md missing {needle!r}")
+
+        process_parallel = _section(process, "## Parallel features", "## Phone requests")
+        self.assertIn("PARALLEL.md", process_parallel)
+        self.assertIn("<=1` heavy feature", process_parallel)
+        self.assertIn("one fresh feature orchestrator per substantial feature", process_parallel)
 
         starting_a_role = _section(
             process, "### Starting a role", "### Recovery, marking and supersession"
@@ -86,6 +212,88 @@ class ParallelRulesTests(unittest.TestCase):
         self.assertNotIn("background orchestrators", watchdog_doc)
         self.assertIn("feature list", watchdog_doc)
         self.assertIn(".runtime/features/", watchdog_doc)
+        self.assertIn("retry cleanup did not finish", watchdog_doc)
+
+    def test_modular_process_budgets_sequential_qa_and_metrics(self):
+        process_text = PROCESS_MD.read_text(encoding="utf8")
+        self.assertLessEqual(
+            len(process_text.splitlines()),
+            250,
+            "docs/agents/PROCESS.md must stay a concise core (<=250 lines)",
+        )
+        for module in ("PARALLEL.md", "DESIGN.md", "VERIFICATION.md"):
+            self.assertIn(module, process_text)
+            self.assertTrue((ROOT / "docs" / "agents" / module).is_file())
+
+        skill_bytes = len(SKILL_MD.read_bytes())
+        self.assertLessEqual(
+            skill_bytes,
+            5120,
+            f"SKILL.md must stay <=5 KB (5120 bytes), got {skill_bytes}",
+        )
+
+        verification_text = VERIFICATION_MD.read_text(encoding="utf8")
+        design_text = DESIGN_MD.read_text(encoding="utf8")
+        phone_text = PHONE_MD.read_text(encoding="utf8")
+        self.assertIn("COMPONENT REQUEST", design_text)
+        self.assertIn("needs no owner approval", design_text)
+        self.assertIn("Design Critic inputs", design_text)
+        self.assertIn("Metrics: rounds=QA:", process_text)
+        self.assertIn("Metrics: rounds=QA:", verification_text)
+        self.assertIn("80 characters", process_text)
+        self.assertIn("180", process_text)
+        self.assertIn("archiving a thread also archives its children", process_text)
+        for needle in (
+            "repeat the reported wording exactly",
+            '"multiSelect":bool',
+            "bridge report message",
+            "--outcome finished|stopped|not-live",
+            '"should I"',
+            "never causes a computer chat to be refused, stopped or archived",
+        ):
+            self.assertIn(needle, phone_text, f"PHONE.md missing preserved rule {needle!r}")
+
+        for path in (PROCESS_MD, VERIFICATION_MD, AGENTS_MD, SKILL_MD):
+            collapsed = _collapse_ws(path.read_text(encoding="utf8")).casefold()
+            self.assertIn("only after qa passes", collapsed, f"{path.relative_to(ROOT)} missing sequential QA -> Final Review")
+            self.assertIn("blocking role first", collapsed, f"{path.relative_to(ROOT)} missing round 2+ blocking-role-first rule")
+            self.assertNotIn("round 1 runs both in parallel", collapsed, f"{path.relative_to(ROOT)} still mentions parallel round 1")
+            self.assertNotIn("round 1 in parallel", collapsed, f"{path.relative_to(ROOT)} still mentions parallel round 1")
+
+    def test_relative_markdown_links_and_anchors(self):
+        sources = sorted((ROOT / "docs" / "agents").glob("*.md"))
+        sources.extend(sorted((ROOT / "docs" / "agents" / "team").glob("*.md")))
+        sources.extend([AGENTS_MD, BB_AGENTS_MD, SKILL_MD, ROOT / "docs" / "specs" / "README.md"])
+        broken = _find_broken_links(sources, ROOT)
+        self.assertEqual(broken, [], "Broken Markdown links/anchors:\n" + "\n".join(broken))
+
+    def test_link_checker_catches_broken_links_between_inline_code_spans(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target.md"
+            target.write_text("# Valid Heading\n", encoding="utf8")
+            doc = root / "doc.md"
+            doc.write_text(
+                "\n".join([
+                    "See `code` and [broken target](missing.md) and `more`.",
+                    "See `code` and [broken anchor](target.md#missing-anchor) and `more`.",
+                    "See `` `nested` `` and [`backticked`](missing2.md) and `end`.",
+                    "Example `[ignored](nonexistent.md)` inside inline code.",
+                    "Valid `a` and [ok](target.md#valid-heading) and `b`.",
+                ]) + "\n",
+                encoding="utf8",
+            )
+            broken = _find_broken_links([doc], root)
+        self.assertEqual(
+            broken,
+            [
+                "doc.md -> missing.md (missing target)",
+                "doc.md -> target.md#missing-anchor (missing anchor #missing-anchor)",
+                "doc.md -> missing2.md (missing target)",
+            ],
+        )
 
 
 class ParallelWatchdogTests(test_watchdog.Base):
