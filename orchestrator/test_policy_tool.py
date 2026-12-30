@@ -99,6 +99,48 @@ class PolicyToolTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(f"Role policy error: {expected_error}", err)
 
+    def test_runtime_distinct_pairs_rejects_same_primary_or_no_distinct_fallback(self):
+        code, _, err = self.run_mutated(
+            lambda r: r["designer_senior"].__setitem__("model", r["design_critic"]["model"])
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("designer_senior and design_critic share a primary model", err)
+
+        def collapse_critic_models(roles):
+            roles["design_critic"]["fallbacks"] = [
+                {"provider": "codex", "model": roles["designer_senior"]["model"], "reasoning": "low"}
+            ]
+            roles["design_critic"]["provider"] = "claude-code"
+            roles["design_critic"]["model"] = roles["designer_senior"]["model"]
+
+        code, _, err = self.run_mutated(collapse_critic_models)
+        self.assertEqual(code, 1)
+        self.assertIn("designer_senior and design_critic share a primary model", err)
+
+        def single_shared_fallback(roles):
+            roles["designer_senior"]["fallbacks"] = [
+                {"provider": "acp-antigravity", "model": "claude-opus-5-6", "reasoning": "xhigh"}
+            ]
+            roles["design_critic"]["model"] = "gpt-6.3-astra"
+            roles["design_critic"]["fallbacks"] = [
+                {"provider": "claude-code", "model": "claude-opus-5-6", "reasoning": "low"}
+            ]
+            # Valid when critic still has gpt-6.3-astra distinct from claude-opus-5-6,
+            # but invalid if critic's only fallback equals senior's only model and primary matches.
+            roles["designer_senior"]["model"] = "gpt-6.3-astra"
+            roles["designer_senior"]["fallbacks"] = [
+                {"provider": "acp-antigravity", "model": "gpt-6.3-astra", "reasoning": "xhigh"}
+            ]
+            roles["design_critic"]["model"] = "claude-opus-5-6"
+            roles["design_critic"]["provider"] = "claude-code"
+            roles["design_critic"]["fallbacks"] = [
+                {"provider": "codex", "model": "gpt-6.3-astra", "reasoning": "medium"}
+            ]
+
+        code, _, err = self.run_mutated(single_shared_fallback)
+        self.assertEqual(code, 1)
+        self.assertIn("designer_senior and design_critic lack distinct fallback models", err)
+
     def test_wrong_digest_is_rejected(self):
         code, _, err = self.run_mutated(lambda r: None, repin=False)
         self.assertEqual(code, 1)

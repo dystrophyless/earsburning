@@ -17,6 +17,7 @@ ROLE_MAP = {
     "plan-review": ("consistency_review", "docs/agents/team/reviewer.md", True),
     "plan-review-complex": ("plan_review_complex", "docs/agents/team/reviewer.md", True),
     "designer": ("designer", "docs/agents/team/designer.md", False),
+    "designer-senior": ("designer_senior", "docs/agents/team/designer.md", False),
     "design-critic": ("design_critic", "docs/agents/team/design-critic.md", True),
     "dev": ("dev", "docs/agents/team/dev.md", False),
     "dev-critical": ("dev_critical", "docs/agents/team/dev.md", False),
@@ -25,14 +26,45 @@ ROLE_MAP = {
 }
 
 OPPOSITE_ROLES = {
+    "pm": ("plan-review", "plan-review-complex"),
     "dev": ("qa", "final-review"),
     "dev-critical": ("qa", "final-review"),
     "qa": ("dev", "dev-critical"),
     "final-review": ("dev", "dev-critical"),
     "plan-review": ("pm",),
     "plan-review-complex": ("pm",),
-    "design-critic": ("designer",),
+    "designer": ("design-critic",),
+    "designer-senior": ("design-critic",),
+    "design-critic": ("designer", "designer-senior"),
 }
+
+
+def _role_family(role: str) -> set[str]:
+    base = role
+    for suffix in ("-critical", "-complex", "-senior"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    return {role, base} | {
+        candidate
+        for candidate in (f"{base}-critical", f"{base}-complex", f"{base}-senior")
+        if candidate in ROLE_MAP
+    }
+
+
+def parse_owner_model(raw: str) -> dict:
+    """Parse and validate an explicit owner override '<provider>/<model>:<reasoning>'."""
+    if not isinstance(raw, str) or raw != raw.strip() or raw.count("/") != 1 or raw.count(":") != 1:
+        raise ValueError("Invalid --owner-model format; expected '<provider>/<model>:<reasoning>'")
+    provider, rest = raw.split("/", 1)
+    model, reasoning = rest.split(":", 1)
+    spec = {"provider": provider, "model": model, "reasoning": reasoning}
+    if not policy._valid(spec):
+        raise ValueError(
+            f"Invalid --owner-model '{raw}': provider must be in {sorted(policy.PROVIDERS)}, "
+            f"reasoning in {sorted(policy.LEVELS)}, and model a valid identifier."
+        )
+    return spec
 
 
 def _gate_path(repo: Path, issue: int) -> Path:
@@ -152,6 +184,7 @@ def select_model(
     *,
     avoid_models: set[str] | None = None,
     unavailable_providers: set[str] | None = None,
+    owner_model: str | None = None,
 ) -> dict:
     """Pick the first allowed model spec from .bb/roles.json avoiding paired models."""
     policy_key, _role_file, _readonly = ROLE_MAP[role]
@@ -159,10 +192,23 @@ def select_model(
     entry = roles[policy_key]
     avoid = set(avoid_models or ())
     for opp in OPPOSITE_ROLES.get(role, ()):
-        for run in state.get("runs", []):
-            if run.get("role") == opp and run.get("model"):
-                avoid.add(run["model"])
+        for bucket in (state.get("runs", []), state.get("pending", [])):
+            for run in bucket:
+                if run.get("role") == opp and run.get("model"):
+                    avoid.add(run["model"])
     blocked_providers = set(unavailable_providers or ())
+    if owner_model is not None:
+        spec = parse_owner_model(owner_model)
+        if spec["provider"] in blocked_providers:
+            raise RuntimeError(
+                f"Owner-requested provider '{spec['provider']}' is unavailable for {role}"
+            )
+        if spec["model"] in avoid:
+            raise RuntimeError(
+                f"Owner-requested model '{spec['model']}' conflicts with paired or avoided models "
+                f"for {role} (avoid={sorted(avoid)})"
+            )
+        return spec
     for spec in policy._candidates(entry):
         if spec["provider"] in blocked_providers:
             continue
@@ -285,7 +331,7 @@ def _reserve(repo, issue, previous, entry, task):
     """Compare-and-swap only after the slow precheck. Never hold the lock across bb calls."""
     with _gate_lock(repo, issue):
         state = load_gate_state(repo, issue)
-        paired = set(OPPOSITE_ROLES.get(entry["role"], ())) | {entry["role"]}
+        paired = set(OPPOSITE_ROLES.get(entry["role"], ())) | _role_family(entry["role"])
         if entry["role"] in ("dev", "dev-critical", "plan-review", "plan-review-complex"):
             paired.update(("dev", "dev-critical", "plan-review", "plan-review-complex"))
         paired.update(key for key, values in OPPOSITE_ROLES.items() if entry["role"] in values)
@@ -328,6 +374,7 @@ def dispatch_role(
     base: str = "origin/main",
     avoid_models: set[str] | None = None,
     unavailable_providers: set[str] | None = None,
+    owner_model: str | None = None,
     dry_run: bool = False,
     call=policy.command,
     spawn_fn=_spawn_bb,
@@ -345,17 +392,23 @@ def dispatch_role(
         return {"ok": False, "errors": errors}
 
     if replace_thread:
-        family = {role, role.removesuffix("-critical").removesuffix("-complex")}
-        family |= {f"{name}-critical" for name in family} | {f"{name}-complex" for name in family}
+        family = _role_family(role)
         owned = next((run for run in state["runs"] if run.get("thread_id") == replace_thread
                       and run.get("role") in family and run.get("task") == task), None)
         if not owned:
             return {"ok": False, "errors": [f"{replace_thread} is not a recorded {role} run for this Issue and task"]}
         if not _owns_thread(owned, issue, call):
             return {"ok": False, "errors": [f"Cannot confirm that {replace_thread} is this Issue's thread in bb"]}
-    spec = select_model(
-        role, state, avoid_models=avoid_models, unavailable_providers=unavailable_providers
-    )
+    try:
+        spec = select_model(
+            role,
+            state,
+            avoid_models=avoid_models,
+            unavailable_providers=unavailable_providers,
+            owner_model=owner_model,
+        )
+    except (ValueError, RuntimeError) as exc:
+        return {"ok": False, "errors": [str(exc)]}
     prev_out = None
     if prev_thread:
         try:
@@ -385,6 +438,7 @@ def dispatch_role(
             "dry_run": True,
             "title": title,
             "spec": spec,
+            "owner_override": owner_model is not None,
             "permission_mode": perm,
             "prompt": prompt,
         }
@@ -404,7 +458,9 @@ def dispatch_role(
         "reasoning": spec["reasoning"],
         "at": int(time.time()),
     }
-    if role == "designer":
+    if owner_model is not None:
+        entry["owner_override"] = True
+    if role in ("designer", "designer-senior"):
         # The design files of docs/agents/team/designer.md.
         entry["allowed_files"] = [
             f"docs/specs/features/issue-{issue}/ui-spec.md",
@@ -439,7 +495,13 @@ def dispatch_role(
         return {"ok": False, "errors": ["Missing thread ID; reconcile bb state before retrying."]}
     if not _release(repo, issue, entry, thread_id):
         return {"ok": False, "thread_id": thread_id, "errors": ["Inputs changed while starting role"]}
-    return {"ok": True, "thread_id": thread_id, "spec": spec, "title": title}
+    return {
+        "ok": True,
+        "thread_id": thread_id,
+        "spec": spec,
+        "owner_override": owner_model is not None,
+        "title": title,
+    }
 
 
 def _owns_thread(run, issue, call):
@@ -491,6 +553,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--avoid-model", action="append", default=[])
     parser.add_argument("--unavailable-provider", action="append", default=[])
+    parser.add_argument(
+        "--owner-model",
+        default=None,
+        help="Explicit owner-requested override '<provider>/<model>:<reasoning>' (never autonomous or from Telegram)",
+    )
     parser.add_argument("--thread", default=None)
     parser.add_argument("--verdict", default=None)
     parser.add_argument("--dry-run", action="store_true")
@@ -518,6 +585,7 @@ def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:
         base=args.base,
         avoid_models=set(args.avoid_model),
         unavailable_providers=set(args.unavailable_provider),
+        owner_model=args.owner_model,
         dry_run=args.dry_run,
     )
     if args.json:
@@ -527,9 +595,14 @@ def main(argv: list[str] | None = None, *, repo: Path | None = None) -> int:
             print(f"GATE BLOCKED: {err}", file=sys.stderr)
     elif result.get("dry_run"):
         spec = result["spec"]
-        print(f"DRY RUN {result['title']} -> {spec['provider']}/{spec['model']} ({spec['reasoning']}, {result['permission_mode']})")
+        tag = " [owner-override]" if result.get("owner_override") else ""
+        print(
+            f"DRY RUN {result['title']} -> {spec['provider']}/{spec['model']} "
+            f"({spec['reasoning']}, {result['permission_mode']}){tag}"
+        )
         print(result["prompt"])
     else:
         spec = result["spec"]
-        print(f"Spawned {result['thread_id']} ({spec['provider']}/{spec['model']} {spec['reasoning']})")
+        tag = " [owner-override]" if result.get("owner_override") else ""
+        print(f"Spawned {result['thread_id']} ({spec['provider']}/{spec['model']} {spec['reasoning']}){tag}")
     return 0 if result["ok"] else 1

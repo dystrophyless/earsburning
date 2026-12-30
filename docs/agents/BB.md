@@ -36,6 +36,7 @@ Receiving chats and feature orchestrators always use `auto`, never Antigravity.
 | Feature Planner (`pm`) | `claude-code/claude-sonnet-5-6` (high) | `acp-antigravity/gemini-helium` (xhigh) | `codex/gpt-6.2-sol` (xhigh) |
 | Consistency Reviewer (`consistency_review`) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) | `claude-code/claude-opus-5-6` (low) |
 | Designer (`designer`) | `claude-code/claude-sonnet-5-6` (medium) | `acp-antigravity/gemini-helium` (high) | `codex/gpt-6.2-sol` (high) |
+| Senior Designer (`designer_senior`) | `claude-code/claude-opus-5-6` (medium) | `acp-antigravity/gemini-helium` (xhigh) | `codex/gpt-6.2-sol` (xhigh) |
 | Design Critic (`design_critic`) | `codex/gpt-6.3-astra` (medium) | `claude-code/claude-opus-5-6` (low) | `acp-antigravity/gemini-4-neon` (medium) |
 | Dev (`dev`) | `acp-antigravity/gemini-helium` (high) | `claude-code/claude-sonnet-5-6` (medium) | `codex/gpt-6.2-sol` (high) |
 | QA (`qa`) | `claude-code/claude-opus-5-6` (low) | `codex/gpt-6.3-astra` (medium) | `acp-antigravity/gemini-4-neon` (medium) |
@@ -45,7 +46,15 @@ One planner thread writes the specification, plan and tasks in separate steps.
 A fresh session checks engineering feasibility and consistency. A different
 model reviews the Dev implementation and the Designer's output. The policy
 check keeps the planner and reviewer, Designer and Design Critic, and Dev and
-QA on different models across primary and every fallback route.
+QA on different models across primary and every fallback route (for
+`designer_senior` — automatic escalation when the owner is unsatisfied with
+`designer` output or requests a redesign, as well as explicit owner requests —
+primary differs from `design_critic` and `dispatch` enforces distinct models at
+runtime). When the owner explicitly requests a specific
+model in computer chat, `orchestrator dispatch` also accepts
+`--owner-model <provider>/<model>:<reasoning>` while preserving all gates,
+file scopes and paired model separation (never used autonomously or from
+Telegram; recorded in the PR body).
 
 For `UI: required`, the [design step](PROCESS.md#design-step) starts after
 Issue creation and Issue worktree creation; the owner does not approve the

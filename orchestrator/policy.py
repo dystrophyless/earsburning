@@ -12,7 +12,7 @@ import sys
 
 POLICY = Path(__file__).resolve().parents[1] / ".bb" / "roles.json"
 # Review role changes alongside this pin. Independent of JSON indentation and CRLF.
-POLICY_SHA256 = "9a7b653144a80da93d7a162ff09c1b268ae5a002f5b1023fcc158c9cf675be25"
+POLICY_SHA256 = "5c9b2df7cbf828d0d6411376f1522605a3783ad37965e3dfc1196bf8c7f73127"
 ROLES = frozenset({
     "pm",
     "consistency_review",
@@ -21,6 +21,7 @@ ROLES = frozenset({
     "dev_critical",
     "qa",
     "designer",
+    "designer_senior",
     "design_critic",
 })
 PAIRS = (
@@ -31,6 +32,9 @@ PAIRS = (
     ("designer", "design_critic"),
     ("dev", "consistency_review"),
     ("dev_critical", "consistency_review"),
+)
+RUNTIME_DISTINCT_PAIRS = (
+    ("designer_senior", "design_critic"),
 )
 PROVIDERS = frozenset({"claude-code", "codex", "acp-antigravity"})
 KEYS = frozenset({"provider", "model", "reasoning"})
@@ -84,6 +88,18 @@ def policy() -> dict:
         first = {spec["model"] for spec in _candidates(roles[author])}
         second = {spec["model"] for spec in _candidates(roles[reviewer])}
         _require(not (first & second), f"{author} and {reviewer} share a model")
+    for author, reviewer in RUNTIME_DISTINCT_PAIRS:
+        _require(
+            roles[author]["model"] != roles[reviewer]["model"],
+            f"{author} and {reviewer} share a primary model",
+        )
+        first = {spec["model"] for spec in _candidates(roles[author])}
+        second = {spec["model"] for spec in _candidates(roles[reviewer])}
+        _require(
+            all(len(second - {model}) >= 1 for model in first)
+            and all(len(first - {model}) >= 1 for model in second),
+            f"{author} and {reviewer} lack distinct fallback models",
+        )
     return roles
 
 

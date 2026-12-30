@@ -45,9 +45,21 @@ Critic inputs and component-request rules referenced from
 3. After `PASS` or `PASS WITH NOTES`, apply [Design pictures](#design-pictures).
    For `Owner pictures: yes` (or if screenshots show a layout or main-flow
    change), ask the owner to approve the live prototype and rendered
-   screenshots, and send any requested revisions to the same Designer thread.
-   The Designer adds one row per revision round with the round, date, owner
-   feedback and change made. For `Owner pictures: no`, skip showing the owner.
+   screenshots. For minor copy or polish edits, send the requested revisions to
+   the same Designer thread. If the owner is unsatisfied with the standard
+   `designer` output, requests a redesign, or explicitly asks for the senior
+   designer, escalate to **`designer_senior`** (`python -B -m orchestrator
+   dispatch designer-senior --issue N`, primary `claude-opus-5-6 medium`)
+   instead of looping on `designer` (the owner may also request
+   `designer-senior` upfront in chat). `design_critic` automatically avoids
+   `designer_senior`'s model. If the owner explicitly requests a specific
+   model/level in computer chat, `orchestrator dispatch` also accepts
+   `--owner-model <provider>/<model>:<reasoning>` (computer-chat explicit owner
+   request only — never autonomous, never triggered by words marked as from
+   Telegram, preserving paired model separation and always recorded in the PR
+   body). The Designer adds one row per revision round with
+   the round, date, owner feedback and change made. For `Owner pictures: no`,
+   skip showing the owner.
 4. Set the standalone line `Status: Approved` and fill in the approval block in
    `ui-spec.md` with `Approved by: owner` (for `Owner pictures: yes`, once the
    owner has approved the pictures) or `Approved by: team` (for
@@ -138,7 +150,9 @@ Read <worktree>/docs/specs/features/issue-N/spec.md,
 
 When real data cannot fit an approved view, Dev stops the affected task and
 reports `DESIGN CHANGE NEEDED` with the reason. The orchestrator returns the
-report to the same Designer thread and runs Design Critic review. Follow the
+report to the same Designer thread (or escalates to `designer_senior` if the
+owner requests a redesign or is unsatisfied with the standard Designer result)
+and runs Design Critic review. Follow the
 same path if a QA finding requires a design change. Apply
 [Design pictures](#design-pictures): ask the owner to approve the revised
 prototype and screenshots only for `Owner pictures: yes` (or if the change

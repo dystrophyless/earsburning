@@ -67,6 +67,23 @@
       }
     ]
   },
+  "designer_senior": {
+    "provider": "claude-code",
+    "model": "claude-opus-5-6",
+    "reasoning": "medium",
+    "fallbacks": [
+      {
+        "provider": "acp-antigravity",
+        "model": "gemini-helium",
+        "reasoning": "xhigh"
+      },
+      {
+        "provider": "codex",
+        "model": "gpt-6.2-sol",
+        "reasoning": "xhigh"
+      }
+    ]
+  },
   "design_critic": {
     "provider": "codex",
     "model": "gpt-6.3-astra",
