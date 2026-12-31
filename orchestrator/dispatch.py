@@ -186,6 +186,33 @@ def check_pre_spawn(
     return errors
 
 
+def _check_reviewer_capacity(
+    role: str,
+    model: str,
+    state: dict,
+    roles: dict | None = None,
+) -> str | None:
+    """Return an error if adding author model would exhaust any paired reviewer's candidates."""
+    if role in REVIEWER_ROLES:
+        return None
+    loaded = roles if roles is not None else policy.policy()
+    family = _role_family(role)
+    used_author_models = {model}
+    for bucket in (state.get("runs", []), state.get("pending", [])):
+        for run in bucket:
+            if run.get("role") in family and run.get("model"):
+                used_author_models.add(run["model"])
+    for rev_role in OPPOSITE_ROLES.get(role, ()):
+        rev_key = ROLE_MAP[rev_role][0]
+        rev_models = {cand["model"] for cand in policy._candidates(loaded[rev_key])}
+        if not (rev_models - used_author_models):
+            return (
+                f"Owner-requested model '{model}' for {role} would leave "
+                f"no distinct model for {rev_role}"
+            )
+    return None
+
+
 def select_model(
     role: str,
     state: dict,
@@ -221,21 +248,9 @@ def select_model(
                 f"Owner-requested model '{spec['model']}' conflicts with paired or avoided models "
                 f"for {role} (avoid={sorted(strict_avoid)})"
             )
-        if role not in REVIEWER_ROLES:
-            family = _role_family(role)
-            used_author_models = {spec["model"]}
-            for bucket in (state.get("runs", []), state.get("pending", [])):
-                for run in bucket:
-                    if run.get("role") in family and run.get("model"):
-                        used_author_models.add(run["model"])
-            for rev_role in OPPOSITE_ROLES.get(role, ()):
-                rev_key = ROLE_MAP[rev_role][0]
-                rev_models = {cand["model"] for cand in policy._candidates(roles[rev_key])}
-                if not (rev_models - used_author_models):
-                    raise RuntimeError(
-                        f"Owner-requested model '{spec['model']}' for {role} would leave "
-                        f"no distinct model for {rev_role}"
-                    )
+        cap_err = _check_reviewer_capacity(role, spec["model"], state, roles)
+        if cap_err:
+            raise RuntimeError(cap_err)
         return spec
 
     avoid = set(avoid_models or ())
@@ -385,6 +400,9 @@ def _reserve(repo, issue, previous, entry, task):
 
         if any(conflict(r) for r in pending):
             return "Conflicting dispatch in progress"
+        cap_err = _check_reviewer_capacity(entry["role"], entry["model"], state)
+        if cap_err:
+            return cap_err
         if not _still_current(repo, issue, entry):
             return "Inputs changed during validation"
         pending.append(entry)

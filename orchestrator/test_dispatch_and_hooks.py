@@ -871,6 +871,30 @@ class HooksTests(unittest.TestCase):
             self.assertFalse(exhaust["ok"])
             self.assertIn("leave no distinct model for design-critic", exhaust["errors"][0])
 
+            # Concurrent disjoint Dev overrides from the same snapshot cannot jointly exhaust QA/final-review.
+            base_dev_state = {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "thread_id": "thr_dev_opus", "provider": "claude-code",
+                     "model": "claude-opus-5-6", "sha": head},
+                ],
+            }
+            dispatch.save_gate_state(repo, 42, base_dev_state)
+            snap = dispatch._snapshot(repo, 42)
+            entry_t1 = {**snap, "role": "dev", "task": "t1", "provider": "codex",
+                        "model": "gpt-6.3-astra", "reasoning": "high", "owner_override": True}
+            entry_t2 = {**snap, "role": "dev", "task": "t2", "provider": "acp-antigravity",
+                        "model": "gemini-4-neon", "reasoning": "medium", "owner_override": True}
+            self.assertIsNone(dispatch._reserve(repo, 42, base_dev_state, entry_t1, "t1"))
+            raced = dispatch._reserve(repo, 42, base_dev_state, entry_t2, "t2")
+            self.assertIsNotNone(raced)
+            self.assertIn("leave no distinct model for", raced)
+            # Release entry_t1 and verify both qa and final-review still have a distinct model (gemini-4-neon).
+            dispatch._release(repo, 42, entry_t1, "thr_dev_astra")
+            after_race = dispatch.load_gate_state(repo, 42)
+            self.assertEqual(dispatch.select_model("qa", after_race)["model"], "gemini-4-neon")
+            self.assertEqual(dispatch.select_model("final-review", after_race)["model"], "gemini-4-neon")
+
             avoid_clash = dispatch.dispatch_role(
                 repo, "pm", 42, owner_model="claude-code/claude-opus-5-6:medium",
                 avoid_models={"claude-opus-5-6"}, dry_run=True,
