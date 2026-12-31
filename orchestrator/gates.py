@@ -1218,15 +1218,25 @@ def _check_plan_pass(repo, issue, runs, call, errors):
 def _audit_verdicts(repo, issue, head, runs, call):
     errors = []
     authors = [r for r in runs if r["role"] in ("dev", "dev-critical")]
-    design_authors = [r for r in runs if r["role"] in ("designer", "designer-senior")]
-    for run in runs:
-        if run["role"] in ("dev", "dev-critical", "pm", "designer", "designer-senior") and not _check_author(run, issue, call):
-            errors.append(f"Cannot verify {run['role']} author thread metadata")
-    for critic in (r for r in runs if r["role"] == "design-critic"):
-        if not _check_author(critic, issue, call):
-            errors.append("Cannot verify design-critic thread metadata")
-        if any(r.get("model") == critic["model"] for r in design_authors):
-            errors.append(f"design-critic model '{critic['model']}' matches a Designer author model")
+    seen_design_authors: set[str] = set()
+    last_design_author_idx = -1
+    last_critic_idx = -1
+    for idx, run in enumerate(runs):
+        role = run["role"]
+        if role in ("dev", "dev-critical", "pm", "designer", "designer-senior") and not _check_author(run, issue, call):
+            errors.append(f"Cannot verify {role} author thread metadata")
+        if role in ("designer", "designer-senior"):
+            if run.get("model"):
+                seen_design_authors.add(run["model"])
+            last_design_author_idx = idx
+        elif role == "design-critic":
+            last_critic_idx = idx
+            if not _check_author(run, issue, call):
+                errors.append("Cannot verify design-critic thread metadata")
+            if run.get("model") in seen_design_authors:
+                errors.append(f"design-critic model '{run['model']}' matches a Designer author model")
+    if last_critic_idx != -1 and last_design_author_idx > last_critic_idx:
+        errors.append("Designer ran after the latest design-critic; run a fresh design-critic on a distinct model")
     deltas = []
     for label in ("qa", "final-review"):
         entry = _latest_role_pass(runs, (label,), call=call)

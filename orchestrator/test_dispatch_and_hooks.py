@@ -779,8 +779,7 @@ class HooksTests(unittest.TestCase):
             self.assertFalse(unavail["ok"])
             self.assertIn("unavailable", unavail["errors"][0])
 
-            # Paired-role collision is blocked even with --owner-model (design-critic vs designer,
-            # qa/final-review vs dev, pm vs plan-review, and explicit --avoid-model).
+            # Paired-role collision is strictly blocked for reviewers even with --owner-model.
             critic_clash = dispatch.dispatch_role(
                 repo, "design-critic", 42, owner_model="claude-code/claude-opus-5-6:low", dry_run=True
             )
@@ -789,12 +788,11 @@ class HooksTests(unittest.TestCase):
 
             dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": [
                 {"role": "dev", "thread_id": "thr_d", "provider": "claude-code", "model": "claude-opus-5-6"},
-                {"role": "plan-review", "thread_id": "thr_pr", "provider": "codex", "model": "gpt-6.3-astra"},
+                {"role": "pm", "thread_id": "thr_pm", "provider": "codex", "model": "gpt-6.3-astra"},
             ]})
             for role, override in (
                 ("qa", "claude-code/claude-opus-5-6:low"),
                 ("final-review", "claude-code/claude-opus-5-6:medium"),
-                ("pm", "codex/gpt-6.3-astra:high"),
             ):
                 clash = dispatch.dispatch_role(
                     repo, role, 42, owner_model=override, dry_run=True,
@@ -803,12 +801,162 @@ class HooksTests(unittest.TestCase):
                 self.assertFalse(clash["ok"], (role, override))
                 self.assertIn("conflicts with paired", clash["errors"][0])
 
+            pm_state = dispatch.load_gate_state(repo, 42)
+            for role, override in (
+                ("plan-review", "codex/gpt-6.3-astra:medium"),
+                ("plan-review-complex", "codex/gpt-6.3-astra:high"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "conflicts with paired"):
+                    dispatch.select_model(role, pm_state, owner_model=override)
+
+            # Author --owner-model MAY reuse a prior completed reviewer's model when a distinct
+            # subsequent reviewer model remains available, and forces the next critic onto a distinct model.
+            head = _git(repo, "rev-parse", "HEAD")
+            prior_design_state = {
+                "issue": 42,
+                "runs": [
+                    {"role": "designer", "thread_id": "thr_d1", "provider": "claude-code",
+                     "model": "claude-sonnet-5-6", "sha": head},
+                    {"role": "design-critic", "thread_id": "thr_c1", "provider": "codex",
+                     "model": "gpt-6.3-astra", "sha": head},
+                ],
+            }
+            dispatch.save_gate_state(repo, 42, prior_design_state)
+            # Without --owner-model, normal selection still avoids prior critic model.
+            # With --owner-model, designer-senior on gpt-6.3-astra:high succeeds.
+            allowed_author = dispatch.dispatch_role(
+                repo, "designer-senior", 42, owner_model="codex/gpt-6.3-astra:high",
+                spawn_fn=lambda *a, **kw: "thr_ds_astra",
+            )
+            self.assertTrue(allowed_author["ok"], allowed_author)
+            self.assertEqual(allowed_author["spec"]["model"], "gpt-6.3-astra")
+            self.assertEqual(allowed_author["spec"]["reasoning"], "high")
+
+            # Subsequent design-critic automatically avoids gpt-6.3-astra and picks claude-opus-5-6.
+            after_senior = dispatch.load_gate_state(repo, 42)
+            next_critic = dispatch.select_model("design-critic", after_senior)
+            self.assertEqual(next_critic["model"], "claude-opus-5-6")
+            # Reviewer --owner-model matching the new designer-senior is strictly blocked.
+            self_review = dispatch.dispatch_role(
+                repo, "design-critic", 42, owner_model="codex/gpt-6.3-astra:medium", dry_run=True
+            )
+            self.assertFalse(self_review["ok"])
+            self.assertIn("conflicts with paired", self_review["errors"][0])
+
+            # Author --owner-model is blocked if it conflicts with a pending paired reviewer,
+            # --avoid-model, or would exhaust all distinct models of a paired reviewer.
+            dispatch.save_gate_state(repo, 42, {
+                "issue": 42,
+                "runs": [],
+                "pending": [{"role": "design-critic", "model": "gpt-6.3-astra"}],
+            })
+            pending_clash = dispatch.dispatch_role(
+                repo, "designer-senior", 42, owner_model="codex/gpt-6.3-astra:high", dry_run=True
+            )
+            self.assertFalse(pending_clash["ok"])
+            self.assertIn("conflicts with paired", pending_clash["errors"][0])
+
+            dispatch.save_gate_state(repo, 42, {
+                "issue": 42,
+                "runs": [
+                    {"role": "designer", "thread_id": "thr_x1", "provider": "codex",
+                     "model": "gpt-6.3-astra", "sha": head},
+                    {"role": "designer-senior", "thread_id": "thr_x2", "provider": "claude-code",
+                     "model": "claude-opus-5-6", "sha": head},
+                ],
+            })
+            exhaust = dispatch.dispatch_role(
+                repo, "designer-senior", 42, owner_model="acp-antigravity/gemini-4-neon:medium", dry_run=True
+            )
+            self.assertFalse(exhaust["ok"])
+            self.assertIn("leave no distinct model for design-critic", exhaust["errors"][0])
+
+            # Concurrent disjoint Dev overrides from the same snapshot cannot jointly exhaust QA/final-review.
+            base_dev_state = {
+                "issue": 42,
+                "runs": [
+                    {"role": "dev", "thread_id": "thr_dev_opus", "provider": "claude-code",
+                     "model": "claude-opus-5-6", "sha": head},
+                ],
+            }
+            dispatch.save_gate_state(repo, 42, base_dev_state)
+            snap = dispatch._snapshot(repo, 42)
+            entry_t1 = {**snap, "role": "dev", "task": "t1", "provider": "codex",
+                        "model": "gpt-6.3-astra", "reasoning": "high", "owner_override": True}
+            entry_t2 = {**snap, "role": "dev", "task": "t2", "provider": "acp-antigravity",
+                        "model": "gemini-4-neon", "reasoning": "medium", "owner_override": True}
+            self.assertIsNone(dispatch._reserve(repo, 42, base_dev_state, entry_t1, "t1"))
+            raced = dispatch._reserve(repo, 42, base_dev_state, entry_t2, "t2")
+            self.assertIsNotNone(raced)
+            self.assertIn("leave no distinct model for", raced)
+            # Release entry_t1 and verify both qa and final-review still have a distinct model (gemini-4-neon).
+            dispatch._release(repo, 42, entry_t1, "thr_dev_astra")
+            after_race = dispatch.load_gate_state(repo, 42)
+            self.assertEqual(dispatch.select_model("qa", after_race)["model"], "gemini-4-neon")
+            self.assertEqual(dispatch.select_model("final-review", after_race)["model"], "gemini-4-neon")
+
             avoid_clash = dispatch.dispatch_role(
                 repo, "pm", 42, owner_model="claude-code/claude-opus-5-6:medium",
                 avoid_models={"claude-opus-5-6"}, dry_run=True,
             )
             self.assertFalse(avoid_clash["ok"])
             self.assertIn("conflicts with paired", avoid_clash["errors"][0])
+
+            # Chronological audit_run: prior critic on astra -> designer-senior on astra -> new critic on opus PASSES;
+            # missing subsequent critic after designer-senior FAILS.
+            base = _git(repo, "rev-parse", "HEAD~1")
+            qa_run = {"role": "qa", "thread_id": "thr_qa", "provider": "claude-code",
+                      "model": "claude-opus-5-6", "sha": head}
+            fr_run = {"role": "final-review", "thread_id": "thr_fr", "provider": "codex",
+                      "model": "gpt-6.3-astra", "sha": head}
+            chrono_unreviewed = [
+                {"role": "designer", "thread_id": "thr_d1", "provider": "claude-code",
+                 "model": "claude-sonnet-5-6", "sha": head},
+                {"role": "design-critic", "thread_id": "thr_c1", "provider": "codex",
+                 "model": "gpt-6.3-astra", "sha": head},
+                {"role": "designer-senior", "thread_id": "thr_ds_astra", "provider": "codex",
+                 "model": "gpt-6.3-astra", "sha": head},
+                qa_run,
+                fr_run,
+            ]
+            chrono_reviewed = [
+                *chrono_unreviewed[:3],
+                {"role": "design-critic", "thread_id": "thr_c2", "provider": "claude-code",
+                 "model": "claude-opus-5-6", "sha": head},
+                qa_run,
+                fr_run,
+            ]
+
+            def make_chrono_call(runs_list):
+                meta = {
+                    r["thread_id"]: {
+                        "thread": {"id": r["thread_id"], "providerId": r["provider"], "status": "idle",
+                                   "archivedAt": None, "projectId": "test-project",
+                                   "title": f"#42 {r['role']}"},
+                        "executionOptions": {"model": r["model"]},
+                    }
+                    for r in runs_list
+                }
+
+                def _call(*args):
+                    if args[:2] == ("thread", "show"):
+                        return meta[args[-1]]
+                    label = "Verified" if args[-1] == "thr_qa" else "Reviewed"
+                    return {"output": f"VERDICT: PASS\n{label} SHA: {head}\n"}
+
+                return _call
+
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": chrono_unreviewed})
+            unrev_audit = gates.audit_run(repo, 42, base=base, call=make_chrono_call(chrono_unreviewed))
+            self.assertFalse(unrev_audit["ok"])
+            self.assertTrue(
+                any("Designer ran after the latest design-critic" in e for e in unrev_audit["errors"]),
+                unrev_audit,
+            )
+
+            dispatch.save_gate_state(repo, 42, {"issue": 42, "runs": chrono_reviewed})
+            rev_audit = gates.audit_run(repo, 42, base=base, call=make_chrono_call(chrono_reviewed))
+            self.assertTrue(rev_audit["ok"], rev_audit)
 
 
 if __name__ == "__main__":

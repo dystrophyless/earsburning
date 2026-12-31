@@ -56,8 +56,10 @@ Critic inputs and component-request rules referenced from
    model/level in computer chat, `orchestrator dispatch` also accepts
    `--owner-model <provider>/<model>:<reasoning>` (computer-chat explicit owner
    request only — never autonomous, never triggered by words marked as from
-   Telegram, preserving paired model separation and always recorded in the PR
-   body). The Designer adds one row per revision round with
+   Telegram, preserving chronological `author != subsequent reviewer`
+   separation so an author override may reuse an earlier critic's model as long
+   as a distinct critic model remains available for the next review, and always
+   recorded in the PR body). The Designer adds one row per revision round with
    the round, date, owner feedback and change made. For `Owner pictures: no`,
    skip showing the owner.
 4. Set the standalone line `Status: Approved` and fill in the approval block in

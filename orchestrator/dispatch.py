@@ -38,6 +38,14 @@ OPPOSITE_ROLES = {
     "design-critic": ("designer", "designer-senior"),
 }
 
+REVIEWER_ROLES = frozenset({
+    "plan-review",
+    "plan-review-complex",
+    "design-critic",
+    "qa",
+    "final-review",
+})
+
 
 def _role_family(role: str) -> set[str]:
     base = role
@@ -178,6 +186,33 @@ def check_pre_spawn(
     return errors
 
 
+def _check_reviewer_capacity(
+    role: str,
+    model: str,
+    state: dict,
+    roles: dict | None = None,
+) -> str | None:
+    """Return an error if adding author model would exhaust any paired reviewer's candidates."""
+    if role in REVIEWER_ROLES:
+        return None
+    loaded = roles if roles is not None else policy.policy()
+    family = _role_family(role)
+    used_author_models = {model}
+    for bucket in (state.get("runs", []), state.get("pending", [])):
+        for run in bucket:
+            if run.get("role") in family and run.get("model"):
+                used_author_models.add(run["model"])
+    for rev_role in OPPOSITE_ROLES.get(role, ()):
+        rev_key = ROLE_MAP[rev_role][0]
+        rev_models = {cand["model"] for cand in policy._candidates(loaded[rev_key])}
+        if not (rev_models - used_author_models):
+            return (
+                f"Owner-requested model '{model}' for {role} would leave "
+                f"no distinct model for {rev_role}"
+            )
+    return None
+
+
 def select_model(
     role: str,
     state: dict,
@@ -190,12 +225,6 @@ def select_model(
     policy_key, _role_file, _readonly = ROLE_MAP[role]
     roles = policy.policy()
     entry = roles[policy_key]
-    avoid = set(avoid_models or ())
-    for opp in OPPOSITE_ROLES.get(role, ()):
-        for bucket in (state.get("runs", []), state.get("pending", [])):
-            for run in bucket:
-                if run.get("role") == opp and run.get("model"):
-                    avoid.add(run["model"])
     blocked_providers = set(unavailable_providers or ())
     if owner_model is not None:
         spec = parse_owner_model(owner_model)
@@ -203,12 +232,33 @@ def select_model(
             raise RuntimeError(
                 f"Owner-requested provider '{spec['provider']}' is unavailable for {role}"
             )
-        if spec["model"] in avoid:
+        strict_avoid = set(avoid_models or ())
+        buckets = (
+            (state.get("runs", []), state.get("pending", []))
+            if role in REVIEWER_ROLES
+            else (state.get("pending", []),)
+        )
+        for opp in OPPOSITE_ROLES.get(role, ()):
+            for bucket in buckets:
+                for run in bucket:
+                    if run.get("role") == opp and run.get("model"):
+                        strict_avoid.add(run["model"])
+        if spec["model"] in strict_avoid:
             raise RuntimeError(
                 f"Owner-requested model '{spec['model']}' conflicts with paired or avoided models "
-                f"for {role} (avoid={sorted(avoid)})"
+                f"for {role} (avoid={sorted(strict_avoid)})"
             )
+        cap_err = _check_reviewer_capacity(role, spec["model"], state, roles)
+        if cap_err:
+            raise RuntimeError(cap_err)
         return spec
+
+    avoid = set(avoid_models or ())
+    for opp in OPPOSITE_ROLES.get(role, ()):
+        for bucket in (state.get("runs", []), state.get("pending", [])):
+            for run in bucket:
+                if run.get("role") == opp and run.get("model"):
+                    avoid.add(run["model"])
     for spec in policy._candidates(entry):
         if spec["provider"] in blocked_providers:
             continue
@@ -350,6 +400,9 @@ def _reserve(repo, issue, previous, entry, task):
 
         if any(conflict(r) for r in pending):
             return "Conflicting dispatch in progress"
+        cap_err = _check_reviewer_capacity(entry["role"], entry["model"], state)
+        if cap_err:
+            return cap_err
         if not _still_current(repo, issue, entry):
             return "Inputs changed during validation"
         pending.append(entry)
