@@ -38,6 +38,14 @@ OPPOSITE_ROLES = {
     "design-critic": ("designer", "designer-senior"),
 }
 
+REVIEWER_ROLES = frozenset({
+    "plan-review",
+    "plan-review-complex",
+    "design-critic",
+    "qa",
+    "final-review",
+})
+
 
 def _role_family(role: str) -> set[str]:
     base = role
@@ -190,12 +198,6 @@ def select_model(
     policy_key, _role_file, _readonly = ROLE_MAP[role]
     roles = policy.policy()
     entry = roles[policy_key]
-    avoid = set(avoid_models or ())
-    for opp in OPPOSITE_ROLES.get(role, ()):
-        for bucket in (state.get("runs", []), state.get("pending", [])):
-            for run in bucket:
-                if run.get("role") == opp and run.get("model"):
-                    avoid.add(run["model"])
     blocked_providers = set(unavailable_providers or ())
     if owner_model is not None:
         spec = parse_owner_model(owner_model)
@@ -203,12 +205,45 @@ def select_model(
             raise RuntimeError(
                 f"Owner-requested provider '{spec['provider']}' is unavailable for {role}"
             )
-        if spec["model"] in avoid:
+        strict_avoid = set(avoid_models or ())
+        buckets = (
+            (state.get("runs", []), state.get("pending", []))
+            if role in REVIEWER_ROLES
+            else (state.get("pending", []),)
+        )
+        for opp in OPPOSITE_ROLES.get(role, ()):
+            for bucket in buckets:
+                for run in bucket:
+                    if run.get("role") == opp and run.get("model"):
+                        strict_avoid.add(run["model"])
+        if spec["model"] in strict_avoid:
             raise RuntimeError(
                 f"Owner-requested model '{spec['model']}' conflicts with paired or avoided models "
-                f"for {role} (avoid={sorted(avoid)})"
+                f"for {role} (avoid={sorted(strict_avoid)})"
             )
+        if role not in REVIEWER_ROLES:
+            family = _role_family(role)
+            used_author_models = {spec["model"]}
+            for bucket in (state.get("runs", []), state.get("pending", [])):
+                for run in bucket:
+                    if run.get("role") in family and run.get("model"):
+                        used_author_models.add(run["model"])
+            for rev_role in OPPOSITE_ROLES.get(role, ()):
+                rev_key = ROLE_MAP[rev_role][0]
+                rev_models = {cand["model"] for cand in policy._candidates(roles[rev_key])}
+                if not (rev_models - used_author_models):
+                    raise RuntimeError(
+                        f"Owner-requested model '{spec['model']}' for {role} would leave "
+                        f"no distinct model for {rev_role}"
+                    )
         return spec
+
+    avoid = set(avoid_models or ())
+    for opp in OPPOSITE_ROLES.get(role, ()):
+        for bucket in (state.get("runs", []), state.get("pending", [])):
+            for run in bucket:
+                if run.get("role") == opp and run.get("model"):
+                    avoid.add(run["model"])
     for spec in policy._candidates(entry):
         if spec["provider"] in blocked_providers:
             continue
