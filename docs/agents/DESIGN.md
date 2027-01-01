@@ -86,26 +86,124 @@ design-system components cannot support a required screen behavior:
      [When the team is stuck](VERIFICATION.md#when-the-team-is-stuck).
 3. **Component-only step before page approval:** For a request that proceeds,
    assign a component-only Dev task in the **same Issue and branch**
-   (`issue-N/<slug>`) before page approval:
-   - For a free affectUI Classic item, Dev pins it in
-     `design-system/scripts/affect-registry.mjs`, imports it manually with
-     `npm run affect:import -- <item>`, adds any needed theme patches and
-     adapter/export, and updates provenance in `design-system/affect/README.md`.
-   - For a custom component, Dev implements it in `design-system/src` using
-     project tokens.
-   - The component must meet the project's existing design-system requirements
-     for provenance, licensing, accessibility, light and dark themes, catalog
-     coverage and verification (`npm test`, `npm run build`, `npm run verify`,
-     plus `npm run affect:check` for affectUI ports). Dev leaves Designer-owned
-     files untouched.
-   - Commit the component-only change to the Issue branch with `#N`.
+   (`issue-N/<slug>`) before page approval using the dedicated pre-approval
+   dispatch path (never a raw launch or gate bypass):
+   ```sh
+   python -B -m orchestrator dispatch dev --issue N --component-only --component-kind <affect|custom> --component <slug> --task <slug> --files <paths>
+   python -B -m orchestrator gate verify-wave --issue N --component-only --tasks <slug>
+   python -B -m orchestrator dispatch record --issue N --thread <tid> --verdict DONE
+   ```
+   - `dev-critical` is also accepted. `--files` is repeatable or
+     comma-separated and must list exact repository-relative POSIX paths inside
+     the component allowlist (empty, duplicate, absolute, traversal, wildcard,
+     Windows-alias, symlink-escape and out-of-scope paths are rejected).
+   - **Preconditions:** `spec.md` must declare exactly one `Track: full` and
+     one `UI class: required`, with no `plan.md` or `tasks.md`. `ui-spec.md` may
+     be absent or a regular readable UTF-8 draft without a standalone
+     `Status: Approved` line (included in the prompt read-only when present).
+     Start from a clean worktree. If design paused with edits, either checkpoint
+     them without granting design approval, or stash only the Designer-owned
+     paths with a unique Issue label (`git stash push -u -m "issue-N-design-wip"
+     -- <paths>`) and immediately record the exact stash object ID
+     (`git rev-parse stash@{0}`).
+   - **Registered bb environment and checkout-independent lookup:** A ready
+     registered bb environment must exist for the dispatch project
+     (`BB_PROJECT_ID`), local host (`BB_DATA_DIR/host-id`) and canonical Issue
+     worktree root. Dispatch resolves it via bounded paginated `bb environment
+     list`, confirms it with `bb environment show` and passes its ID to
+     `bb thread spawn --environment <id>`. Configured hooks
+     (`.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json`)
+     resolve component runs and unclassified managed identities with one bounded
+     `bb thread show <BB_THREAD_ID> --json` call, joining thread, project,
+     environment, local host and canonical Git root to read
+     `.runtime/gates/issue-N.json` in the registered worktree regardless of the
+     hook process directory, payload `cwd` or target path. Ordinary bb threads
+     with no local ledger row also make one bounded `bb thread show` call on
+     guarded operations (writes, commits, pushes, thread changes and Stop) and
+     fail closed if the lookup fails.
+   - **Active ledger authorization and local boundary:** Only a single valid
+     `active` ledger row grants writes, restricted strictly to its declared
+     `allowed_files` (foreign directories, foreign targets and Codex moves with
+     either endpoint out of scope are denied). `done`, `retired`, `invalid`,
+     missing status, `readonly` and `INVALID` verdict deny writes. Raw
+     launches, commits, pushes and `bb thread` mutations (`update`,
+     `regenerate-title`, `edit-message`, `archive`, `delete`) stay blocked. An
+     unknown spawn outcome keeps its pending reservation for reconciliation; a
+     known child with mismatched metadata is recorded read-only as `invalid`
+     and blocks overlapping dispatches until replaced with
+     `--replace-thread <tid>` on a clean worktree before planning starts (note:
+     a child placed in the wrong project by `bb` still fails audit after
+     replacement). Hooks guard direct supported tools while wave verification
+     catches indirect writes; hostile same-user execution remains outside the
+     local authorization boundary.
+   - **Mandatory component and catalog outputs:** Dedicated assets must be
+     absent at both the frozen baseline (normally `origin/main`) and dispatch
+     `HEAD`; affect slugs must be unpinned at both commits. Reserved shared
+     paths (`affect-theme.css`, `affect-theme.test.mjs`, `affect-registry.css`)
+     are affect-only regardless of slug. Dev leaves Designer-owned files
+     untouched and keeps every existing line of shared files.
+     - For a free affectUI Classic item (`affect`): required outputs under
+       `design-system/` are `scripts/affect-registry.mjs` (`PINNED`),
+       `affect/source/<slug>.json`, `src/ui/affect/<slug>.tsx`,
+       `affect/registry.lock.json`, `src/styles/affect-registry.css`,
+       `affect/README.md`, `src/catalog/Catalog.tsx` and `verify_affect.py`;
+       optional outputs are wrapper `src/ui/<Pascal>.tsx` (required by
+       `src/ui/index.ts`), `src/styles/<slug>.css` (required by
+       `src/styles/index.css`), `src/styles/affect-theme.css` (required by
+       `tests/affect-theme.test.mjs`) and `tests/<slug>.test.mjs`. Every class
+       in an added theme rule must start with the component's own selector
+       prefix (not shared with an existing item). Import manually with
+       `npm run affect:import -- <item>`.
+     - For a custom component (`custom`): required outputs under
+       `design-system/` are `src/ui/<Pascal>.tsx` (using project tokens) and
+       `src/catalog/Catalog.tsx`; optional outputs are `src/ui/index.ts`,
+       `src/styles/<slug>.css` (required by `src/styles/index.css`) and
+       `tests/<slug>.test.mjs`.
+     - **Catalog and affect lock preservation:** In `src/catalog/Catalog.tsx`,
+       add exactly one balanced `RegistrySpecimen` (`name="<slug>"`, affect) or
+       `Specimen` (custom) inside the real `function Components` JSX before
+       `<Specimen title="Hand-built">`, rendering the imported component. A new
+       `Catalog.tsx` import must be its own single line (adding a name to an
+       existing multi-line `../ui` import is rejected). For affect ports,
+       `affect/registry.lock.json` must preserve identical top-level keys and
+       values outside `items`, reject duplicate object keys, duplicate item
+       names and malformed JSON, and leave the exact same ordered array of
+       complete retained entries (provenance, hashes, retrieval dates and
+       metadata) when the one new item is removed.
+   - **Verification and completion receipts:** During Dev self-check and QA,
+     run `npm test`, `npm run build` and `npm run verify` from `design-system/`
+     for both kinds, plus `npm run affect:check` for affectUI Classic ports.
+     The offline browser equality check is
+     `npm run build && python verify_affect.py` (`npm run verify` runs both
+     `verify.py` and `verify_affect.py` against `dist/` on loopback and
+     requires Playwright Chromium with `channel="chrome"`). The component wave
+     runs targeted Node tests from `design-system/` (plus offline
+     `npm run affect:check` and four-way equality across `PINNED`, lock names,
+     Python `REGISTRY` keys and catalog `RegistrySpecimen` names for ports),
+     then rechecks scope, outputs and byte snapshots after tests. A passing
+     wave stores an atomic completion receipt bound to the selected thread IDs,
+     `scope_digest`, dispatch `HEAD` and worktree snapshot; a failed recheck
+     clears any earlier receipt. `dispatch record --verdict DONE` requires that
+     matching receipt plus a fresh corroborated `bb thread show` response with
+     `status: "idle"` and `archivedAt` equal to `null` or a positive integer
+     timestamp, and records `verdict: "DONE"` and `status: "done"` together to
+     revoke writes immediately.
+   - Commit the verified component-only change to the Issue branch with `#N`.
+     If Designer WIP was stashed, restore the recorded entry with
+     `git stash apply --index <object-id>` (never bare `stash@{0}`, which
+     shifts if another worktree adds a stash). If restoration conflicts, retain
+     the stash and pause before resuming design.
 4. **Resume design:** Send the same Designer thread the new component's
    location and API so it resumes the affected design, uses the component in
    the prototype, and proceeds through the usual Design Critic review and
    [Design pictures](#design-pictures) step.
-5. **Single PR:** The component and the page ship together in the same PR. Page
-   implementation still waits for the usual Design Critic review and approved
-   `ui-spec.md`.
+5. **Single PR and delivery gates:** The component and the page ship together
+   in the same PR. Component history permanently blocks Fast Track
+   reclassification. Page implementation and `gate audit-run --issue N` still
+   require approved `ui-spec.md`, full page planning (`plan.md`, `tasks.md`),
+   current plan review, verified QA, verified final review, a clean worktree,
+   valid completion receipts for `done` runs and reviewer model separation
+   (excluding active, done, retired and invalid component author models).
 
 ## Design Critic inputs
 
