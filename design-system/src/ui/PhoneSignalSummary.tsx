@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export type PhoneSignalSummaryMood = "positive" | "neutral" | "negative";
 export type PhoneSignalSummaryMoodFilter = "all" | PhoneSignalSummaryMood;
@@ -64,6 +64,31 @@ const rankProducts = (products: PhoneSignalSummaryItem[]) =>
   [...products].sort((a, b) => b.count - a.count || Number(b.own) - Number(a.own));
 
 /**
+ * Lets a vertical mouse wheel move the product row sideways (the page scrolls once the row is at its end)
+ * and brings a pill focused from the keyboard fully into view.
+ */
+export function attachPillRowScroll(row: HTMLElement): () => void {
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1;
+    const next = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, row.scrollLeft + event.deltaY * unit));
+    if (Math.abs(next - row.scrollLeft) < 1) return;
+    event.preventDefault();
+    row.scrollLeft = next;
+  };
+  const onFocus = (event: FocusEvent) => {
+    const pill = event.target as HTMLElement | null;
+    if (pill?.matches?.(":focus-visible")) pill.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  row.addEventListener("wheel", onWheel, { passive: false });
+  row.addEventListener("focusin", onFocus);
+  return () => {
+    row.removeEventListener("wheel", onWheel);
+    row.removeEventListener("focusin", onFocus);
+  };
+}
+
+/**
  * Phone one-product-at-a-time signal summary: horizontally scrolling product
  * pills with share percentages, persistent period line, mention count and
  * month-over-month change, segmented mood bar, and mood filter buttons.
@@ -88,6 +113,12 @@ export function PhoneSignalSummary({
     .map((item) => `${item.name}:${item.own ? 1 : 0}:${formatPercent(item.share)}`)
     .join("|");
   const rootClass = className ? `phone-signal-summary ${className}` : "phone-signal-summary";
+
+  useEffect(() => {
+    const row = pillsRef.current;
+    if (!row) return;
+    return attachPillRowScroll(row);
+  }, []);
 
   useLayoutEffect(() => {
     const row = pillsRef.current;
@@ -175,8 +206,8 @@ export function PhoneSignalSummary({
                     key={mood}
                     type="button"
                     className={`is-${mood}`}
-                    disabled={!count}
-                    aria-pressed={count > 0 && selectedMood === mood}
+                    disabled={!count && selectedMood !== mood}
+                    aria-pressed={selectedMood === mood}
                     onClick={() => onSelect({ product: activeProduct, mood: selectedMood === mood ? "all" : mood })}
                   >
                     <b>{count}</b>

@@ -162,6 +162,23 @@ button.mood-column-word:focus-visible {
   transform: translate(-50%, -50%);
 }
 
+.mood-column-more::after {
+  content: "";
+  display: inline-block;
+  width: var(--space-sm);
+  height: var(--space-sm);
+  margin-left: var(--space-sm);
+  border: solid currentColor;
+  border-width: 0 var(--space-2xs) var(--space-2xs) 0;
+  vertical-align: var(--space-2xs);
+  transform: rotate(45deg);
+}
+
+.mood-column-more[aria-expanded="true"]::after {
+  vertical-align: baseline;
+  transform: rotate(225deg);
+}
+
 .mood-column-more:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

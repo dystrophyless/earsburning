@@ -200,6 +200,7 @@
 
 .phone-signal-summary-moods [aria-pressed="true"] {
   background: var(--tray);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 
 .phone-signal-summary-moods button:disabled b {

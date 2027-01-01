@@ -68,6 +68,8 @@ test("mood-column.css uses only semantic color tokens, named custom properties, 
   // Accessibility invariants: 44px hit targets via ::before and focus-visible rings.
   assert.match(moodColumnCss, /button\.mood-column-word::before[\s\S]*var\(--target-min\)/);
   assert.match(moodColumnCss, /\.mood-column-more::before[\s\S]*var\(--target-min\)/);
+  assert.match(moodColumnCss, /\.mood-column-more::after[\s\S]*?rotate\(45deg\)/);
+  assert.match(moodColumnCss, /\.mood-column-more\[aria-expanded="true"\]::after[\s\S]*?rotate\(225deg\)/);
   assert.match(moodColumnCss, /button\.mood-column-word:focus-visible/);
   assert.match(moodColumnCss, /\.mood-column-more:focus-visible/);
   assert.match(moodColumnCss, /text-overflow:\s*ellipsis/);

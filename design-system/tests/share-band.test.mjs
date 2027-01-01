@@ -69,6 +69,11 @@ test("share-band.css uses only semantic color tokens, named custom properties, 4
   assert.match(shareBandCss, /min-height:\s*var\(--target-min\)/);
   assert.match(shareBandCss, /button\.share-band-hit:focus-visible/);
   assert.match(shareBandCss, /overflow-x:\s*auto/);
+  assert.match(shareBandCss, /--sb-section-size:\s*var\(--type-section-size\)/);
+  assert.match(shareBandCss, /--sb-section-line:\s*var\(--type-section-line\)/);
+  assert.match(shareBandCss, /--sb-section-track:\s*var\(--type-section-track\)/);
+  assert.match(shareBandCss, /\.share-band-band[\s\S]*?max-width:\s*none/);
+  assert.match(shareBandCss, /\.share-band-part\.is-others\s+\.share-band-block[\s\S]*?box-shadow:\s*inset 0 0 0 1px var\(--field-border\)/);
   // Inline mood bars and key appear only below the 1160 px breakpoint.
   assert.match(shareBandCss, /@media\s*\(max-width:\s*1159\.98px\)/);
 });

@@ -1,9 +1,9 @@
 /* Desktop share-of-mentions band (custom component for Brand Signals). */
 
 .share-band {
-  --sb-section-size: 1.375rem;
-  --sb-section-line: 1.75rem;
-  --sb-section-track: -0.02em;
+  --sb-section-size: var(--type-section-size);
+  --sb-section-line: var(--type-section-line);
+  --sb-section-track: var(--type-section-track);
   --sb-pct-line: 2rem;
   --sb-block: 76px;
   --sb-part-min: 96px;
@@ -37,7 +37,7 @@
   grid-column: 1 / -1;
   display: flex;
   gap: var(--sb-gap);
-  max-width: 100%;
+  max-width: none;
   overflow-x: auto;
   scrollbar-width: none;
   padding: var(--space-xs);
@@ -137,6 +137,7 @@ button.share-band-hit:focus-visible {
 
 .share-band-part.is-others .share-band-block {
   background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--field-border);
 }
 
 button.share-band-hit:hover .share-band-block {

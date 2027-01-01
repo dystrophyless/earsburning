@@ -17,6 +17,7 @@ const uiIndex = read("../src/ui/index.ts");
 
 let vite;
 let PhoneSignalSummary;
+let attachPillRowScroll;
 
 before(async () => {
   vite = await createServer({
@@ -25,7 +26,7 @@ before(async () => {
     appType: "custom",
     server: { middlewareMode: true, ws: false, hmr: false },
   });
-  ({ PhoneSignalSummary } = await vite.ssrLoadModule("/src/ui/PhoneSignalSummary.tsx"));
+  ({ PhoneSignalSummary, attachPillRowScroll } = await vite.ssrLoadModule("/src/ui/PhoneSignalSummary.tsx"));
 });
 
 after(async () => {
@@ -40,6 +41,7 @@ test("index.css imports phone-signal-summary.css before action-groups.css and ui
   assert.ok(pssIndex >= 0, "index.css must import ./phone-signal-summary.css");
   assert.ok(pssIndex < imports.indexOf("./action-groups.css"), "phone-signal-summary.css must precede action-groups.css");
   assert.match(uiIndex, /\bexport\s*\{[^}]*\bPhoneSignalSummary\b[^}]*\}\s*from\s*["']\.\/PhoneSignalSummary["']/);
+  assert.doesNotMatch(uiIndex, /\battachPillRowScroll\b/);
 });
 
 test("phone-signal-summary.css uses only semantic color tokens, named custom properties, >=44px targets, and focus-visible styling", () => {
@@ -72,7 +74,7 @@ test("phone-signal-summary.css uses only semantic color tokens, named custom pro
   // Accessibility invariants: >=44px hit targets, focus-visible ring, reduced motion.
   assert.match(componentCss, /\.phone-signal-summary-pills button[\s\S]*min-height:\s*var\(--target-min\)/);
   assert.match(componentCss, /\.phone-signal-summary-moods button[\s\S]*min-height:\s*var\(--pss-mood-button\)/);
-  assert.match(componentCss, /\.phone-signal-summary-moods\s+\[aria-pressed="true"\][\s\S]*background:\s*var\(--tray\)/);
+  assert.match(componentCss, /\.phone-signal-summary-moods\s+\[aria-pressed="true"\][\s\S]*?background:\s*var\(--tray\)[\s\S]*?box-shadow:\s*inset 0 0 0 2px var\(--ink\)/);
   assert.match(componentCss, /\.phone-signal-summary button:focus-visible/);
   assert.match(componentCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });
@@ -164,4 +166,151 @@ test("PhoneSignalSummary formats lower-bound count, pluralization, delta labels,
   assert.match(zero, /<p class="phone-signal-summary-lead">mentions of you<\/p>/);
   assert.doesNotMatch(zero, /phone-signal-summary-moodbar/);
   assert.doesNotMatch(zero, /phone-signal-summary-moods/);
+
+  const activeZero = renderSummary({
+    selectedProduct: "YouApp",
+    selectedMood: "negative",
+    onSelect: () => {},
+    allCompetitors: { count: 4, lowerBound: false, moods: { positive: 2, neutral: 2, negative: 0 } },
+    products: [
+      { name: "YouApp", own: true, count: 3, lowerBound: false, share: 43, moods: { positive: 3, neutral: 0, negative: 0 } },
+      { name: "Rival", own: false, count: 4, lowerBound: false, share: 57, moods: { positive: 2, neutral: 2, negative: 0 } },
+    ],
+  });
+  assert.match(activeZero, /class="is-positive" aria-pressed="false"><b>3<\/b>Positive<\/button>/);
+  assert.match(activeZero, /class="is-neutral" disabled="" aria-pressed="false"><b>0<\/b>Neutral<\/button>/);
+  assert.match(activeZero, /class="is-negative" aria-pressed="true"><b>0<\/b>Negative<\/button>/);
+});
+
+function findElement(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findElement(child, predicate);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (predicate(node)) return node;
+  return findElement(node.props?.children, predicate);
+}
+
+test("clicking an active zero-count mood button clears the mood filter", () => {
+  let received = null;
+  let captured = null;
+  function Probe() {
+    const tree = PhoneSignalSummary({
+      selectedProduct: "YouApp",
+      selectedMood: "negative",
+      onSelect: (selection) => { received = selection; },
+      allCompetitors: { count: 4, lowerBound: false, moods: { positive: 2, neutral: 2, negative: 0 } },
+      products: [
+        { name: "YouApp", own: true, count: 3, lowerBound: false, share: 43, moods: { positive: 3, neutral: 0, negative: 0 } },
+        { name: "Rival", own: false, count: 4, lowerBound: false, share: 57, moods: { positive: 2, neutral: 2, negative: 0 } },
+      ],
+    });
+    captured = findElement(tree, (el) => el.type === "button" && el.props?.className === "is-negative");
+    return tree;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  assert.ok(captured, "expected is-negative button in rendered tree");
+  assert.equal(captured.props.disabled, false);
+  assert.equal(captured.props["aria-pressed"], true);
+  captured.props.onClick();
+  assert.deepEqual(received, { product: "YouApp", mood: "all" });
+});
+
+test("attachPillRowScroll handles vertical wheel, respects ends and modifiers, scrolls keyboard-focused pills, and cleans up", () => {
+  const listeners = new Map();
+  const removed = [];
+  const row = {
+    scrollLeft: 0,
+    scrollWidth: 600,
+    clientWidth: 200,
+    addEventListener(type, fn, options) {
+      listeners.set(type, { fn, options });
+    },
+    removeEventListener(type, fn) {
+      removed.push({ type, fn });
+      if (listeners.get(type)?.fn === fn) listeners.delete(type);
+    },
+  };
+
+  const cleanup = attachPillRowScroll(row);
+  assert.deepEqual(listeners.get("wheel")?.options, { passive: false });
+  assert.ok(listeners.get("focusin")?.fn, "focusin listener must be registered");
+
+  const dispatchWheel = (init) => {
+    let prevented = false;
+    const event = {
+      ctrlKey: false,
+      shiftKey: false,
+      deltaX: 0,
+      deltaY: 0,
+      deltaMode: 0,
+      preventDefault() { prevented = true; },
+      ...init,
+    };
+    listeners.get("wheel").fn(event);
+    return prevented;
+  };
+
+  // Vertical wheel moves sideways (pixel mode).
+  assert.equal(dispatchWheel({ deltaY: 50 }), true);
+  assert.equal(row.scrollLeft, 50);
+
+  // Line mode multiplies deltaY by 16.
+  assert.equal(dispatchWheel({ deltaY: 2, deltaMode: 1 }), true);
+  assert.equal(row.scrollLeft, 82);
+
+  // Page mode multiplies deltaY by clientWidth.
+  assert.equal(dispatchWheel({ deltaY: 1, deltaMode: 2 }), true);
+  assert.equal(row.scrollLeft, 282);
+
+  // Clamps to end; subsequent scroll past end leaves event to the browser.
+  assert.equal(dispatchWheel({ deltaY: 500 }), true);
+  assert.equal(row.scrollLeft, 400);
+  assert.equal(dispatchWheel({ deltaY: 50 }), false);
+  assert.equal(row.scrollLeft, 400);
+
+  // Moving back to start works; scroll past start is left alone.
+  assert.equal(dispatchWheel({ deltaY: -500 }), true);
+  assert.equal(row.scrollLeft, 0);
+  assert.equal(dispatchWheel({ deltaY: -50 }), false);
+
+  // Sub-pixel move (< 1px) is left alone.
+  assert.equal(dispatchWheel({ deltaY: 0.5 }), false);
+  assert.equal(row.scrollLeft, 0);
+
+  // ctrlKey, shiftKey, and horizontal wheels are left to the browser.
+  assert.equal(dispatchWheel({ deltaY: 50, ctrlKey: true }), false);
+  assert.equal(dispatchWheel({ deltaY: 50, shiftKey: true }), false);
+  assert.equal(dispatchWheel({ deltaX: 50, deltaY: 50 }), false);
+  assert.equal(dispatchWheel({ deltaX: 60, deltaY: 20 }), false);
+  assert.equal(row.scrollLeft, 0);
+
+  // Focus scrolls only a :focus-visible pill.
+  const calls = [];
+  const pillVisible = {
+    matches: (sel) => sel === ":focus-visible",
+    scrollIntoView: (opts) => calls.push(opts),
+  };
+  const pillMouse = {
+    matches: () => false,
+    scrollIntoView: (opts) => calls.push(opts),
+  };
+  listeners.get("focusin").fn({ target: pillMouse });
+  assert.equal(calls.length, 0);
+  listeners.get("focusin").fn({ target: pillVisible });
+  assert.deepEqual(calls, [{ block: "nearest", inline: "nearest" }]);
+
+  // Cleanup removes both exact listeners.
+  const wheelFn = listeners.get("wheel").fn;
+  const focusFn = listeners.get("focusin").fn;
+  cleanup();
+  assert.deepEqual(removed, [
+    { type: "wheel", fn: wheelFn },
+    { type: "focusin", fn: focusFn },
+  ]);
+  assert.equal(listeners.size, 0);
 });
