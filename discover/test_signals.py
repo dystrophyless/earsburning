@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from threading import Event
 import time
 import unittest
 from http.server import ThreadingHTTPServer
@@ -374,6 +375,136 @@ class UnitTests(unittest.TestCase):
     def test_pending_in_background(self):
         store = signals.Signals(lambda n, s, u=None: (time.sleep(0.2), fake(n, s, u))[1])
         self.assertEqual(store.get("a", "Acme", [])["state"], "pending")
+
+    def test_unavailable_check_again_retries_and_recovers_with_guards(self):
+        clock = [1000.0]
+        fail = [True]
+        calls = []
+
+        def fetch(name, since, until=None):
+            calls.append((name, until is not None))
+            if fail[0]:
+                raise OSError("source down")
+            return fake(name, since, until)
+
+        model = RecordingModel()
+        store = signals.Signals(fetch, background=False, model=model)
+        with patch.object(signals.time, "monotonic", side_effect=lambda: clock[0]):
+            first = store.get("a", "Acme", ["Buffer"])
+            self.assertEqual((first["state"], first["refreshing"], first["products"]), ("unavailable", False, []))
+            self.assertEqual(len(model.calls), 0)
+            first_calls = len(calls)
+
+            # Sources recover; Check again retries immediately without waiting 15 minutes.
+            clock[0] += 3.2
+            fail[0] = False
+            recovered = store.get("a", "Acme", ["Buffer"])
+            self.assertEqual(recovered["state"], "ready")
+            self.assert_invariants(recovered)
+            self.assertGreater(len(calls), first_calls)
+            self.assertEqual(len(model.calls), 1)
+
+            # Once ready, the full 15-minute TTL applies again.
+            ready_calls = len(calls)
+            clock[0] += signals.TTL - 1
+            cached = store.get("a", "Acme", ["Buffer"])
+            self.assertEqual(cached["state"], "ready")
+            self.assertEqual(len(calls), ready_calls)
+            self.assertEqual(len(model.calls), 1)
+
+            # Sustained outage: retry once after seeing unavailable, then enforce retry cooldown.
+            fail[0] = True
+            outage = store.get("b", "Acme", ["Buffer"])
+            self.assertEqual(outage["state"], "unavailable")
+            after_initial = len(calls)
+            clock[0] += 3.2
+            retry_failed = store.get("b", "Acme", ["Buffer"])
+            self.assertEqual(retry_failed["state"], "unavailable")
+            after_retry = len(calls)
+            self.assertGreater(after_retry, after_initial)
+            self.assertEqual(len(model.calls), 1)
+
+            # Rapid repeat hits while still failing do not hammer the source.
+            clock[0] += 1.0
+            throttled = store.get("b", "Acme", ["Buffer"])
+            self.assertEqual((throttled["state"], throttled["refreshing"]), ("unavailable", False))
+            self.assertEqual(len(calls), after_retry)
+
+            # After retry cooldown elapses, sources have recovered and retry succeeds.
+            fail[0] = False
+            clock[0] += signals.RETRY_TTL
+            later = store.get("b", "Acme", ["Buffer"])
+            self.assertEqual(later["state"], "ready")
+            self.assert_invariants(later)
+
+            # Stale results (existing snapshot) still wait the full 15-minute TTL.
+            fail[0] = True
+            clock[0] += signals.TTL
+            stale = store.get("a", "Acme", ["Buffer"])
+            self.assertEqual(stale["state"], "stale")
+            stale_calls = len(calls)
+            clock[0] += signals.RETRY_TTL
+            still_stale = store.get("a", "Acme", ["Buffer"])
+            self.assertEqual(still_stale["state"], "stale")
+            self.assertEqual(len(calls), stale_calls)
+
+    def test_unavailable_background_poll_does_not_loop_and_check_again_is_single_flight(self):
+        fail = [True]
+        calls = []
+        fail_release = Event()
+        entered = Event()
+        release = Event()
+
+        def fetch(name, since, until=None):
+            calls.append((name, until is not None))
+            if fail[0]:
+                fail_release.wait(timeout=5)
+                raise OSError("source down")
+            if name == "Acme" and until is None:
+                entered.set()
+                release.wait(timeout=5)
+            return fake(name, since, until)
+
+        store = signals.Signals(fetch, background=True)
+        initial = store.get("a", "Acme", ["Buffer"])
+        self.assertEqual((initial["state"], initial["refreshing"]), ("pending", True))
+        fail_release.set()
+
+        # Wait for the initial failing run to complete.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with store.lock:
+                entry = store.cache["a"]
+                if not entry["running"] and entry["state"] == "unavailable":
+                    break
+            time.sleep(0.01)
+        self.assertEqual(store.cache["a"]["state"], "unavailable")
+        after_first_failure = len(calls)
+
+        # First poll after failure reports unavailable without starting a retry loop.
+        poll = store.get("a", "Acme", ["Buffer"])
+        self.assertEqual((poll["state"], poll["refreshing"]), ("unavailable", False))
+        self.assertEqual(len(calls), after_first_failure)
+
+        # Sources recover; Check again starts one background retry even with concurrent clicks.
+        fail[0] = False
+        click1 = store.get("a", "Acme", ["Buffer"])
+        self.assertEqual((click1["state"], click1["refreshing"]), ("unavailable", True))
+        self.assertTrue(entered.wait(timeout=5))
+        click2 = store.get("a", "Acme", ["Buffer"])
+        self.assertEqual((click2["state"], click2["refreshing"]), ("unavailable", True))
+        self.assertEqual(len(calls) - after_first_failure, 1)
+        release.set()
+
+        deadline = time.monotonic() + 5
+        recovered = None
+        while time.monotonic() < deadline:
+            recovered = store.get("a", "Acme", ["Buffer"])
+            if recovered["state"] == "ready":
+                break
+            time.sleep(0.01)
+        self.assertEqual(recovered["state"], "ready")
+        self.assert_invariants(recovered)
 
 
 class HttpTests(unittest.TestCase):

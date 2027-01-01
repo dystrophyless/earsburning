@@ -300,7 +300,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
   } else if (props.status === "unavailable") {
     body = (
       <EmptyState title="Sources couldn't be reached." icon="alert" actions={<Button onClick={props.onRetry}>Check again</Button>}>
-        We'll try again in 15 minutes.
+        Try again in a moment.
       </EmptyState>
     );
   } else if (props.products.every((p) => p.own)) {

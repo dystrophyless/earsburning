@@ -23,6 +23,7 @@ from .model import ModelError
 
 WINDOW_DAYS = 30
 TTL = 15 * 60
+RETRY_TTL = 30
 MAX_COMPETITORS = 15
 NAME_MAX = 80
 HITS = 100
@@ -359,8 +360,9 @@ class Competitors:
 class Signals:
     """Per-account cache of collected signals, refreshed in a background thread."""
 
-    def __init__(self, fetch=search, ttl=TTL, background=True, model=None):
-        self.fetch, self.ttl, self.background, self.model = fetch, ttl, background, model
+    def __init__(self, fetch=search, ttl=TTL, background=True, model=None, retry_ttl=RETRY_TTL):
+        self.fetch, self.ttl, self.retry_ttl = fetch, ttl, retry_ttl
+        self.background, self.model = background, model
         self.cache, self.judged, self.lock = {}, {}, Lock()
 
     def get(self, account, brand, competitors):
@@ -371,8 +373,14 @@ class Signals:
             entry = self.cache.get(account)
             if entry is None or entry["key"] != key:
                 entry = self.cache[account] = dict(key=key, state="pending", checked=None, result=None,
-                                                   running=False, at=0.0)
-            due = time.monotonic() - entry["at"] >= self.ttl or entry["checked"] is None
+                                                   running=False, at=0.0, fails=0, seen=False)
+            if entry["checked"] is None:
+                due = True
+            elif entry["result"] is None:
+                due = ((entry["fails"] == 1 and entry["seen"])
+                       or time.monotonic() - entry["at"] >= min(self.ttl, self.retry_ttl))
+            else:
+                due = time.monotonic() - entry["at"] >= self.ttl
             start = due and not entry["running"]
             if start:
                 entry["running"] = True
@@ -383,6 +391,8 @@ class Signals:
             else:
                 self._run(entry, judged, brand, competitors)
         with self.lock:
+            if entry["state"] == "unavailable" and not entry["running"]:
+                entry["seen"] = True
             result = entry["result"] or _empty_result()
             return dict(brand=brand, competitors=list(competitors), window_days=WINDOW_DAYS,
                         state=entry["state"], checked=entry["checked"], refreshing=entry["running"], **result)
@@ -396,8 +406,9 @@ class Signals:
         except FETCH_ERRORS:
             result, state = entry["result"], "unavailable" if entry["result"] is None else "stale"
         with self.lock:
+            fails = 0 if state == "ready" else entry["fails"] + 1
             entry.update(result=result, state=state, running=False, at=time.monotonic(),
-                         checked=datetime.now(timezone.utc).isoformat())
+                         checked=datetime.now(timezone.utc).isoformat(), fails=fails, seen=False)
 
     def forget(self, account):
         with self.lock:

@@ -59,7 +59,7 @@ Status: Approved
 | S1 | Loading status | `Looking for mentions…` |
 | S1 | `no-product` title / body / action | `Set up your product first.` / `Brand Signals compares your product with its competitors.` / `Set up product` |
 | S1 | `error` title / default body / action | `Couldn't load Brand Signals.` / `Try again in a moment.` / `Try again` |
-| S1 | `unavailable` title / body / action | `Sources couldn't be reached.` / `We'll try again in 15 minutes.` / `Check again` |
+| S1 | `unavailable` title / body / action | `Sources couldn't be reached.` / `Try again in a moment.` / `Check again` |
 | S1 | `no-competitors` title / body / action | `Who should we compare you with?` / `Add the products buyers compare with {brand}.` / `Add competitors` |
 | S1 | Empty feed (`All competitors`) | `No competitor mentions in the last 30 days.` |
 | S1 | Empty feed (own product, 0 mentions) | `Nobody has mentioned you in the last 30 days.` / `Show competitor mentions` |
@@ -238,6 +238,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | 7 | 2027-01-01 | Product pills must stay in one sideways-scrolling row, not wrap | Removed pill wrapping below `1160 px`, added mouse-wheel scrolling of the row and keyboard scroll-into-view, retook screenshots |
 | 8 | 2027-01-01 | The sort dropdown padding looks too small | Feed menu buttons keep their standard spacing and text size at every width, added open-menu before and after screenshots, retook screenshots |
 | 9 | 2027-01-01 | Wave 4 follow-up after design-system and app wiring; 1,600-post fallback | Removed overrides, `is-capped`, `mood-<filter>` and `scrollPillRow`; switched `All` lower-bound count to `{count}+`; moved focus to sort trigger when clearing an empty mood; replaced remaining raw sizes with tokens; added `content-visibility: auto` on post cards from card 51 using skeleton tokens; refreshed screenshots |
+| 10 | 2027-01-02 | QA criterion 16: the `unavailable` state must not promise an exact retry interval | Changed the `unavailable` body to `Try again in a moment.` and retook its screenshots |
 
 ## Approval
 
