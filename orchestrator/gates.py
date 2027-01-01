@@ -1401,6 +1401,52 @@ def _css_rules(text: str, context: tuple = ()) -> list[tuple]:
     return rules
 
 
+def _split_selector(text: str, separators: str) -> list[tuple[str, str]]:
+    """Split outside parentheses into (separator before the part, part)."""
+    parts, depth, current, before = [], 0, "", ""
+    for char in text:
+        depth += {"(": 1, ")": -1}.get(char, 0)
+        if depth or char not in separators:
+            current += char
+            continue
+        if current:
+            parts.append((before, current))
+            current, before = "", char
+        elif not char.isspace():
+            before = char
+    return [*parts, (before, current)] if current else parts
+
+
+def _confined(selector: str, name: str) -> bool:
+    """True when every element the selector can match is the component or inside it."""
+    inside = anchor = False
+    for combinator, compound in _split_selector(selector.strip(), " >+~"):
+        top, previous = compound, ""
+        while top != previous:
+            previous, top = top, re.sub(r"\([^()]*\)", "", top)
+        anchored = bool(re.search(rf"\.{name}(?![a-z0-9])", top))
+        depth, start = 0, None
+        for index, char in enumerate(compound):
+            if char == "(":
+                if not depth and re.search(r"(?i):(?:is|where)$", compound[:index]):
+                    start = index + 1
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if not depth and start is not None:
+                    # :not() and :has() never anchor. :is() and :where() need every branch confined.
+                    branches = _split_selector(compound[start:index], ",")
+                    anchored |= bool(branches) and all(_confined(branch, name) for _, branch in branches)
+                    start = None
+        if anchored:
+            inside = anchor = True
+        else:
+            # A sibling of the component itself is outside it. A sibling of a descendant is not.
+            inside = inside and not (anchor and combinator in ("+", "~"))
+            anchor = False
+    return inside
+
+
 def _theme_errors(old: str, new: str, selector: str) -> list[str]:
     if _added_lines(old, new) is None:
         return ["existing lines changed"]
@@ -1408,19 +1454,135 @@ def _theme_errors(old: str, new: str, selector: str) -> list[str]:
     if before - after:
         return ["existing rules changed"]
     name = re.escape(selector[1:])
-    for _context, prelude, _body in after - before:
+    for _context, prelude, body in after - before:
         if prelude.startswith("@keyframes "):
             if not re.match(rf"@keyframes {name}(?![a-z0-9])", prelude):
                 return [f"keyframes outside {selector}"]
             continue
         if re.fullmatch(r"from|to|[\d.]+%(?:, ?[\d.]+%)*", prelude):
             continue
-        for part in re.split(r",(?![^()]*\))", prelude):
-            classes = re.findall(r"\.(-?[A-Za-z_][\w-]*)", re.sub(r"\[[^\]]*\]", "", part))
-            if prelude.startswith("@") or not classes or not all(
-                    re.match(rf"{name}(?![a-z0-9])", value) for value in classes):
+        masked = re.sub(r"""\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]""", "[]", prelude)
+        for _, part in _split_selector(masked, ","):
+            classes = re.findall(r"\.(-?[A-Za-z_][\w-]*)", part)
+            # Nested rules and escapes could reach outside the checked selector.
+            if (prelude.startswith("@") or "\\" in prelude or "{" in body or not classes
+                    or not all(re.match(rf"{name}(?![a-z0-9])", value) for value in classes)
+                    or not _confined(part, name)):
                 return [f"added rule does not target only {selector}: {part.strip()}"]
     return []
+
+
+def _jsx_usage(source: str) -> tuple[set[str], set[str]]:
+    """Read one JSX element. Return its element names and the identifiers used in its expressions."""
+    tags: set[str] = set()
+    names: set[str] = set()
+    tag_name = re.compile(r"[A-Za-z_$][\w$]*(?:[-.:][\w$]*)*")
+
+    def skip(i):
+        while True:
+            i = re.compile(r"\s*").match(source, i).end()
+            comment = re.compile(r"(?s)/\*.*?\*/|//[^\n]*").match(source, i)
+            if not comment:
+                return i
+            i = comment.end()
+
+    def quoted(i):
+        end = re.compile(r"""(?s)"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""").match(source, i)
+        if not end:
+            raise ValueError("Unterminated string")
+        return end.end()
+
+    def element(i):
+        i = skip(i + 1)
+        match = tag_name.match(source, i)
+        name = match[0] if match else ""
+        if name:
+            tags.add(name)
+            i = skip(match.end())
+            while not source.startswith((">", "/>"), i):
+                if source.startswith("{", i):
+                    i = skip(expression(i + 1))
+                    continue
+                attribute = tag_name.match(source, i)
+                if not attribute:
+                    raise ValueError("Unsupported attribute")
+                i = skip(attribute.end())
+                if source.startswith("=", i):
+                    i = skip(i + 1)
+                    if source.startswith("{", i):
+                        i = skip(expression(i + 1))
+                    else:
+                        # JSX attribute strings have no escapes.
+                        end = source.find(source[i:i + 1], i + 1)
+                        if source[i:i + 1] not in ('"', "'") or end < 0:
+                            raise ValueError("Unsupported attribute value")
+                        i = skip(end + 1)
+            if source.startswith("/>", i):
+                return i + 2
+        if not source.startswith(">", i):
+            raise ValueError("Unterminated element")
+        i += 1
+        while i < len(source):
+            if source.startswith("</", i):
+                i = skip(i + 2)
+                if name:
+                    closing = tag_name.match(source, i)
+                    if not closing or closing[0] != name:
+                        raise ValueError("Mismatched closing tag")
+                    i = skip(closing.end())
+                if not source.startswith(">", i):
+                    raise ValueError("Mismatched closing tag")
+                return i + 1
+            if source[i] == "<":
+                i = element(i)
+            elif source[i] == "{":
+                i = expression(i + 1)
+            else:
+                i += 1
+        raise ValueError("Unterminated element")
+
+    def template(i):
+        while i < len(source):
+            if source[i] == "`":
+                return i + 1
+            if source.startswith("${", i):
+                i = expression(i + 2)
+            else:
+                i += 2 if source[i] == "\\" else 1
+        raise ValueError("Unterminated template")
+
+    def expression(i):
+        previous = "{"
+        while True:
+            i = skip(i)
+            if i >= len(source):
+                raise ValueError("Unterminated expression")
+            char = source[i]
+            word = re.compile(r"[A-Za-z_$][\w$]*|\d[\w.]*").match(source, i)
+            if char == "}":
+                return i + 1
+            if word:
+                names.add(word[0])
+                previous, i = "return" if word[0] == "return" else "a", word.end()
+                continue
+            starts_value = previous in ("(", "{", "[", ",", "?", ":", "&", "|", "=", ">", "return")
+            if char in "\"'":
+                i, previous = quoted(i), "a"
+            elif char == "`":
+                i, previous = template(i + 1), "a"
+            elif char == "{":
+                i, previous = expression(i + 1), "a"
+            elif char == "<" and starts_value and re.compile(r"<\s*[A-Za-z_$>]").match(source, i):
+                i, previous = element(i), "a"
+            elif char == "/" and previous not in ("a", ")", "]"):
+                raise ValueError("Regular expressions are not supported")
+            else:
+                i, previous = i + 1, char
+
+    start = skip(0)
+    if not source.startswith("<", start) or source[element(start):].strip():
+        raise ValueError("Expected exactly one element")
+    return tags, names
 
 
 def _catalog_errors(old: str, new: str, kind: str, slug: str, exported: set[str]) -> list[str]:
@@ -1488,8 +1650,12 @@ def _catalog_errors(old: str, new: str, kind: str, slug: str, exported: set[str]
         closed = len(re.findall(r"</(?:Registry)?Specimen>", preceding))
         if len(re.findall(r"<(?:Registry)?Specimen\b", block)) != 1 or opened != closed or "<Page " not in preceding:
             return ["the new specimen must stand alone inside the Components page"]
-        markup = re.sub(r"""(?s)/\*.*?\*/|=\s*(?:"[^"]*"|'[^']*')""", "", block)
-        if not re.search(rf"<{rendered}(?![\w.])", markup):
+        try:
+            tags, names = _jsx_usage(block)
+        except (ValueError, RecursionError):
+            return ["cannot read the new specimen as one JSX element"]
+        # A lowercase tag is an HTML element and a name used in code could rebind the import.
+        if rendered not in tags or not rendered[0].isupper() or rendered in names:
             return [f"the new specimen does not render {rendered}"]
         if FORBIDDEN_SOURCE_RE.search(block):
             return ["forbidden code in the new specimen"]
@@ -1587,6 +1753,14 @@ def _component_content_errors(repo: Path, run: dict, changed: set[str]) -> list[
         prefix = re.escape(selector[0]) + r"(?![a-z0-9])"
         if len(rows) != 1 or not all(re.search(prefix, cell) for cell in patches):
             return [f"expected one provenance row for {slug} and patch rows for {selector[0]} only"]
+        entries = [item for item in _strict_json(read(LOCK_FILE))["items"] if item["name"] == slug]
+        cells = [cell.strip() for cell in rows[0][1:-1].split("|")]
+        if (len(entries) != 1 or len(cells) != 5
+                or cells[1].casefold() != entries[0]["style"].casefold()
+                or not re.fullmatch(rf"\[[^\]]*\]\({re.escape(entries[0]['url'])}\)", cells[2])
+                or cells[3] != f"`{entries[0]['upstreamSha256']}`"
+                or cells[4] != entries[0]["retrieved"]):
+            return [f"the provenance row for {slug} does not match its lock entry"]
         return []
 
     def theme_test():
@@ -1680,9 +1854,14 @@ def receipt_errors(repo: Path, issue: int, run: dict, *, current: bool = True) -
     receipt = run.get("receipt")
     if errors:
         return errors
+    required = {DESIGN_ROOT + path for path in _component_paths(run["component_kind"], run["component"])[0]}
+    files = receipt.get("files") if isinstance(receipt, dict) else None
+    # The files of a finished wave cannot be re-read, so they must at least be complete and in scope.
     if (not isinstance(receipt, dict) or receipt.get("thread_id") != run.get("thread_id")
             or receipt.get("scope_digest") != run["scope_digest"] or receipt.get("head_sha") != run["dispatch_sha"]
-            or not isinstance(receipt.get("files"), list) or not isinstance(receipt.get("snapshot"), str)):
+            or not isinstance(files, list) or not all(isinstance(item, str) for item in files)
+            or files != sorted(set(files)) or not required <= set(files) <= set(run["allowed_files"])
+            or not re.fullmatch("[0-9a-f]{64}", str(receipt.get("snapshot")))):
         return [f"No valid wave receipt for {run['task']}"]
     if not current:
         return []
@@ -2027,7 +2206,7 @@ def _check_plan_pass(repo, issue, runs, call, errors):
     digest = dispatch.planning_digest(repo, issue)
     if (not digest or not plan or plan.get("planning_hash") != digest or not _check_thread(plan, issue, call)):
         errors.append("Missing current verified plan-review PASS")
-    elif any(r.get("model") == plan["model"] for r in runs if r["role"] == "pm"):
+    elif any(plan["model"] in dispatch._run_models(r) for r in runs if r["role"] == "pm"):
         errors.append("Plan review model matches PM model")
 
 
@@ -2062,6 +2241,8 @@ def _audit_components(repo, issue, call):
 
 
 def _audit_verdicts(repo, issue, head, runs, call):
+    from . import dispatch
+
     errors = []
     authors = [r for r in runs if r["role"] in ("dev", "dev-critical")]
     seen_design_authors: set[str] = set()
@@ -2072,8 +2253,7 @@ def _audit_verdicts(repo, issue, head, runs, call):
         if role in ("dev", "dev-critical", "pm", "designer", "designer-senior") and not _check_author(run, issue, call):
             errors.append(f"Cannot verify {role} author thread metadata")
         if role in ("designer", "designer-senior"):
-            if run.get("model"):
-                seen_design_authors.add(run["model"])
+            seen_design_authors.update(dispatch._run_models(run))
             last_design_author_idx = idx
         elif role == "design-critic":
             last_critic_idx = idx
@@ -2089,7 +2269,8 @@ def _audit_verdicts(repo, issue, head, runs, call):
         if not entry:
             errors.append(f"Missing verified {label} PASS in .runtime/gates/issue-{issue}.json")
             continue
-        if any(r.get("model") == entry["model"] for r in authors):
+        # The same exclusion as dispatch: requested and observed models, retired runs included.
+        if any(entry["model"] in dispatch._run_models(r) for r in authors):
             errors.append(f"{label} model '{entry['model']}' matches a Dev author model")
         if not _check_thread(entry, issue, call):
             errors.append(f"Cannot verify {label} thread metadata")
