@@ -266,6 +266,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
   const [scrollSeq, setScrollSeq] = useState(0);
   const phone = usePhone();
   const { announce } = useFeedback();
+  const phoneRoot = useRef<HTMLDivElement>(null);
 
   const applySelection = (data: Ready, current: Selection, next: Selection, options?: SelectOptions) => {
     const changed = next.product !== current.product || next.mood !== current.mood;
@@ -313,13 +314,20 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
     body = phone && any ? (
-      <div className="ph">
+      <div className="ph" ref={phoneRoot}>
         <PhoneSignalSummary
           products={props.products}
           allCompetitors={props.allCompetitors}
           selectedProduct={sel.product}
           selectedMood={sel.mood}
-          onSelect={(next) => onSelect(next, { scrollOnMood: next.product === sel.product && next.mood !== "all" })}
+          onSelect={(next) => {
+            // Clearing a mood with no mentions disables its button, so focus has to move.
+            const totals = props.products.find((p) => p.name === sel.product) ?? props.allCompetitors;
+            const disables = sel.mood !== "all" && next.mood === "all" && totals.moods[sel.mood] === 0
+              && document.activeElement?.closest(".phone-signal-summary-moods");
+            onSelect(next, { scrollOnMood: next.product === sel.product && next.mood !== "all" });
+            if (disables) window.requestAnimationFrame(() => phoneRoot.current?.querySelector<HTMLButtonElement>(".feed-tools .choice-trigger")?.focus());
+          }}
         />
         <Feed data={props} sel={sel} onSelect={onSelect} bare scrollSeq={scrollSeq} />
       </div>
