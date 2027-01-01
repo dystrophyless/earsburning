@@ -71,9 +71,10 @@ export type CompetitorSearchStatus = CompetitorSearch["status"];
 export type CompetitorSuggestion = CompetitorSearch["items"][number];
 
 export type Signals = S["Signals"];
-export type SignalCount = S["SignalCount"];
+export type SignalProduct = S["SignalProduct"];
+export type SignalTotals = S["SignalTotals"];
 export type SignalPost = S["SignalPost"];
-export type Tone = SignalPost["tone"];
+export type Tone = S["SignalAbout"]["mood"];
 
 export type Billing = S["Billing"];
 export type Plan = S["Plan"];
