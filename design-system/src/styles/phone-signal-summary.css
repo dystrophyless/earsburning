@@ -1,0 +1,218 @@
+/* Phone one-product-at-a-time signal summary (custom component for Brand Signals). */
+
+.phone-signal-summary {
+  --pss-number-size: 2.5rem;
+  --pss-number-line: 2.75rem;
+  --pss-number-track: -0.03em;
+  --pss-figure-size: 1.25rem;
+  --pss-figure-line: 1.5rem;
+  --pss-lead-line: 1.375rem;
+  --pss-gap: 3px;
+  --pss-mood-button: 56px;
+  --pss-pill: 999px;
+  --pss-hit-x: 6px;
+  --pss-pill-max: min(80vw, 100%);
+  --pss-dim-opacity: 0.2;
+  --pss-share-opacity: 0.75;
+
+  display: grid;
+  gap: var(--space-xl);
+  width: 100%;
+  min-width: 0;
+}
+
+.phone-signal-summary > * {
+  min-width: 0;
+}
+
+.phone-signal-summary button {
+  font: inherit;
+}
+
+.phone-signal-summary p {
+  margin: 0;
+}
+
+.phone-signal-summary-pills {
+  display: flex;
+  gap: var(--space-sm);
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  scroll-padding-inline: var(--space-sm);
+}
+
+.phone-signal-summary-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-signal-summary-pills button {
+  flex: none;
+  display: flex;
+  gap: var(--pss-hit-x);
+  align-items: center;
+  max-width: var(--pss-pill-max);
+  min-height: var(--target-min);
+  padding: 0 var(--space-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--pss-pill);
+  background: var(--page);
+  color: var(--ink);
+  font-size: var(--type-title-size);
+}
+
+.phone-signal-summary-pills button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-signal-summary-pills b {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-signal-summary-pills [aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.phone-signal-summary-pills [aria-pressed="true"] b {
+  color: inherit;
+  opacity: var(--pss-share-opacity);
+}
+
+.phone-signal-summary-one {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-lg);
+  margin: 0 var(--space-sm);
+}
+
+.phone-signal-summary-period {
+  grid-column: 1 / -1;
+  margin-bottom: calc(-1 * var(--space-xs));
+}
+
+.phone-signal-summary-big {
+  color: var(--ink);
+  font-size: var(--pss-number-size);
+  line-height: var(--pss-number-line);
+  letter-spacing: var(--pss-number-track);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-signal-summary-lead {
+  color: var(--ink);
+  font-size: var(--type-reading-size);
+  line-height: var(--pss-lead-line);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.phone-signal-summary-sub {
+  color: var(--text-muted);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.phone-signal-summary-limit {
+  grid-column: 1 / -1;
+}
+
+.phone-signal-summary-moodbar {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: var(--pss-gap);
+  height: var(--space-md);
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+}
+
+.phone-signal-summary-moodbar i {
+  transition: opacity var(--dur-control);
+}
+
+.phone-signal-summary-moodbar .is-positive {
+  background: var(--success);
+}
+
+.phone-signal-summary-moodbar .is-neutral {
+  background: var(--placeholder);
+}
+
+.phone-signal-summary-moodbar .is-negative {
+  background: var(--error);
+}
+
+.phone-signal-summary-moodbar .is-dim {
+  opacity: var(--pss-dim-opacity);
+}
+
+.phone-signal-summary-moods {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-sm);
+  margin-top: calc(-1 * var(--space-sm));
+}
+
+.phone-signal-summary-moods button {
+  display: grid;
+  min-width: 0;
+  min-height: var(--pss-mood-button);
+  padding: var(--pss-hit-x) var(--space-md);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  text-align: left;
+  color: var(--text-muted);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line);
+}
+
+.phone-signal-summary-moods button:first-child {
+  margin-left: calc(-1 * var(--space-md));
+}
+
+.phone-signal-summary-moods b {
+  font-size: var(--pss-figure-size);
+  line-height: var(--pss-figure-line);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.phone-signal-summary-moods .is-positive:enabled,
+.phone-signal-summary-moods .is-positive:enabled b {
+  color: var(--success);
+}
+
+.phone-signal-summary-moods .is-negative:enabled,
+.phone-signal-summary-moods .is-negative:enabled b {
+  color: var(--error);
+}
+
+.phone-signal-summary-moods [aria-pressed="true"] {
+  background: var(--tray);
+}
+
+.phone-signal-summary-moods button:disabled b {
+  color: inherit;
+}
+
+.phone-signal-summary button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-signal-summary-moodbar i {
+    transition: none;
+  }
+}
