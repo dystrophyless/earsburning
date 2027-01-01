@@ -150,9 +150,21 @@ design-system components cannot support a required screen behavior:
        optional outputs are wrapper `src/ui/<Pascal>.tsx` (required by
        `src/ui/index.ts`), `src/styles/<slug>.css` (required by
        `src/styles/index.css`), `src/styles/affect-theme.css` (required by
-       `tests/affect-theme.test.mjs`) and `tests/<slug>.test.mjs`. Every class
-       in an added theme rule must start with the component's own selector
-       prefix (not shared with an existing item). Import manually with
+       `tests/affect-theme.test.mjs`) and `tests/<slug>.test.mjs`. Insert the
+       new `"<slug>"` **immediately before `"badge"`** in `PINNED` so
+       `"badge"` remains the last entry: `affect-import.mjs` writes
+       `affect/registry.lock.json` `items` in `PINNED` order,
+       `tests/affect-port.test.mjs` asserts `items` names match `PINNED`, and
+       `tests/affect-transform.test.mjs` re-imports `"badge"` and asserts
+       `updated.items.slice(0, -1)` matches `previous.items.slice(0, -1)` while
+       `updated.items.at(-1).upstreamSha256` changes (appending after `"badge"`
+       breaks existing verification). Every added theme rule must confine its
+       selector to the component's own prefix or descendants (no sibling
+       `+`/`~` of the component itself, `:not()`/`:has()` anchoring, escapes,
+       nested rules, or `@` rules other than `@keyframes <prefix>`;
+       `:is()`/`:where()` require every branch confined). The added
+       `affect/README.md` provenance row must match the lock entry's `style`,
+       `url`, `upstreamSha256` and `retrieved`. Import manually with
        `npm run affect:import -- <item>`.
      - For a custom component (`custom`): required outputs under
        `design-system/` are `src/ui/<Pascal>.tsx` (using project tokens) and
@@ -162,7 +174,8 @@ design-system components cannot support a required screen behavior:
      - **Catalog and affect lock preservation:** In `src/catalog/Catalog.tsx`,
        add exactly one balanced `RegistrySpecimen` (`name="<slug>"`, affect) or
        `Specimen` (custom) inside the real `function Components` JSX before
-       `<Specimen title="Hand-built">`, rendering the imported component. A new
+       `<Specimen title="Hand-built">`, rendering the imported component as an
+       uppercase JSX tag not shadowed or referenced in expression code. A new
        `Catalog.tsx` import must be its own single line (adding a name to an
        existing multi-line `../ui` import is rejected). For affect ports,
        `affect/registry.lock.json` must preserve identical top-level keys and
@@ -182,9 +195,12 @@ design-system components cannot support a required screen behavior:
      Python `REGISTRY` keys and catalog `RegistrySpecimen` names for ports),
      then rechecks scope, outputs and byte snapshots after tests. A passing
      wave stores an atomic completion receipt bound to the selected thread IDs,
-     `scope_digest`, dispatch `HEAD` and worktree snapshot; a failed recheck
-     clears any earlier receipt. `dispatch record --verdict DONE` requires that
-     matching receipt plus a fresh corroborated `bb thread show` response with
+     `scope_digest`, dispatch `HEAD`, sorted unique in-scope `files` covering
+     all required outputs, and worktree snapshot; a failed recheck clears only
+     earlier receipts on the requested active runs (leaving `done`, `retired`
+     and `invalid` history receipts untouched). `dispatch record --verdict DONE`
+     requires that matching receipt plus a fresh corroborated `bb thread show`
+     response with
      `status: "idle"` and `archivedAt` equal to `null` or a positive integer
      timestamp, and records `verdict: "DONE"` and `status: "done"` together to
      revoke writes immediately.
