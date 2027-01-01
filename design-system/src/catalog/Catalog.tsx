@@ -7,6 +7,7 @@ import {
 import { SelectField } from "../ui/ChoiceMenu";
 import { ShareBand } from "../ui/ShareBand";
 import { MoodColumn } from "../ui/MoodColumn";
+import { PhoneSignalSummary } from "../ui/PhoneSignalSummary";
 import { MenuButton, ProfileMenuButton, type MenuItem } from "../app/Menu";
 import { factKinds, type FactKind } from "../app/validate";
 import { AppAccountParts, AppScreensPage } from "./AppPages";
@@ -457,6 +458,44 @@ function Components({ theme, onTheme }: { theme: ThemeChoice; onTheme: (theme: T
         />
         <MoodColumn
           onSelect={() => {}}
+          products={[
+            { name: "Your product", own: true, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
+            { name: "Buffer", own: false, count: 4, lowerBound: false, share: 100, moods: { positive: 2, neutral: 2, negative: 0 } },
+          ]}
+        />
+      </Specimen>
+
+      <Specimen title="Phone signal summary" use="Phone one-product-at-a-time summary with scrollable product pills, share percentages, month change, segmented mood bar, and mood filter buttons. Effective target is at least 44 px.">
+        <PhoneSignalSummary
+          selectedProduct="Your product"
+          selectedMood="positive"
+          onSelect={() => {}}
+          allCompetitors={{ count: 38, lowerBound: false, change: 3, moods: { positive: 18, neutral: 12, negative: 8 } }}
+          products={[
+            { name: "Buffer", own: false, count: 18, lowerBound: false, change: 4, share: 36, moods: { positive: 10, neutral: 5, negative: 3 } },
+            { name: "Typefully", own: false, count: 14, lowerBound: false, change: -2, share: 28, moods: { positive: 6, neutral: 4, negative: 4 } },
+            { name: "Your product", own: true, count: 10, lowerBound: false, change: 0, share: 20, moods: { positive: 7, neutral: 3, negative: 0 } },
+            { name: "Hypefury", own: false, count: 8, lowerBound: false, change: 1, share: 16, moods: { positive: 3, neutral: 4, negative: 1 } },
+          ]}
+        />
+        <PhoneSignalSummary
+          selectedProduct="Buffer"
+          selectedMood="all"
+          onSelect={() => {}}
+          allCompetitors={{ count: 40, lowerBound: true, moods: { positive: 19, neutral: 13, negative: 8 } }}
+          products={[
+            { name: "Buffer", own: false, count: 22, lowerBound: true, share: 42, moods: { positive: 11, neutral: 7, negative: 4 } },
+            { name: "Typefully", own: false, count: 10, lowerBound: false, change: -1, share: 19, moods: { positive: 4, neutral: 4, negative: 2 } },
+            { name: "Your product", own: true, count: 8, lowerBound: false, change: 3, share: 15, moods: { positive: 6, neutral: 2, negative: 0 } },
+            { name: "Hypefury", own: false, count: 6, lowerBound: false, change: 0, share: 12, moods: { positive: 3, neutral: 2, negative: 1 } },
+            { name: "Social Scheduling Analytics Platform With A Very Long Name", own: false, count: 4, lowerBound: false, change: 1, share: 8, moods: { positive: 2, neutral: 1, negative: 1 } },
+            { name: "Publer", own: false, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
+          ]}
+        />
+        <PhoneSignalSummary
+          selectedProduct="Your product"
+          onSelect={() => {}}
+          allCompetitors={{ count: 4, lowerBound: false, moods: { positive: 2, neutral: 2, negative: 0 } }}
           products={[
             { name: "Your product", own: true, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
             { name: "Buffer", own: false, count: 4, lowerBound: false, share: 100, moods: { positive: 2, neutral: 2, negative: 0 } },
