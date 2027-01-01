@@ -1724,12 +1724,14 @@ def _component_author_errors(issue: int, run: dict, root: Path, call) -> list[st
 
 
 def _select_component_runs(repo: Path, issue: int, task_ids: list[str]) -> tuple[list[dict], list[str]]:
-    """Under the gate lock: drop earlier receipts of the requested tasks and pick one active run each."""
+    """Under the gate lock: drop earlier receipts of the requested active runs and pick one run per task."""
     from . import dispatch
 
     with dispatch._gate_lock(repo, issue):
         state = dispatch.load_gate_state(repo, issue)
-        matching = [run for run in state["runs"] if is_component_row(run) and run.get("task") in task_ids]
+        # Done, retired and invalid rows are history: a recheck must not touch their audit receipts.
+        matching = [run for run in state["runs"] if is_component_row(run) and run.get("task") in task_ids
+                    and run.get("status") == "active" and run.get("verdict") != "INVALID"]
         if any(run.pop("receipt", None) is not None for run in matching):
             dispatch.save_gate_state(repo, issue, state)
         errors = []
@@ -1737,8 +1739,7 @@ def _select_component_runs(repo: Path, issue: int, task_ids: list[str]) -> tuple
             errors.append("Unresolved component reservation")
         selected = []
         for task in task_ids:
-            active = [run for run in matching if run.get("task") == task and run.get("status") == "active"
-                      and run.get("verdict") != "INVALID"]
+            active = [run for run in matching if run.get("task") == task]
             if len(active) != 1:
                 errors.append(f"Expected exactly one active component run for {task}, found {len(active)}")
                 continue
