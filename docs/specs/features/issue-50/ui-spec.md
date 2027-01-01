@@ -1,0 +1,223 @@
+# UI spec for #50: Brand Signals share and mood
+
+Status: Draft
+<!-- Allowed values of the status line: Draft, In review (round N), Approved. Exactly one status line stands alone in this file. Only the orchestrator sets Approved, after asking the owner to approve the pictures and receiving approval (Owner pictures: yes), or after the Design Critic passes (Owner pictures: no). -->
+<!-- Reasons for decisions belong only in the Designer's reply to the orchestrator. Never write them in this file, in code comments or in the revision log. -->
+
+## Screens
+
+| ID | Route | Layout | Purpose | Prototype key |
+|---|---|---|---|---|
+| S1 | `/signals` | `AppShell` (`current="signals"`), page without trays around analytics or feed | Share of mentions, mood breakdown, and matching posts for the founder's product and competitors | `S1` |
+
+## Layout regions
+
+### S1 Brand Signals
+
+| Region | Components | Content |
+|---|---|---|
+| Header | `h1.t-h3`, `Button` (`variant="ghost"`), `Notice` (`tone="neutral"`, `icon="alert"`) | Page title, `Manage competitors` action (hidden on `no-product`, unavailable when `onManageCompetitors` is omitted), optional stale notice |
+| Share band (`>= 600 px`, or `empty` at any width) | `section.an`, native `button.an-hit`, `MoodBar` (`span.md-bar`), `p.an-key`, `p.an-limit` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), optional inline mood bars and color key (`< 1160 px`), optional lower-bound note |
+| Mood column (`>= 1160 px`, or `has-others` list `< 1160 px`) | `section.md`, `MoodBar`, native `button.md-word`, native `button.md-more` | `How people feel` heading, one row per product with mood bar and clickable mood counts, expandable `Show N others` / `Show fewer` list |
+| Phone summary (`< 600 px` with mentions) | `div.ph`, `div.ph-pills`, `section.ph-one`, `p.ph-period`, `span.ph-moodbar`, `div.ph-moods` | Horizontal product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons, optional lower-bound note |
+| Mentions feed | `section.signals-mentions`, `Tabs` (hidden on phone summary and when the selected total is `0`), `ChoiceMenu` (product filter hidden on phone summary, sort menu), `PostCard`, `Hint`, `EmptyState`, `Button` | `Mentions` heading, tone tabs with counts, product and sort menus, post cards with mood badge and tooltip, empty state cards |
+| Full-page states | `Skeleton`, `EmptyState`, `AppLink`, `Button` | Loading skeletons matching section heights, `no-product`, `error`, `unavailable`, and `no-competitors` states |
+
+## Copy
+
+| Screen | Element | Exact text |
+|---|---|---|
+| S1 | Page heading (`h1`) | `Brand Signals` |
+| S1 | Header button | `Manage competitors` |
+| S1 | Stale notice title | `Sources couldn't be reached.` |
+| S1 | Stale notice body | `Showing results from the last successful check.` |
+| S1 | Share band heading (mentions exist) | `Share of mentions` |
+| S1 | Share band heading (lower bound) | `Share of counted mentions` |
+| S1 | Share band heading (no mentions) | `A quiet month for everyone` |
+| S1 | Period line (any product has change on desktop; selected product has change on phone) | `Last 30 days, compared with the 30 before` |
+| S1 | Period line (no change available) | `Last 30 days` |
+| S1 | Own product label | `You` |
+| S1 | Grouped competitors label | `{N} others` |
+| S1 | Share percent under 0.5% | `<1%` |
+| S1 | Mention count | `{count}{+ if lowerBound} mention` / `mentions` |
+| S1 | Change label (band / others) | `same`, `{N} more`, `{N} fewer` |
+| S1 | Change label (phone) | `Same as last month`, `{N} more than last month`, `{N} fewer than last month` |
+| S1 | Lower-bound note (band) | `Some results are limited. Actual numbers may be higher.` |
+| S1 | Lower-bound note (phone) | `Some results are limited. Shares are of counted mentions.` |
+| S1 | Mood column heading | `How people feel` |
+| S1 | Mood labels | `Positive`, `Neutral`, `Negative` |
+| S1 | Mood row zero mentions | `No mentions yet` |
+| S1 | Expand/collapse others | `Show {N} others` / `Show fewer` |
+| S1 | Mood word accessible name | `Show {n} {mood} about {you \| product}` |
+| S1 | Feed heading | `Mentions` |
+| S1 | Tone tabs | `All`, `Positive`, `Neutral`, `Negative` |
+| S1 | Product filter options | `All competitors`, `Your product`, sorted competitor names |
+| S1 | Sort options | `Latest first`, `Oldest first` |
+| S1 | Mood badge (multi-product in `All competitors`) | `{Mood} · {name}` |
+| S1 | Mood tooltip | `{Judged by AI \| Estimated from wording}: {mood} about {you \| name}.` |
+| S1 | Loading status | `Looking for mentions…` |
+| S1 | `no-product` title / body / action | `Set up your product first.` / `Brand Signals compares your product with its competitors.` / `Set up product` |
+| S1 | `error` title / default body / action | `Couldn't load Brand Signals.` / `Try again in a moment.` / `Try again` |
+| S1 | `unavailable` title / body / action | `Sources couldn't be reached.` / `We'll try again in 15 minutes.` / `Check again` |
+| S1 | `no-competitors` title / body / action | `Who should we compare you with?` / `Add the products buyers compare with {brand}.` / `Add competitors` |
+| S1 | Empty feed (`All competitors`) | `No competitor mentions in the last 30 days.` |
+| S1 | Empty feed (own product, 0 mentions) | `Nobody has mentioned you in the last 30 days.` / `Show competitor mentions` |
+| S1 | Empty feed (competitor, 0 mentions) | `No mentions of {name} in the last 30 days.` / `Show competitor mentions` |
+| S1 | Empty feed (mood filter with 0 matches) | `No {mood} mentions of {you \| your competitors \| name}.` / `Show all tones` |
+
+## States
+
+| Screen | `?state=` key | What the user sees | Trigger in the real page |
+|---|---|---|---|
+| S1 | `default` | 4 products (`Buffer`, `Typefully`, `You`, `Hypefury`), `All competitors` selected, 42 posts (light) | Ready data with mentions and comparisons |
+| S1 | `loading` | Skeleton layout for band, mood column, and 3 post cards; polite status text | Initial fetch or pending refresh |
+| S1 | `empty` | `A quiet month for everyone`, no share band, empty feed state (light) | Ready data where every product has 0 mentions |
+| S1 | `error` | Error `EmptyState` with `Try again`; `Manage competitors` disabled (light) | Request failure with no prior results |
+| S1 | `unavailable` | Sources unreachable `EmptyState` with `Check again` | Upstream sources unreachable with no prior results |
+| S1 | `stale` | Neutral stale `Notice` above last successful results (light) | Refresh failed while prior results exist |
+| S1 | `no-product` | `Set up your product first.` with link to `/product`; header button hidden | Account has no product configured (404) |
+| S1 | `no-competitors` | `Who should we compare you with?` with primary `Add competitors` button (light) | Product exists with empty competitor list |
+| S1 | `you` | `You` selected in band/pills, 8 own-product posts shown (light) | User selects `You` / `Your product` |
+| S1 | `mood-filter` | `Typefully` + `Negative` selected, 2 matching posts shown | User selects a mood word, tab, or phone mood button |
+| S1 | `mood-empty` | `You` + `Negative` selected (0 matches), empty state with `Show all tones` | Mood filter with zero matching posts |
+| S1 | `zero` | Own product has `0` mentions (`0%`), `No mentions yet`, cannot filter by mood | Selected product has 0 mentions |
+| S1 | `no-change` | No product has `change`; period line omits comparison text | Previous 30 days unavailable for all products |
+| S1 | `no-change-one` | `Buffer` selected without `change`; `All competitors` has no `change`; other products keep theirs | Previous 30 days unavailable for one competitor |
+| S1 | `lower-bound` | `Buffer` shows `22+`, heading reads `Share of counted mentions`, limit note shown (light) | Source returned more posts than checked |
+| S1 | `many` | 15 competitors; top 3 + `You` shown, `12 others` grouped, `Show 12 others` collapsed | Account tracks up to 15 competitors |
+| S1 | `many-others` | `12 others` expanded showing individual rows with share, count, change, bar, and mood counts (light) | User activates `Show 12 others` |
+| S1 | `long` | Long competitor name truncated in band/rows/pills and wrapped in phone summary and post card | Competitor name up to 80 characters |
+| S1 | `estimated` | Mood tooltips read `Estimated from wording`; multi-product post shows `Negative · Buffer` | Mood judged by rules or post matches multiple competitors |
+| S1 | `default-dark` | `default` in dark theme | System or user dark theme |
+| S1 | `loading-dark` | `loading` in dark theme | System or user dark theme |
+| S1 | `empty-dark` | `empty` in dark theme | System or user dark theme |
+| S1 | `error-dark` | `error` in dark theme | System or user dark theme |
+| S1 | `stale-dark` | `stale` in dark theme | System or user dark theme |
+| S1 | `no-competitors-dark` | `no-competitors` in dark theme | System or user dark theme |
+| S1 | `you-dark` | `you` in dark theme | System or user dark theme |
+| S1 | `lower-bound-dark` | `lower-bound` in dark theme | System or user dark theme |
+| S1 | `many-others-dark` | `many-others` in dark theme | System or user dark theme |
+
+## Interactions
+
+- Click a share band block → toggles selection of that product (`mood: "all"`). Clicking the already-selected product with `mood: "all"` resets to `All competitors`.
+- Click a mood word in `How people feel` → toggles `{ product, mood }`; activating a mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`) without moving focus. Disabled/non-interactive when count is `0`.
+- Click `Show {N} others` / `Show fewer` → expands/collapses grouped competitors in `section.md`.
+- Select a tone tab (`All`, `Positive`, `Neutral`, `Negative`) → filters the feed for the selected product; selecting a specific mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`).
+- Select a product in `Filter by product` → changes the selected product while keeping the current mood filter.
+- Select `Latest first` or `Oldest first` → sorts matching posts by age, breaking ties by `id`.
+- On phone (`< 600 px`), click a product pill → selects that product with `mood: "all"`. The active pill stays scrolled into view horizontally on initial selection, responsive transitions, resizes, and resets.
+- On phone (`< 600 px`), click a mood button → toggles that mood filter; activating a mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`). Buttons with count `0` are disabled.
+- Every filter change announces product, mood, and matching post count once through `FeedbackProvider` (`useFeedback().announce`).
+- Click `Show competitor mentions` → resets selection to `All competitors` / `all` and moves focus to the product menu trigger on desktop/tablet or the `All competitors` pill (`button[data-pill-all]`) on phone.
+- Click `Show all tones` → resets mood to `all` and moves focus to `#tone-tab-all` (or the sort menu trigger on phone).
+- Click `Try again` / `Check again` → calls `onRetry`.
+- Click `Manage competitors` / `Add competitors` → calls `onManageCompetitors`.
+
+## Responsive notes
+
+- `1440`: Two-column grid below the full-width share band: feed (`744 px` max, post quote max width `32.5rem` = 69 characters per line max measured) and `320 px` sticky mood column with `44 px` non-overlapping mood word hit targets. First post is fully visible without scrolling (`top: 403.9 px`, `bottom: 616.9 px` within `900 px` height).
+- `600–1159`: Single-column layout. Mood column hides except `.md.has-others` (shows only grouped `others` rows when expanded). Each share band block displays an inline mood bar with a color key below the band.
+- `390`: Phone one-product-at-a-time layout (`< 600 px`): horizontal scrolling pills (`44 px` tall), large count, mood bar, three mood filter buttons (`56 px` tall), and bare feed (sort menu only; tone tabs and product menu hidden). Header action `Manage competitors` (`40 px` tall) sits beside the heading.
+- `320`: Same phone layout with stacked feed heading/sort menu and no horizontal page scroll (`0 px` overflow across 320–1440 px).
+
+## Test hooks
+
+| Screen | Role or label | `data-testid` |
+|---|---|---|
+| S1 | `heading` level 1 `Brand Signals` | — |
+| S1 | `region` `Share of mentions` / `Share of counted mentions` / `A quiet month for everyone` (`#an-title`) | — |
+| S1 | `region` `How people feel` (`#md-title`) | — |
+| S1 | `region` `Mentions` (`#signals-feed`) | — |
+| S1 | `tablist` `Mention tone`, tabs `#tone-tab-all`, `#tone-tab-positive`, `#tone-tab-neutral`, `#tone-tab-negative`, `#tone-panel` | — |
+| S1 | `button` `Manage competitors`, `Add competitors`, `Try again`, `Check again`, `Show competitor mentions`, `Show all tones` | — |
+| S1 | `button` `Show {n} {mood} about {you \| product}`, `Show {N} others`, `Show fewer` | — |
+| S1 | `group` `Product, with its share of mentions` (or `Product, with its share of counted mentions`), `group` `Filter by mood` | — |
+| S1 | `status` `Looking for mentions…` | — |
+
+## Components
+
+| Component | Existing or new | Need (only for a new component) |
+|---|---|---|
+| `AppShell`, `FeedbackProvider`, `AppLink`, `Button`, `buttonClass`, `EmptyState`, `Notice`, `PostCard`, `Skeleton`, `Tabs`, `ChoiceMenu`, `Hint` | existing | |
+| Share band (`.an`, `.an-band`, `.an-part`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
+| Mood column (`.md`, `.md-row`, `.md-bar`, `.md-word`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
+| Phone one-product summary (`.ph`, `.ph-pills`, `.ph-one`, `.ph-moodbar`, `.ph-moods`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
+
+## Props contract
+
+```ts
+export type Mood = "positive" | "neutral" | "negative";
+export type MoodFilter = "all" | Mood;
+export type MoodCounts = Record<Mood, number>;
+
+export interface MentionTotals {
+  count: number;
+  lowerBound: boolean;
+  change?: number;
+  moods: MoodCounts;
+}
+
+export interface ProductSignals extends MentionTotals {
+  name: string;
+  own: boolean;
+  share: number;
+}
+
+export interface SignalMention {
+  id: string;
+  title: string;
+  platform: string;
+  community: string;
+  author?: string;
+  url: string;
+  minutes: number;
+  reactions?: number;
+  responses?: number;
+  matched: string[];
+  about: Record<string, { mood: Mood; by: "ai" | "rules"; excerpt?: string }>;
+}
+
+export interface Selection {
+  product: string;
+  mood: MoodFilter;
+}
+
+export type BrandSignalsViewProps = {
+  onManageCompetitors?: () => void;
+  onRetry: () => void;
+  initialSelection?: Selection;
+  initialOthersOpen?: boolean;
+} & (
+  | { status: "loading" }
+  | { status: "no-product" }
+  | { status: "error"; message?: string }
+  | { status: "unavailable" }
+  | {
+      status: "ready";
+      brand: string;
+      stale?: boolean;
+      products: ProductSignals[];
+      allCompetitors: MentionTotals;
+      posts: SignalMention[];
+    }
+);
+```
+
+## Open questions
+
+- Component request submitted for unregistered sizes/tokens (`1.375rem`, `1.75rem`, `-0.02em`, `2.5rem`, `2.75rem`, `-0.03em`, `1.25rem`, `1.5rem`, `2rem`, `320px`, `76px`, `96px`, `3px`, `6px`, `56px`, `999px`, `32.5rem`, `36.5rem`, `14px`, `6px`, skeleton heights) and Brand Signals analytics primitives (`ShareBand`, `MoodColumn`, `PhoneSignalSummary`).
+- Confirm whether `Manage competitors` in `error` state should stay disabled (current prototype) or be hidden (current `Signals.tsx`).
+
+## Revision log
+
+| Round | Date | Owner feedback | Change made |
+|---|---|---|---|
+| 0 | 2026-12-31 | Initial design | Ported approved desktop and phone Brand Signals views and added required spec states |
+| 1 | 2026-12-31 | Round 1 review findings | Added conditional reduced-motion scroll on explicit mood selection, persistent phone period line, horizontal active-pill visibility on mount/resize/reset, single live announcement per filter change, non-overlapping 44 px desktop mood targets, mobile zero-state focus to `All competitors` pill, exact token replacements, and dedicated preview port |
+
+## Approval
+
+- Approved on: <YYYY-MM-DD, written by the orchestrator>
+- Approved by: <owner or team>
+- Screenshots: `docs/specs/features/issue-50/design/screens/`
