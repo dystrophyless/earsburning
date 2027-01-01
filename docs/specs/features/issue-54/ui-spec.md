@@ -1,6 +1,6 @@
 # UI spec for #54: Brand Signals share and mood
 
-Status: Draft
+Status: Approved
 <!-- Allowed values of the status line: Draft, In review (round N), Approved. Exactly one status line stands alone in this file. Only the orchestrator sets Approved, after asking the owner to approve the pictures and receiving approval (Owner pictures: yes), or after the Design Critic passes (Owner pictures: no). -->
 <!-- Reasons for decisions belong only in the Designer's reply to the orchestrator. Never write them in this file, in code comments or in the revision log. -->
 
@@ -246,6 +246,6 @@ Dev moves these into `design-system/` and then removes the matching override fro
 
 ## Approval
 
-- Approved on:
-- Approved by:
+- Approved on: 2027-01-01
+- Approved by: owner
 - Screenshots: `docs/specs/features/issue-54/design/screens/`
