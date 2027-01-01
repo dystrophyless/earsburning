@@ -89,7 +89,7 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
   - Every other pair uses `tone_by_rules` on the same title and excerpt, with `by: "rules"`.
   - The store survives competitor and product edits. Prune only posts older than 30 days.
   - The account always comes from the caller's session value.
-- Files: `discover/signals.py`, `discover/test_signals.py`, `discover/test_signals_owner.py`, `docs/specs/PRD.md`
+- Files: `discover/signals.py`, `discover/__init__.py`, `discover/test_signals.py`, `discover/test_signals_owner.py`, `docs/specs/PRD.md`
 - Depends: none
 - Criteria: 2, 9, 11, 12, 13, 16
 - Contracts: `contracts.md`, `fixtures/hn-search-window.json` (`$.hits`, `$.nbHits`, `$.hits[*].objectID`, `$.hits[*].created_at_i`, `$.hits[*].author`, `$.hits[*].story_title`, `$.hits[*].comment_text`)

@@ -19,6 +19,8 @@ Waves 3 and 4 are committed together, so the branch never holds a new server wit
 
 ## 2. Server (`discover/signals.py`)
 
+**Package marker.** `signals-server` also adds an empty `discover/__init__.py`. Without it, the gate's import check runs `signals.py` as a script, and its relative imports fail. Loading by `python -m discover`, test discovery, CI and the server image stays the same.
+
 **Search.** `search(name, since, until=None)`.
 - The current window is `created_at_i > since`, with `since = now − 30 days`.
 - The previous window is `created_at_i > since − 30 days, created_at_i <= since`.
