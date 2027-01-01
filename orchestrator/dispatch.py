@@ -744,7 +744,9 @@ def _replacement(repo, issue, state, thread_id, wanted, project_id, call):
             thread = data["thread"]
             confirmed = (data.get("ok", True) is True and thread["id"] == thread_id
                          and thread["title"].split()[:3] == [f"#{issue}", old["role"], old["task"]]
-                         and (not project_id or thread["projectId"] == project_id))
+                         # A child in another project is ours only with the exact reserved title and digest.
+                         and (not project_id or thread["projectId"] == project_id
+                              or thread["title"] == gates.component_title(issue, old)))
     except Exception:
         confirmed = False
     if not confirmed:

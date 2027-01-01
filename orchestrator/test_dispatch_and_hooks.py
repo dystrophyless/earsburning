@@ -1,6 +1,7 @@
 """Behavioral tests for orchestrator dispatch, wave/audit/cleanup gates, and provider hooks."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -442,6 +443,9 @@ process.exitCode = await runImport(root, ["import", "rating-chip"], async () => 
 """
 
 
+BASELINE_ENV = "EB_COMPONENT_BASELINE"
+
+
 def _edit(repo: Path, rel: str, old: str, new: str) -> None:
     path = repo / rel
     text = path.read_text(encoding="utf8")
@@ -507,26 +511,48 @@ class ComponentBb:
         return {"ok": True, "threadId": args[-1]}
 
 
+def _component_baseline(root: Path) -> None:
+    """The immutable repository that every component scenario clones."""
+    ignored = shutil.ignore_patterns("node_modules", "dist", "research", "__pycache__")
+    for name in ("design-system", "orchestrator"):
+        shutil.copytree(SOURCE_ROOT / name, root / name, ignore=ignored)
+    folder = root / "docs/specs/features/issue-42"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(ComponentDispatchTests.SPEC, encoding="utf8")
+    (root / ".gitignore").write_text(".runtime/\n__pycache__/\n", encoding="utf8")
+    _git(root, "init", "-b", "main")
+    for setting in ComponentDispatchTests.GIT_CONFIG:
+        _git(root, "config", *setting.split("=", 1))
+    _git(root, "add", "-A")
+    _git(root, "commit", "-m", "Baseline for #42")
+
+
 class ComponentDispatchTests(unittest.TestCase):
+    SPEC = "## Acceptance criteria\n- [ ] One\n\nTrack: full\nUI class: required\n"
+    GIT_CONFIG = ("core.autocrlf=false", "user.name=Test", "user.email=t@example.com")
+
+    @classmethod
+    def setUpClass(cls):
+        """Build the baseline once, or reuse the one that load_tests built for its scenarios."""
+        shared = os.environ.get(BASELINE_ENV)
+        if shared:
+            cls.template = Path(shared)
+            return
+        tmp = TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.template = Path(os.path.realpath(tmp.name))
+        _component_baseline(cls.template)
+
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         top = Path(os.path.realpath(self.tmp.name))
         self.top, self.repo, self.other = top, top / "a", top / "b"
-        ignored = shutil.ignore_patterns("node_modules", "dist", "research", "__pycache__")
-        for name in ("design-system", "orchestrator"):
-            shutil.copytree(SOURCE_ROOT / name, self.repo / name, ignore=ignored)
+        # The clone's origin/main is the committed baseline.
+        settings = [part for setting in self.GIT_CONFIG for part in ("-c", setting)]
+        _git(top, "clone", "--quiet", *settings, str(self.template), str(self.repo))
         self.folder = self.repo / "docs/specs/features/issue-42"
-        self.folder.mkdir(parents=True)
-        self.spec = "## Acceptance criteria\n- [ ] One\n\nTrack: full\nUI class: required\n"
-        (self.folder / "spec.md").write_text(self.spec, encoding="utf8")
-        (self.repo / ".gitignore").write_text(".runtime/\n__pycache__/\n", encoding="utf8")
-        _git(self.repo, "init", "-b", "main")
-        for key, value in (("user.name", "Test"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
-            _git(self.repo, "config", key, value)
-        self.commit("Baseline")
-        self.baseline()
-        _git(self.repo, "worktree", "add", "-b", "other", str(self.other))
+        self.spec = self.SPEC
         (top / "bb-data").mkdir()
         (top / "bb-data" / "host-id").write_text("host_local\n", encoding="utf8")
         env = patch.dict(os.environ, {"BB_PROJECT_ID": "proj", "BB_THREAD_ID": "thr_parent",
@@ -537,6 +563,9 @@ class ComponentDispatchTests(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
         self.bb = ComponentBb(self.repo)
+
+    def second_checkout(self):
+        _git(self.repo, "worktree", "add", "-b", "other", str(self.other))
 
     def commit(self, message):
         _git(self.repo, "add", "-A")
@@ -658,6 +687,7 @@ class ComponentDispatchTests(unittest.TestCase):
         self.assertEqual(self.bb.calls, [])
 
     def test_dispatch_binds_one_registered_environment_from_bounded_pages(self):
+        self.second_checkout()
         match = self.bb.environment()
         filler = [self.bb.environment(id=f"env_{n}", path=str(self.top / f"x{n}")) for n in range(450)]
         self.bb.rows = [*filler, match]
@@ -697,6 +727,7 @@ class ComponentDispatchTests(unittest.TestCase):
         refused([match])
 
     def test_unknown_outcome_keeps_reservation_and_conflicting_child_is_recoverable(self):
+        self.second_checkout()
         self.bb.spawn_error = subprocess.TimeoutExpired("bb", 60)
         result = self.dispatch()
         self.assertIn("Unknown spawn outcome", result["errors"][0])
@@ -721,6 +752,19 @@ class ComponentDispatchTests(unittest.TestCase):
         self.assertIn("Inputs changed", self.dispatch()["errors"][0])
         self.bb.on_spawn = None
         self.restore()
+
+        # A child in another project is retired only when its title proves it is the reserved one.
+        self.reset()
+        self.bb.thread_override = {"thread": {"projectId": "other"}}
+        stray = self.dispatch()["thread_id"]
+        self.bb.thread_override = {}
+        title = self.bb.threads[stray]["thread"]["title"]
+        self.bb.threads[stray]["thread"]["title"] = "#42 dev chip"
+        self.assertIn("Cannot confirm", self.dispatch(replace_thread=stray)["errors"][0])
+        self.bb.threads[stray]["thread"]["title"] = title
+        recovered = self.dispatch(replace_thread=stray)
+        self.assertTrue(recovered["ok"], recovered)
+        self.assertEqual([r["status"] for r in self.state()["runs"]], ["retired", "active"])
 
         # bb reports another model: the row keeps both, and replacement clears the block.
         self.reset()
@@ -782,6 +826,7 @@ class ComponentDispatchTests(unittest.TestCase):
         (self.top / "responses.json").write_text(json.dumps(responses), encoding="utf8")
 
     def test_configured_hooks_authorize_only_the_registered_worktree(self):
+        self.second_checkout()
         self.assertTrue(self.dispatch()["ok"])
         script = self.top / "bb"
         script.write_text(
@@ -797,6 +842,7 @@ class ComponentDispatchTests(unittest.TestCase):
         inside, foreign = str(self.repo / CUSTOM_FILES[0]), str(self.other / CUSTOM_FILES[0])
         cases = ((self.repo, CUSTOM_FILES[0], False), (self.repo, inside, False), (self.other, CUSTOM_FILES[0], True),
                  (self.other, inside, True), (self.repo, foreign, True), (self.repo, "mod.py", True))
+        expected = []  # (label, provider, payload, blocked)
         for cwd, target, blocked in cases:
             for provider, call in (
                 ("claude", {"tool_name": "Write", "tool_input": {"file_path": target}}),
@@ -806,16 +852,20 @@ class ComponentDispatchTests(unittest.TestCase):
             ):
                 if provider == "claude" and cwd == self.other:
                     continue
-                self.assertEqual(self.hook(provider, {"cwd": str(cwd), **call}), blocked, (provider, cwd, target))
+                expected.append(((provider, cwd, target), provider, {"cwd": str(cwd), **call}, blocked))
         for source, destination in ((CUSTOM_FILES[0], "mod.py"), ("mod.py", CUSTOM_FILES[0]), (CUSTOM_FILES[0], foreign)):
             patch_text = f"*** Update File: {source}\n*** Move to: {destination}\n"
-            self.assertTrue(self.hook("codex", {"cwd": str(self.repo), "tool_name": "apply_patch",
-                                                "tool_input": {"command": patch_text}}))
+            expected.append((patch_text, "codex", {"cwd": str(self.repo), "tool_name": "apply_patch",
+                                                   "tool_input": {"command": patch_text}}, True))
         write = {"cwd": str(self.repo), "tool_name": "Write", "tool_input": {"file_path": inside}}
         for command in ("git commit -m x", "git push", "bb thread archive thr_1",
                         'bb thread spawn --title "#42 qa" --provider codex', "bb thread update thr_1 --title x"):
-            self.assertTrue(self.hook("codex", {"cwd": str(self.repo), "tool_name": "Bash",
-                                                "tool_input": {"command": command}}), command)
+            expected.append((command, "codex", {"cwd": str(self.repo), "tool_name": "Bash",
+                                                "tool_input": {"command": command}}, True))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            decisions = list(pool.map(lambda case: self.hook(case[1], case[2]), expected))
+        for (label, _provider, _payload, blocked), decision in zip(expected, decisions):
+            self.assertEqual(decision, blocked, label)
 
         (self.top / "calls.log").write_text("", encoding="utf8")
         self.assertFalse(self.hook("codex", {"cwd": str(self.other), "tool_name": "Bash",
@@ -877,7 +927,8 @@ class ComponentDispatchTests(unittest.TestCase):
             dispatch.save_gate_state(self.repo, 42, broken)
             self.assertFalse(self.verify()["ok"])
         dispatch.save_gate_state(self.repo, 42, good)
-        self.assertTrue(self.verify()["ok"], self.verify())
+        result = self.verify()
+        self.assertTrue(result["ok"], result)
 
         show = self.bb.threads[thread]["thread"]
         for values in ({"status": "active"}, {"status": "error", "archivedAt": 5}, {"status": "unknown"},
@@ -899,7 +950,12 @@ class ComponentDispatchTests(unittest.TestCase):
         (self.repo / "stray.txt").unlink()
         self.assertFalse(dispatch.record_verdict(self.repo, 42, thread, "PASS", call=self.bb))
         self.assertTrue(self.done(thread))
-        self.assertEqual((self.state()["runs"][-1]["verdict"], self.state()["runs"][-1]["status"]), ("DONE", "done"))
+        completed = self.state()["runs"][-1]
+        self.assertEqual((completed["verdict"], completed["status"]), ("DONE", "done"))
+        # A repeated wave check of a finished task fails and leaves its audit receipt alone.
+        self.assertFalse(self.verify()["ok"])
+        self.assertEqual(self.state()["runs"][-1], completed)
+        self.assertEqual(gates.receipt_errors(self.repo, 42, completed, current=False), [])
 
         def denied():
             return hooks.evaluate_pre_tool(
@@ -1565,3 +1621,52 @@ class HooksTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def load_tests(loader, standard_tests, pattern):
+    """Run each component scenario in its own interpreter, several at once.
+
+    Every scenario has its own clone and mostly waits on subprocesses. Threads cannot share them,
+    because they patch the process environment and modules. A test selected by name runs in process.
+    """
+    names = loader.getTestCaseNames(ComponentDispatchTests)
+    running, unread, cleanups = {}, set(names), []
+
+    def child(name, env):
+        target = f"orchestrator.test_dispatch_and_hooks.ComponentDispatchTests.{name}"
+        return subprocess.run([sys.executable, "-B", "-m", "unittest", target], cwd=SOURCE_ROOT, env=env,
+                              capture_output=True, text=True, encoding="utf8", errors="replace", timeout=280)
+
+    def start():
+        tmp = TemporaryDirectory()
+        cleanups.append(tmp.cleanup)
+        root = Path(os.path.realpath(tmp.name))
+        _component_baseline(root)
+        env = {**os.environ, BASELINE_ENV: str(root)}
+        pool = ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1))
+        running.update({name: pool.submit(child, name, env) for name in names})
+        pool.shutdown(wait=False)
+
+    def scenario(name):
+        def run():
+            try:
+                proc = running[name].result()
+            finally:
+                unread.discard(name)
+                if not unread:
+                    cleanups.pop()()
+            if proc.returncode or "Ran 1 test" not in proc.stderr:
+                raise AssertionError(f"{name} failed in its interpreter:\n{proc.stdout}\n{proc.stderr}")
+
+        run.__name__ = f"ComponentDispatchTests.{name}"
+        return unittest.FunctionTestCase(run)
+
+    class Suite(unittest.TestSuite):
+        def run(self, result, debug=False):
+            if names:
+                start()  # The scenarios run while the tests below run in this process.
+            return super().run(result, debug)
+
+    suite = Suite(loader.loadTestsFromTestCase(case) for case in (DispatchAndGatesTests, HooksTests))
+    suite.addTests(scenario(name) for name in names)
+    return suite
