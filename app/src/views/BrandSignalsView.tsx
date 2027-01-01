@@ -177,10 +177,10 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
   return (
     <section className="signals-mentions" ref={section} aria-labelledby="signals-feed">
       <h2 className="t-title" id="signals-feed">Mentions</h2>
-      <div className={totals.lowerBound ? "feed-controls is-capped" : "feed-controls"}>
+      <div className="feed-controls">
         {tabs && (
           <Tabs idPrefix="tone" label="Mention tone" value={mood} onChange={(next) => onSelect({ product, mood: next }, { scrollOnMood: next !== "all" })} items={[
-            { id: "all", label: "All", count: totals.count },
+            { id: "all", label: "All", count: totals.lowerBound ? `${totals.count}+` : totals.count },
             ...MOODS.map((m) => ({ id: m, label: LABEL[m], count: totals.moods[m] })),
           ]} />
         )}
@@ -313,7 +313,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
     body = phone && any ? (
-      <div className={`ph mood-${sel.mood}`}>
+      <div className="ph">
         <PhoneSignalSummary
           products={props.products}
           allCompetitors={props.allCompetitors}

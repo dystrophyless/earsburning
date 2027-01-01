@@ -236,6 +236,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | 1 | 2026-12-31 | Round 1 review findings | Added conditional reduced-motion scroll on explicit mood selection, persistent phone period line, horizontal active-pill visibility on mount/resize/reset, single live announcement per filter change, non-overlapping 44 px desktop mood targets, mobile zero-state focus to `All competitors` pill, exact token replacements, and dedicated preview port |
 | 2 | 2027-01-01 | Component request resolved (`367fe93a`) | Adopted `ShareBand`, `MoodColumn`, and `PhoneSignalSummary` in `BrandSignalsView.tsx`, removed replaced markup and CSS, replaced `60 px` and `104 px` skeleton heights with existing-token `calc()`, and refreshed screenshots |
 | 3 | 2027-01-01 | Design Critic findings 1–10 (`others` edge, phone pressed mood, band right edge, `600 px` inset, `600–1159` mood counts, `All` lower bound, active zero mood, empty menus, phone skeleton, error header) | Added token-only overrides and required implementation changes, `mood-filter-dark` state, `600 px` screenshot, phone loading skeleton; hid menus on empty and `Manage competitors` on error |
+| 4 | 2027-01-01 | Designer follow-up, plan section 6 (`be5de0e6`) | View passes `{count}+` to `Tabs` for a lower bound; removed `is-capped` and `mood-<filter>` classes, design-system overrides and the `.visually-hidden` mood rule; replaced local sizes and the `1px` offset with tokens; mood counts under band blocks now show as separate colored items; refreshed screenshots |
 
 ## Approval
 
