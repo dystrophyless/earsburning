@@ -207,15 +207,7 @@ export type BrandSignalsViewProps = {
 
 ## Open questions
 
-- Tokens to add at implementation for remaining unregistered sizes in `app/src/views/brand-signals.css`:
-  - `1.375rem` / `1.75rem` / `-0.02em` (`--bs-section-size`, `--bs-section-line`, `--bs-section-track`) on `.signals #signals-feed` and `.signals h1` (`<= 599.98 px`)
-  - `320px` (`--bs-aside`) on `.an-page` second grid column
-  - `15rem` (`--bs-menu`) on `.signals .feed-tools > .choice` (`max-width`, `>= 1160 px`)
-  - `32.5rem` (`--bs-quote`) on `.signals .post-quote` (`max-width`)
-  - `36.5rem` (`--bs-title`) on `.signals .post-title` (`max-width`)
-  - `213px` on `.bs-feedskel .post-skeleton` (`min-height`, `>= 600 px`)
-  - `265px` on `.bs-feedskel .post-skeleton` (`min-height`, `<= 599.98 px`)
-  - `1px` hairline offset on `.signals .signals-head .button` (`margin-inline-end: calc(-1px - var(--space-lg))`)
+None.
 
 ## Required implementation changes
 
@@ -245,6 +237,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | 6 | 2027-01-01 | «Не должно показывать так негативные позитивные нейтральные на планшете - должно быть как на телефоне» | The phone presentation now covers every width below `1160 px`, with wrapping product pills from `600 px`; removed the tablet band-count change; retook screenshots |
 | 7 | 2027-01-01 | Product pills must stay in one sideways-scrolling row, not wrap | Removed pill wrapping below `1160 px`, added mouse-wheel scrolling of the row and keyboard scroll-into-view, retook screenshots |
 | 8 | 2027-01-01 | The sort dropdown padding looks too small | Feed menu buttons keep their standard spacing and text size at every width, added open-menu before and after screenshots, retook screenshots |
+| 9 | 2027-01-01 | Wave 4 follow-up after design-system and app wiring; 1,600-post fallback | Removed overrides, `is-capped`, `mood-<filter>` and `scrollPillRow`; switched `All` lower-bound count to `{count}+`; moved focus to sort trigger when clearing an empty mood; replaced remaining raw sizes with tokens; added `content-visibility: auto` on post cards from card 51 using skeleton tokens; refreshed screenshots |
 
 ## Approval
 
