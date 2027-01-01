@@ -1,3 +1,5 @@
+UI: required
+
 # Plan for #50: Brand Signals share and mood
 
 Screen: **S1** in `ui-spec.md`, all states. The approved view (`app/src/views/BrandSignalsView.tsx`) and the three components `ShareBand`, `MoodColumn` and `PhoneSignalSummary` are already on the branch. The work left is the data, the wiring, the listed component fixes, the tokens and the design rules.
@@ -8,9 +10,10 @@ Screen: **S1** in `ui-spec.md`, all states. The approved view (`app/src/views/Br
 |---|---|---|
 | 1 | Dev `ds-tokens-rules`, Dev `ds-components` (disjoint files) | Tokens, design rules, component and `Tabs` fixes |
 | 2 | **Designer follow-up**, not a Dev card | Remove overrides and raw sizes from Designer-owned files |
-| 3 | Dev `signals-server` and Dev `signals-app`, in parallel | New response, container wiring |
+| 3 | Dev `signals-server` | New response |
+| 4 | Dev `signals-app`, after `signals-server` | Container wiring, API contract, browser scripts |
 
-Wave 3 is committed as one unit, so the branch never holds a new server with the old screen.
+Waves 3 and 4 are committed together, so the branch never holds a new server with the old screen. `signals-app` runs the built app and `e2e_affect.py` against the real server code, so it needs `signals-server` first.
 
 **Ownership.** `ui-spec.md` says Dev removes the overrides from `brand-signals.css`, and one change also edits `BrandSignalsView.tsx`. The role rules forbid listing those files on a Dev card, so wave 2 goes to the Designer. The gate then requires a fresh Design Critic run after the Designer.
 
@@ -37,7 +40,7 @@ Wave 3 is committed as one unit, so the branch never holds a new server with the
 - `change` is current minus previous. Omit the key when either window is capped or the previous fetch failed.
 - `all_competitors.count` is the number of distinct posts naming at least one competitor.
 - `all_competitors.capped` is true when any competitor is capped.
-- `all_competitors.change` compares distinct posts in both windows. Omit it unless every competitor has a change.
+- `all_competitors.change` compares distinct posts in both windows. Set it only when there is at least one competitor and every competitor has a `change`. With an empty list, omit the key.
 - `all_competitors.moods` uses each post's first matched competitor in list order.
 
 **Failures.**
@@ -46,12 +49,14 @@ Wave 3 is committed as one unit, so the branch never holds a new server with the
 - Both catches also include `http.client.HTTPException`. A truncated reply would otherwise end the thread with `running` stuck at true.
 
 **Judging.**
-- The store is `Signals.judged[account][(post_id, _name_key(name))] = (mood, posted)`, guarded by the existing lock.
+- `Signals.judged[account]` is a per-account dict: `(post_id, _name_key(name)) -> (mood, posted)`.
+- When `get` starts a refresh, it takes that dict with `setdefault` under the existing lock and hands the dict itself to the run. The run reads and writes only that object, under the lock, and never looks the account up again.
+- `forget(account)` pops both the cache entry and the dict. A run still in flight then writes into a detached dict and cannot recreate the account.
 - Each refresh takes the pairs that are listed and not in the store, newest post first, at most 100. It sends them in **one** model request, keyed by batch index.
 - The founder's and competitors' pairs compete equally.
 - Only labels in `TONES` for ids in the batch are stored.
 - Pairs without a stored label use `tone_by_rules` on title plus that name's excerpt, with `by: "rules"`.
-- The store survives competitor and product edits. Prune only entries whose post is older than 30 days. `forget(account)` also clears it.
+- The store survives competitor and product edits. Prune only entries whose post is older than 30 days.
 
 ## 3. Interface: `GET /api/discover/signals`
 
@@ -88,6 +93,7 @@ SignalAbout   { mood: "positive"|"neutral"|"negative", by: "ai"|"rules", excerpt
 
 - Map `capped` to `lowerBound`, `all_competitors` to `allCompetitors`, and `posted` to `minutes` with `minutesSince`.
 - A failed poll must create a new load object, and the polling effect must depend on it. Today one failed poll stops polling.
+- Ignore a response when a newer request has started, so an older competitor list cannot overwrite a saved one.
 - Pass `onManageCompetitors` only when data exists. `onRetry` refetches.
 - Keep the view mounted across polls, so the selection survives. The view already falls back to "All competitors" when a selected name is removed.
 
@@ -138,7 +144,7 @@ SignalAbout   { mood: "positive"|"neutral"|"negative", by: "ai"|"rules", excerpt
 
 - **Identity:** a post is `hn:<objectID>`. A judgment is (account, post id, casefolded name), never title or text.
 - **Counts:** for each product, `count` equals the posts with that name in `matched`, and equals the sum of its moods.
-- **Ordering:** a late thread for an old product or list writes only into its discarded entry. Its labels may still be stored under the same account.
+- **Ordering:** a late run for an old product or list writes results only into its discarded entry. Its judgments stay in the same account's dict. After `forget`, both are detached and nothing returns.
 - **Recovery:** a restart loses results and judgments, and they are rebuilt. A failed or partial model reply leaves pairs unjudged for the next refresh.
 - **State:** `pending` goes to `ready` or `unavailable`; `ready` goes to `stale` and back. Posts and numbers are replaced together.
 - **Egress:** Hacker News receives the product and competitor names, as today. The model receives public post text and one name, now including the founder's own mentions. Responses go only to the session's account. Nothing new is logged.
@@ -176,13 +182,13 @@ SignalAbout   { mood: "positive"|"neutral"|"negative", by: "ai"|"rules", excerpt
 | 3, 4, 5, 11, 12 | Behavioral server test with founder-only, shared and two-competitor posts, plus the count invariant; QA clicks each product and mood |
 | 6, 8 | QA in the real app at 1440×900, 390 and 320 px, light and dark, against the S1 screenshots |
 | 7 | Component test: an active mood with count 0 stays pressed and enabled; QA at 390 px |
-| 9 | HTTP test with two accounts: separate posts and judgments, and signed-out 401 |
+| 9 | HTTP test with two accounts: separate posts and judgments, and signed-out 401; `forget` during a running refresh leaves no judgments for the account |
 | 10 | Review of the `DESIGN.md` diff; token drift test |
 | 13 | More than 100 posts are all returned; a capped name is marked |
-| 15 | Zero-product and empty-list server tests; QA states `zero`, `empty` and `no-competitors` |
+| 15 | Zero-product and empty-list server tests, with no `all_competitors.change` for an empty list; QA states `zero`, `empty` and `no-competitors` |
 | 16 | A second refresh that fails returns the same `products` and `posts` with `stale`; QA blocks a poll |
 | Cost rules | Two refreshes send no pair twice; one request per refresh with at most 100 pairs; a competitor edit keeps labels |
-| Contract | `search` against the fixture below: both date bounds in the request, hits parsed |
+| Contract | `search` against `fixtures/hn-search-window.json`: both date bounds in the request, hits parsed |
 
 **Commands:**
 - `python -B -m unittest discover -s discover -p "test_*.py"`

@@ -1,6 +1,6 @@
 # Tasks for #50
 
-Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer follow-up in section 6 of `plan.md`; it is not a card. Wave 3 is `signals-server` and `signals-app` in parallel, committed together. Start wave 3 only after the Designer follow-up and its Design Critic run.
+Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer follow-up in section 6 of `plan.md`; it is not a card. Wave 3 is `signals-server`, after the Designer follow-up and its Design Critic run. Wave 4 is `signals-app`, after `signals-server`. Waves 3 and 4 are committed together.
 
 ### ds-tokens-rules
 - Goal: Add the design tokens that the approved Brand Signals screen (S1) still writes as raw sizes, and record the design rule for analytics screens.
@@ -25,7 +25,7 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
   - Real boundary / fixture required: none
 
 ### ds-components
-- Goal: Make the component changes listed under "Required implementation changes" in `ui-spec.md`. Use semantic tokens only. Do not edit `app/`.
+- Goal: Make the component changes for screen S1 listed under "Required implementation changes" in `ui-spec.md`. Use semantic tokens only. Do not edit `app/`.
   `ShareBand`:
   - `.share-band-band` gets `max-width: none`.
   - `.share-band-part.is-others .share-band-block` gets `box-shadow: inset 0 0 0 1px var(--field-border)`.
@@ -72,7 +72,7 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
   - `capped` is `total > len(hits)`.
   - `share` is `100*count/sum(counts)` without rounding, or 0.
   - `change` is current minus previous. Omit the key when either window is capped or the previous fetch failed.
-  - `all_competitors` counts different posts naming at least one competitor. It is capped if any competitor is. It has a `change` only if every competitor has one. Its moods use each post's first matched competitor in list order.
+  - `all_competitors` counts different posts naming at least one competitor. It is capped if any competitor is. It has a `change` only when there is at least one competitor and every competitor has one; with an empty list the key is omitted. Its moods use each post's first matched competitor in list order.
 
   Failures:
   - A current-window failure behaves as today: `stale` keeps the previous result whole, otherwise `unavailable`.
@@ -80,12 +80,14 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
   - Both catches include `http.client.HTTPException`.
 
   Judging:
-  - Keep `self.judged[account][(post_id, _name_key(name))] = (mood, posted)` under the existing lock.
+  - `self.judged[account]` is a dict `(post_id, _name_key(name)) -> (mood, posted)`.
+  - When `get` starts a refresh, it takes the dict with `self.judged.setdefault(account, {})` under the existing lock and passes that object to the run. The run reads and writes only that object, under the lock, and never looks the account up in `self.judged` again.
+  - `forget(account)` pops the cache entry and the dict, so a run in flight cannot recreate them.
   - Each refresh sends at most one model request with at most 100 listed pairs that are not yet stored, newest post first. Founder and competitor pairs compete equally.
   - Keep `TONE_SYSTEM`, `TONE_CHARS` and `max_tokens=4000`. Items are `{id: batch index as a string, product, text: title + ". " + that name's excerpt}`.
   - Store only labels in `TONES` for ids in the batch.
   - Every other pair uses `tone_by_rules` on the same title and excerpt, with `by: "rules"`.
-  - The store survives competitor and product edits. Prune only posts older than 30 days. `forget(account)` clears it too.
+  - The store survives competitor and product edits. Prune only posts older than 30 days.
   - The account always comes from the caller's session value.
 - Files: `discover/signals.py`, `discover/test_signals.py`, `discover/test_signals_owner.py`, `docs/specs/PRD.md`
 - Depends: none
@@ -93,13 +95,13 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
 - Contracts: `contracts.md`, `fixtures/hn-search-window.json` (`$.hits`, `$.nbHits`, `$.hits[*].objectID`, `$.hits[*].created_at_i`, `$.hits[*].author`, `$.hits[*].story_title`, `$.hits[*].comment_text`)
 - Verification:
   - Existing evidence to reuse: `test_signals.py` (`fake`, `hit`, `HttpTests`) and `test_signals_owner.py`. The fakes accept `until`.
-  - Failure or invariant to prove: numbers disagree with listed posts; a missing comparison is shown as 0; a pair is sent for judging twice; one account sees another's posts or judgments; a failed refresh mixes old and new.
-  - Minimal behavioral scenario: one shared fake with a founder-only post, a post naming founder and competitor, a post naming two competitors, more than 100 posts in total, a capped name and a previous window. Check totals and the count invariant for every product. Check change for uncapped, capped and a failed previous fetch. Across refreshes (`ttl=0`) with a recording model: one request of at most 100 pairs, no pair sent twice, and judgments kept after a competitor edit. A later current-window failure returns the same `products` and `posts` with `stale`. Over HTTP, two accounts get only their own posts and judgments, and a signed-out request gets 401. Assertion changes allowed are those named in section 9 of `plan.md`.
+  - Failure or invariant to prove: numbers disagree with listed posts; a missing comparison is shown as 0; a pair is sent for judging twice; one account sees another's posts or judgments; a forgotten account gets judgments back; a failed refresh mixes old and new.
+  - Minimal behavioral scenario: one shared fake with a founder-only post, a post naming founder and competitor, a post naming two competitors, more than 100 posts in total, a capped name and a previous window. Check totals and the count invariant for every product. Check change for uncapped, capped and a failed previous fetch, and that an empty competitor list gives no `all_competitors.change`. Across refreshes (`ttl=0`) with a recording model: one request of at most 100 pairs, no pair sent twice, and judgments kept after a competitor edit. A model that calls `forget(account)` while answering leaves no `judged` entry for the account. A later current-window failure returns the same `products` and `posts` with `stale`. Over HTTP, two accounts get only their own posts and judgments, and a signed-out request gets 401. Assertion changes allowed are those named in section 9 of `plan.md`.
   - Real boundary / fixture required: real HTTP handler and SQLite; `search` against the recorded fixture with `discover.signals.urlopen` replaced, checking both date bounds in the URL.
 
 ### signals-app
-- Goal: Move the app to the new signals response and render the approved `BrandSignalsView` (S1). Do not edit anything in `app/src/views/` or `app/src/prototypes/`. Start only after the Designer follow-up.
-  Response, written into `docs/specs/openapi.yaml` and regenerated with `npm run gen:api`. Remove `SignalCount`, `counts`, `items` and `partial`.
+- Goal: Move the app to the new signals response and render the approved `BrandSignalsView` (S1). Do not edit anything in `app/src/views/` or `app/src/prototypes/`. Start only after the Designer follow-up and `signals-server`.
+  Response, written into `docs/specs/openapi.yaml` and regenerated with `npm run gen:api`. Remove `SignalCount`, `counts`, `items` and `partial`. Match what `signals-server` returns.
   - `Signals`: `brand`, `competitors`, `window_days`, `state` (`pending|ready|stale|unavailable`), `checked`, `refreshing`, `products`, `all_competitors`, `posts`.
   - `SignalMoods`: integers `positive`, `neutral`, `negative`.
   - `SignalTotals`: `count`, `capped`, `moods`, optional integer `change`.
@@ -133,11 +135,11 @@ Order: wave 1 is `ds-tokens-rules` and `ds-components`. Wave 2 is the Designer f
 
   Before replying, prove the screen with 1,600 local posts. If it is not usable, report `DESIGN CHANGE NEEDED`; do not change the view.
 - Files: `docs/specs/openapi.yaml`, `app/src/generated/openapi.ts`, `app/src/api.ts`, `app/src/screens/Signals.tsx`, `app/src/app.css`, `app/e2e_affect.py`, `app/e2e_groups.py`, `docs/HANDOFF.md`
-- Depends: ds-tokens-rules, ds-components
+- Depends: ds-tokens-rules, ds-components, signals-server
 - Criteria: 1, 3, 4, 5, 14, 15
 - Contracts: none
 - Verification:
   - Existing evidence to reuse: `app/e2e_affect.py`, `app/e2e_groups.py`, the type check, `app/scripts/check-api-types.sh`, `docs/specs/check_openapi.py`, and the S1 screenshots.
   - Failure or invariant to prove: the screen reads removed fields, a number differs from the posts listed, a failed poll stops polling or hides the stale notice, or the selection resets on a poll.
-  - Minimal behavioral scenario: type check and build pass. Run the app against a local server with fake search data. Choose each product and mood and compare counts with listed posts, with 15 competitors and with none. Block one poll to see the stale notice, then let it recover. Run both e2e scripts. No new permanent test.
+  - Minimal behavioral scenario: type check and build pass. Run the app against a local server running the new `discover/signals.py` with fake search data. Choose each product and mood and compare counts with listed posts, with 15 competitors and with none. Block one poll to see the stale notice, then let it recover. Run both e2e scripts. No new permanent test.
   - Real boundary / fixture required: real local server and built app in Chromium; no live search and no paid model.
