@@ -229,6 +229,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | `PhoneSignalSummary` | `.phone-signal-summary-moods [aria-pressed="true"]` | Add `box-shadow: inset 0 0 0 2px var(--ink)` | Full |
 | `PhoneSignalSummary` | mood buttons | `disabled={!count && selectedMood !== mood}`, `aria-pressed={selectedMood === mood}`; the active button keeps its mood color at `0` | Look only: the `0` button stays disabled, is not exposed as pressed and a tap does not clear it. Mandatory, with a test in `design-system/tests` that the active `0` button is enabled, has `aria-pressed="true"` and clears the mood on click |
 | `MoodColumn` | `.mood-column-more` | Chevron after the label, pointing down when collapsed and up when expanded | Full look, through CSS on `.mood-column-more::after` |
+| `ChoiceMenu` | `.signals-mentions .choice-trigger` | Keeps its standard `size="sm"` spacing at every width (`padding-inline: var(--space-md)`, `gap: var(--space-sm)`, `--type-meta-size`): remove the rule for this selector in `app/src/app.css`, and exclude `.signals-mentions` from `.feed-tools .choice-trigger` in `design-system/src/styles/discover.css` (`max-width: 680px`). Other screens do not change | Full, through CSS in `brand-signals.css` |
 | `Tabs` | `TabItem.count` | Accept `number \| string`; the view passes `{count}+` for `All` when the selected total is a lower bound | Full look, through CSS generated content on `#tone-tab-all` |
 
 ## Revision log
@@ -243,6 +244,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | 5 | 2027-01-01 | Design Critic findings 1, 2, 3, 5 and 6 | Feed menus keep content width and right alignment from `600 px`, added a `1280 px` picture, exact mood-count items and mandatory zero-mood test in the required changes, chevron on the others control, `tone` wording changed to `mood` |
 | 6 | 2027-01-01 | «Не должно показывать так негативные позитивные нейтральные на планшете - должно быть как на телефоне» | The phone presentation now covers every width below `1160 px`, with wrapping product pills from `600 px`; removed the tablet band-count change; retook screenshots |
 | 7 | 2027-01-01 | Product pills must stay in one sideways-scrolling row, not wrap | Removed pill wrapping below `1160 px`, added mouse-wheel scrolling of the row and keyboard scroll-into-view, retook screenshots |
+| 8 | 2027-01-01 | The sort dropdown padding looks too small | Feed menu buttons keep their standard spacing and text size at every width, added open-menu before and after screenshots, retook screenshots |
 
 ## Approval
 

@@ -47,6 +47,7 @@
 .ph.mood-negative .phone-signal-summary-moods .is-negative:disabled { color: var(--error); }
 .signals .feed-controls.is-capped #tone-tab-all .ui-seg__count { grid-auto-flow: column; }
 .signals .feed-controls.is-capped #tone-tab-all .ui-seg__count::after { content: "+"; }
+.signals .signals-mentions .feed-tools .choice-trigger { padding-inline: var(--space-md); gap: var(--space-sm); font-size: var(--type-meta-size); }
 .signals .mood-column-more::after {
   content: ""; display: inline-block; width: var(--space-sm); height: var(--space-sm); margin-left: var(--space-sm);
   border: solid currentColor; border-width: 0 var(--space-2xs) var(--space-2xs) 0;
