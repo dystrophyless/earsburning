@@ -12,3 +12,4 @@ export { OtpInput, type OtpInputProps, type OtpStatus } from "./OtpInput";
 export { Chip, SuggestionChip, type ChipProps, type SuggestionChipProps } from "./Chip";
 export { ThemeSwitch } from "./ThemeSwitch";
 export { ChoiceMenu, Hint } from "./ChoiceMenu";
+export { ShareBand, type ShareBandItem, type ShareBandMood, type ShareBandMoodCounts, type ShareBandMoodFilter, type ShareBandProps } from "./ShareBand";
