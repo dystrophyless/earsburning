@@ -424,11 +424,26 @@ def _pid_alive(pid: int) -> bool:
             kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
+    if Path("/proc").is_dir():
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf8")
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        except OSError:
+            return True
+        rparen = stat.rfind(")")
+        if rparen == -1:
+            return True
+        parts = stat[rparen + 1 :].split(None, 1)
+        # In minimal containers where PID 1 (e.g. `timeout`) does not reap
+        # orphaned grandchildren, a killed child remains a zombie (state Z).
+        if parts and parts[0] == "Z":
+            return False
+    return True
 
 
 def _force_kill_pid(pid: int) -> None:
