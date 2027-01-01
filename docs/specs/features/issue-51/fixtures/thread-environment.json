@@ -1,0 +1,34 @@
+{
+  "threadShow": {
+    "thread": {
+      "id": "thr_example",
+      "projectId": "project-example",
+      "environmentId": "environment-example",
+      "providerId": "codex",
+      "title": "Example thread",
+      "status": "active",
+      "archivedAt": null
+    },
+    "executionOptions": {
+      "model": "gpt-6.2-sol"
+    },
+    "environment": {
+      "id": "environment-example",
+      "projectId": "project-example",
+      "hostId": "host-example",
+      "path": "C:/fixture/issue-51",
+      "isGitRepo": true,
+      "isWorktree": true,
+      "status": "ready"
+    }
+  },
+  "environmentShow": {
+    "id": "environment-example",
+    "projectId": "project-example",
+    "hostId": "host-example",
+    "path": "C:/fixture/issue-51",
+    "isGitRepo": true,
+    "isWorktree": true,
+    "status": "ready"
+  }
+}

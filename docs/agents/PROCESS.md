@@ -155,7 +155,7 @@ Every `UI: required` change runs Designer + blind Design Critic in the Issue wor
 
 ### Component requests during design
 
-When the Designer pauses with `COMPONENT REQUEST`, handle free affectUI Classic ports or custom components in a component-only Dev task on the same Issue branch before page approval (custom components need no owner approval). Full rules: [DESIGN.md](DESIGN.md#component-requests-during-design).
+When the Designer pauses with `COMPONENT REQUEST`, handle free affectUI Classic ports or custom components in a pre-approval component-only Dev task on the same Issue branch before page approval (`dispatch dev|dev-critical --component-only`, `gate verify-wave --component-only`, `dispatch record --verdict DONE`, with a ready registered bb environment, active ledger authorization and full verification; custom components need no owner approval). Full rules: [DESIGN.md](DESIGN.md#component-requests-during-design).
 
 ## Parallel features
 

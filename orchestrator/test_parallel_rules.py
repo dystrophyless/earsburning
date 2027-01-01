@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 
 from orchestrator import test_watchdog
@@ -238,6 +240,43 @@ class ParallelRulesTests(unittest.TestCase):
         self.assertIn("COMPONENT REQUEST", design_text)
         self.assertIn("needs no owner approval", design_text)
         self.assertIn("Design Critic inputs", design_text)
+        design_ws = _collapse_ws(design_text)
+        for needle in (
+            "python -B -m orchestrator dispatch dev --issue N --component-only --component-kind <affect|custom> --component <slug> --task <slug> --files <paths>",
+            "python -B -m orchestrator gate verify-wave --issue N --component-only --tasks <slug>",
+            "python -B -m orchestrator dispatch record --issue N --thread <tid> --verdict DONE",
+            "ready registered bb environment",
+            "bb environment list",
+            "bb environment show",
+            "bb thread show <BB_THREAD_ID> --json",
+            "BB_DATA_DIR/host-id",
+            "active` ledger row",
+            "RegistrySpecimen",
+            "function Components",
+            "affect/registry.lock.json",
+            'immediately before `"badge"`',
+            "tests/affect-port.test.mjs",
+            "tests/affect-transform.test.mjs",
+            "updated.items.at(-1).upstreamSha256",
+            "completion receipt",
+            "npm test",
+            "npm run build",
+            "npm run verify",
+            "npm run affect:check",
+            "npm run build && python verify_affect.py",
+            "git stash apply --index <object-id>",
+            "retain the stash and pause",
+            "outside the local authorization boundary",
+            "blocks Fast Track reclassification",
+        ):
+            self.assertIn(needle, design_ws, f"DESIGN.md missing {needle!r}")
+        for needle in (
+            "dispatch dev|dev-critical --component-only",
+            "gate verify-wave --component-only",
+            "dispatch record --verdict DONE",
+            "DESIGN.md#component-requests-during-design",
+        ):
+            self.assertIn(needle, process_text, f"PROCESS.md missing {needle!r}")
         self.assertIn("Metrics: rounds=QA:", process_text)
         self.assertIn("Metrics: rounds=QA:", verification_text)
         self.assertIn("80 characters", process_text)
@@ -319,6 +358,68 @@ class ParallelWatchdogTests(test_watchdog.Base):
 
         self.assertEqual(self.run_cli("done"), 0)
         self.assertTrue(self.record()["closed"])
+
+
+class ComponentStashTests(unittest.TestCase):
+    @staticmethod
+    def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            text=True,
+            capture_output=True,
+            check=check,
+        )
+
+    def test_stash_object_id_restores_across_linked_worktrees_and_survives_conflict(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            main_wt = root / "main"
+            other_wt = root / "other"
+            main_wt.mkdir()
+
+            self._git(main_wt, "init", "-b", "main")
+            self._git(main_wt, "config", "user.email", "test@example.com")
+            self._git(main_wt, "config", "user.name", "Test User")
+            design_file = main_wt / "design.tsx"
+            design_file.write_text("export const View = () => 'base';\n", encoding="utf8")
+            self._git(main_wt, "add", "design.tsx")
+            self._git(main_wt, "commit", "-m", "Initial commit")
+            self._git(main_wt, "worktree", "add", "-b", "other", str(other_wt), "main")
+
+            # Designer pauses with WIP in main_wt; stash only that path and record exact object ID.
+            design_file.write_text("export const View = () => 'designer-wip';\n", encoding="utf8")
+            self._git(main_wt, "stash", "push", "-u", "-m", "issue-51-design-wip", "--", "design.tsx")
+            stash_oid = self._git(main_wt, "rev-parse", "stash@{0}").stdout.strip()
+
+            # A newer stash from another linked worktree shifts stash@{0}.
+            other_file = other_wt / "design.tsx"
+            other_file.write_text("export const View = () => 'other-worktree';\n", encoding="utf8")
+            self._git(other_wt, "stash", "push", "-u", "-m", "other-wip", "--", "design.tsx")
+            self.assertNotEqual(self._git(main_wt, "rev-parse", "stash@{0}").stdout.strip(), stash_oid)
+
+            # Applying the recorded object ID restores the exact Designer WIP, not the newer stash.
+            self._git(main_wt, "stash", "apply", "--index", stash_oid)
+            self.assertEqual(
+                design_file.read_text(encoding="utf8"),
+                "export const View = () => 'designer-wip';\n",
+            )
+
+            # A restore conflict fails while keeping the saved stash entry intact.
+            self._git(main_wt, "checkout", "--", "design.tsx")
+            design_file.write_text("export const View = () => 'component-commit';\n", encoding="utf8")
+            self._git(main_wt, "add", "design.tsx")
+            self._git(main_wt, "commit", "-m", "Land component change")
+
+            conflict = self._git(main_wt, "stash", "apply", "--index", stash_oid, check=False)
+            self.assertNotEqual(conflict.returncode, 0)
+            self._git(main_wt, "cat-file", "-e", stash_oid)
+            stash_oids = [
+                self._git(main_wt, "rev-parse", ref).stdout.strip()
+                for ref in self._git(main_wt, "stash", "list", "--format=%gd").stdout.splitlines()
+                if ref
+            ]
+            self.assertIn(stash_oid, stash_oids)
 
 
 if __name__ == "__main__":

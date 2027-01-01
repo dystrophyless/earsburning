@@ -9,6 +9,18 @@ WRITE_TOOLS = frozenset({
 })
 DEV_ROLES = frozenset({"dev", "dev-critical", "dev_critical"})
 DESIGNER_ROLES = frozenset({"designer", "designer-senior", "designer_senior"})
+# Ledger fields that only a component-only dispatch writes.
+COMPONENT_FIELDS = frozenset({
+    "mode", "component", "component_kind", "scope_digest", "baseline_sha", "dispatch_sha",
+    "environment_id", "host_id",
+})
+# Set by role resolution only. Inherited values are discarded.
+IDENTITY_KEYS = ("EB_COMPONENT_RUN", "EB_COMPONENT_ROOT", "EB_IDENTITY_UNRESOLVED")
+THREAD_MUTATIONS = frozenset({"update", "regenerate-title", "edit-message", "archive", "delete"})
+
+
+def is_component_row(row):
+    return bool(row.keys() & COMPONENT_FIELDS)
 
 
 def _root(cwd):
@@ -66,37 +78,119 @@ def _role_roots(payload):
             yield _root(os.path.dirname(os.path.realpath(os.path.join(cwd, target))))
 
 
-def _role_environment(payload: dict, env: dict[str, str]) -> dict[str, str]:
+def _ledger_rows(roots, thread_id):
+    """Collect this thread's rows per ledger and the pending reservations. Report unreadable files."""
+    rows, pending, broken = [], [], False
+    seen = set()
+    for root in roots:
+        folder = os.path.join(root, ".runtime", "gates")
+        key = os.path.normcase(os.path.realpath(folder))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            names = os.listdir(folder) if os.path.isdir(folder) else []
+        except OSError:
+            broken = True
+            continue
+        for name in names:
+            if not name.startswith("issue-") or not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(folder, name), encoding="utf8") as ledger:
+                    data = _decode_payload(ledger.read())
+                pending.extend(data.get("pending", []))
+                matched = [run for run in data["runs"] if run["thread_id"] == thread_id]
+                if matched:
+                    rows.append((name, data.get("issue"), matched))
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                broken = True
+    return rows, pending, broken
+
+
+def _legacy_role(env, rows):
+    """The latest row of each ledger must grant the same role, or nothing is granted."""
+    grants = []
+    for _name, _issue, matched in rows:
+        run = matched[-1]
+        grant = {"EB_ROLE": run["role"]}
+        if run.get("readonly", run["role"] not in DEV_ROLES | DESIGNER_ROLES):
+            grant["EB_ROLE_READONLY"] = "1"
+        if run.get("allowed_files"):
+            grant["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])
+        if grant not in grants:
+            grants.append(grant)
+    if len(grants) != 1:
+        raise ValueError("Conflicting role rows")
+    return {**env, **grants[0]}
+
+
+def _foreign_pending(pending, thread_id):
+    return any(not isinstance(item, dict) or item.get("parent_thread_id") != thread_id for item in pending)
+
+
+def _component_role(env, rows, binding):
+    """Grant the declared files only from the single valid active row of the registered worktree."""
+    denied = {**env, "EB_ROLE_READONLY": "1", "EB_COMPONENT_RUN": "1"}
+    found = [(name, issue, run) for name, issue, matched in rows for run in matched]
+    if len(found) != 1:
+        return denied
+    name, issue, run = found[0]
+    denied["EB_ROLE"] = str(run.get("role"))
+    gates = _load_gates()
+    if (name != f"issue-{issue}.json" or run.get("status") != "active" or run.get("verdict") == "INVALID"
+            or run.get("readonly") is True or gates.component_run_errors(issue, run)
+            or gates.component_binding_errors(issue, run, binding)):
+        return denied
+    return {**env, "EB_ROLE": run["role"], "EB_COMPONENT_RUN": "1", "EB_COMPONENT_ROOT": binding["root"],
+            "EB_ALLOWED_FILES": ",".join(run["allowed_files"])}
+
+
+def _remote_role(env, thread_id, local, call):
+    """Locate the authorizing ledger through the thread's registered bb environment."""
+    gates = _load_gates()
+    binding = gates.thread_binding((call or gates.bb_read)("thread", "show", thread_id), thread_id)
+    rows, pending, broken = _ledger_rows([binding["root"]], thread_id)
+    if broken:
+        raise ValueError("Unreadable gate state in the registered worktree")
+    component = (any(is_component_row(run) for _n, _i, matched in [*local, *rows] for run in matched)
+                 or "component:affect:" in binding["title"] or "component:custom:" in binding["title"])
+    if component:
+        registered = [run for _n, _i, matched in rows for run in matched]
+        if any(run not in registered for _n, _i, matched in local for run in matched):
+            return {**env, "EB_ROLE_READONLY": "1", "EB_COMPONENT_RUN": "1"}
+        return _component_role(env, rows, binding)
+    if rows:
+        return _legacy_role(env, rows)
+    if _foreign_pending(pending, thread_id):
+        return {**env, "EB_ROLE_READONLY": "1"}
+    return env
+
+
+def _role_environment(payload: dict, env: dict[str, str], call=None) -> dict[str, str]:
+    env = {key: value for key, value in env.items() if key not in IDENTITY_KEYS}
     thread_id = env.get("BB_THREAD_ID")
     if not thread_id:
         return env
-    pending = False
+    local = []
     try:
-        for root in dict.fromkeys(_role_roots(payload)):
-            folder = os.path.join(root, ".runtime", "gates")
-            if not os.path.isdir(folder):
-                continue
-            for name in os.listdir(folder):
-                if not name.startswith("issue-") or not name.endswith(".json"):
-                    continue
-                with open(os.path.join(folder, name), encoding="utf8") as ledger:
-                    data = _decode_payload(ledger.read())
-                pending = pending or any(
-                    not isinstance(item, dict) or item.get("parent_thread_id") != thread_id
-                    for item in data.get("pending", [])
-                )
-                for run in reversed(data["runs"]):
-                    if run["thread_id"] != thread_id:
-                        continue
-                    result = {**env, "EB_ROLE": run["role"]}
-                    if run.get("readonly", run["role"] not in DEV_ROLES | DESIGNER_ROLES):
-                        result["EB_ROLE_READONLY"] = "1"
-                    if run.get("allowed_files"):
-                        result["EB_ALLOWED_FILES"] = ",".join(run["allowed_files"])
-                    return result
-    except (OSError, ValueError, KeyError, TypeError):
-        return {**env, "EB_ROLE_READONLY": "1"}
-    return {**env, "EB_ROLE_READONLY": "1"} if pending else env
+        local, pending, broken = _ledger_rows(_role_roots(payload), thread_id)
+        component = any(is_component_row(run) for _n, _i, matched in local for run in matched)
+        # Established non-component paths need no bb call.
+        if not component:
+            if local:
+                return _legacy_role(env, local)
+            if broken or _foreign_pending(pending, thread_id):
+                return {**env, "EB_ROLE_READONLY": "1"}
+            if pending and not any(is_component_row(item) for item in pending):
+                return env
+        return _remote_role(env, thread_id, local, call)
+    except Exception:
+        # A managed identity that cannot be established never becomes an unrestricted chat.
+        result = {**env, "EB_ROLE_READONLY": "1", "EB_IDENTITY_UNRESOLVED": "1"}
+        if any(is_component_row(run) for _n, _i, matched in local for run in matched):
+            result["EB_COMPONENT_RUN"] = "1"
+        return result
 
 
 def _check_gitleaks(cwd: str, refs=None) -> str | None:
@@ -636,7 +730,14 @@ def _moved(args, cwd):
 UNKNOWN_TARGET = "Cannot tell which repository this targets. Use a literal directory and the default repository."
 
 
-def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False):
+def _mutation_guard(identity):
+    role = identity()
+    if role.get("EB_COMPONENT_RUN") or role.get("EB_IDENTITY_UNRESOLVED"):
+        return "Blocked bb thread change: this role cannot change thread metadata or state."
+    return None
+
+
+def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False, identity=None):
     import shlex
 
     for i, value in enumerate(args):
@@ -644,6 +745,10 @@ def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False):
         tail = args[i + 1:]
         if tool == "bb" and _raw_role_launch(tail) and env.get("EB_DISPATCH_ACTIVE") != "1":
             return "Blocked raw role launch. Use python -B -m orchestrator dispatch."
+        if identity and tool == "bb" and tail[:1] == ["thread"]:
+            verb = next((word for word in tail[1:] if not word.startswith("-")), "")
+            if verb in THREAD_MUTATIONS and (reason := _mutation_guard(identity)):
+                return reason
         if tool == "git" and "push" in tail:
             while tail and tail[0].startswith("-"):
                 option = tail.pop(0)
@@ -675,8 +780,34 @@ def _inspect_segment(args, cwd, env, scan, clean, audit, foreign=False):
     return None
 
 
+def _component_writes(paths, env, payload):
+    """Exact spelling, exact membership, no links, and no checkout other than the authorizing one."""
+    root = env["EB_COMPONENT_ROOT"]
+    inside = os.path.normcase(root)
+    cwd = payload.get("cwd") or os.getcwd()
+    if (not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd)
+            or os.path.normcase(_root(os.path.realpath(cwd))) != inside):
+        return "Blocked file write: the working directory is outside the component worktree."
+    allowed = set(env["EB_ALLOWED_FILES"].split(","))
+    for target in paths:
+        refused = f"Blocked file write: '{target}' is outside the component scope."
+        if not target or ".." in target.replace("\\", "/").split("/"):
+            return refused
+        absolute = os.path.normpath(os.path.join(cwd, target))
+        try:
+            relative = os.path.relpath(absolute, root).replace("\\", "/")
+        except ValueError:
+            return refused
+        expected = os.path.join(root, *relative.split("/"))
+        if relative not in allowed or os.path.normcase(os.path.realpath(absolute)) != os.path.normcase(expected):
+            return refused
+    return None
+
+
 def _writes(tool, cmd, path, env, payload):
     if env.get("EB_ROLE_READONLY") == "1":
+        if env.get("EB_IDENTITY_UNRESOLVED"):
+            return "Blocked file write: active role is read-only; the bb identity of this thread is unresolved."
         return "Blocked file write: active role is read-only."
     if not env.get("EB_ALLOWED_FILES"):
         return None
@@ -686,6 +817,8 @@ def _writes(tool, cmd, path, env, payload):
         paths = re.findall(r"(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", cmd)
     if not paths:
         return "Missing write target"
+    if env.get("EB_COMPONENT_ROOT"):
+        return _component_writes([target.rstrip("\r") for target in paths], env, payload)
     cwd = _cwd_from_payload(payload)
     for target in paths:
         reason = _check_write_guard(_root(cwd), os.path.join(cwd, target.strip()), env)
@@ -702,13 +835,21 @@ def evaluate_pre_tool(
     gitleaks_fn=_check_gitleaks,
     clean_tree_fn=_check_clean_tree,
     merge_audit_fn=_check_merge_audit,
+    bb_call=None,
 ) -> str | None:
     """Return a block reason string, or None to allow."""
     cur_env = env if env is not None else os.environ
     tool_name, cmd, file_path = _extract_tool_info(provider, payload)
+    resolved = []
+
+    def identity():
+        # At most one role resolution, so at most one bb lookup, per hook.
+        if not resolved:
+            resolved.append(_role_environment(payload, cur_env, bb_call))
+        return resolved[0]
 
     if tool_name in WRITE_TOOLS:
-        return _writes(tool_name, cmd, file_path, _role_environment(payload, cur_env), payload)
+        return _writes(tool_name, cmd, file_path, identity(), payload)
     if tool_name not in SHELL_TOOLS or not cmd:
         return None
     if tool_name == "powershell" and ("@'" in cmd or '@"' in cmd):
@@ -727,7 +868,7 @@ def evaluate_pre_tool(
     lower = cmd.casefold()
     scoped = cur_env.get("BB_THREAD_ID") or cur_env.get("EB_ROLE_READONLY") == "1" or cur_env.get("EB_ALLOWED_FILES")
     if scoped and ("commit" in lower or "push" in lower) and _commits(cmd):
-        role = _role_environment(payload, cur_env)
+        role = identity()
         if role.get("EB_ROLE") or role.get("EB_ROLE_READONLY") == "1" or role.get("EB_ALLOWED_FILES"):
             return "Blocked git commit/push: this role does not commit."
     if not _needs_inspection(cmd.casefold()):
@@ -753,7 +894,8 @@ def evaluate_pre_tool(
                 break
             if args is None:
                 break
-            reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn, foreign)
+            reason = _inspect_segment(args, cwd, cur_env, gitleaks_fn, clean_tree_fn, merge_audit_fn, foreign,
+                                      identity if cur_env.get("BB_THREAD_ID") else None)
             if reason:
                 return reason
             cwd = _moved(args, cwd)
@@ -768,16 +910,17 @@ def evaluate_stop(
     *,
     env: dict[str, str] | None = None,
     base: str = "origin/main",
+    bb_call=None,
 ) -> str | None:
     """Return a continuation reason if Dev left test-theater defects, else None."""
-    cur_env = _role_environment(payload, env if env is not None else os.environ)
-    if cur_env.get("EB_ROLE") not in DEV_ROLES:
-        return None
     if payload.get("continuationActive") or payload.get("stop_hook_active"):
+        return None
+    cur_env = _role_environment(payload, env if env is not None else os.environ, bb_call)
+    if cur_env.get("EB_ROLE") not in DEV_ROLES:
         return None
     from pathlib import Path
 
-    cwd = Path(_root(_cwd_from_payload(payload)))
+    cwd = Path(cur_env.get("EB_COMPONENT_ROOT") or _root(_cwd_from_payload(payload)))
     gates = _load_gates()
     errors = gates.check_test_quality(cwd, base=base, include_uncommitted=True)
     if errors:
