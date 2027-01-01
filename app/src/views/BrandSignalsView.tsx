@@ -1,5 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { AppLink, Button, buttonClass, EmptyState, Notice, PostCard, Skeleton, Tabs, useFeedback } from "@ds";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  AppLink,
+  Button,
+  buttonClass,
+  EmptyState,
+  MoodColumn,
+  Notice,
+  PhoneSignalSummary,
+  PostCard,
+  ShareBand,
+  Skeleton,
+  Tabs,
+  useFeedback,
+} from "@ds";
 import { ChoiceMenu, Hint } from "@ds/ui/ChoiceMenu";
 import "./brand-signals.css";
 
@@ -88,22 +101,6 @@ const usePhone = () => useSyncExternalStore(
   () => window.matchMedia(PHONE).matches,
 );
 
-const title = (p: ProductSignals) => (p.own ? "You" : p.name);
-const percent = (share: number) => (share > 0 && share < 0.5 ? "<1%" : `${Math.round(share)}%`);
-const number = (s: { count: number; lowerBound: boolean }) => `${s.count}${s.lowerBound ? "+" : ""}`;
-const noun = (s: { count: number; lowerBound: boolean }) => `mention${s.count === 1 && !s.lowerBound ? "" : "s"}`;
-const change = (n: number) => (n === 0 ? "same" : `${Math.abs(n)} ${n > 0 ? "more" : "fewer"}`);
-const monthChange = (n: number) => (n === 0 ? "Same as last month" : `${change(n)} than last month`);
-/** Biggest first; the founder's product wins a tie. */
-const ranked = (products: ProductSignals[]) => [...products].sort((a, b) => b.count - a.count || Number(b.own) - Number(a.own));
-/** You and the three biggest competitors; the rest are "others". */
-const split = (rows: ProductSignals[]) => {
-  if (rows.length <= 5) return { main: rows, rest: [] as ProductSignals[] };
-  const big = rows.filter((r) => !r.own).slice(0, 3);
-  return { main: rows.filter((r) => r.own || big.includes(r)), rest: rows.filter((r) => !r.own && !big.includes(r)) };
-};
-
-/** The product whose mood and passage a post shows. */
 const viewedProduct = (post: SignalMention, chosen: ProductSignals | undefined, rivals: ProductSignals[]) =>
   chosen?.name ?? rivals.find((r) => post.matched.includes(r.name))?.name;
 
@@ -150,116 +147,6 @@ interface Choice {
   onSelect: (s: Selection, options?: SelectOptions) => void;
 }
 
-const MoodBar = ({ moods }: { moods: MoodCounts }) => (
-  <span className="md-bar" aria-hidden="true">
-    {MOODS.map((m) => moods[m] > 0 && <i key={m} className={`is-${m}`} style={{ flexGrow: moods[m] }} />)}
-  </span>
-);
-
-/** Share of mentions: the whole conversation is one band. */
-function Band({ products, sel, onSelect }: { products: ProductSignals[] } & Choice) {
-  const { main, rest } = split(ranked(products));
-  const total = products.reduce((n, p) => n + p.count, 0);
-  const capped = products.some((p) => p.lowerBound);
-  const compared = products.some((p) => p.change !== undefined);
-  const others = {
-    count: rest.reduce((n, p) => n + p.count, 0),
-    lowerBound: rest.some((p) => p.lowerBound),
-    share: rest.reduce((n, p) => n + p.share, 0),
-    moods: Object.fromEntries(MOODS.map((m) => [m, rest.reduce((n, p) => n + p.moods[m], 0)])) as MoodCounts,
-  };
-  const part = (n: number) => ({ "--part": n || 1 }) as CSSProperties;
-  return (
-    <section className="an" aria-labelledby="an-title">
-      <h2 className="an-title" id="an-title">
-        {!total ? "A quiet month for everyone" : capped ? "Share of counted mentions" : "Share of mentions"}
-      </h2>
-      <p className="an-period t-meta">{total && compared ? "Last 30 days, compared with the 30 before" : "Last 30 days"}</p>
-      {total > 0 && (
-        <div className="an-band">
-          {main.map((p) => {
-            const on = sel.product === p.name;
-            return (
-              <div key={p.name} className={`an-part${p.own ? " is-you" : ""}`} style={part(p.count)}>
-                <button type="button" className="an-hit" aria-pressed={on}
-                  onClick={() => onSelect(on && sel.mood === "all" ? NONE : { product: p.name, mood: "all" })}>
-                  <span className="an-block"><span className="an-name" title={title(p)}>{title(p)}</span><span className="an-pct">{percent(p.share)}</span></span>
-                  <MoodBar moods={p.moods} />
-                  <span className="an-notes t-meta">
-                    <span className="an-count">{number(p)} {noun(p)}</span>
-                    {p.change !== undefined && <span className="an-change">{change(p.change)}</span>}
-                  </span>
-                  <span className="visually-hidden">{MOODS.map((m) => `, ${p.moods[m]} ${m}`).join("")}</span>
-                </button>
-              </div>
-            );
-          })}
-          {others.count > 0 && (
-            <div className="an-part is-others" style={part(others.count)}>
-              <div className="an-hit">
-                <span className="an-block"><span className="an-name">{rest.length} others</span><span className="an-pct">{percent(others.share)}</span></span>
-                <MoodBar moods={others.moods} />
-                <span className="an-notes t-meta"><span className="an-count">{number(others)} {noun(others)}</span></span>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {total > 0 && (
-        <p className="an-key t-meta" aria-hidden="true">{MOODS.map((m) => <span key={m} className={`is-${m}`}>{LABEL[m]}</span>)}</p>
-      )}
-      {capped && <p className="an-limit t-meta">Some results are limited. Actual numbers may be higher.</p>}
-    </section>
-  );
-}
-
-/** Mood in words. Each word opens those posts. */
-function Words({ p, sel, onSelect }: { p: ProductSignals } & Choice) {
-  return (
-    <p className="md-words">
-      {MOODS.map((m) => {
-        const n = p.moods[m];
-        const cls = `md-word is-${m}${n ? "" : " is-none"}`;
-        const on = sel.product === p.name && sel.mood === m;
-        return !n ? <span key={m} className={cls}><b>{n}</b> {m}</span> : (
-          <button key={m} type="button" className={cls} aria-pressed={on} aria-label={`Show ${n} ${m} about ${p.own ? "you" : p.name}`}
-            onClick={() => onSelect(on ? NONE : { product: p.name, mood: m }, { scrollOnMood: !on })}><b>{n}</b> {m}</button>
-        );
-      })}
-    </p>
-  );
-}
-
-/** How people feel: one line per product, bars all the same length, so moods compare directly. */
-function Moods({ products, sel, onSelect, initialOpen }: { products: ProductSignals[]; initialOpen: boolean } & Choice) {
-  const [open, setOpen] = useState(initialOpen);
-  const { main, rest } = split(ranked(products));
-  const row = (p: ProductSignals, other: boolean) => (
-    <div className={`md-row${p.own ? " is-you" : ""}${other ? " is-other" : ""}`} key={p.name}>
-      <p className="an-name" title={title(p)}>{title(p)}</p>
-      {other && (
-        <p className="md-facts t-meta">
-          {percent(p.share)} · {number(p)} {noun(p)}{p.change !== undefined && ` · ${change(p.change)}`}
-        </p>
-      )}
-      {(p.count > 0 || !other) && <MoodBar moods={p.moods} />}
-      {p.count > 0 ? <Words p={p} sel={sel} onSelect={onSelect} /> : !other && <p className="t-meta">No mentions yet</p>}
-    </div>
-  );
-  return (
-    <section className={`md${open ? " is-open" : ""}${rest.length ? " has-others" : ""}`} aria-labelledby="md-title">
-      <h2 className="t-title" id="md-title">How people feel</h2>
-      {main.map((p) => row(p, false))}
-      {open && rest.map((p) => row(p, true))}
-      {rest.length > 0 && (
-        <button type="button" className="md-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show fewer" : `Show ${rest.length} others`}
-        </button>
-      )}
-    </section>
-  );
-}
-
 function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Ready; bare?: boolean; scrollSeq?: number } & Choice) {
   const { product, mood } = sel;
   const [sort, setSort] = useState<"latest" | "oldest">("latest");
@@ -282,7 +169,7 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
     });
   };
   const showCompetitors = data.allCompetitors.count > 0 && (
-    <Button onClick={() => reset(NONE, bare ? ".ph-pills button[data-pill-all]" : ".feed-tools .choice-trigger", bare ? "phone-pills" : "feed")}>
+    <Button onClick={() => reset(NONE, bare ? ".phone-signal-summary-pills button[data-pill-all]" : ".feed-tools .choice-trigger", bare ? "phone-pills" : "feed")}>
       Show competitor mentions
     </Button>
   );
@@ -345,76 +232,11 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
   );
 }
 
-/** Phone: one product at a time. Its number and mood lead, the mood is the filter. */
-function Phone({ data, sel, onSelect, scrollSeq }: { data: Ready; scrollSeq: number } & Choice) {
-  const { product, mood } = sel;
-  const pillsRef = useRef<HTMLDivElement>(null);
-  const rows = ranked(data.products);
-  const chosen = data.products.find((p) => p.name === product);
-  const now = chosen ?? data.allCompetitors;
-  const who = !chosen ? "your competitors" : chosen.own ? "you" : chosen.name;
-  const capped = data.products.some((p) => p.lowerBound);
-  useLayoutEffect(() => {
-    const row = pillsRef.current;
-    if (!row) return;
-    const ensureVisible = () => {
-      const active = row.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-      if (!active) return;
-      const rr = row.getBoundingClientRect();
-      const ar = active.getBoundingClientRect();
-      if (ar.left >= rr.left && ar.right <= rr.right) return;
-      const targetLeft = row.scrollLeft + (ar.left - rr.left) - (rr.width - ar.width) / 2;
-      row.scrollTo({ left: Math.max(0, Math.min(row.scrollWidth - row.clientWidth, targetLeft)), behavior: "auto" });
-    };
-    ensureVisible();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(ensureVisible) : undefined;
-    ro?.observe(row);
-    return () => ro?.disconnect();
-  }, [product, data.products.length]);
-  const pill = (id: string, text: string, share?: string): ReactNode => (
-    <button key={id} type="button" aria-pressed={product === id} data-pill-all={id === ALL ? "" : undefined}
-      onClick={() => onSelect({ product: id, mood: "all" })}>
-      <span>{text}</span>{share !== undefined && <b>{share}</b>}
-    </button>
-  );
-  return (
-    <div className="ph">
-      <div className="ph-pills" ref={pillsRef} role="group" aria-label={capped ? "Product, with its share of counted mentions" : "Product, with its share of mentions"}>
-        {pill(ALL, "All competitors")}
-        {[...rows.filter((p) => p.own), ...rows.filter((p) => !p.own)].map((p) => pill(p.name, title(p), percent(p.share)))}
-      </div>
-      <section className="ph-one" aria-label={`Mentions of ${who}`}>
-        <p className="ph-period t-meta">{now.change !== undefined ? "Last 30 days, compared with the 30 before" : "Last 30 days"}</p>
-        <p className="ph-big">{number(now)}</p>
-        <div>
-          <p className="ph-lead">{noun(now)} of {who}</p>
-          {now.change !== undefined && <p className="ph-sub">{monthChange(now.change)}</p>}
-        </div>
-        {now.count > 0 && (
-          <>
-            <span className="ph-moodbar" aria-hidden="true">
-              {MOODS.map((m) => now.moods[m] > 0 && <i key={m} className={`is-${m}${mood !== "all" && mood !== m ? " is-dim" : ""}`} style={{ flexGrow: now.moods[m] }} />)}
-            </span>
-            <div className="ph-moods" role="group" aria-label="Filter by mood">
-              {MOODS.map((m) => (
-                <button key={m} type="button" className={`is-${m}`} disabled={!now.moods[m]} aria-pressed={mood === m}
-                  onClick={() => onSelect({ product, mood: mood === m ? "all" : m }, { scrollOnMood: mood !== m })}><b>{now.moods[m]}</b>{LABEL[m]}</button>
-              ))}
-            </div>
-          </>
-        )}
-        {capped && <p className="ph-limit ph-sub">Some results are limited. Shares are of counted mentions.</p>}
-      </section>
-      <Feed data={data} sel={sel} onSelect={onSelect} bare scrollSeq={scrollSeq} />
-    </div>
-  );
-}
-
 const BandSkeleton = () => (
   <div className="an-skel an-bandskel" aria-hidden="true"><Skeleton width="46%" height={28} /><Skeleton height={120} /></div>
 );
 const MoodSkeleton = () => (
-  <div className="md an-skel" aria-hidden="true">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={52} />)}</div>
+  <div className="mood-column an-skel" aria-hidden="true">{[0, 1, 2, 3].map((i) => <Skeleton key={i} height={52} />)}</div>
 );
 const FeedSkeleton = () => (
   <div className="bs-feedskel" aria-hidden="true">
@@ -477,10 +299,36 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const sel = props.products.some((p) => p.name === selected.product) ? selected : { ...selected, product: ALL };
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
-    body = phone && any ? <Phone data={props} sel={sel} onSelect={onSelect} scrollSeq={scrollSeq} /> : (
+    body = phone && any ? (
+      <div className="ph">
+        <PhoneSignalSummary
+          products={props.products}
+          allCompetitors={props.allCompetitors}
+          selectedProduct={sel.product}
+          selectedMood={sel.mood}
+          onSelect={(next) => onSelect(next, { scrollOnMood: next.product === sel.product && next.mood !== "all" })}
+        />
+        <Feed data={props} sel={sel} onSelect={onSelect} bare scrollSeq={scrollSeq} />
+      </div>
+    ) : (
       <div className={any ? "an-page" : "an-page is-empty"}>
-        <Band products={props.products} sel={sel} onSelect={onSelect} />
-        {any && <Moods products={props.products} sel={sel} onSelect={onSelect} initialOpen={props.initialOthersOpen ?? false} />}
+        <ShareBand
+          products={props.products}
+          selectedProduct={sel.product}
+          selectedMood={sel.mood}
+          headingId="an-title"
+          onSelect={(product) => onSelect({ product, mood: "all" })}
+        />
+        {any && (
+          <MoodColumn
+            products={props.products}
+            selectedProduct={sel.product}
+            selectedMood={sel.mood}
+            headingId="md-title"
+            initialOpen={props.initialOthersOpen ?? false}
+            onSelect={(next) => onSelect(next, { scrollOnMood: next.mood !== "all" })}
+          />
+        )}
         <Feed data={props} sel={sel} onSelect={onSelect} scrollSeq={scrollSeq} />
       </div>
     );

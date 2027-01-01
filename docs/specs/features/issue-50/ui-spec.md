@@ -17,9 +17,9 @@ Status: Draft
 | Region | Components | Content |
 |---|---|---|
 | Header | `h1.t-h3`, `Button` (`variant="ghost"`), `Notice` (`tone="neutral"`, `icon="alert"`) | Page title, `Manage competitors` action (hidden on `no-product`, unavailable when `onManageCompetitors` is omitted), optional stale notice |
-| Share band (`>= 600 px`, or `empty` at any width) | `section.an`, native `button.an-hit`, `MoodBar` (`span.md-bar`), `p.an-key`, `p.an-limit` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), optional inline mood bars and color key (`< 1160 px`), optional lower-bound note |
-| Mood column (`>= 1160 px`, or `has-others` list `< 1160 px`) | `section.md`, `MoodBar`, native `button.md-word`, native `button.md-more` | `How people feel` heading, one row per product with mood bar and clickable mood counts, expandable `Show N others` / `Show fewer` list |
-| Phone summary (`< 600 px` with mentions) | `div.ph`, `div.ph-pills`, `section.ph-one`, `p.ph-period`, `span.ph-moodbar`, `div.ph-moods` | Horizontal product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons, optional lower-bound note |
+| Share band (`>= 600 px`, or `empty` at any width) | `ShareBand` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), optional inline mood bars and color key (`< 1160 px`), optional lower-bound note |
+| Mood column (`>= 1160 px`, or `has-others` list `< 1160 px`) | `MoodColumn` | `How people feel` heading, one row per product with mood bar and clickable mood counts, expandable `Show N others` / `Show fewer` list |
+| Phone summary (`< 600 px` with mentions) | `PhoneSignalSummary` | Horizontal product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons (active uses `--tray`), optional lower-bound note |
 | Mentions feed | `section.signals-mentions`, `Tabs` (hidden on phone summary and when the selected total is `0`), `ChoiceMenu` (product filter hidden on phone summary, sort menu), `PostCard`, `Hint`, `EmptyState`, `Button` | `Mentions` heading, tone tabs with counts, product and sort menus, post cards with mood badge and tooltip, empty state cards |
 | Full-page states | `Skeleton`, `EmptyState`, `AppLink`, `Button` | Loading skeletons matching section heights, `no-product`, `error`, `unavailable`, and `no-competitors` states |
 
@@ -139,10 +139,7 @@ Status: Draft
 
 | Component | Existing or new | Need (only for a new component) |
 |---|---|---|
-| `AppShell`, `FeedbackProvider`, `AppLink`, `Button`, `buttonClass`, `EmptyState`, `Notice`, `PostCard`, `Skeleton`, `Tabs`, `ChoiceMenu`, `Hint` | existing | |
-| Share band (`.an`, `.an-band`, `.an-part`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
-| Mood column (`.md`, `.md-row`, `.md-bar`, `.md-word`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
-| Phone one-product summary (`.ph`, `.ph-pills`, `.ph-one`, `.ph-moodbar`, `.ph-moods`) | view-local | Uses existing tokens; local custom properties for un-tokenized sizes (`brand-signals.css`) |
+| `AppShell`, `FeedbackProvider`, `AppLink`, `Button`, `buttonClass`, `EmptyState`, `Notice`, `PostCard`, `Skeleton`, `Tabs`, `ChoiceMenu`, `Hint`, `ShareBand`, `MoodColumn`, `PhoneSignalSummary` | existing | |
 
 ## Props contract
 
@@ -206,7 +203,14 @@ export type BrandSignalsViewProps = {
 
 ## Open questions
 
-- Component request submitted for unregistered sizes/tokens (`1.375rem`, `1.75rem`, `-0.02em`, `2.5rem`, `2.75rem`, `-0.03em`, `1.25rem`, `1.5rem`, `2rem`, `320px`, `76px`, `96px`, `3px`, `6px`, `56px`, `999px`, `32.5rem`, `36.5rem`, `14px`, `6px`, skeleton heights) and Brand Signals analytics primitives (`ShareBand`, `MoodColumn`, `PhoneSignalSummary`).
+- Tokens to add at implementation for remaining unregistered sizes in `app/src/views/brand-signals.css`:
+  - `1.375rem` / `1.75rem` / `-0.02em` (`--bs-section-size`, `--bs-section-line`, `--bs-section-track`) on `.signals #signals-feed` and `.signals h1` (`<= 599.98 px`)
+  - `320px` (`--bs-aside`) on `.an-page` second grid column
+  - `32.5rem` (`--bs-quote`) on `.signals .post-quote` (`max-width`)
+  - `36.5rem` (`--bs-title`) on `.signals .post-title` (`max-width`)
+  - `213px` on `.bs-feedskel .post-skeleton` (`min-height`, `>= 600 px`)
+  - `265px` on `.bs-feedskel .post-skeleton` (`min-height`, `<= 599.98 px`)
+  - `1px` hairline offset on `.signals .signals-head .button` (`margin-inline-end: calc(-1px - var(--space-lg))`)
 - Confirm whether `Manage competitors` in `error` state should stay disabled (current prototype) or be hidden (current `Signals.tsx`).
 
 ## Revision log
@@ -215,6 +219,7 @@ export type BrandSignalsViewProps = {
 |---|---|---|---|
 | 0 | 2026-12-31 | Initial design | Ported approved desktop and phone Brand Signals views and added required spec states |
 | 1 | 2026-12-31 | Round 1 review findings | Added conditional reduced-motion scroll on explicit mood selection, persistent phone period line, horizontal active-pill visibility on mount/resize/reset, single live announcement per filter change, non-overlapping 44 px desktop mood targets, mobile zero-state focus to `All competitors` pill, exact token replacements, and dedicated preview port |
+| 2 | 2027-01-01 | Component request resolved (`367fe93a`) | Adopted `ShareBand`, `MoodColumn`, and `PhoneSignalSummary` in `BrandSignalsView.tsx`, removed replaced markup and CSS, replaced `60 px` and `104 px` skeleton heights with existing-token `calc()`, and refreshed screenshots |
 
 ## Approval
 
