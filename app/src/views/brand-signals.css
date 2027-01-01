@@ -2,6 +2,7 @@
   --bs-section-size: 1.375rem; --bs-section-line: 1.75rem; --bs-section-track: -0.02em;
   --bs-aside: 320px;
   --bs-quote: 32.5rem; --bs-title: 36.5rem;
+  --bs-menu: 15rem;
 }
 
 .an-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--bs-aside); gap: var(--space-3xl); align-items: start; }
@@ -46,6 +47,18 @@
 .ph.mood-negative .phone-signal-summary-moods .is-negative:disabled { color: var(--error); }
 .signals .feed-controls.is-capped #tone-tab-all .ui-seg__count { grid-auto-flow: column; }
 .signals .feed-controls.is-capped #tone-tab-all .ui-seg__count::after { content: "+"; }
+.signals .mood-column-more::after {
+  content: ""; display: inline-block; width: var(--space-sm); height: var(--space-sm); margin-left: var(--space-sm);
+  border: solid currentColor; border-width: 0 var(--space-2xs) var(--space-2xs) 0;
+  vertical-align: var(--space-2xs); transform: rotate(45deg);
+}
+.signals .mood-column-more[aria-expanded="true"]::after { vertical-align: baseline; transform: rotate(225deg); }
+
+@media (min-width: 600px) {
+  .signals .feed-tools { width: auto; margin-left: auto; justify-content: flex-end; }
+  .signals .signals-mentions .feed-tools > .choice.choice-bounded { flex: none; max-width: var(--bs-menu); }
+  .signals .signals-mentions .feed-tools .choice-trigger { width: auto; max-width: 100%; }
+}
 
 @media (max-width: 1159.98px) {
   .an-page { grid-template-columns: minmax(0, 1fr); }

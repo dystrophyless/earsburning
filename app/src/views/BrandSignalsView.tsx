@@ -179,7 +179,7 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
       <h2 className="t-title" id="signals-feed">Mentions</h2>
       <div className={totals.lowerBound ? "feed-controls is-capped" : "feed-controls"}>
         {tabs && (
-          <Tabs idPrefix="tone" label="Mention tone" value={mood} onChange={(next) => onSelect({ product, mood: next }, { scrollOnMood: next !== "all" })} items={[
+          <Tabs idPrefix="tone" label="Mention mood" value={mood} onChange={(next) => onSelect({ product, mood: next }, { scrollOnMood: next !== "all" })} items={[
             { id: "all", label: "All", count: totals.count },
             ...MOODS.map((m) => ({ id: m, label: LABEL[m], count: totals.moods[m] })),
           ]} />
@@ -224,7 +224,7 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
               : <EmptyState headingLevel={3} title={`No mentions of ${chosen.name} in the last 30 days.`} actions={showCompetitors} />
           ) : (
             <EmptyState headingLevel={3} title={`No ${mood === "all" ? "" : `${mood} `}mentions of ${scope}.`}
-              actions={<Button onClick={() => reset({ product, mood: "all" }, bare ? ".feed-tools .choice-trigger" : "#tone-tab-all")}>Show all tones</Button>} />
+              actions={<Button onClick={() => reset({ product, mood: "all" }, bare ? ".feed-tools .choice-trigger" : "#tone-tab-all")}>Show all moods</Button>} />
           )}
         </div>
       </div>
