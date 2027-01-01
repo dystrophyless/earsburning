@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, expect, sync_playwright
 
-from e2e import EMAIL, PASSWORD, POSTS, ROOT, fetch_page, launch, make_model, source
+from e2e import EMAIL, PASSWORD, POSTS, ROOT, emailed_code, fetch_page, launch, make_model, source
 
 from discover.__main__ import handler
 from discover.auth import Auth
@@ -100,7 +100,7 @@ def audit_screen(page, base, path):
 
 def sign_up(page, base, mailer, check):
     response = page.goto(base + "/login")
-    expect(heading(page, "Sign in to earsburning")).to_be_visible()
+    expect(heading(page, "Welcome back")).to_be_visible()
 
     def audit_login():
         assert response is not None and response.ok, "Could not serve /login"
@@ -109,18 +109,25 @@ def sign_up(page, base, mailer, check):
         no_style_elements(page)
 
     check("criteria 2, 19 /login", audit_login)
-    page.get_by_role("link", name="Create an account").click()
+    page.get_by_role("link", name="Sign up", exact=True).click()
     expect(page).to_have_url(base + "/signup")
+    expect(heading(page, "Create your account")).to_be_visible()
     page.get_by_label("Email", exact=True).fill(EMAIL)
-    page.get_by_label("Password", exact=True).fill(PASSWORD)
     check("criteria 2, 19 /signup", lambda: no_style_elements(page))
     page.get_by_role("button", name="Continue", exact=True).click()
-    expect(page).to_have_url(base + "/verify")
+    expect(page).to_have_url(re.compile(r"/verify(?:\?|$)"))
+    expect(heading(page, "Check your email")).to_be_visible()
     code = page.get_by_label("Email code, 6 digits")
     expect(code).to_be_visible()
     check("criteria 2, 19 /verify", lambda: no_style_elements(page))
-    assert len(mailer.sent) == 1 and mailer.sent[0][0] == EMAIL, "Expected one local email code"
-    code.fill(mailer.sent[0][1])
+    assert len(mailer.messages) == 1 and mailer.messages[0][1] == EMAIL, "Expected one local email code"
+    code.fill(emailed_code(mailer, EMAIL))
+    expect(page).to_have_url(re.compile(r"/signup(?:\?|$)"))
+    expect(heading(page, "Set your password")).to_be_visible()
+    page.get_by_label("Password", exact=True).fill(PASSWORD)
+    page.get_by_label("Confirm password", exact=True).fill(PASSWORD)
+    check("criteria 2, 19 /signup password step", lambda: no_style_elements(page))
+    page.get_by_role("button", name="Create account", exact=True).click()
     expect(page).to_have_url(base + "/onboarding")
     expect(heading(page, "Welcome to earsburning")).to_be_visible()
     url = page.get_by_label("Product URL", exact=True)
