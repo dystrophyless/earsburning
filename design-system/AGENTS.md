@@ -33,7 +33,7 @@ Use:
 - the forms' own checks and states: pass server results through `pending` and `error` (`{ title, text }`) or throw from the async callbacks; never clear what the user typed on failure;
 - Inter only, weight 400 for text and 500 for headings and labels; feed post titles are semibold (600);
 - `reading` (16/24) for other people's words and for anything the user writes;
-- the tray–card structure: content in white cards, actions on the tray head or foot;
+- the tray–card structure: content in white cards, actions on the tray head or foot (except on analytics screens, where bands, charts, tables and their headings sit directly on the page background with no tray around cards, charts or tables; a card is used only for a single post or an empty or error state, and no highlight sits behind product names);
 - plain labels: Still active, Going quiet, Closed, each with a time fact;
 - a platform logo, community, author and age opposite a compact Match badge, then a linked title, excerpt, matte context tags and Skip and Reply actions;
 - the Match badge only from `fitOf(requirements)`: the share of requirements the product facts confirm, Weak whenever one does not fit, the main reason first in the tooltip, and "Not checked yet" before the fit check runs;

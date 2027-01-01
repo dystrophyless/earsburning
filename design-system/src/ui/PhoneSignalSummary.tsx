@@ -175,8 +175,8 @@ export function PhoneSignalSummary({
                     key={mood}
                     type="button"
                     className={`is-${mood}`}
-                    disabled={!count}
-                    aria-pressed={count > 0 && selectedMood === mood}
+                    disabled={!count && selectedMood !== mood}
+                    aria-pressed={selectedMood === mood}
                     onClick={() => onSelect({ product: activeProduct, mood: selectedMood === mood ? "all" : mood })}
                   >
                     <b>{count}</b>

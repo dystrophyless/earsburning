@@ -72,7 +72,7 @@ test("phone-signal-summary.css uses only semantic color tokens, named custom pro
   // Accessibility invariants: >=44px hit targets, focus-visible ring, reduced motion.
   assert.match(componentCss, /\.phone-signal-summary-pills button[\s\S]*min-height:\s*var\(--target-min\)/);
   assert.match(componentCss, /\.phone-signal-summary-moods button[\s\S]*min-height:\s*var\(--pss-mood-button\)/);
-  assert.match(componentCss, /\.phone-signal-summary-moods\s+\[aria-pressed="true"\][\s\S]*background:\s*var\(--tray\)/);
+  assert.match(componentCss, /\.phone-signal-summary-moods\s+\[aria-pressed="true"\][\s\S]*?background:\s*var\(--tray\)[\s\S]*?box-shadow:\s*inset 0 0 0 2px var\(--ink\)/);
   assert.match(componentCss, /\.phone-signal-summary button:focus-visible/);
   assert.match(componentCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });
@@ -164,4 +164,18 @@ test("PhoneSignalSummary formats lower-bound count, pluralization, delta labels,
   assert.match(zero, /<p class="phone-signal-summary-lead">mentions of you<\/p>/);
   assert.doesNotMatch(zero, /phone-signal-summary-moodbar/);
   assert.doesNotMatch(zero, /phone-signal-summary-moods/);
+
+  const activeZero = renderSummary({
+    selectedProduct: "YouApp",
+    selectedMood: "negative",
+    onSelect: () => {},
+    allCompetitors: { count: 4, lowerBound: false, moods: { positive: 2, neutral: 2, negative: 0 } },
+    products: [
+      { name: "YouApp", own: true, count: 3, lowerBound: false, share: 43, moods: { positive: 3, neutral: 0, negative: 0 } },
+      { name: "Rival", own: false, count: 4, lowerBound: false, share: 57, moods: { positive: 2, neutral: 2, negative: 0 } },
+    ],
+  });
+  assert.match(activeZero, /class="is-positive" aria-pressed="false"><b>3<\/b>Positive<\/button>/);
+  assert.match(activeZero, /class="is-neutral" disabled="" aria-pressed="false"><b>0<\/b>Neutral<\/button>/);
+  assert.match(activeZero, /class="is-negative" aria-pressed="true"><b>0<\/b>Negative<\/button>/);
 });

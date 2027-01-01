@@ -92,6 +92,12 @@ typography:
     fontSize: 1.125rem
     lineHeight: 1.33
     letterSpacing: -0.017em
+  section:
+    fontFamily: Inter
+    fontWeight: 500
+    fontSize: 1.375rem
+    lineHeight: 1.75rem
+    letterSpacing: -0.02em
   title:
     fontFamily: Inter
     fontWeight: 500
@@ -211,7 +217,7 @@ components:
 **Reference sites:** https://www.affectui.com/ (Classic style: structure, tokens and component behaviour; researched 2026-12-15). Competitors are listed above, for contrast only.
 
 **Key characteristics:**
-- Gray tray around a white card; actions live on the tray.
+- Gray tray around a white card (outside analytics screens); actions live on the tray.
 - One family (Inter), weight 500 for headings; feed post titles are semibold (600). Nothing else is bold in the UI.
 - Colour carries meaning, never decoration. Burn red means warm.
 - Matte buttons with no gloss, gradient or pill shape.
@@ -264,6 +270,7 @@ Never set small red text in `brand`; use `brand-text`. Never put white text on `
 - **Font:** Inter, the variable OFL font affectUI also uses. Self-host it as WOFF2 with Latin and Latin Extended subsets (OFL allows subsetting). Turn on `cv11` and `ss01` for the single-storey a and open digits, and `tnum` for counts and times.
 - **Weights:** 400 for text, 500 for headings and labels, 600 for Discover feed post titles (18/24), 700 only inside the logo wordmark, which is outlines.
 - **Display** is used once per page, for the landing hero. Use up to 64 px on desktop, 40 px below 900 px and 34 px below 360 px.
+- **Section headings** on analytics screens use `section`, 22/28 (`1.375rem`/`1.75rem`), weight 500, tracking `-0.02em`.
 - **Posts** (other people's words) use the `post` style, 15/24, on the landing. In the application, original posts and the reply composer use `reading`, 16/24, so careful reading and mobile editing (no zoom on focus) work.
 - **Mono:** none in the UI. If code ever has to be shown, use JetBrains Mono (OFL); never the system mono, which differs per OS.
 
@@ -274,6 +281,7 @@ Why Inter, although it is on the overused list: the owner asked for affectUI's l
 - **Grid:** 2 px base. Steps: 2, 4, 6, 8, 12, 16, 24, 32, 48 and 88 (sections).
 - **Landing:** a split hero up to 1160 px wide, a 1104 px three-scene Discover example and an equally wide plan comparison. Use a warm off-white (#F8F7F5) background behind Discover and the planned modules. Stack columns below 900 px.
 - **App:** from 900 px a 232 px sidebar (`--sidebar`) on `page` beside the page on `subtle`. Top to bottom: the logo; a product switcher card (a 28 px initial tile, the product name and an up-down chevron) whose menu lists the products with a check on the current one, Add product and Product settings; Feed / Product / Settings, each with a 20 px line icon; and at the foot, above a divider, the profile (a round initial avatar, the name and a plan or email line; the whole row has the navigation hover and opens a menu with Settings and Sign out). Below 900 px a 56 px top bar (logo, product switcher, profile avatar with the same menu) and a bottom navigation bar with the same three destinations, icon over label, 56 px high above the safe area; the bar hides while the reply sheet is open. On a phone the reply sheet is modal: the page behind it is inert and Tab stays inside. Focused controls scroll clear of the sticky bars. Pages are centred, 960 px at most (720 px for Product and Settings), with one h1. The feed has no detail panel: a post is read, judged and answered in place.
+- **Analytics screens:** on analytics screens, bands, charts, tables and their headings sit directly on the page background, with no tray around cards, charts or tables. A card is used only for a single post or an empty or error state. No highlight sits behind product names. Supporting size tokens: `--aside` (320 px secondary column), `--measure-quote` (32.5 rem post quote max width), `--measure-title` (36.5 rem post title max width), `--skeleton-post` (213 px feed skeleton minimum height), `--skeleton-post-phone` (265 px feed skeleton minimum height below 600 px) and `--hairline` (1 px border offset).
 - **Signed-out screens** (sign in, create account, email code): the logo over one centred white card, 440 px at most, on `subtle`; no sidebar and no illustration. Each has one `h1` at 22/28, weight 500, and a muted description: 4 px from title to description, 32 px to the first field, 16 px between fields and 24 px from the last field to the primary button. No OAuth controls, "or" divider or Forgot password link.
 - **Breakpoints:** the feed is the same at every width. Below 600 px posts lose some padding and their actions take a row of their own. Multi-column card grids become one column below 900 px.
 - **Effective targets:** interactive elements have a 44 × 44 px target, except the affectUI Classic fields, selects, menu rows, select options, segmented options and toggle items. Those keep the exact registry heights on touch screens and at narrow widths. Other controls keep their visual 28–40 px heights and get an invisible hit area; keep 8 px between neighbours.
@@ -327,7 +335,7 @@ Icon-only buttons are square and carry a tooltip.
 - Rows other than post, reply and copy confirmation count as groups only with two or more text buttons.
 - Width follows the label. Lone buttons, icon-only buttons and the standalone large main button keep their size.
 
-**Tray + card:** used for the app Discover card, pricing tiers and checkout. The landing shows Find, Check and Reply as three open illustrated scenes on a shared off-white background. Put the simulated follow-up in a separate section.
+**Tray + card:** used for the app Discover card, pricing tiers and checkout—not on analytics screens, where bands, charts, tables and their headings sit directly on the page background. The landing shows Find, Check and Reply as three open illustrated scenes on a shared off-white background. Put the simulated follow-up in a separate section.
 - **Tray head:** title (`title` style), badge, meta and time.
 - **Card:** the content.
 - **Tray foot:** actions, plus a quiet note such as "Draft kept on this card if you leave".
@@ -421,7 +429,7 @@ Files come from the owner's brand kit (2026-12-15, fixed version). Put them in t
 ## Do's and Don'ts
 
 Do:
-- Do keep every action on the tray foot or the tray head, and every piece of content in the white card.
+- Do keep every action on the tray foot or the tray head, and every piece of content in the white card (outside analytics screens, where bands, charts, tables and their headings sit directly on the page background with no tray around cards, charts or tables).
 - Do use colour only for time states (warm, cooling, closed) and system states (info, posted, error).
 - Do mark every planned function as planned, and disable its controls.
 - Do keep the user's typed text through every error, every Generate and every page leave.
@@ -498,3 +506,4 @@ Don't:
 | 2026-12-22 | The active email-code box ring uses the theme ink; the 2 px keyboard ring appears only after Tab focus (#340) | Owner decision during QA: match the approved S3 screens. Rest, hover and filled-box edges keep the Classic field palette |
 | 2026-12-22 | Invite link and Minimum match score are Classic text fields; feed source checkboxes are native with a Classic look (#340) | The owner added these controls to the Classic restoration; vendoring a checkbox would change the pinned list and lock |
 | 2026-12-23 | Equal button heights in action groups (#341) | Uneven rows make the main and secondary choices look unequal |
+| 2027-01-01 | Analytics screens sit directly on the page background with no tray around cards, charts or tables; added `section` type role and S1 size tokens (#50) | Brand Signals keeps bands, charts, tables and headings open on the page, uses cards only for single posts or empty/error states, and keeps no highlight behind product names |

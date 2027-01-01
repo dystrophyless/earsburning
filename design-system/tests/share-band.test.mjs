@@ -69,6 +69,14 @@ test("share-band.css uses only semantic color tokens, named custom properties, 4
   assert.match(shareBandCss, /min-height:\s*var\(--target-min\)/);
   assert.match(shareBandCss, /button\.share-band-hit:focus-visible/);
   assert.match(shareBandCss, /overflow-x:\s*auto/);
+  assert.match(shareBandCss, /--sb-section-size:\s*var\(--type-section-size\)/);
+  assert.match(shareBandCss, /--sb-section-line:\s*var\(--type-section-line\)/);
+  assert.match(shareBandCss, /--sb-section-track:\s*var\(--type-section-track\)/);
+  assert.match(shareBandCss, /\.share-band-band[\s\S]*?max-width:\s*none/);
+  assert.match(shareBandCss, /\.share-band-part\.is-others\s+\.share-band-block[\s\S]*?box-shadow:\s*inset 0 0 0 1px var\(--field-border\)/);
+  assert.match(shareBandCss, /@media\s*\(max-width:\s*1159\.98px\)[\s\S]*?\.share-band-moods[\s\S]*?column-gap:\s*var\(--space-sm\)/);
+  assert.match(shareBandCss, /\.share-band-moods\s+\.is-positive\.is-nonzero[\s\S]*?color:\s*var\(--success\)/);
+  assert.match(shareBandCss, /\.share-band-moods\s+\.is-negative\.is-nonzero[\s\S]*?color:\s*var\(--error\)/);
   // Inline mood bars and key appear only below the 1160 px breakpoint.
   assert.match(shareBandCss, /@media\s*\(max-width:\s*1159\.98px\)/);
 });
@@ -98,7 +106,14 @@ test("ShareBand ranks ties in favor of own product and formats counts, percents,
   assert.match(html, />same</);
   assert.match(html, />3 more</);
   assert.match(html, />2 fewer</);
-  assert.match(html, /, 6 positive, 4 neutral, 0 negative/);
+  assert.match(
+    html,
+    / <span class="share-band-moods t-meta"><span class="is-positive is-nonzero">6 positive,<\/span> <span class="is-neutral is-nonzero">4 neutral,<\/span> <span class="is-negative">0 negative<\/span><\/span>/,
+  );
+  assert.match(
+    html,
+    /<span class="share-band-moods t-meta"><span class="is-positive">0 positive,<\/span> <span class="is-neutral is-nonzero">1 neutral,<\/span> <span class="is-negative">0 negative<\/span><\/span>/,
+  );
 });
 
 test("ShareBand omits comparison copy when unavailable and keeps per-product absence blank", () => {

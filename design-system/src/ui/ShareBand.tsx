@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { Fragment, useId, type CSSProperties } from "react";
 
 export type ShareBandMood = "positive" | "neutral" | "negative";
 export type ShareBandMoodFilter = "all" | ShareBandMood;
@@ -138,8 +138,19 @@ export function ShareBand({
                       <span className="share-band-change">{formatChange(item.change)}</span>
                     )}
                   </span>
-                  <span className="visually-hidden">
-                    {MOODS.map((mood) => `, ${item.moods[mood]} ${mood}`).join("")}
+                  {" "}
+                  <span className="share-band-moods t-meta">
+                    {MOODS.map((mood, index) => {
+                      const count = item.moods[mood];
+                      return (
+                        <Fragment key={mood}>
+                          {index > 0 && " "}
+                          <span className={`is-${mood}${count > 0 ? " is-nonzero" : ""}`}>
+                            {count} {mood}{index < MOODS.length - 1 ? "," : ""}
+                          </span>
+                        </Fragment>
+                      );
+                    })}
                   </span>
                 </button>
               </div>

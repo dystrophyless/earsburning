@@ -98,6 +98,7 @@
   --type-h1-size: 1.75rem;       --type-h1-line: 1.21;       --type-h1-track: -0.025em;
   --type-h2-size: 2.25rem;       --type-h2-line: 1.17;       --type-h2-track: -0.033em;
   --type-h3-size: 1.125rem;      --type-h3-line: 1.33;       --type-h3-track: -0.017em;
+  --type-section-size: 1.375rem; --type-section-line: 1.75rem; --type-section-track: -0.02em;
   --type-title-size: 0.9375rem;  --type-title-line: 1.47;
   --type-post-size: 0.9375rem;   --type-post-line: 1.6;
   --type-body-size: 0.875rem;    --type-body-line: 1.43;
@@ -132,6 +133,12 @@
   --target-min: 44px;
   --sidebar: 232px;
   --list: 380px;
+  --aside: 320px;
+  --measure-quote: 32.5rem;
+  --measure-title: 36.5rem;
+  --skeleton-post: 213px;
+  --skeleton-post-phone: 265px;
+  --hairline: 1px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-press: 120ms;

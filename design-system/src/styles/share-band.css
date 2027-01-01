@@ -1,9 +1,9 @@
 /* Desktop share-of-mentions band (custom component for Brand Signals). */
 
 .share-band {
-  --sb-section-size: 1.375rem;
-  --sb-section-line: 1.75rem;
-  --sb-section-track: -0.02em;
+  --sb-section-size: var(--type-section-size);
+  --sb-section-line: var(--type-section-line);
+  --sb-section-track: var(--type-section-track);
   --sb-pct-line: 2rem;
   --sb-block: 76px;
   --sb-part-min: 96px;
@@ -37,7 +37,7 @@
   grid-column: 1 / -1;
   display: flex;
   gap: var(--sb-gap);
-  max-width: 100%;
+  max-width: none;
   overflow-x: auto;
   scrollbar-width: none;
   padding: var(--space-xs);
@@ -127,6 +127,19 @@ button.share-band-hit:focus-visible {
   font-weight: 500;
 }
 
+.share-band-moods {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .share-band-part.is-you .share-band-block {
   background: var(--primary);
 }
@@ -137,6 +150,7 @@ button.share-band-hit:focus-visible {
 
 .share-band-part.is-others .share-band-block {
   background: var(--tray);
+  box-shadow: inset 0 0 0 1px var(--field-border);
 }
 
 button.share-band-hit:hover .share-band-block {
@@ -222,6 +236,32 @@ button.share-band-hit[aria-pressed="true"] .share-band-block {
 
   .share-band-key {
     display: flex;
+  }
+
+  .share-band-moods {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-sm);
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding-left: var(--space-md);
+    overflow: visible;
+    clip: auto;
+    clip-path: none;
+    white-space: normal;
+    color: var(--text-muted);
+    font-size: var(--type-meta-size);
+    line-height: var(--type-meta-line);
+  }
+
+  .share-band-moods .is-positive.is-nonzero {
+    color: var(--success);
+  }
+
+  .share-band-moods .is-negative.is-nonzero {
+    color: var(--error);
   }
 }
 
