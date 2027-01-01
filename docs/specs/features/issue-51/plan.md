@@ -97,7 +97,7 @@ Keep three production files, three cards, and ten criteria. Bound dispatch listi
 
 ## Atomicity justification
 
-The reviewed revision `910a1e50c781880de08edae4c41e7b7eaf987352` adds 1,407 production lines against `origin/main`, excluding tests and documentation. The additions are 852 lines in `orchestrator/gates.py`, 377 in `orchestrator/dispatch.py`, and 178 in `orchestrator/hooks.py`. This exceeds the 1,200-line review budget by 207 lines.
+After the Final Review fixes, revision `5208fab0c05bbf9c98703b8f84de9f99e601184e` adds 1,595 production lines against `origin/main` (`fe1409c0dc9ae0bdf5c9f4a63b2e2470d499bca9`), excluding tests and documentation. The additions are 1,038 lines in `orchestrator/gates.py`, 379 in `orchestrator/dispatch.py`, and 178 in `orchestrator/hooks.py`. This exceeds the 1,200-line review budget by 395 lines.
 
 The three files enforce one pre-approval lifecycle over the same ledger row. Dispatch reserves a frozen revision, path scope, and bb environment, then binds the returned thread before activating it. The hook must recognize that same thread and environment from either checkout and enforce the active row’s exact scope. Wave verification checks the same scope against the resulting Git state and issues a receipt for that run. `DONE` consumes current verification evidence and revokes writes under the same lock. Audit then uses the retained author record to require full page planning and exclude the author model from review.
 
