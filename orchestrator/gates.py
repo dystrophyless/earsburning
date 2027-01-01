@@ -11,8 +11,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 
 from . import policy
 from .hooks import DEV_ROLES, is_component_row
@@ -59,6 +61,11 @@ MAX_D1_PROD_LINES = 150
 MAX_PLAN_CRITERIA = 16
 MAX_PLAN_CARDS = 6
 MAX_PLAN_PROD_FILES = 15
+STEP_TIMEOUT = 300
+FULL_UNITTEST_TIMEOUT = 1500
+TIMEOUT_EXIT_CODE = 124
+_TASKKILL_TIMEOUT = 10
+_KILL_GRACE_SECONDS = 5
 
 # Component-only dispatch (ADR 0034). All paths below are relative to design-system/.
 DESIGN_ROOT = "design-system/"
@@ -757,22 +764,71 @@ def validate_planning(repo: Path, issue: int) -> list[str]:
     return errors
 
 
-def _run_step(repo: Path, name: str, argv: list[str]) -> dict:
-    proc = subprocess.run(
-        argv,
-        cwd=repo,
-        capture_output=True,
-        text=True,
-        encoding="utf8",
-        errors="replace",
-        timeout=300,
-    )
-    lines = (proc.stdout + "\n" + proc.stderr).strip().splitlines()
+def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+    """Terminate a timed-out step and any child processes it started."""
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=_TASKKILL_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=_KILL_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _run_step(repo: Path, name: str, argv: list[str], *, timeout: float = STEP_TIMEOUT) -> dict:
+    popen_kwargs: dict = {}
+    if os.name == "nt":
+        popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        popen_kwargs["start_new_session"] = True
+    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+        proc = subprocess.Popen(
+            argv,
+            cwd=repo,
+            stdout=out_f,
+            stderr=err_f,
+            **popen_kwargs,
+        )
+        timed_out = False
+        try:
+            exit_code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            _kill_process_tree(proc)
+            exit_code = TIMEOUT_EXIT_CODE
+        except BaseException:
+            _kill_process_tree(proc)
+            raise
+        out_f.seek(0)
+        err_f.seek(0)
+        stdout = out_f.read().decode("utf8", errors="replace")
+        stderr = err_f.read().decode("utf8", errors="replace")
+    lines = (stdout + "\n" + stderr).strip().splitlines()
     tail = lines[-6:]
-    if proc.returncode:
+    if exit_code:
         failed = [line[:180] for line in lines[:-6] if line.startswith(("FAIL: ", "ERROR: "))]
         tail = failed[:10] + tail
-    return {"name": name, "exit_code": proc.returncode, "output": "\n".join(tail)}
+    if timed_out:
+        tail.append(f"Timed out after {timeout:g}s")
+    return {"name": name, "exit_code": exit_code, "output": "\n".join(tail)}
 
 
 def _optional_quality_steps(repo: Path, base: str) -> list[dict]:
@@ -890,6 +946,7 @@ def run_precheck(
                 repo,
                 "unittest-orchestrator",
                 [sys.executable, "-B", "-m", "unittest", "discover", "-s", "orchestrator", "-t", "."],
+                timeout=FULL_UNITTEST_TIMEOUT,
             )
         )
     results.extend(_optional_quality_steps(repo, base))
