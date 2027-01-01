@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -405,6 +407,608 @@ class DispatchAndGatesTests(unittest.TestCase):
                 ("thread", "archive", "thr_old"),
             ],
         )
+
+
+SOURCE_ROOT = Path(__file__).resolve().parent.parent
+ENVIRONMENT_FIXTURE = SOURCE_ROOT / "docs/specs/features/issue-51/fixtures/thread-environment.json"
+CATALOG_PATH = "design-system/src/catalog/Catalog.tsx"
+HAND_BUILT = '      <Specimen title="Hand-built">'
+CUSTOM_FILES = ["design-system/src/ui/RatingChip.tsx", CATALOG_PATH, "design-system/tests/rating-chip.test.mjs"]
+AFFECT_FILES = ["design-system/" + path for path in (
+    "scripts/affect-registry.mjs", "affect/source/rating-chip.json", "src/ui/affect/rating-chip.tsx",
+    "affect/registry.lock.json", "src/styles/affect-registry.css", "affect/README.md",
+    "src/catalog/Catalog.tsx", "verify_affect.py")]
+# The real importer, with only the upstream HTTP request replaced.
+IMPORT_SCRIPT = """
+import { pathToFileURL } from "node:url";
+const root = process.argv[2];
+const { runImport } = await import(pathToFileURL(root + "/scripts/affect-import.mjs"));
+const content = [
+  "export function RatingChip() {",
+  "  return (",
+  '    <span className="ui-rtg">',
+  '      <style href="ui-rtg" precedence="default">{css}</style>',
+  "    </span>",
+  "  );",
+  "}",
+  "const css = /* css */ `",
+  ".ui-rtg { display: inline-flex; }",
+  "`;",
+].join("\\n");
+const body = Buffer.from(JSON.stringify({ files: [{ path: "registry/rating-chip/rating-chip.tsx", content }] }));
+process.exitCode = await runImport(root, ["import", "rating-chip"], async () => ({
+  ok: true, arrayBuffer: async () => body,
+}));
+"""
+
+
+def _edit(repo: Path, rel: str, old: str, new: str) -> None:
+    path = repo / rel
+    text = path.read_text(encoding="utf8")
+    assert text.count(old) >= 1, (rel, old)
+    path.write_bytes(text.replace(old, new, 1).encode())
+
+
+class ComponentBb:
+    """Recorded bb 0.52 response shapes, substituted only at the CLI boundary."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.recorded = json.loads(ENVIRONMENT_FIXTURE.read_text(encoding="utf8"))
+        self.threads: dict[str, dict] = {}
+        self.calls: list[tuple[str, ...]] = []
+        self.rows = [self.environment()]
+        self.spawn_override: dict = {}
+        self.thread_override: dict = {}
+        self.spawn_error: Exception | None = None
+        self.on_spawn = None
+
+    def environment(self, **changes):
+        return {**self.recorded["environmentShow"], "id": "env_issue", "projectId": "proj",
+                "hostId": "host_local", "path": str(self.root), **changes}
+
+    def thread(self, thread_id, title, provider, model):
+        data = json.loads(json.dumps(self.recorded["threadShow"]))
+        data["thread"].update(id=thread_id, title=title, providerId=provider, projectId="proj",
+                              environmentId="env_issue")
+        data["executionOptions"]["model"] = model
+        data["environment"] = self.environment()
+        return data
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append(args)
+        if args[:2] == ("environment", "list"):
+            offset = int(args[args.index("--offset") + 1])
+            return self.rows[offset:offset + int(args[args.index("--limit") + 1])]
+        if args[:2] == ("environment", "show"):
+            return self.environment()
+        if args[:2] == ("thread", "spawn"):
+            if self.spawn_error:
+                raise self.spawn_error
+            option = {name: args[args.index(name) + 1] for name in ("--title", "--provider", "--model")}
+            thread_id = f"thr_{len(self.threads) + 1}"
+            self.threads[thread_id] = self.thread(thread_id, option["--title"], option["--provider"],
+                                                  option["--model"])
+            for section, values in self.thread_override.items():
+                self.threads[thread_id][section].update(values)
+            if self.on_spawn:
+                self.on_spawn()
+            return {"id": thread_id, "projectId": "proj", "environmentId": "env_issue", **self.spawn_override}
+        if args[:2] == ("thread", "show"):
+            return json.loads(json.dumps(self.threads[args[2]]))
+        if args[:2] == ("provider-retry", "status"):
+            return {"retries": []}
+        if args[:3] == ("thread", "queue", "list"):
+            return []
+        if args[:2] == ("thread", "archive"):
+            self.threads[args[2]]["thread"]["archivedAt"] = 123
+        elif args[:2] == ("thread", "stop"):
+            self.threads[args[2]]["thread"]["status"] = "idle"
+        return {"ok": True, "threadId": args[-1]}
+
+
+class ComponentDispatchTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        top = Path(os.path.realpath(self.tmp.name))
+        self.top, self.repo, self.other = top, top / "a", top / "b"
+        ignored = shutil.ignore_patterns("node_modules", "dist", "research", "__pycache__")
+        for name in ("design-system", "orchestrator"):
+            shutil.copytree(SOURCE_ROOT / name, self.repo / name, ignore=ignored)
+        self.folder = self.repo / "docs/specs/features/issue-42"
+        self.folder.mkdir(parents=True)
+        self.spec = "## Acceptance criteria\n- [ ] One\n\nTrack: full\nUI class: required\n"
+        (self.folder / "spec.md").write_text(self.spec, encoding="utf8")
+        (self.repo / ".gitignore").write_text(".runtime/\n__pycache__/\n", encoding="utf8")
+        _git(self.repo, "init", "-b", "main")
+        for key, value in (("user.name", "Test"), ("user.email", "t@example.com"), ("core.autocrlf", "false")):
+            _git(self.repo, "config", key, value)
+        self.commit("Baseline")
+        self.baseline()
+        _git(self.repo, "worktree", "add", "-b", "other", str(self.other))
+        (top / "bb-data").mkdir()
+        (top / "bb-data" / "host-id").write_text("host_local\n", encoding="utf8")
+        env = patch.dict(os.environ, {"BB_PROJECT_ID": "proj", "BB_THREAD_ID": "thr_parent",
+                                      "BB_DATA_DIR": str(top / "bb-data")})
+        env.start()
+        self.addCleanup(env.stop)
+        home = patch.object(Path, "home", return_value=top)
+        home.start()
+        self.addCleanup(home.stop)
+        self.bb = ComponentBb(self.repo)
+
+    def commit(self, message):
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-m", f"{message} for #42")
+
+    def baseline(self):
+        _git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def dispatch(self, **changes):
+        options = {"task": "chip", "component_only": True, "component_kind": "custom",
+                   "component": "rating-chip", "files": CUSTOM_FILES, **changes}
+        return dispatch.dispatch_role(self.repo, options.pop("role", "dev"), 42, call=self.bb, **options)
+
+    def state(self):
+        return dispatch.load_gate_state(self.repo, 42)
+
+    def reset(self):
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": []})
+
+    def verify(self, task="chip"):
+        return gates.verify_wave(self.repo, 42, task_ids=[task], component_only=True, call=self.bb)
+
+    def done(self, thread_id):
+        return dispatch.record_verdict(self.repo, 42, thread_id, "DONE", call=self.bb)
+
+    def write_custom(self, node_test=""):
+        (self.repo / CUSTOM_FILES[0]).write_bytes(
+            b'export function RatingChip() {\n  return <span className="eb-rating-chip">5</span>;\n}\n')
+        (self.repo / CUSTOM_FILES[2]).write_bytes((
+            'import assert from "node:assert";\nimport { appendFileSync, writeFileSync } from "node:fs";\n'
+            'import test from "node:test";\n'
+            f'test("chip", () => {{ assert.ok(process.cwd().endsWith("design-system")); {node_test} }});\n').encode())
+        _edit(self.repo, CATALOG_PATH, 'from "../ui/ChoiceMenu";\n',
+              'from "../ui/ChoiceMenu";\nimport { RatingChip } from "../ui/RatingChip";\n')
+        _edit(self.repo, CATALOG_PATH, HAND_BUILT,
+              '      <Specimen title="Rating chip">\n        <RatingChip />\n      </Specimen>\n\n' + HAND_BUILT)
+
+    def restore(self):
+        _git(self.repo, "reset", "--hard", "HEAD")
+        _git(self.repo, "clean", "-fd")
+
+    def test_scope_window_and_flags_are_validated_before_any_bb_call(self):
+        def blocked(**changes):
+            result = self.dispatch(dry_run=True, **changes)
+            self.assertFalse(result["ok"], changes)
+            return " ".join(result["errors"])
+
+        draft = self.folder / "ui-spec.md"
+        for text in (None, "# Draft\n"):
+            if text:
+                draft.write_text(text, encoding="utf8")
+                self.commit("Draft")
+            for changes in ({}, {"component_kind": "affect", "files": AFFECT_FILES, "role": "dev-critical"}):
+                result = self.dispatch(dry_run=True, **changes)
+                self.assertTrue(result["ok"], result)
+                self.assertEqual("unapproved draft" in result["prompt"], bool(text))
+                self.assertIn("npm run verify", result["prompt"])
+        self.assertIn("already pinned", blocked(
+            component_kind="affect", component="empty-state",
+            files=[path.replace("rating-chip", "empty-state") for path in AFFECT_FILES]))
+        for changes in ({"role": "qa"}, {"task": None}, {"task": "Bad Task"}, {"component": None},
+                        {"component_kind": None}, {"files": None}, {"files": [*CUSTOM_FILES, ""]},
+                        {"files": [*CUSTOM_FILES, CATALOG_PATH.upper()]}, {"files": CUSTOM_FILES[:1]},
+                        {"component_only": False}):
+            blocked(**changes)
+        for extra in ("app/src/views/HomeView.tsx", "design-system/src/styles/affect-theme.css",
+                      "design-system/src/styles/affect-registry.css", "design-system/src/ui/Button.tsx",
+                      "design-system/src/ui/../ui/index.ts", str(self.repo / CATALOG_PATH), "design-system/src/*",
+                      "design-system\\src\\ui\\index.ts", "design-system/src/ui/CON.ts",
+                      "design-system/src/ui/index.ts.", "design-system/src/ui/RATING~1.TSX"):
+            blocked(files=[*CUSTOM_FILES, extra])
+
+        outside = self.top / "outside"
+        outside.mkdir()
+        linked = self.repo / "design-system/tests"
+        linked.rename(self.top / "kept-tests")
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(linked), str(outside)], check=True, capture_output=True)
+        else:
+            os.symlink(outside, linked, target_is_directory=True)
+        self.assertIn("link or escapes", blocked())
+        os.rmdir(linked) if os.name == "nt" else os.unlink(linked)
+        (self.top / "kept-tests").rename(linked)
+
+        for spec in (None, self.spec.replace("full", "fast"), self.spec + "UI class: required\n",
+                     self.spec.replace("required", "none")):
+            if spec is None:
+                (self.folder / "spec.md").unlink()
+            else:
+                (self.folder / "spec.md").write_text(spec, encoding="utf8")
+            blocked()
+            (self.folder / "spec.md").write_text(self.spec, encoding="utf8")
+        for content in (b"Status: Approved\n", b"\xff\xfe\x00"):
+            draft.write_bytes(content)
+            blocked()
+        draft.unlink()
+        draft.mkdir()
+        blocked()
+        draft.rmdir()
+        self.restore()
+        for name in ("plan.md", "tasks.md"):
+            (self.folder / name).write_text("x\n", encoding="utf8")
+            self.assertIn("already exists", blocked())
+            (self.folder / name).unlink()
+        (self.repo / "stray.txt").write_text("x\n", encoding="utf8")
+        self.assertIn("clean worktree", blocked())
+        self.restore()
+
+        # A dedicated asset or a pin at only one of the two recorded revisions still blocks.
+        start = _git(self.repo, "rev-parse", "HEAD")
+        _edit(self.repo, "design-system/scripts/affect-registry.mjs", '"badge",', '"badge", "rating-chip",')
+        (self.repo / CUSTOM_FILES[0]).write_text("export const RatingChip = 1;\n", encoding="utf8")
+        self.commit("Later assets")
+        self.assertIn("already pinned", blocked(component_kind="affect", files=AFFECT_FILES))
+        self.assertIn("already exist", blocked())
+        self.baseline()
+        _git(self.repo, "reset", "--hard", start)
+        self.assertIn("already exist", blocked())
+        self.assertEqual(self.bb.calls, [])
+
+    def test_dispatch_binds_one_registered_environment_from_bounded_pages(self):
+        match = self.bb.environment()
+        filler = [self.bb.environment(id=f"env_{n}", path=str(self.top / f"x{n}")) for n in range(450)]
+        self.bb.rows = [*filler, match]
+        result = self.dispatch()
+        self.assertTrue(result["ok"], result)
+        offsets = [call[call.index("--offset") + 1] for call in self.bb.calls if call[:2] == ("environment", "list")]
+        self.assertEqual(offsets, ["0", "200", "400"])
+        spawn = next(call for call in self.bb.calls if call[:2] == ("thread", "spawn"))
+        self.assertEqual(spawn[spawn.index("--environment") + 1], "env_issue")
+        run = self.state()["runs"][0]
+        self.assertEqual((run["status"], run["environment_id"], run["host_id"]), ("active", "env_issue", "host_local"))
+        self.assertEqual(result["title"], gates.component_title(42, run))
+        self.assertFalse(self.state()["pending"])
+        again = self.dispatch()
+        self.assertIn("overlaps", again["errors"][0])
+
+        def refused(rows, **patches):
+            self.reset()
+            self.bb.calls.clear()
+            self.bb.rows = rows
+            with patch.multiple(dispatch, **patches) if patches else patch.object(dispatch, "ROLE_MAP",
+                                                                                 dispatch.ROLE_MAP):
+                result = self.dispatch()
+            self.assertIn("Cannot resolve the registered bb environment", result["errors"][0])
+            self.assertFalse(self.state().get("pending"))
+            self.assertFalse(any(call[:2] == ("thread", "spawn") for call in self.bb.calls))
+
+        refused([match, *filler, {**match, "id": "env_twin"}])
+        refused([])
+        refused([{**match, "path": str(self.other)}])
+        refused([{**match, "path": None}])
+        refused([*filler[:200], filler[0]])
+        refused([*filler, match], ENVIRONMENT_MAX_PAGES=2)
+        refused([match], ENVIRONMENT_BUDGET_SECONDS=-1)
+        refused([{**match, "id": "env_other"}])  # list and show disagree
+        self.bb.environment = lambda **changes: (_ for _ in ()).throw(subprocess.TimeoutExpired("bb", 30))
+        refused([match])
+
+    def test_unknown_outcome_keeps_reservation_and_conflicting_child_is_recoverable(self):
+        self.bb.spawn_error = subprocess.TimeoutExpired("bb", 60)
+        result = self.dispatch()
+        self.assertIn("Unknown spawn outcome", result["errors"][0])
+        self.assertEqual(len(self.state()["pending"]), 1)
+        self.assertIn("progress", self.dispatch()["errors"][0])
+        self.bb.spawn_error = None
+
+        for spawned, shown in (({"projectId": "other"}, {}), ({"environmentId": "env_other"}, {}),
+                               ({}, {"environment": {"path": str(self.other)}}),
+                               ({}, {"environment": {"hostId": "elsewhere"}}),
+                               ({}, {"thread": {"providerId": "other"}})):
+            self.reset()
+            self.bb.spawn_override, self.bb.thread_override = spawned, shown
+            result = self.dispatch()
+            self.assertFalse(result["ok"], (spawned, shown))
+            run = self.state()["runs"][0]
+            self.assertEqual((run["status"], run["verdict"], run["readonly"]), ("invalid", "INVALID", True))
+        self.bb.spawn_override, self.bb.thread_override = {}, {}
+        self.reset()
+        spec = self.folder / "spec.md"
+        self.bb.on_spawn = lambda: spec.write_text(self.spec + "changed\n", encoding="utf8")
+        self.assertIn("Inputs changed", self.dispatch()["errors"][0])
+        self.bb.on_spawn = None
+        self.restore()
+
+        # bb reports another model: the row keeps both, and replacement clears the block.
+        self.reset()
+        self.bb.thread_override = {"executionOptions": {"model": "gpt-6.3-astra"}}
+        bad = self.dispatch()
+        self.bb.thread_override = {}
+        run = self.state()["runs"][0]
+        self.assertEqual(run["model"], "gpt-6.3-astra")
+        self.assertTrue(run["requested_model"])
+        self.assertFalse(self.done(bad["thread_id"]))
+        self.assertIn("--replace-thread", self.dispatch()["errors"][0])
+        qa = dispatch.select_model("qa", self.state())["model"]
+        self.assertNotIn(qa, (run["model"], run["requested_model"]))
+        for wrong in ({"task": "other"}, {"component": "other-chip", "files": [
+                p.replace("RatingChip", "OtherChip").replace("rating-chip", "other-chip") for p in CUSTOM_FILES]}):
+            self.assertIn("not a replaceable", self.dispatch(replace_thread=bad["thread_id"], **wrong)["errors"][0])
+        replaced = self.dispatch(replace_thread=bad["thread_id"])
+        self.assertTrue(replaced["ok"], replaced)
+        self.assertEqual([r["status"] for r in self.state()["runs"]], ["retired", "active"])
+
+    def test_replacement_needs_confirmed_identity_and_cleanup(self):
+        first = self.dispatch()["thread_id"]
+        self.write_custom()
+        self.assertTrue(self.verify()["ok"])
+        self.restore()
+        self.bb.threads[first]["thread"]["title"] = "#42 dev chip"
+        self.assertIn("Cannot confirm", self.dispatch(replace_thread=first)["errors"][0])
+        self.bb.threads[first]["thread"]["title"] = gates.component_title(42, self.state()["runs"][0])
+        with patch.object(gates, "cleanup_thread", return_value={"ok": False, "errors": ["cleanup incomplete"]}):
+            self.assertIn("cleanup incomplete", self.dispatch(replace_thread=first)["errors"][0])
+        self.assertEqual((self.state()["runs"][0]["status"], self.state()["pending"]), ("active", []))
+        second = self.dispatch(replace_thread=first)
+        self.assertTrue(second["ok"], second)
+        old, new = self.state()["runs"]
+        self.assertEqual((old["status"], new["status"]), ("retired", "active"))
+        self.assertNotIn("receipt", old)
+        self.assertFalse(self.done(first))
+
+    def hook(self, provider, payload, *, thread="thr_1"):
+        """Run the configured entrypoint. Codex and Antigravity start it in checkout B."""
+        config = {"codex": ".codex/hooks.json", "antigravity": ".agents/hooks.json",
+                  "claude": ".claude/settings.json"}[provider]
+        data = json.loads((SOURCE_ROOT / config).read_text(encoding="utf8"))
+        group = data["orchestrator-workflow-gates"] if provider == "antigravity" else data["hooks"]
+        argv = shlex.split(group["PreToolUse"][0]["hooks"][0]["command"])
+        argv = [sys.executable, *(part.replace("${CLAUDE_PROJECT_DIR}", self.repo.as_posix()) for part in argv[1:])]
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("EB_", "BB_ENVIRONMENT", "BB_PROJECT"))}
+        env.update(BB_THREAD_ID=thread, BB_CLI=str(self.top / "bb"))
+        proc = subprocess.run(argv, cwd=self.repo if provider == "claude" else self.other, env=env,
+                              input=json.dumps(payload), capture_output=True, text=True, timeout=120)
+        if provider == "claude":
+            self.assertIn(proc.returncode, (0, 2), proc.stderr)
+            return proc.returncode == 2
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        decision = json.loads(proc.stdout or "{}").get("decision")
+        return decision in ("block", "deny")
+
+    def publish(self, responses):
+        (self.top / "responses.json").write_text(json.dumps(responses), encoding="utf8")
+
+    def test_configured_hooks_authorize_only_the_registered_worktree(self):
+        self.assertTrue(self.dispatch()["ok"])
+        script = self.top / "bb"
+        script.write_text(
+            "#!/usr/bin/env node\n"
+            'const fs = require("node:fs"), path = require("node:path");\n'
+            "const args = process.argv.slice(2);\n"
+            'fs.appendFileSync(path.join(__dirname, "calls.log"), args.join(" ") + "\\n");\n'
+            'const all = JSON.parse(fs.readFileSync(path.join(__dirname, "responses.json"), "utf8"));\n'
+            "if (!all[args[2]]) { console.log(JSON.stringify({ ok: false })); process.exit(1); }\n"
+            "console.log(JSON.stringify(all[args[2]]));\n", encoding="utf8", newline="\n")
+        script.chmod(0o755)
+        self.publish(self.bb.threads)
+        inside, foreign = str(self.repo / CUSTOM_FILES[0]), str(self.other / CUSTOM_FILES[0])
+        cases = ((self.repo, CUSTOM_FILES[0], False), (self.repo, inside, False), (self.other, CUSTOM_FILES[0], True),
+                 (self.other, inside, True), (self.repo, foreign, True), (self.repo, "mod.py", True))
+        for cwd, target, blocked in cases:
+            for provider, call in (
+                ("claude", {"tool_name": "Write", "tool_input": {"file_path": target}}),
+                ("codex", {"tool_name": "apply_patch",
+                           "tool_input": {"command": f"*** Update File: {target}\n"}}),
+                ("antigravity", {"toolCall": {"name": "write_to_file", "args": {"TargetFile": target}}}),
+            ):
+                if provider == "claude" and cwd == self.other:
+                    continue
+                self.assertEqual(self.hook(provider, {"cwd": str(cwd), **call}), blocked, (provider, cwd, target))
+        for source, destination in ((CUSTOM_FILES[0], "mod.py"), ("mod.py", CUSTOM_FILES[0]), (CUSTOM_FILES[0], foreign)):
+            patch_text = f"*** Update File: {source}\n*** Move to: {destination}\n"
+            self.assertTrue(self.hook("codex", {"cwd": str(self.repo), "tool_name": "apply_patch",
+                                                "tool_input": {"command": patch_text}}))
+        write = {"cwd": str(self.repo), "tool_name": "Write", "tool_input": {"file_path": inside}}
+        for command in ("git commit -m x", "git push", "bb thread archive thr_1",
+                        'bb thread spawn --title "#42 qa" --provider codex', "bb thread update thr_1 --title x"):
+            self.assertTrue(self.hook("codex", {"cwd": str(self.repo), "tool_name": "Bash",
+                                                "tool_input": {"command": command}}), command)
+
+        (self.top / "calls.log").write_text("", encoding="utf8")
+        self.assertFalse(self.hook("codex", {"cwd": str(self.other), "tool_name": "Bash",
+                                             "tool_input": {"command": "git status"}}))
+        self.assertEqual((self.top / "calls.log").read_text(encoding="utf8"), "")
+        self.assertFalse(self.hook("codex", write))
+        self.assertEqual((self.top / "calls.log").read_text(encoding="utf8").count("thread show"), 1)
+
+        good = self.bb.threads["thr_1"]
+        for section, values in (("thread", {"id": "thr_x"}), ("thread", {"projectId": "x"}),
+                                ("thread", {"environmentId": "x"}), ("environment", {"hostId": "x"}),
+                                ("environment", {"path": str(self.other)}), ("environment", {"path": None}),
+                                ("environment", {"status": "error"}), ("thread", {"title": "#42 dev chip"})):
+            self.publish({"thr_1": {**good, section: {**good[section], **values}}})
+            self.assertTrue(self.hook("codex", write), (section, values))
+        for response in ({}, {"thr_1": {"ok": False, "error": {"code": "thread_not_found"}}}):
+            self.publish(response)
+            self.assertTrue(self.hook("codex", write), response)
+        self.publish(self.bb.threads)
+        self.assertIsNotNone(hooks.evaluate_pre_tool(
+            "codex", write, env={"BB_THREAD_ID": "thr_1"},
+            bb_call=lambda *args: (_ for _ in ()).throw(subprocess.TimeoutExpired("bb", 15))))
+
+        # A confirmed ordinary thread keeps normal authorization; ambiguous or broken ledgers do not.
+        ordinary = {**good, "thread": {**good["thread"], "id": "thr_chat", "title": "Chat"}}
+        self.publish({**self.bb.threads, "thr_chat": ordinary})
+        self.assertFalse(self.hook("codex", write, thread="thr_chat"))
+        state = self.state()
+        dispatch.save_gate_state(self.repo, 42, {**state, "runs": state["runs"] * 2})
+        self.assertTrue(self.hook("codex", write))
+        dispatch.save_gate_state(self.repo, 42, {**state, "runs": [], "pending": state["runs"]})
+        self.assertTrue(self.hook("codex", write))
+        (self.repo / ".runtime/gates/issue-42.json").write_text("{", encoding="utf8")
+        self.assertTrue(self.hook("codex", write))
+
+    def test_custom_wave_completion_and_audit_lifecycle(self):
+        # An invalid first author stays in history through the final audit.
+        self.bb.thread_override = {"executionOptions": {"model": "gpt-6.3-astra"}}
+        bad = self.dispatch()["thread_id"]
+        self.bb.thread_override = {}
+        thread = self.dispatch(replace_thread=bad)["thread_id"]
+        self.assertFalse(self.verify()["ok"])  # no outputs yet
+        self.assertFalse(self.done(thread))
+        for mutation in ('appendFileSync("src/ui/index.ts", "// x\\n");', 'writeFileSync("stray.txt", "x");',
+                         'appendFileSync("src/ui/RatingChip.tsx", "// x\\n");'):
+            self.write_custom(mutation)
+            self.assertFalse(self.verify()["ok"], mutation)
+            self.assertNotIn("receipt", self.state()["runs"][-1])
+            self.restore()
+        self.write_custom()
+        _git(self.repo, "add", CUSTOM_FILES[0])
+        (self.repo / CUSTOM_FILES[0]).write_bytes((self.repo / CUSTOM_FILES[0]).read_bytes() + b"\n")
+        self.assertIn("Staged content", " ".join(self.verify()["errors"]))
+        self.assertFalse(gates.verify_wave(self.repo, 42, task_ids=[], component_only=True, call=self.bb)["ok"])
+        _git(self.repo, "add", CUSTOM_FILES[0])
+        good = self.state()
+        for broken in ({**good, "runs": [*good["runs"], {**good["runs"][-1], "thread_id": "thr_twin"}]},
+                       {**good, "pending": [good["runs"][-1]]}):
+            dispatch.save_gate_state(self.repo, 42, broken)
+            self.assertFalse(self.verify()["ok"])
+        dispatch.save_gate_state(self.repo, 42, good)
+        self.assertTrue(self.verify()["ok"], self.verify())
+
+        show = self.bb.threads[thread]["thread"]
+        for values in ({"status": "active"}, {"status": "error", "archivedAt": 5}, {"status": "unknown"},
+                       {"status": "idle", "archivedAt": True}, {"status": "idle", "archivedAt": "5"},
+                       {"status": "idle", "title": "other"}):
+            before = dict(show)
+            show.update(values)
+            self.assertFalse(self.done(thread), values)
+            show.update(before)
+        show.update(status="idle", archivedAt=5)
+        receipted = self.state()
+        other_run = json.loads(json.dumps(receipted))
+        other_run["runs"][-1]["receipt"]["thread_id"] = bad
+        dispatch.save_gate_state(self.repo, 42, other_run)
+        self.assertFalse(self.done(thread))
+        dispatch.save_gate_state(self.repo, 42, receipted)
+        (self.repo / "stray.txt").write_text("x\n", encoding="utf8")
+        self.assertFalse(self.done(thread))
+        (self.repo / "stray.txt").unlink()
+        self.assertFalse(dispatch.record_verdict(self.repo, 42, thread, "PASS", call=self.bb))
+        self.assertTrue(self.done(thread))
+        self.assertEqual((self.state()["runs"][-1]["verdict"], self.state()["runs"][-1]["status"]), ("DONE", "done"))
+
+        def denied():
+            return hooks.evaluate_pre_tool(
+                "codex", {"cwd": str(self.repo), "tool_name": "Write", "tool_input": {"file_path": CUSTOM_FILES[0]}},
+                env={"BB_THREAD_ID": thread}, bb_call=self.bb)
+
+        self.assertIn("read-only", denied())
+        self.commit("Component")
+        self.bb.rows = [self.bb.environment()]
+        later = self.dispatch(component="meter-chip", files=[
+            p.replace("RatingChip", "MeterChip").replace("rating-chip", "meter-chip") for p in CUSTOM_FILES])
+        self.assertTrue(later["ok"], later)
+        self.assertIn("read-only", denied())
+        self.assertIn("No valid wave receipt", " ".join(gates.receipt_errors(self.repo, 42, self.state()["runs"][-1])))
+
+        def audit():
+            return gates.audit_run(self.repo, 42, base="origin/main", call=self.bb)
+
+        self.assertIn("is not complete", " ".join(audit()["errors"]))
+        dispatch.save_gate_state(self.repo, 42, {**self.state(), "runs": self.state()["runs"][:-1]})
+
+        # Planning remains mandatory after component work, and Fast Track cannot replace it.
+        (self.folder / "spec.md").write_text(self.spec.replace("full", "fast"), encoding="utf8")
+        fast = dispatch.dispatch_role(self.repo, "dev", 42, dry_run=True, call=self.bb)
+        self.assertIn("Missing plan.md", " ".join(fast["errors"]))
+        (self.folder / "spec.md").write_text(self.spec, encoding="utf8")
+        self.assertIn("Missing plan.md", " ".join(audit()["errors"]))
+        (self.folder / "plan.md").write_text("UI: none\n", encoding="utf8")
+        (self.folder / "tasks.md").write_text(
+            "### core\n- Goal: page\n- Depends: none\n- Verification: tests\n- Files: `app.py`\n- Criteria: 1\n"
+            "- Contracts: none\n", encoding="utf8")
+        self.commit("Plan")
+        head = _git(self.repo, "rev-parse", "HEAD")
+        errors = " ".join(audit()["errors"])
+        for missing in ("plan-review PASS", "qa PASS", "final-review PASS"):
+            self.assertIn(missing, errors)
+        rows = [{"role": role, "thread_id": f"thr_{role}", "provider": provider, "model": model, "sha": head,
+                 "planning_hash": dispatch.planning_digest(self.repo, 42)}
+                for role, provider, model in (("plan-review", "codex", "model-plan"),
+                                              ("qa", "claude-code", "model-qa"),
+                                              ("final-review", "codex", "model-final"))]
+        for row in rows:
+            data = self.bb.thread(row["thread_id"], f"#42 {row['role']}", row["provider"], row["model"])
+            data["thread"]["status"] = "idle"
+            self.bb.threads[row["thread_id"]] = data
+        complete = {"issue": 42, "runs": [*self.state()["runs"], *rows]}
+        dispatch.save_gate_state(self.repo, 42, complete)
+
+        def with_output(*args):
+            if args[:2] == ("thread", "output"):
+                label = "Verified" if args[2] == "thr_qa" else "Reviewed"
+                return {"output": f"VERDICT: PASS\n{label} SHA: {head}\n"}
+            return self.bb(*args)
+
+        clean = gates.audit_run(self.repo, 42, base="origin/main", call=with_output)
+        self.assertTrue(clean["ok"], clean)
+        for author in complete["runs"][:2]:  # retired invalid author and completed author
+            data = self.bb.threads["thr_qa"]["executionOptions"]
+            data["model"] = author["model"]
+            reused = [{**r, "model": author["model"]} if r["role"] == "qa" else r for r in complete["runs"]]
+            dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": reused})
+            result = gates.audit_run(self.repo, 42, base="origin/main", call=with_output)
+            self.assertIn("matches a Dev author model", " ".join(result["errors"]))
+
+    def test_affect_wave_preserves_registry_provenance(self):
+        self.assertTrue(self.dispatch(component_kind="affect", files=AFFECT_FILES)["ok"])
+        design = self.repo / "design-system"
+        _edit(self.repo, "design-system/scripts/affect-registry.mjs", '"badge",', '"badge", "rating-chip",')
+        script = self.top / "import.mjs"
+        script.write_text(IMPORT_SCRIPT, encoding="utf8")
+        subprocess.run(["node", str(script), design.as_posix()], check=True, capture_output=True)
+        lock_path = design / "affect/registry.lock.json"
+        entry = json.loads(lock_path.read_text(encoding="utf8"))["items"][-1]
+        _edit(self.repo, "design-system/affect/README.md", "| `text-field` |",
+              f"| `rating-chip` | Classic | [Registry item]({entry['url']}) | `{entry['upstreamSha256']}` | "
+              f"{entry['retrieved']} |\n| `text-field` |")
+        _edit(self.repo, "design-system/verify_affect.py", '    "badge": ".ui-bdg",\n',
+              '    "badge": ".ui-bdg",\n    "rating-chip": ".ui-rtg",\n')
+        _edit(self.repo, CATALOG_PATH, 'from "../ui/ChoiceMenu";\n',
+              'from "../ui/ChoiceMenu";\nimport { RatingChip } from "../ui/affect/rating-chip";\n')
+        specimen = ('      <RegistrySpecimen name="rating-chip" title="Rating chip">\n        <RatingChip />\n'
+                    '      </RegistrySpecimen>\n\n')
+        _edit(self.repo, CATALOG_PATH, HAND_BUILT, specimen + HAND_BUILT)
+        result = self.verify()
+        self.assertTrue(result["ok"], result)
+
+        catalog = (self.repo / CATALOG_PATH).read_bytes()
+        for old, new in (("<RatingChip />", "<SelectField />"), (specimen, ""),
+                         ("function Components(", "function Other(")):
+            _edit(self.repo, CATALOG_PATH, old, new)
+            self.assertFalse(self.verify()["ok"], (old, new))
+            (self.repo / CATALOG_PATH).write_bytes(catalog)
+        lock = lock_path.read_bytes()
+        # The offline import check and name equality accept this; only preservation rejects it.
+        _edit(self.repo, "design-system/affect/registry.lock.json", "2026-12-20", "2020-01-01")
+        subprocess.run(["node", "scripts/affect-import.mjs", "--check"], cwd=design, check=True, capture_output=True)
+        self.assertEqual(gates._registry_equality_errors(self.repo), [])
+        self.assertIn("registry.lock.json", " ".join(self.verify()["errors"]))
+        parsed = json.loads(lock)
+        items = parsed["items"]
+        for changed in ({**parsed, "registry": "x"}, {**parsed, "items": items[1:]},
+                        {**parsed, "items": [items[1], items[0], *items[2:]]},
+                        {**parsed, "items": [*items, items[-1]]}):
+            lock_path.write_text(json.dumps(changed), encoding="utf8")
+            self.assertFalse(self.verify()["ok"])
+        lock_path.write_bytes(lock.replace(b'"items"', b'"stylesheet": "x",\n  "items"'))
+        self.assertFalse(self.verify()["ok"])
+        lock_path.write_bytes(lock)
+        self.assertTrue(self.verify()["ok"])
 
 
 class HooksTests(unittest.TestCase):
