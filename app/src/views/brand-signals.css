@@ -1,0 +1,101 @@
+.signals {
+  --bs-section-size: 1.375rem; --bs-section-line: 1.75rem; --bs-section-track: -0.02em;
+  --bs-aside: 320px;
+  --bs-quote: 32.5rem; --bs-title: 36.5rem;
+}
+
+.an-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--bs-aside); gap: var(--space-3xl); align-items: start; }
+.an-page > :first-child { grid-column: 1 / -1; }
+.an-page > .mood-column { grid-area: 2 / 2; }
+.an-page > :last-child { grid-area: 2 / 1; min-width: 0; }
+.an-page.is-empty > :last-child { grid-column: 1 / -1; }
+.an-page.is-empty { gap: var(--space-xl); }
+.signals .post, .signals .signals-results { scroll-margin-top: var(--space-xl); }
+.signals .post-quote { max-width: var(--bs-quote); text-wrap: pretty; }
+.signals .post-title { max-width: var(--bs-title); text-wrap: balance; }
+
+.signals .feed-head { margin-bottom: var(--space-2xl); }
+.signals h1 { font-size: var(--type-h1-size); line-height: var(--type-h1-line); letter-spacing: var(--type-h1-track); }
+.signals .signals-head .button { margin-inline-end: calc(-1px - var(--space-lg)); }
+.signals #signals-feed { font-size: var(--bs-section-size); line-height: var(--bs-section-line); letter-spacing: var(--bs-section-track); }
+.signals .signals-mentions { gap: var(--space-md); }
+.signals .signals-results { padding-top: var(--space-xs); }
+
+.bs-feedskel, .an-skel { display: grid; gap: var(--space-md); }
+.bs-controlskel { height: var(--control-lg); margin-bottom: var(--space-xs); }
+.bs-feedskel .post-skeleton { min-height: 213px; }
+.mood-column.an-skel { padding-top: var(--control-md); gap: var(--space-xl); }
+
+.signals .feed-controls { min-width: 0; }
+.signals .seg-host { max-width: 100%; min-width: 0; }
+
+.ph { display: grid; gap: var(--space-xl); }
+.ph > * { min-width: 0; }
+.bs-pillskel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); }
+.bs-oneskel { display: grid; gap: var(--space-lg); padding: 0 var(--space-sm); }
+.bs-oneskel > :last-child { margin-top: calc(-1 * var(--space-sm)); }
+
+/* Design-system overrides: see "Required implementation changes" in ui-spec.md. */
+.signals .share-band-band { max-width: none; }
+.signals .share-band-part.is-others .share-band-block { box-shadow: inset 0 0 0 1px var(--field-border); }
+.signals .phone-signal-summary-moods [aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+.ph.mood-positive .phone-signal-summary-moods .is-positive:disabled,
+.ph.mood-neutral .phone-signal-summary-moods .is-neutral:disabled,
+.ph.mood-negative .phone-signal-summary-moods .is-negative:disabled { background: var(--tray); box-shadow: inset 0 0 0 2px var(--ink); }
+.ph.mood-positive .phone-signal-summary-moods .is-positive:disabled { color: var(--success); }
+.ph.mood-negative .phone-signal-summary-moods .is-negative:disabled { color: var(--error); }
+.signals .feed-controls.is-capped #tone-tab-all .ui-seg__count { grid-auto-flow: column; }
+.signals .feed-controls.is-capped #tone-tab-all .ui-seg__count::after { content: "+"; }
+
+@media (max-width: 1159.98px) {
+  .an-page { grid-template-columns: minmax(0, 1fr); }
+  .an-page > .mood-column { display: none; }
+  .an-page > .mood-column.has-others { display: block; grid-area: auto; position: static; max-width: none; margin-block: calc(-1 * var(--space-2xl)); }
+  .mood-column.has-others > :is(h2, .mood-column-row:not(.is-other)) { display: none; }
+  .an-page > :last-child { grid-area: auto; }
+  .signals .share-band-hit > .visually-hidden {
+    position: static !important; display: block; width: auto; height: auto; margin: 0; overflow: visible; white-space: normal;
+    padding-left: var(--space-md); text-indent: calc(-1 * var(--space-sm)); clip-path: inset(0 0 0 var(--space-md));
+    color: var(--text-muted); font-size: var(--type-meta-size); line-height: var(--type-meta-line);
+  }
+}
+
+@media (max-width: 899.98px) {
+  .signals .post, .signals .signals-results { scroll-margin-top: calc(var(--space-3xl) + var(--space-xl)); }
+}
+
+@media (max-width: 680px) {
+  .signals .signals-head .button { margin-inline-end: calc(-1 * var(--space-lg)); }
+  .feed.signals :is(.share-band, .an-bandskel) { padding: 0 var(--space-sm); }
+  .signals .an-page > .mood-column.has-others { padding-inline: var(--space-sm); }
+  .bs-feedskel > :first-child { margin-left: var(--space-sm); }
+}
+@media (min-width: 600px) and (max-width: 680px) {
+  .signals .feed-controls, .signals .bs-controlskel { padding-inline: var(--space-sm); }
+}
+@media (max-width: 599.98px) {
+  .an-page { gap: var(--space-xl); }
+  .signals .feed-head { margin-bottom: var(--space-lg); }
+  .signals h1 { font-size: var(--bs-section-size); line-height: var(--bs-section-line); letter-spacing: var(--bs-section-track); }
+  .signals #signals-feed { font-size: var(--type-h3-size); line-height: var(--type-h3-line); letter-spacing: var(--type-h3-track); }
+  .signals .signals-mentions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
+  .signals .feed-controls { display: contents; }
+  .signals .signals-results { grid-column: 1 / -1; grid-row: 4; padding-top: 0; }
+  .ph .bs-feedskel { gap: var(--space-xl); }
+  .ph .bs-controlskel { display: none; }
+  .ph .bs-feedskel > :first-child { height: var(--control-input) !important; }
+  .signals .feed-tools { grid-area: 1 / 2; width: auto; padding-right: var(--space-sm); }
+  .signals .feed-tools > :first-child { min-width: 0; }
+  .signals .feed-tools > :last-child { flex: none; }
+  .signals .seg-host { grid-area: 2 / 1 / auto / -1; padding: 0 var(--space-sm); }
+  .signals .ui-seg { --ui-seg-gap: var(--space-md); }
+  .bs-controlskel { height: calc(var(--control-lg) + var(--space-lg)); }
+  .bs-feedskel .post-skeleton { min-height: 265px; }
+  .an-bandskel > :nth-child(2) { height: calc(var(--space-section) + var(--space-lg)) !important; }
+}
+@media (max-width: 349.98px) {
+  .signals #signals-feed { grid-column: 1 / -1; }
+  .signals .feed-tools { grid-area: 2 / 1 / auto / -1; justify-self: end; }
+  .signals .seg-host { grid-row: 3; }
+  .signals .signals-head .button { margin-inline: calc(-1 * var(--space-lg)) 0; }
+}
