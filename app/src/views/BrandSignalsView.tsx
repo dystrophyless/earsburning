@@ -139,6 +139,33 @@ function scrollPostIntoView(section: HTMLElement | null) {
   target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
+/**
+ * Lets a vertical mouse wheel move the product row sideways (the page scrolls once the row is at its end)
+ * and brings a pill focused from the keyboard fully into view.
+ */
+function scrollPillRow(root: HTMLDivElement | null) {
+  const row = root?.querySelector<HTMLElement>(".phone-signal-summary-pills");
+  if (!row) return;
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1;
+    const next = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, row.scrollLeft + event.deltaY * unit));
+    if (Math.abs(next - row.scrollLeft) < 1) return;
+    event.preventDefault();
+    row.scrollLeft = next;
+  };
+  const onFocus = (event: FocusEvent) => {
+    const pill = event.target as HTMLElement;
+    if (pill.matches(":focus-visible")) pill.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  row.addEventListener("wheel", onWheel, { passive: false });
+  row.addEventListener("focusin", onFocus);
+  return () => {
+    row.removeEventListener("wheel", onWheel);
+    row.removeEventListener("focusin", onFocus);
+  };
+}
+
 interface SelectOptions {
   scrollOnMood?: boolean;
 }
@@ -314,7 +341,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
     body = compact && any ? (
-      <div className={`ph mood-${sel.mood}`}>
+      <div className={`ph mood-${sel.mood}`} ref={scrollPillRow}>
         <PhoneSignalSummary
           products={props.products}
           allCompetitors={props.allCompetitors}

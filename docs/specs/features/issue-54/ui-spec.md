@@ -19,7 +19,7 @@ Status: Draft
 | Header | `h1.t-h3`, `Button` (`variant="ghost"`), `Notice` (`tone="neutral"`, `icon="alert"`) | Page title, `Manage competitors` action (hidden on `no-product` and `error`, unavailable when `onManageCompetitors` is omitted), optional stale notice |
 | Share band (`>= 1160 px`, or `empty` at any width) | `ShareBand` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), `others` block with an edge, optional lower-bound note |
 | Mood column (`>= 1160 px`) | `MoodColumn` | `How people feel` heading, one row per product with mood bar and clickable mood counts, expandable `Show N others` / `Show fewer` list |
-| Product summary (`< 1160 px` with mentions) | `PhoneSignalSummary` | Product pills with shares (one scrolling row below `600 px`, wrapping from `600 px`), persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons (active uses `--tray` with an inset `2px` `--ink` outline), optional lower-bound note |
+| Product summary (`< 1160 px` with mentions) | `PhoneSignalSummary` | One sideways-scrolling row of product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons (active uses `--tray` with an inset `2px` `--ink` outline), optional lower-bound note |
 | Mentions feed | `section.signals-mentions`, `Tabs` (hidden below `1160 px` and when the selected total is `0`), `ChoiceMenu` (product filter hidden below `1160 px`, sort menu; both menus hidden when no product has mentions), `PostCard`, `Hint`, `EmptyState`, `Button` | `Mentions` heading, mood tabs with counts, product and sort menus, post cards with mood badge and tooltip, empty state cards |
 | Full-page states | `Skeleton`, `EmptyState`, `AppLink`, `Button` | Loading skeletons matching section heights (below `1160 px`: pill row, summary, heading, post cards), `no-product`, `error`, `unavailable`, and `no-competitors` states |
 
@@ -108,7 +108,8 @@ Status: Draft
 - Select a mood tab (`All`, `Positive`, `Neutral`, `Negative`) → filters the feed for the selected product; selecting a specific mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`).
 - Select a product in `Filter by product` → changes the selected product while keeping the current mood filter.
 - Select `Latest first` or `Oldest first` → sorts matching posts by age, breaking ties by `id`.
-- Below `1160 px`, click a product pill → selects that product with `mood: "all"`. Below `600 px` the active pill stays scrolled into view horizontally on initial selection, responsive transitions, resizes, and resets.
+- Below `1160 px`, click a product pill → selects that product with `mood: "all"`. The active pill stays scrolled into view horizontally on initial selection, responsive transitions, resizes, and resets.
+- Below `1160 px`, a vertical mouse wheel over an overflowing pill row scrolls it sideways; at either end the page scrolls as usual. Keyboard focus scrolls the focused pill into view.
 - Below `1160 px`, click a mood button → toggles that mood filter; activating a mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`). Buttons with count `0` are disabled, except the active mood, which stays pressed and enabled so that a tap clears it.
 - Every filter change announces product, mood, and matching post count once through `FeedbackProvider` (`useFeedback().announce`).
 - Click `Show competitor mentions` → resets selection to `All competitors` / `all` and moves focus to the product menu trigger from `1160 px` or the `All competitors` pill (`button[data-pill-all]`) below.
@@ -120,7 +121,7 @@ Status: Draft
 
 - `1440`: Two-column grid below the full-width share band: feed (`744 px` max, post quote max width `32.5rem` = 69 characters per line max measured) and `320 px` sticky mood column with `44 px` non-overlapping mood word hit targets. First post is fully visible without scrolling (`top: 403.9 px`, `bottom: 616.9 px` within `900 px` height).
 - `1160 px` and up: feed menus keep their content width (at most `15rem` each) and align to the right edge, also when they wrap below the tabs.
-- `600–1159`: The same one-product-at-a-time layout as on phone, single column. Product pills wrap onto more rows instead of scrolling. Post quote max width stays `32.5rem`. The `Mentions` heading shares the summary's `8 px` inset, with the sort menu beside it. Page title and section heading keep their larger sizes.
+- `600–1159`: The same one-product-at-a-time layout as on phone, single column. Product pills stay in one sideways-scrolling row. Post quote max width stays `32.5rem`. The `Mentions` heading shares the summary's `8 px` inset, with the sort menu beside it. Page title and section heading keep their larger sizes.
 - `390`: One-product-at-a-time layout: horizontal scrolling pills (`44 px` tall), large count, mood bar, three mood filter buttons (`56 px` tall), and bare feed (sort menu only; tone tabs and product menu hidden). Header action `Manage competitors` (`40 px` tall) sits beside the heading.
 - `320`: Same phone layout with stacked feed heading/sort menu and no horizontal page scroll (`0 px` overflow across 320–1440 px).
 
@@ -224,7 +225,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 |---|---|---|---|
 | `ShareBand` | `.share-band-band` | `max-width: none` | Full |
 | `ShareBand` | `.share-band-part.is-others .share-band-block` | `box-shadow: inset 0 0 0 1px var(--field-border)` | Full |
-| `PhoneSignalSummary` | `.phone-signal-summary-pills` | `flex-wrap: wrap` from `600 px` | Full |
+| `PhoneSignalSummary` | `.phone-signal-summary-pills` | A `wheel` listener (`passive: false`) turns a vertical wheel over the overflowing row into sideways scrolling, leaving `ctrl`, `shift` and horizontal wheel events and both row ends to the browser; and a `focusin` handler calls `scrollIntoView({ block: "nearest", inline: "nearest" })` on a `:focus-visible` pill; with tests in `design-system/tests`. Then remove `scrollPillRow` from `BrandSignalsView.tsx` | Full, through `scrollPillRow` in the view |
 | `PhoneSignalSummary` | `.phone-signal-summary-moods [aria-pressed="true"]` | Add `box-shadow: inset 0 0 0 2px var(--ink)` | Full |
 | `PhoneSignalSummary` | mood buttons | `disabled={!count && selectedMood !== mood}`, `aria-pressed={selectedMood === mood}`; the active button keeps its mood color at `0` | Look only: the `0` button stays disabled, is not exposed as pressed and a tap does not clear it. Mandatory, with a test in `design-system/tests` that the active `0` button is enabled, has `aria-pressed="true"` and clears the mood on click |
 | `MoodColumn` | `.mood-column-more` | Chevron after the label, pointing down when collapsed and up when expanded | Full look, through CSS on `.mood-column-more::after` |
@@ -241,6 +242,7 @@ Dev moves these into `design-system/` and then removes the matching override fro
 | 4 | 2027-01-01 | Reuse the approved design from `d6e8ac3d` without redesign | Copied the design files to issue 54, updated references and retook screenshots |
 | 5 | 2027-01-01 | Design Critic findings 1, 2, 3, 5 and 6 | Feed menus keep content width and right alignment from `600 px`, added a `1280 px` picture, exact mood-count items and mandatory zero-mood test in the required changes, chevron on the others control, `tone` wording changed to `mood` |
 | 6 | 2027-01-01 | «Не должно показывать так негативные позитивные нейтральные на планшете - должно быть как на телефоне» | The phone presentation now covers every width below `1160 px`, with wrapping product pills from `600 px`; removed the tablet band-count change; retook screenshots |
+| 7 | 2027-01-01 | Product pills must stay in one sideways-scrolling row, not wrap | Removed pill wrapping below `1160 px`, added mouse-wheel scrolling of the row and keyboard scroll-into-view, retook screenshots |
 
 ## Approval
 
