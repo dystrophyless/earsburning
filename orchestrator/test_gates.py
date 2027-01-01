@@ -2,12 +2,19 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import io
 import json
+import math
+import os
 from pathlib import Path
+import signal
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
+from unittest import mock
 
 from orchestrator import gates
 
@@ -398,6 +405,170 @@ class TestQualityAndPlanningGateTests(unittest.TestCase):
             code2 = gates.main(["check-pr", "--base", "origin/does-not-exist", "--json"], repo=self.repo)
         self.assertEqual(code2, 1)
         self.assertFalse(json.loads(out2.getvalue())["ok"])
+
+
+def _pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _force_kill_pid(pid: int) -> None:
+    if not _pid_alive(pid):
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+class PrecheckTimeoutTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self.base = _init_repo(self.repo)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write_hanging_script(self, path: Path, pid_file: Path) -> None:
+        path.write_text(
+            "import subprocess, sys, time\n"
+            f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"open({str(pid_file)!r}, 'w', encoding='utf8').write(str(child.pid))\n"
+            "print('started child', flush=True)\n"
+            "time.sleep(60)\n",
+            encoding="utf8",
+        )
+
+    def _cleanup_pid_file(self, pid_file: Path) -> None:
+        if pid_file.is_file():
+            raw = pid_file.read_text(encoding="utf8").strip()
+            if raw.isdigit():
+                _force_kill_pid(int(raw))
+
+    def _wait_pid_exit(self, pid: int, grace: float = 3.0) -> bool:
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            if not _pid_alive(pid):
+                return True
+            time.sleep(0.05)
+        return not _pid_alive(pid)
+
+    def test_timeout_limits_give_headroom_only_to_full_unittest(self):
+        self.assertTrue(math.isfinite(gates.STEP_TIMEOUT))
+        self.assertTrue(math.isfinite(gates.FULL_UNITTEST_TIMEOUT))
+        self.assertEqual(gates.STEP_TIMEOUT, 300)
+        self.assertGreaterEqual(gates.FULL_UNITTEST_TIMEOUT, 1358)
+
+        seen: dict[str, float | None] = {}
+
+        def fake_step(_repo: Path, name: str, _argv: list[str], *, timeout: float = gates.STEP_TIMEOUT) -> dict:
+            seen[name] = timeout
+            return {"name": name, "exit_code": 0, "output": ""}
+
+        with mock.patch.object(gates, "_run_step", side_effect=fake_step):
+            result = gates.run_precheck(self.repo, base=self.base, fast=False)
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen["unittest-orchestrator"], gates.FULL_UNITTEST_TIMEOUT)
+        for name, timeout in seen.items():
+            if name != "unittest-orchestrator":
+                self.assertEqual(timeout, gates.STEP_TIMEOUT, name)
+
+    def test_run_step_timeout_kills_child_holding_output_open(self):
+        pid_file = self.repo / "child.pid"
+        script = self.repo / "hang.py"
+        self._write_hanging_script(script, pid_file)
+        self.addCleanup(self._cleanup_pid_file, pid_file)
+
+        start = time.monotonic()
+        result = gates._run_step(self.repo, "unittest-orchestrator", [sys.executable, "-B", str(script)], timeout=1.5)
+        elapsed = time.monotonic() - start
+
+        self.assertLess(elapsed, 15.0)
+        self.assertEqual(result["name"], "unittest-orchestrator")
+        self.assertNotEqual(result["exit_code"], 0)
+        self.assertIn("started child", result["output"])
+        self.assertIn("timed out", result["output"].lower())
+        self.assertTrue(pid_file.is_file(), "child process PID file was not written before timeout")
+        child_pid = int(pid_file.read_text(encoding="utf8").strip())
+        self.assertTrue(self._wait_pid_exit(child_pid), f"child process {child_pid} still alive after timeout")
+
+    def test_precheck_cli_reports_timeout_in_json_and_text(self):
+        orch_dir = self.repo / "orchestrator"
+        orch_dir.mkdir(parents=True, exist_ok=True)
+        (orch_dir / "__init__.py").write_text("", encoding="utf8")
+        pid_file_json = self.repo / "child_json.pid"
+        pid_file_text = self.repo / "child_text.pid"
+        self.addCleanup(self._cleanup_pid_file, pid_file_json)
+        self.addCleanup(self._cleanup_pid_file, pid_file_text)
+
+        def write_hang_test(pid_file: Path) -> None:
+            (orch_dir / "test_hang.py").write_text(
+                "import subprocess, sys, time, unittest\n\n"
+                "class HangTest(unittest.TestCase):\n"
+                "    def test_hang(self):\n"
+                "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                f"        open({str(pid_file)!r}, 'w', encoding='utf8').write(str(child.pid))\n"
+                "        print('hanging child started', flush=True)\n"
+                "        time.sleep(60)\n",
+                encoding="utf8",
+            )
+
+        with mock.patch.object(gates, "FULL_UNITTEST_TIMEOUT", 1.5):
+            write_hang_test(pid_file_json)
+            out_json, err_json = io.StringIO(), io.StringIO()
+            start = time.monotonic()
+            with contextlib.redirect_stdout(out_json), contextlib.redirect_stderr(err_json):
+                code_json = gates.main(["precheck", "--json", "--base", self.base], repo=self.repo)
+            self.assertLess(time.monotonic() - start, 20.0)
+            self.assertEqual(code_json, 1)
+            data = json.loads(out_json.getvalue())
+            self.assertFalse(data["ok"])
+            step = next(c for c in data["checks"] if c["name"] == "unittest-orchestrator")
+            self.assertNotEqual(step["exit_code"], 0)
+            self.assertIn("timed out", step["output"].lower())
+            if pid_file_json.is_file():
+                self.assertTrue(self._wait_pid_exit(int(pid_file_json.read_text(encoding="utf8").strip())))
+
+            write_hang_test(pid_file_text)
+            out_text, err_text = io.StringIO(), io.StringIO()
+            start = time.monotonic()
+            with contextlib.redirect_stdout(out_text), contextlib.redirect_stderr(err_text):
+                code_text = gates.main(["precheck", "--base", self.base], repo=self.repo)
+            self.assertLess(time.monotonic() - start, 20.0)
+            self.assertEqual(code_text, 1)
+            self.assertIn("unittest-orchestrator: FAIL (", out_text.getvalue())
+            self.assertIn("timed out", err_text.getvalue().lower())
+            if pid_file_text.is_file():
+                self.assertTrue(self._wait_pid_exit(int(pid_file_text.read_text(encoding="utf8").strip())))
 
 
 if __name__ == "__main__":
