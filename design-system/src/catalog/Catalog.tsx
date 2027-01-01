@@ -6,6 +6,7 @@ import {
 } from "../ui";
 import { SelectField } from "../ui/ChoiceMenu";
 import { ShareBand } from "../ui/ShareBand";
+import { MoodColumn } from "../ui/MoodColumn";
 import { MenuButton, ProfileMenuButton, type MenuItem } from "../app/Menu";
 import { factKinds, type FactKind } from "../app/validate";
 import { AppAccountParts, AppScreensPage } from "./AppPages";
@@ -425,6 +426,40 @@ function Components({ theme, onTheme }: { theme: ThemeChoice; onTheme: (theme: T
           products={[
             { name: "Your product", own: true, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
             { name: "Buffer", own: false, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
+          ]}
+        />
+      </Specimen>
+
+      <Specimen title="Mood column" use="Desktop side column with mood per product, clickable words that open matching posts, and expandable others. Effective target is at least 44 px.">
+        <MoodColumn
+          selectedProduct="Typefully"
+          selectedMood="negative"
+          onSelect={() => {}}
+          products={[
+            { name: "Buffer", own: false, count: 18, lowerBound: false, change: 4, share: 36, moods: { positive: 10, neutral: 5, negative: 3 } },
+            { name: "Typefully", own: false, count: 14, lowerBound: false, change: -2, share: 28, moods: { positive: 6, neutral: 4, negative: 4 } },
+            { name: "Your product", own: true, count: 10, lowerBound: false, change: 0, share: 20, moods: { positive: 7, neutral: 3, negative: 0 } },
+            { name: "Hypefury", own: false, count: 8, lowerBound: false, change: 1, share: 16, moods: { positive: 3, neutral: 4, negative: 1 } },
+          ]}
+        />
+        <MoodColumn
+          initialOpen
+          onSelect={() => {}}
+          products={[
+            { name: "Buffer", own: false, count: 22, lowerBound: true, share: 42, moods: { positive: 11, neutral: 7, negative: 4 } },
+            { name: "Typefully", own: false, count: 10, lowerBound: false, change: -1, share: 19, moods: { positive: 4, neutral: 4, negative: 2 } },
+            { name: "Your product", own: true, count: 8, lowerBound: false, change: 3, share: 15, moods: { positive: 6, neutral: 2, negative: 0 } },
+            { name: "Hypefury", own: false, count: 6, lowerBound: false, change: 0, share: 12, moods: { positive: 3, neutral: 2, negative: 1 } },
+            { name: "Metricool", own: false, count: 4, lowerBound: false, change: 1, share: 8, moods: { positive: 2, neutral: 1, negative: 1 } },
+            { name: "Later", own: false, count: 2, lowerBound: false, change: -2, share: 4, moods: { positive: 1, neutral: 1, negative: 0 } },
+            { name: "Publer", own: false, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
+          ]}
+        />
+        <MoodColumn
+          onSelect={() => {}}
+          products={[
+            { name: "Your product", own: true, count: 0, lowerBound: false, share: 0, moods: { positive: 0, neutral: 0, negative: 0 } },
+            { name: "Buffer", own: false, count: 4, lowerBound: false, share: 100, moods: { positive: 2, neutral: 2, negative: 0 } },
           ]}
         />
       </Specimen>

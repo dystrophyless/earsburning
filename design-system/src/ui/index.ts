@@ -13,3 +13,4 @@ export { Chip, SuggestionChip, type ChipProps, type SuggestionChipProps } from "
 export { ThemeSwitch } from "./ThemeSwitch";
 export { ChoiceMenu, Hint } from "./ChoiceMenu";
 export { ShareBand, type ShareBandItem, type ShareBandMood, type ShareBandMoodCounts, type ShareBandMoodFilter, type ShareBandProps } from "./ShareBand";
+export { MoodColumn, type MoodColumnItem, type MoodColumnMood, type MoodColumnMoodCounts, type MoodColumnMoodFilter, type MoodColumnProps } from "./MoodColumn";
