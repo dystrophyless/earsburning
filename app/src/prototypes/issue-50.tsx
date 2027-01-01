@@ -52,7 +52,7 @@ const views: Record<string, () => ViewProps> = {
 };
 
 /** Every state in light, and the main ones in dark as "<state>-dark". */
-const DARK = ["default", "loading", "empty", "error", "stale", "no-competitors", "you", "lower-bound", "many-others"];
+const DARK = ["default", "loading", "empty", "error", "stale", "no-competitors", "you", "lower-bound", "many-others", "mood-filter"];
 
 export const screens: PrototypeModule["screens"] = {
   S1: {

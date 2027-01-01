@@ -177,14 +177,14 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
   return (
     <section className="signals-mentions" ref={section} aria-labelledby="signals-feed">
       <h2 className="t-title" id="signals-feed">Mentions</h2>
-      <div className="feed-controls">
+      <div className={totals.lowerBound ? "feed-controls is-capped" : "feed-controls"}>
         {tabs && (
           <Tabs idPrefix="tone" label="Mention tone" value={mood} onChange={(next) => onSelect({ product, mood: next }, { scrollOnMood: next !== "all" })} items={[
             { id: "all", label: "All", count: totals.count },
             ...MOODS.map((m) => ({ id: m, label: LABEL[m], count: totals.moods[m] })),
           ]} />
         )}
-        <div className="feed-tools">
+        {data.products.some((p) => p.count > 0) && <div className="feed-tools">
           {!bare && (
             <ChoiceMenu bounded label="Filter by product" value={product} onChange={(next) => onSelect({ product: next, mood })}
               options={[
@@ -195,7 +195,7 @@ function Feed({ data, sel, onSelect, bare = false, scrollSeq = 0 }: { data: Read
           )}
           <ChoiceMenu bounded label="Sort mentions" value={sort} onChange={setSort}
             options={[{ id: "latest", label: "Latest first" }, { id: "oldest", label: "Oldest first" }]} />
-        </div>
+        </div>}
       </div>
       <div className="signals-results">
         <div id="tone-panel" {...(tabs ? { role: "tabpanel", "aria-labelledby": `tone-tab-${mood}` } : {})}>
@@ -248,6 +248,19 @@ const FeedSkeleton = () => (
   </div>
 );
 
+const PhoneSkeleton = () => (
+  <div className="ph" aria-hidden="true">
+    <div className="bs-pillskel">{[0, 1, 2].map((i) => <Skeleton key={i} height={44} />)}</div>
+    <div className="bs-oneskel">
+      <Skeleton width="60%" height={18} />
+      <Skeleton width="45%" height={44} />
+      <Skeleton height={12} />
+      <Skeleton height={56} />
+    </div>
+    <FeedSkeleton />
+  </div>
+);
+
 export function BrandSignalsView(props: BrandSignalsViewProps) {
   const [selected, setSel] = useState<Selection>(props.initialSelection ?? NONE);
   const [scrollSeq, setScrollSeq] = useState(0);
@@ -266,7 +279,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     body = (
       <>
         <p className="visually-hidden" role="status">Looking for mentions…</p>
-        <div className="an-page"><BandSkeleton /><MoodSkeleton /><FeedSkeleton /></div>
+        {phone ? <PhoneSkeleton /> : <div className="an-page"><BandSkeleton /><MoodSkeleton /><FeedSkeleton /></div>}
       </>
     );
   } else if (props.status === "no-product") {
@@ -300,7 +313,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
     body = phone && any ? (
-      <div className="ph">
+      <div className={`ph mood-${sel.mood}`}>
         <PhoneSignalSummary
           products={props.products}
           allCompetitors={props.allCompetitors}
@@ -339,7 +352,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
       <header className="feed-head">
         <div className="signals-head">
           <h1 className="t-h3">Brand Signals</h1>
-          {props.status !== "no-product" && (
+          {props.status !== "no-product" && props.status !== "error" && (
             <Button variant="ghost" unavailable={!props.onManageCompetitors} onClick={props.onManageCompetitors}>Manage competitors</Button>
           )}
         </div>

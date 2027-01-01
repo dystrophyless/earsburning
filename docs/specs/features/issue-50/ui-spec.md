@@ -16,12 +16,12 @@ Status: Draft
 
 | Region | Components | Content |
 |---|---|---|
-| Header | `h1.t-h3`, `Button` (`variant="ghost"`), `Notice` (`tone="neutral"`, `icon="alert"`) | Page title, `Manage competitors` action (hidden on `no-product`, unavailable when `onManageCompetitors` is omitted), optional stale notice |
-| Share band (`>= 600 px`, or `empty` at any width) | `ShareBand` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), optional inline mood bars and color key (`< 1160 px`), optional lower-bound note |
+| Header | `h1.t-h3`, `Button` (`variant="ghost"`), `Notice` (`tone="neutral"`, `icon="alert"`) | Page title, `Manage competitors` action (hidden on `no-product` and `error`, unavailable when `onManageCompetitors` is omitted), optional stale notice |
+| Share band (`>= 600 px`, or `empty` at any width) | `ShareBand` | Section heading, period line, proportional product blocks (`You` in primary fill, competitors in neutral fill, overflow grouped as `N others`), optional inline mood bars, per-mood counts under each main product and color key (`< 1160 px`), `others` block with an edge, optional lower-bound note |
 | Mood column (`>= 1160 px`, or `has-others` list `< 1160 px`) | `MoodColumn` | `How people feel` heading, one row per product with mood bar and clickable mood counts, expandable `Show N others` / `Show fewer` list |
-| Phone summary (`< 600 px` with mentions) | `PhoneSignalSummary` | Horizontal product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons (active uses `--tray`), optional lower-bound note |
-| Mentions feed | `section.signals-mentions`, `Tabs` (hidden on phone summary and when the selected total is `0`), `ChoiceMenu` (product filter hidden on phone summary, sort menu), `PostCard`, `Hint`, `EmptyState`, `Button` | `Mentions` heading, tone tabs with counts, product and sort menus, post cards with mood badge and tooltip, empty state cards |
-| Full-page states | `Skeleton`, `EmptyState`, `AppLink`, `Button` | Loading skeletons matching section heights, `no-product`, `error`, `unavailable`, and `no-competitors` states |
+| Phone summary (`< 600 px` with mentions) | `PhoneSignalSummary` | Horizontal product pills with shares, persistent period line, large mention count, label and optional month change, mood bar, three mood filter buttons (active uses `--tray` with an inset `2px` `--ink` outline), optional lower-bound note |
+| Mentions feed | `section.signals-mentions`, `Tabs` (hidden on phone summary and when the selected total is `0`), `ChoiceMenu` (product filter hidden on phone summary, sort menu; both menus hidden when no product has mentions), `PostCard`, `Hint`, `EmptyState`, `Button` | `Mentions` heading, tone tabs with counts, product and sort menus, post cards with mood badge and tooltip, empty state cards |
+| Full-page states | `Skeleton`, `EmptyState`, `AppLink`, `Button` | Loading skeletons matching section heights (on phone: pill row, summary, heading, post cards), `no-product`, `error`, `unavailable`, and `no-competitors` states |
 
 ## Copy
 
@@ -43,6 +43,8 @@ Status: Draft
 | S1 | Change label (band / others) | `same`, `{N} more`, `{N} fewer` |
 | S1 | Change label (phone) | `Same as last month`, `{N} more than last month`, `{N} fewer than last month` |
 | S1 | Lower-bound note (band) | `Some results are limited. Actual numbers may be higher.` |
+| S1 | Tone tab `All` count (lower bound) | `{count}+` |
+| S1 | Mood counts under a band block (`600–1159 px`) | `{n} positive, {n} neutral, {n} negative` |
 | S1 | Lower-bound note (phone) | `Some results are limited. Shares are of counted mentions.` |
 | S1 | Mood column heading | `How people feel` |
 | S1 | Mood labels | `Positive`, `Neutral`, `Negative` |
@@ -72,7 +74,7 @@ Status: Draft
 | S1 | `default` | 4 products (`Buffer`, `Typefully`, `You`, `Hypefury`), `All competitors` selected, 42 posts (light) | Ready data with mentions and comparisons |
 | S1 | `loading` | Skeleton layout for band, mood column, and 3 post cards; polite status text | Initial fetch or pending refresh |
 | S1 | `empty` | `A quiet month for everyone`, no share band, empty feed state (light) | Ready data where every product has 0 mentions |
-| S1 | `error` | Error `EmptyState` with `Try again`; `Manage competitors` disabled (light) | Request failure with no prior results |
+| S1 | `error` | Error `EmptyState` with `Try again`; `Manage competitors` hidden (light) | Request failure with no prior results |
 | S1 | `unavailable` | Sources unreachable `EmptyState` with `Check again` | Upstream sources unreachable with no prior results |
 | S1 | `stale` | Neutral stale `Notice` above last successful results (light) | Refresh failed while prior results exist |
 | S1 | `no-product` | `Set up your product first.` with link to `/product`; header button hidden | Account has no product configured (404) |
@@ -97,6 +99,7 @@ Status: Draft
 | S1 | `you-dark` | `you` in dark theme | System or user dark theme |
 | S1 | `lower-bound-dark` | `lower-bound` in dark theme | System or user dark theme |
 | S1 | `many-others-dark` | `many-others` in dark theme | System or user dark theme |
+| S1 | `mood-filter-dark` | `mood-filter` in dark theme | System or user dark theme |
 
 ## Interactions
 
@@ -107,7 +110,7 @@ Status: Draft
 - Select a product in `Filter by product` → changes the selected product while keeping the current mood filter.
 - Select `Latest first` or `Oldest first` → sorts matching posts by age, breaking ties by `id`.
 - On phone (`< 600 px`), click a product pill → selects that product with `mood: "all"`. The active pill stays scrolled into view horizontally on initial selection, responsive transitions, resizes, and resets.
-- On phone (`< 600 px`), click a mood button → toggles that mood filter; activating a mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`). Buttons with count `0` are disabled.
+- On phone (`< 600 px`), click a mood button → toggles that mood filter; activating a mood scrolls the first matching post into view if needed (honoring `prefers-reduced-motion`). Buttons with count `0` are disabled, except the active mood, which stays pressed and enabled so that a tap clears it.
 - Every filter change announces product, mood, and matching post count once through `FeedbackProvider` (`useFeedback().announce`).
 - Click `Show competitor mentions` → resets selection to `All competitors` / `all` and moves focus to the product menu trigger on desktop/tablet or the `All competitors` pill (`button[data-pill-all]`) on phone.
 - Click `Show all tones` → resets mood to `all` and moves focus to `#tone-tab-all` (or the sort menu trigger on phone).
@@ -117,7 +120,7 @@ Status: Draft
 ## Responsive notes
 
 - `1440`: Two-column grid below the full-width share band: feed (`744 px` max, post quote max width `32.5rem` = 69 characters per line max measured) and `320 px` sticky mood column with `44 px` non-overlapping mood word hit targets. First post is fully visible without scrolling (`top: 403.9 px`, `bottom: 616.9 px` within `900 px` height).
-- `600–1159`: Single-column layout. Mood column hides except `.md.has-others` (shows only grouped `others` rows when expanded). Each share band block displays an inline mood bar with a color key below the band.
+- `600–1159`: Single-column layout. Mood column hides except `.md.has-others` (shows only grouped `others` rows when expanded). Each share band block displays an inline mood bar; each main product also shows its three mood counts; a color key sits below the band. At `600–680`, the band, key, `Show others`, `Mentions` heading, tabs and menus share the title's `16 px` inset; post cards stay at `8 px`.
 - `390`: Phone one-product-at-a-time layout (`< 600 px`): horizontal scrolling pills (`44 px` tall), large count, mood bar, three mood filter buttons (`56 px` tall), and bare feed (sort menu only; tone tabs and product menu hidden). Header action `Manage competitors` (`40 px` tall) sits beside the heading.
 - `320`: Same phone layout with stacked feed heading/sort menu and no horizontal page scroll (`0 px` overflow across 320–1440 px).
 
@@ -211,7 +214,19 @@ export type BrandSignalsViewProps = {
   - `213px` on `.bs-feedskel .post-skeleton` (`min-height`, `>= 600 px`)
   - `265px` on `.bs-feedskel .post-skeleton` (`min-height`, `<= 599.98 px`)
   - `1px` hairline offset on `.signals .signals-head .button` (`margin-inline-end: calc(-1px - var(--space-lg))`)
-- Confirm whether `Manage competitors` in `error` state should stay disabled (current prototype) or be hidden (current `Signals.tsx`).
+
+## Required implementation changes
+
+Dev moves these into `design-system/` and then removes the matching override from `app/src/views/brand-signals.css`.
+
+| Component | Selector | Rule or change | Prototype shows |
+|---|---|---|---|
+| `ShareBand` | `.share-band-band` | `max-width: none` | Full |
+| `ShareBand` | `.share-band-part.is-others .share-band-block` | `box-shadow: inset 0 0 0 1px var(--field-border)` | Full |
+| `ShareBand` | new `.share-band-moods` in each main product's button, replacing its `.visually-hidden` mood text | Visible below `1160 px`: `{n} positive`, `{n} neutral`, `{n} negative` as wrapping items (`--type-meta-*`, column gap `--space-sm`, left padding `--space-md`, `--text-muted`, non-zero positive `--success`, non-zero negative `--error`); hidden visually, still read, from `1160 px` | Partly: one muted comma-separated line; no separate items or mood colors |
+| `PhoneSignalSummary` | `.phone-signal-summary-moods [aria-pressed="true"]` | Add `box-shadow: inset 0 0 0 2px var(--ink)` | Full |
+| `PhoneSignalSummary` | mood buttons | `disabled={!count && selectedMood !== mood}`, `aria-pressed={selectedMood === mood}`; the active button keeps its mood color at `0` | Look only: the `0` button stays disabled, is not exposed as pressed and a tap does not clear it |
+| `Tabs` | `TabItem.count` | Accept `number \| string`; the view passes `{count}+` for `All` when the selected total is a lower bound | Full look, through CSS generated content on `#tone-tab-all` |
 
 ## Revision log
 
@@ -220,6 +235,7 @@ export type BrandSignalsViewProps = {
 | 0 | 2026-12-31 | Initial design | Ported approved desktop and phone Brand Signals views and added required spec states |
 | 1 | 2026-12-31 | Round 1 review findings | Added conditional reduced-motion scroll on explicit mood selection, persistent phone period line, horizontal active-pill visibility on mount/resize/reset, single live announcement per filter change, non-overlapping 44 px desktop mood targets, mobile zero-state focus to `All competitors` pill, exact token replacements, and dedicated preview port |
 | 2 | 2027-01-01 | Component request resolved (`367fe93a`) | Adopted `ShareBand`, `MoodColumn`, and `PhoneSignalSummary` in `BrandSignalsView.tsx`, removed replaced markup and CSS, replaced `60 px` and `104 px` skeleton heights with existing-token `calc()`, and refreshed screenshots |
+| 3 | 2027-01-01 | Design Critic findings 1–10 (`others` edge, phone pressed mood, band right edge, `600 px` inset, `600–1159` mood counts, `All` lower bound, active zero mood, empty menus, phone skeleton, error header) | Added token-only overrides and required implementation changes, `mood-filter-dark` state, `600 px` screenshot, phone loading skeleton; hid menus on empty and `Manage competitors` on error |
 
 ## Approval
 
