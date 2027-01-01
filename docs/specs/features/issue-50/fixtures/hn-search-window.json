@@ -1,0 +1,13 @@
+{
+  "nbHits": 539,
+  "exhaustiveNbHits": true,
+  "hitsPerPage": 2,
+  "page": 0,
+  "nbPages": 270,
+  "hits": [
+    {"objectID": "90000001", "created_at_i": 1796205030, "author": "sample_user",
+     "story_title": "Sample thread", "comment_text": "<p>We moved to Notion last month.</p>"},
+    {"objectID": "90000002", "created_at_i": 1796204941, "author": "sample_user",
+     "story_title": "Sample thread", "comment_text": "<p>We moved to Notion last month.</p>"}
+  ]
+}
