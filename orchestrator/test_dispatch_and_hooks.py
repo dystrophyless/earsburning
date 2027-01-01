@@ -412,6 +412,7 @@ class DispatchAndGatesTests(unittest.TestCase):
 
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
 ENVIRONMENT_FIXTURE = SOURCE_ROOT / "docs/specs/features/issue-51/fixtures/thread-environment.json"
+IDLE_FIXTURE = SOURCE_ROOT / "docs/specs/features/issue-4/fixtures/thread-show.json"
 CATALOG_PATH = "design-system/src/catalog/Catalog.tsx"
 HAND_BUILT = '      <Specimen title="Hand-built">'
 CUSTOM_FILES = ["design-system/src/ui/RatingChip.tsx", CATALOG_PATH, "design-system/tests/rating-chip.test.mjs"]
@@ -914,7 +915,10 @@ class ComponentDispatchTests(unittest.TestCase):
         self.bb.thread_override = {"executionOptions": {"model": "gpt-6.3-astra"}}
         bad = self.dispatch()["thread_id"]
         self.bb.thread_override = {}
-        thread = self.dispatch(replace_thread=bad)["thread_id"]
+        # Only the retired row names this model: its replacement must request another one.
+        requested = self.state()["runs"][0]["requested_model"]
+        thread = self.dispatch(replace_thread=bad, avoid_models={requested})["thread_id"]
+        self.assertNotIn(requested, (self.state()["runs"][-1]["model"], self.state()["runs"][0]["model"]))
         self.assertFalse(self.verify()["ok"])  # no outputs yet
         self.assertFalse(self.done(thread))
         for mutation in ('appendFileSync("src/ui/index.ts", "// x\\n");', 'writeFileSync("stray.txt", "x");',
@@ -946,7 +950,6 @@ class ComponentDispatchTests(unittest.TestCase):
             show.update(values)
             self.assertFalse(self.done(thread), values)
             show.update(before)
-        show.update(status="idle", archivedAt=5)
         receipted = self.state()
         other_run = json.loads(json.dumps(receipted))
         other_run["runs"][-1]["receipt"]["thread_id"] = bad
@@ -957,13 +960,27 @@ class ComponentDispatchTests(unittest.TestCase):
         self.assertFalse(self.done(thread))
         (self.repo / "stray.txt").unlink()
         self.assertFalse(dispatch.record_verdict(self.repo, 42, thread, "PASS", call=self.bb))
-        self.assertTrue(self.done(thread))
+        # Issue #4's recorded idle response (archivedAt null), bound to this run; then an archived idle one.
+        recorded = json.loads(IDLE_FIXTURE.read_text(encoding="utf8"))["thread"]
+        self.assertEqual((recorded["status"], recorded["archivedAt"]), ("idle", None))
+        identity = {key: show[key] for key in ("id", "projectId", "environmentId", "providerId", "title")}
+        for response in ({**recorded, **identity, "archivedAt": 5}, {**recorded, **identity}):
+            dispatch.save_gate_state(self.repo, 42, receipted)
+            self.bb.threads[thread]["thread"] = response
+            self.assertTrue(self.done(thread), response)
         completed = self.state()["runs"][-1]
         self.assertEqual((completed["verdict"], completed["status"]), ("DONE", "done"))
         # A repeated wave check of a finished task fails and leaves its audit receipt alone.
         self.assertFalse(self.verify()["ok"])
         self.assertEqual(self.state()["runs"][-1], completed)
         self.assertEqual(gates.receipt_errors(self.repo, 42, completed, current=False), [])
+        receipt = completed["receipt"]
+        files = receipt["files"]
+        for broken in ({"files": []}, {"snapshot": ""}, {"files": files[1:]}, {"files": [*files, "mod.py"]},
+                       {"files": [files[0], *files]}):
+            row = {**completed, "receipt": {**receipt, **broken}}
+            self.assertEqual(gates.receipt_errors(self.repo, 42, row, current=False),
+                             ["No valid wave receipt for chip"], broken)
 
         def denied():
             return hooks.evaluate_pre_tool(
@@ -1020,6 +1037,17 @@ class ComponentDispatchTests(unittest.TestCase):
 
         clean = gates.audit_run(self.repo, 42, base="origin/main", call=with_output)
         self.assertTrue(clean["ok"], clean)
+        emptied = json.loads(json.dumps(complete))
+        emptied["runs"][1]["receipt"].update(files=[], snapshot="")
+        dispatch.save_gate_state(self.repo, 42, emptied)
+        result = gates.audit_run(self.repo, 42, base="origin/main", call=with_output)
+        self.assertIn("No valid wave receipt", " ".join(result["errors"]))
+        # QA on the model the retired author was asked to use, although bb reported another one.
+        self.bb.threads["thr_qa"]["executionOptions"]["model"] = requested
+        reused = [{**r, "model": requested} if r["role"] == "qa" else r for r in complete["runs"]]
+        dispatch.save_gate_state(self.repo, 42, {"issue": 42, "runs": reused})
+        result = gates.audit_run(self.repo, 42, base="origin/main", call=with_output)
+        self.assertIn("matches a Dev author model", " ".join(result["errors"]))
         for author in complete["runs"][:2]:  # retired invalid author and completed author
             data = self.bb.threads["thr_qa"]["executionOptions"]
             data["model"] = author["model"]
@@ -1029,7 +1057,8 @@ class ComponentDispatchTests(unittest.TestCase):
             self.assertIn("matches a Dev author model", " ".join(result["errors"]))
 
     def test_affect_wave_preserves_registry_provenance(self):
-        self.assertTrue(self.dispatch(component_kind="affect", files=AFFECT_FILES)["ok"])
+        theme = "design-system/src/styles/affect-theme.css"
+        self.assertTrue(self.dispatch(component_kind="affect", files=[*AFFECT_FILES, theme])["ok"])
         design = self.repo / "design-system"
         _edit(self.repo, "design-system/scripts/affect-registry.mjs", '"badge",', '"badge", "rating-chip",')
         script = self.top / "import.mjs"
@@ -1052,10 +1081,23 @@ class ComponentDispatchTests(unittest.TestCase):
 
         catalog = (self.repo / CATALOG_PATH).read_bytes()
         for old, new in (("<RatingChip />", "<SelectField />"), (specimen, ""),
+                         ("<RatingChip />", '{"<RatingChip />"}'), ("<RatingChip />", "<RatingChip-demo />"),
                          ("function Components(", "function Other(")):
             _edit(self.repo, CATALOG_PATH, old, new)
             self.assertFalse(self.verify()["ok"], (old, new))
             (self.repo / CATALOG_PATH).write_bytes(catalog)
+        styles = (self.repo / theme).read_bytes()
+        (self.repo / theme).write_bytes(styles + b"\n:root:not(.ui-rtg) { display: none; }\n")
+        self.assertIn("does not target only .ui-rtg", " ".join(self.verify()["errors"]))
+        (self.repo / theme).write_bytes(styles)
+        readme = (design / "affect/README.md").read_bytes()
+        for old, new in (("| Classic |", "| Other |"), (f"({entry['url']})", f"({entry['url']}.bak)"),
+                         (entry["upstreamSha256"], "0" * 64), (f"| {entry['retrieved']} |", "| 2020-01-01 |")):
+            row = next(line for line in readme.decode().splitlines() if line.startswith("| `rating-chip` |"))
+            self.assertIn(old, row)
+            _edit(self.repo, "design-system/affect/README.md", row, row.replace(old, new))
+            self.assertIn("does not match its lock entry", " ".join(self.verify()["errors"]), (old, new))
+            (design / "affect/README.md").write_bytes(readme)
         lock = lock_path.read_bytes()
         # The offline import check and name equality accept this; only preservation rejects it.
         _edit(self.repo, "design-system/affect/registry.lock.json", "2026-12-20", "2020-01-01")
@@ -1073,6 +1115,39 @@ class ComponentDispatchTests(unittest.TestCase):
         self.assertFalse(self.verify()["ok"])
         lock_path.write_bytes(lock)
         self.assertTrue(self.verify()["ok"])
+
+
+class ComponentContentTests(unittest.TestCase):
+    """Reported bypasses of the shared-file rules, applied to the real catalog and theme."""
+
+    def test_specimen_must_render_the_imported_element(self):
+        old = (SOURCE_ROOT / CATALOG_PATH).read_text(encoding="utf8")
+        imported = old.replace('from "../ui/ChoiceMenu";\n',
+                               'from "../ui/ChoiceMenu";\nimport { RatingChip } from "../ui/RatingChip";\n', 1)
+
+        def errors(body):
+            specimen = f'      <Specimen title="Rating chip">\n        {body}\n      </Specimen>\n\n'
+            new = imported.replace(HAND_BUILT, specimen + HAND_BUILT, 1)
+            return gates._catalog_errors(old, new, "custom", "rating-chip", set())
+
+        for body in ("<RatingChip />", "{[1].map(n => <RatingChip key={n} />)}"):
+            self.assertEqual(errors(body), [], body)
+        for body in ('{"<RatingChip />"}', "<RatingChip-demo />", "<RatingChip.Demo />", "{/* <RatingChip /> */}",
+                     "{`<RatingChip />`}", "{((RatingChip) => <RatingChip />)(Card)}"):
+            self.assertEqual(errors(body), ["the new specimen does not render RatingChip"], body)
+
+    def test_theme_rules_cannot_reach_outside_the_component(self):
+        old = (SOURCE_ROOT / "design-system/src/styles/affect-theme.css").read_text(encoding="utf8")
+
+        def errors(rule):
+            return gates._theme_errors(old, f"{old}\n{rule}\n", ".ui-rtg")
+
+        for selector in ('[data-theme="dark"] .ui-rtg', ".ui-rtg > span", ".ui-rtg span + em"):
+            self.assertEqual(errors(f"{selector} {{ display: none; }}"), [], selector)
+        for rule in (*(f"{selector} {{ display: none; }}" for selector in (
+                ":root:not(.ui-rtg)", ".ui-rtg ~ *", ".ui-rtg + p", "body:has(> .ui-rtg)", ":is(.ui-rtg, :root)")),
+                ".ui-rtg { :root & { display: none; } }"):
+            self.assertIn("does not target only .ui-rtg", " ".join(errors(rule)), rule)
 
 
 class HooksTests(unittest.TestCase):
@@ -1675,6 +1750,6 @@ def load_tests(loader, standard_tests, pattern):
                 start()  # The scenarios run while the tests below run in this process.
             return super().run(result, debug)
 
-    suite = Suite(loader.loadTestsFromTestCase(case) for case in (DispatchAndGatesTests, HooksTests))
+    suite = Suite(loader.loadTestsFromTestCase(case) for case in (DispatchAndGatesTests, ComponentContentTests, HooksTests))
     suite.addTests(scenario(name) for name in names)
     return suite
