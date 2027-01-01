@@ -1,6 +1,6 @@
 # ADR 0035. Brand Signals returns per-product totals and judges each post and product once
 
-Status: Proposed. Issue #50.
+Status: Accepted. Issue #50.
 
 ## Context
 The page must show share, change and mood for every product, list every counted post, and keep the numbers equal to the list. A post can name several products with a different mood for each. Judging is paid, and today every refresh judges the same posts again.
