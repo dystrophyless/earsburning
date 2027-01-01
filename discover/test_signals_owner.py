@@ -29,8 +29,9 @@ class OwnerTests(unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), app)
         self.port = serve(self, server)
 
-    def fetch(self, name, _since):
-        self.searched.append(name)
+    def fetch(self, name, _since, until=None):
+        if until is None:
+            self.searched.append(name)
         hits = [hit(1, f"{BRAND} is great")] if name == BRAND else [hit(2, f"{RIVAL} is great")]
         return hits, len(hits)
 
@@ -50,9 +51,10 @@ class OwnerTests(unittest.TestCase):
 
     def assert_counts(self, body):
         self.assertEqual(self.searched, [BRAND, RIVAL])
-        self.assertEqual([(c["name"], c["brand"], c["count"], c["share"]) for c in body["counts"]],
+        self.assertEqual([(p["name"], p["own"], p["count"], p["share"]) for p in body["products"]],
                          [(BRAND, True, 1, 50.0), (RIVAL, False, 1, 50.0)])
-        self.assertEqual([(item["id"], item["matched"]) for item in body["items"]], [("hn:2", [RIVAL])])
+        self.assertEqual(body["all_competitors"]["count"], 1)
+        self.assertEqual([(p["id"], p["matched"]) for p in body["posts"]], [("hn:1", [BRAND]), ("hn:2", [RIVAL])])
 
     def assert_signals(self):
         status, body = self.request("GET", "signals")

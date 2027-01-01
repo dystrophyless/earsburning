@@ -2852,16 +2852,32 @@ export interface components {
             state: "pending" | "ready" | "stale" | "unavailable";
             checked: string | null;
             refreshing: boolean;
-            counts: components["schemas"]["SignalCount"][];
-            items: components["schemas"]["SignalPost"][];
-            partial: boolean;
+            products: components["schemas"]["SignalProduct"][];
+            all_competitors: components["schemas"]["SignalTotals"];
+            posts: components["schemas"]["SignalPost"][];
         };
-        SignalCount: {
-            name: string;
-            brand: boolean;
+        SignalMoods: {
+            positive: number;
+            neutral: number;
+            negative: number;
+        };
+        SignalTotals: {
             count: number;
-            share: number;
             capped: boolean;
+            change?: number;
+            moods: components["schemas"]["SignalMoods"];
+        };
+        SignalProduct: components["schemas"]["SignalTotals"] & {
+            name: string;
+            own: boolean;
+            share: number;
+        };
+        SignalAbout: {
+            /** @enum {unknown} */
+            mood: "positive" | "neutral" | "negative";
+            /** @enum {unknown} */
+            by: "ai" | "rules";
+            excerpt: string;
         };
         SignalPost: {
             id: string;
@@ -2873,12 +2889,10 @@ export interface components {
             author?: string;
             reactions?: number;
             responses?: number;
-            excerpt: string;
-            /** @enum {unknown} */
-            tone: "positive" | "neutral" | "negative";
-            /** @enum {unknown} */
-            tone_by: "ai" | "rules";
             matched: string[];
+            about: {
+                [key: string]: components["schemas"]["SignalAbout"];
+            };
         };
         Billing: {
             plan: ("starter" | "pro") | null;

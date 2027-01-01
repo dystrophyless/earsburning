@@ -2279,9 +2279,9 @@ components:
       - state
       - checked
       - refreshing
-      - counts
-      - items
-      - partial
+      - products
+      - all_competitors
+      - posts
       properties:
         brand:
           type: string
@@ -2304,35 +2304,77 @@ components:
           - type: 'null'
         refreshing:
           type: boolean
-        counts:
+        products:
           type: array
           items:
-            $ref: '#/components/schemas/SignalCount'
-        items:
+            $ref: '#/components/schemas/SignalProduct'
+        all_competitors:
+          $ref: '#/components/schemas/SignalTotals'
+        posts:
           type: array
           items:
             $ref: '#/components/schemas/SignalPost'
-        partial:
-          type: boolean
-    SignalCount:
+    SignalMoods:
       type: object
       required:
-      - name
-      - brand
-      - count
-      - share
-      - capped
+      - positive
+      - neutral
+      - negative
       properties:
-        name:
-          type: string
-        brand:
-          type: boolean
+        positive:
+          type: integer
+        neutral:
+          type: integer
+        negative:
+          type: integer
+    SignalTotals:
+      type: object
+      required:
+      - count
+      - capped
+      - moods
+      properties:
         count:
           type: integer
-        share:
-          type: number
         capped:
           type: boolean
+        change:
+          type: integer
+        moods:
+          $ref: '#/components/schemas/SignalMoods'
+    SignalProduct:
+      allOf:
+      - $ref: '#/components/schemas/SignalTotals'
+      - type: object
+        required:
+        - name
+        - own
+        - share
+        properties:
+          name:
+            type: string
+          own:
+            type: boolean
+          share:
+            type: number
+    SignalAbout:
+      type: object
+      required:
+      - mood
+      - by
+      - excerpt
+      properties:
+        mood:
+          enum:
+          - positive
+          - neutral
+          - negative
+        by:
+          enum:
+          - ai
+          - rules
+        excerpt:
+          type: string
     SignalPost:
       type: object
       required:
@@ -2342,10 +2384,8 @@ components:
       - community
       - url
       - posted
-      - excerpt
-      - tone
-      - tone_by
       - matched
+      - about
       properties:
         id:
           type: string
@@ -2365,21 +2405,14 @@ components:
           type: integer
         responses:
           type: integer
-        excerpt:
-          type: string
-        tone:
-          enum:
-          - positive
-          - neutral
-          - negative
-        tone_by:
-          enum:
-          - ai
-          - rules
         matched:
           type: array
           items:
             type: string
+        about:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SignalAbout'
     Billing:
       type: object
       required:

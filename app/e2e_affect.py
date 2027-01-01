@@ -42,7 +42,7 @@ class FixtureServer(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-def no_mentions(_name, _since):
+def no_mentions(_name, _since, _until=None):
     return [], 0
 
 
@@ -90,7 +90,7 @@ def audit_screen(page, base, path):
     elif path == "/product":
         styled_field(page.get_by_label("Name", exact=True))
     elif path == "/signals":
-        expect(page.get_by_role("heading", name="Competitor mentions", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Mentions", exact=True)).to_be_visible()
     elif path == "/settings":
         styled_field(page.get_by_label("Current password", exact=True))
     elif path == "/billing":
