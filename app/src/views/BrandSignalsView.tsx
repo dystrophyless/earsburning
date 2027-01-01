@@ -90,15 +90,16 @@ const ALL = "";
 const NONE: Selection = { product: ALL, mood: "all" };
 const MOODS: Mood[] = ["positive", "neutral", "negative"];
 const LABEL: Record<Mood, string> = { positive: "Positive", neutral: "Neutral", negative: "Negative" };
-const PHONE = "(max-width: 599.98px)";
+/** Widths that show one product at a time. */
+const COMPACT = "(max-width: 1159.98px)";
 
-const usePhone = () => useSyncExternalStore(
+const useCompact = () => useSyncExternalStore(
   (onChange) => {
-    const query = window.matchMedia(PHONE);
+    const query = window.matchMedia(COMPACT);
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
   },
-  () => window.matchMedia(PHONE).matches,
+  () => window.matchMedia(COMPACT).matches,
 );
 
 const viewedProduct = (post: SignalMention, chosen: ProductSignals | undefined, rivals: ProductSignals[]) =>
@@ -264,7 +265,7 @@ const PhoneSkeleton = () => (
 export function BrandSignalsView(props: BrandSignalsViewProps) {
   const [selected, setSel] = useState<Selection>(props.initialSelection ?? NONE);
   const [scrollSeq, setScrollSeq] = useState(0);
-  const phone = usePhone();
+  const compact = useCompact();
   const { announce } = useFeedback();
 
   const applySelection = (data: Ready, current: Selection, next: Selection, options?: SelectOptions) => {
@@ -279,7 +280,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     body = (
       <>
         <p className="visually-hidden" role="status">Looking for mentions…</p>
-        {phone ? <PhoneSkeleton /> : <div className="an-page"><BandSkeleton /><MoodSkeleton /><FeedSkeleton /></div>}
+        {compact ? <PhoneSkeleton /> : <div className="an-page"><BandSkeleton /><MoodSkeleton /><FeedSkeleton /></div>}
       </>
     );
   } else if (props.status === "no-product") {
@@ -312,7 +313,7 @@ export function BrandSignalsView(props: BrandSignalsViewProps) {
     const sel = props.products.some((p) => p.name === selected.product) ? selected : { ...selected, product: ALL };
     const onSelect = (next: Selection, options?: SelectOptions) => applySelection(props, sel, next, options);
     const any = props.products.some((p) => p.count > 0);
-    body = phone && any ? (
+    body = compact && any ? (
       <div className={`ph mood-${sel.mood}`}>
         <PhoneSignalSummary
           products={props.products}

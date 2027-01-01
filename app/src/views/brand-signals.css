@@ -62,15 +62,23 @@
 
 @media (max-width: 1159.98px) {
   .an-page { grid-template-columns: minmax(0, 1fr); }
-  .an-page > .mood-column { display: none; }
-  .an-page > .mood-column.has-others { display: block; grid-area: auto; position: static; max-width: none; margin-block: calc(-1 * var(--space-2xl)); }
-  .mood-column.has-others > :is(h2, .mood-column-row:not(.is-other)) { display: none; }
   .an-page > :last-child { grid-area: auto; }
-  .signals .share-band-hit > .visually-hidden {
-    position: static !important; display: block; width: auto; height: auto; margin: 0; overflow: visible; white-space: normal;
-    padding-left: var(--space-md); text-indent: calc(-1 * var(--space-sm)); clip-path: inset(0 0 0 var(--space-md));
-    color: var(--text-muted); font-size: var(--type-meta-size); line-height: var(--type-meta-line);
-  }
+  .ph .signals-mentions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
+  .ph .feed-controls { display: contents; }
+  .ph .signals-results { grid-column: 1 / -1; grid-row: 4; padding-top: 0; }
+  .ph .bs-feedskel { gap: var(--space-xl); }
+  .ph .bs-controlskel { display: none; }
+  .ph .bs-feedskel > :first-child { height: var(--control-input) !important; }
+  .ph .feed-tools { grid-area: 1 / 2; width: auto; justify-self: end; padding-right: var(--space-sm); }
+  .ph .feed-tools > :first-child { min-width: 0; }
+  .ph .feed-tools > :last-child { flex: none; }
+  .ph .seg-host { grid-area: 2 / 1 / auto / -1; padding: 0 var(--space-sm); }
+}
+@media (min-width: 600px) and (max-width: 1159.98px) {
+  .ph #signals-feed { padding-inline: var(--space-sm); }
+  .ph .bs-feedskel > :first-child { margin-left: var(--space-sm); }
+  /* Design-system override: see "Required implementation changes" in ui-spec.md. */
+  .signals .phone-signal-summary-pills { flex-wrap: wrap; }
 }
 
 @media (max-width: 899.98px) {
@@ -80,35 +88,23 @@
 @media (max-width: 680px) {
   .signals .signals-head .button { margin-inline-end: calc(-1 * var(--space-lg)); }
   .feed.signals :is(.share-band, .an-bandskel) { padding: 0 var(--space-sm); }
-  .signals .an-page > .mood-column.has-others { padding-inline: var(--space-sm); }
   .bs-feedskel > :first-child { margin-left: var(--space-sm); }
-}
-@media (min-width: 600px) and (max-width: 680px) {
-  .signals .feed-controls, .signals .bs-controlskel { padding-inline: var(--space-sm); }
 }
 @media (max-width: 599.98px) {
   .an-page { gap: var(--space-xl); }
   .signals .feed-head { margin-bottom: var(--space-lg); }
   .signals h1 { font-size: var(--bs-section-size); line-height: var(--bs-section-line); letter-spacing: var(--bs-section-track); }
   .signals #signals-feed { font-size: var(--type-h3-size); line-height: var(--type-h3-line); letter-spacing: var(--type-h3-track); }
-  .signals .signals-mentions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
-  .signals .feed-controls { display: contents; }
-  .signals .signals-results { grid-column: 1 / -1; grid-row: 4; padding-top: 0; }
-  .ph .bs-feedskel { gap: var(--space-xl); }
-  .ph .bs-controlskel { display: none; }
-  .ph .bs-feedskel > :first-child { height: var(--control-input) !important; }
-  .signals .feed-tools { grid-area: 1 / 2; width: auto; padding-right: var(--space-sm); }
-  .signals .feed-tools > :first-child { min-width: 0; }
-  .signals .feed-tools > :last-child { flex: none; }
-  .signals .seg-host { grid-area: 2 / 1 / auto / -1; padding: 0 var(--space-sm); }
+  .an-page .signals-mentions { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-sm); }
+  .an-page .feed-controls { display: contents; }
+  .an-page .signals-results { grid-column: 1 / -1; grid-row: 4; padding-top: 0; }
   .signals .ui-seg { --ui-seg-gap: var(--space-md); }
   .bs-controlskel { height: calc(var(--control-lg) + var(--space-lg)); }
   .bs-feedskel .post-skeleton { min-height: 265px; }
-  .an-bandskel > :nth-child(2) { height: calc(var(--space-section) + var(--space-lg)) !important; }
 }
 @media (max-width: 349.98px) {
   .signals #signals-feed { grid-column: 1 / -1; }
-  .signals .feed-tools { grid-area: 2 / 1 / auto / -1; justify-self: end; }
-  .signals .seg-host { grid-row: 3; }
+  .ph .feed-tools { grid-area: 2 / 1 / auto / -1; }
+  .ph .seg-host { grid-row: 3; }
   .signals .signals-head .button { margin-inline: calc(-1 * var(--space-lg)) 0; }
 }
