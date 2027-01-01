@@ -812,7 +812,11 @@ class ComponentDispatchTests(unittest.TestCase):
         argv = shlex.split(group["PreToolUse"][0]["hooks"][0]["command"])
         argv = [sys.executable, *(part.replace("${CLAUDE_PROJECT_DIR}", self.repo.as_posix()) for part in argv[1:])]
         env = {k: v for k, v in os.environ.items() if not k.startswith(("EB_", "BB_ENVIRONMENT", "BB_PROJECT"))}
-        env.update(BB_THREAD_ID=thread, BB_CLI=str(self.top / "bb"))
+        script = self.top / "bb"
+        env.update(BB_THREAD_ID=thread, BB_CLI=str(script))
+        if not os.access(script, os.X_OK):
+            # The isolated verifier mounts /tmp noexec: the installed node preloads the same fake instead.
+            env.update(BB_CLI=shutil.which("node"), NODE_OPTIONS=f'--require "{script.as_posix()}"')
         proc = subprocess.run(argv, cwd=self.repo if provider == "claude" else self.other, env=env,
                               input=json.dumps(payload), capture_output=True, text=True, timeout=120)
         if provider == "claude":
@@ -832,11 +836,15 @@ class ComponentDispatchTests(unittest.TestCase):
         script.write_text(
             "#!/usr/bin/env node\n"
             'const fs = require("node:fs"), path = require("node:path");\n'
-            "const args = process.argv.slice(2);\n"
+            # Preloaded, node has already turned the first argument into a path.
+            "const preloaded = require.main !== module;\n"
+            "const args = process.argv.slice(preloaded ? 1 : 2);\n"
+            "args[0] = path.basename(args[0]);\n"
             'fs.appendFileSync(path.join(__dirname, "calls.log"), args.join(" ") + "\\n");\n'
             'const all = JSON.parse(fs.readFileSync(path.join(__dirname, "responses.json"), "utf8"));\n'
             "if (!all[args[2]]) { console.log(JSON.stringify({ ok: false })); process.exit(1); }\n"
-            "console.log(JSON.stringify(all[args[2]]));\n", encoding="utf8", newline="\n")
+            "console.log(JSON.stringify(all[args[2]]));\n"
+            "if (preloaded) process.exit(0);\n", encoding="utf8", newline="\n")
         script.chmod(0o755)
         self.publish(self.bb.threads)
         inside, foreign = str(self.repo / CUSTOM_FILES[0]), str(self.other / CUSTOM_FILES[0])
