@@ -488,15 +488,27 @@ class PrecheckTimeoutTests(unittest.TestCase):
         self.assertEqual(gates.STEP_TIMEOUT, 300)
         self.assertGreaterEqual(gates.FULL_UNITTEST_TIMEOUT, 1358)
 
+        (self.repo / ".github" / "scripts").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".github" / "scripts" / "issue-workflow.test.mjs").write_text("", encoding="utf8")
+        (self.repo / ".gitleaks.toml").write_text("[allowlist]\n", encoding="utf8")
+
         seen: dict[str, float | None] = {}
 
         def fake_step(_repo: Path, name: str, _argv: list[str], *, timeout: float = gates.STEP_TIMEOUT) -> dict:
             seen[name] = timeout
             return {"name": name, "exit_code": 0, "output": ""}
 
-        with mock.patch.object(gates, "_run_step", side_effect=fake_step):
+        with (
+            mock.patch.object(gates, "_run_step", side_effect=fake_step),
+            mock.patch.object(gates.shutil, "which", side_effect=lambda name: f"/fake/{name}"),
+            mock.patch.object(gates.importlib.util, "find_spec", return_value=object()),
+        ):
             result = gates.run_precheck(self.repo, base=self.base, fast=False)
         self.assertTrue(result["ok"])
+        self.assertEqual(
+            set(seen),
+            {"ruff", "roles", "issue-workflow", "unittest-orchestrator", "gitleaks", "xenon", "vulture"},
+        )
         self.assertEqual(seen["unittest-orchestrator"], gates.FULL_UNITTEST_TIMEOUT)
         for name, timeout in seen.items():
             if name != "unittest-orchestrator":
