@@ -365,6 +365,48 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(failed["all_competitors"], {"count": 0, "capped": False,
                                                      "moods": {"positive": 0, "neutral": 0, "negative": 0}})
 
+    def test_malformed_responses_never_pass_as_results(self):
+        good = json.loads(FIXTURE.read_bytes())
+        good["nbHits"] = len(good["hits"])
+
+        def broken_hit(**changes):
+            return dict(good, hits=[good["hits"][0], dict(good["hits"][1], **changes)])
+
+        bad_responses = {
+            "no nbHits": {k: v for k, v in good.items() if k != "nbHits"},
+            "null nbHits": dict(good, nbHits=None),
+            "text nbHits": dict(good, nbHits="2"),
+            "hit is not an object": dict(good, hits=[good["hits"][0], "x"]),
+            "no objectID": broken_hit(objectID=None),
+            "number objectID": broken_hit(objectID=90000002),
+            "no created_at_i": broken_hit(created_at_i=None),
+            "boolean created_at_i": broken_hit(created_at_i=True),
+        }
+        for label, bad in bad_responses.items():
+            for window in ("previous", "current"):
+                with self.subTest(label, window=window):
+                    broken = [window == "previous"]
+
+                    def fake_urlopen(url, timeout=10):
+                        previous = "<=" in parse_qs(urlparse(url).query)["numericFilters"][0]
+                        hurt = broken[0] and previous == (window == "previous")
+                        return BytesIO(json.dumps(bad if hurt else good).encode())
+
+                    with patch.object(signals, "urlopen", fake_urlopen):
+                        store = signals.Signals(ttl=0, background=False)
+                        first = store.get("a", "Notion", [])
+                        if window == "previous":
+                            self.assertEqual((first["state"], first["products"][0]["count"]), ("ready", 2))
+                            self.assertNotIn("change", first["products"][0])
+                            continue
+                        self.assertEqual((first["state"], first["products"][0]["change"]), ("ready", 0))
+                        broken[0] = True
+                        stale = store.get("a", "Notion", [])
+                        self.assertEqual(stale["state"], "stale")
+                        self.assertEqual((stale["products"], stale["posts"]), (first["products"], first["posts"]))
+                        failed = store.get("b", "Notion", [])
+                        self.assertEqual((failed["state"], failed["products"]), ("unavailable", []))
+
     def test_out_of_range_timestamp_ends_the_refresh(self):
         def fetch(name, since, until=None):
             return [dict(hit(1, "Acme"), created_at_i=10 ** 20)], 1
@@ -588,6 +630,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(body_b["posts"][0]["about"]["Hootsuite"]["mood"], "negative")
         self.assertNotIn("Hootsuite", body_a["posts"][1]["matched"])
         self.assertNotIn("Buffer", body_b["posts"][1]["matched"])
+
+        # The same posts and products in another account are judged again, not reused.
+        token_c = self.signup("c@example.com")
+        self.assertEqual(self.request("PUT", "/api/discover/profile", profile_a, token_c)[0], 200)
+        self.model.handler_fn = lambda items: json.dumps({i["id"]: "neutral" for i in items})
+        body_c = self.request("GET", "/api/discover/signals", token=token_c)[1]
+        self.assertEqual([p["id"] for p in body_c["posts"]], ["hn:1", "hn:3", "hn:4"])
+        self.assertEqual(len(self.model.calls), 3)
+        shared = body_c["posts"][1]["about"]["Buffer"]
+        self.assertEqual((shared["mood"], shared["by"]), ("neutral", "ai"))
+        again_a = self.request("GET", "/api/discover/signals", token=self.token)[1]
+        self.assertEqual(again_a["posts"][1]["about"]["Buffer"]["mood"], "negative")
 
 
 if __name__ == "__main__":

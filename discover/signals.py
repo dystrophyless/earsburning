@@ -97,8 +97,10 @@ def search(name, since, until=None):
     hits = data["hits"]
     if not isinstance(hits, list) or len(hits) > HITS:
         raise ValueError("Unexpected result")
-    nb_hits = data.get("nbHits")
-    return hits, int(len(hits) if nb_hits is None else nb_hits)
+    nb_hits = data["nbHits"]
+    if type(nb_hits) is not int:
+        raise ValueError("Unexpected result")
+    return hits, nb_hits
 
 
 def _plain(html):
@@ -118,10 +120,10 @@ def passage(body, name, limit=EXCERPT_MAX, lead=LEAD):
 
 
 def _post(hit):
-    """A feed item for one Algolia hit, or None when it is malformed."""
-    key = str(hit.get("objectID", ""))
-    if not re.fullmatch("[0-9]{1,16}", key) or not isinstance(hit.get("created_at_i"), int):
-        return None
+    """A feed item for one Algolia hit; ValueError when it is malformed."""
+    key = hit.get("objectID")
+    if not isinstance(key, str) or not re.fullmatch("[0-9]{1,16}", key) or type(hit.get("created_at_i")) is not int:
+        raise ValueError("Unexpected result")
     story = hit.get("title")
     if story:
         title, body, kind = story.strip(), _plain(hit.get("story_text")), "Story"
@@ -172,7 +174,7 @@ def collect(brand, competitors, fetch=search, now=None):
         seen_ids = set()
         for hit in hits:
             post = _post(hit)
-            if post is None or not mentions(name, post["text"]):
+            if not mentions(name, post["text"]):
                 continue
             pid = post["id"]
             if pid in seen_ids:
@@ -192,7 +194,7 @@ def collect(brand, competitors, fetch=search, now=None):
             seen_ids = set()
             for hit in hits:
                 post = _post(hit)
-                if post is None or not mentions(name, post["text"]):
+                if not mentions(name, post["text"]):
                     continue
                 seen_ids.add(post["id"])
         except FETCH_ERRORS:
