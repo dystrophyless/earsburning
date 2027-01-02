@@ -407,8 +407,12 @@ def pages(run, base):
 
     # e2e.py has no fake for Brand Signals, which would search Hacker News over the network.
     stub(page, "**/api/discover/signals", dict(
-        brand="Planner", competitors=[], window_days=30, state="ready", refreshing=False, partial=False,
-        checked="2026-12-17T00:00:00+00:00", counts=[], items=[]))
+        brand="Planner", competitors=[], window_days=30, state="ready", refreshing=False,
+        checked="2026-12-17T00:00:00+00:00",
+        products=[dict(name="Planner", own=True, count=0, capped=False, share=0,
+                       moods=dict(positive=0, neutral=0, negative=0))],
+        all_competitors=dict(count=0, capped=False, moods=dict(positive=0, neutral=0, negative=0)),
+        posts=[]))
     page.goto(base + "/signals")
     add = run.lone("signals-empty", ".ui-est__action", "Add competitors")
     add.click()

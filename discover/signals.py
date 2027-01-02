@@ -8,6 +8,7 @@ ignoring case. Results are cached per account and refreshed in the background.
 from contextlib import closing
 from datetime import datetime, timezone
 from html import unescape
+import http.client
 import json
 import re
 from threading import Lock, Thread
@@ -22,12 +23,15 @@ from .model import ModelError
 
 WINDOW_DAYS = 30
 TTL = 15 * 60
+RETRY_TTL = 30
 MAX_COMPETITORS = 15
 NAME_MAX = 80
 HITS = 100
-FEED_MAX = 100
+JUDGE_MAX = 100
 EXCERPT_MAX = 1200
 LEAD = 30
+FETCH_ERRORS = (OSError, http.client.HTTPException, KeyError, TypeError, ValueError, AttributeError,
+                OverflowError)
 
 
 def _name_key(name):
@@ -35,8 +39,23 @@ def _name_key(name):
 
 
 def _other_competitors(brand, competitors):
-    brand_key = _name_key(brand)
-    return [name for name in competitors if _name_key(name) != brand_key]
+    seen = {_name_key(brand)}
+    out = []
+    for name in competitors:
+        key = _name_key(name)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(name)
+    return out
+
+
+def _empty_moods():
+    return dict(positive=0, neutral=0, negative=0)
+
+
+def _empty_result():
+    return dict(products=[], all_competitors=dict(count=0, capped=False, moods=_empty_moods()), posts=[])
 
 
 def clean_names(names, *, brand=None):
@@ -66,16 +85,22 @@ def mentions(name, text):
     return re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I) is not None
 
 
-def search(name, since):
-    """Hacker News stories and comments containing name since a Unix time: (hits, total)."""
+def search(name, since, until=None):
+    """Hacker News stories and comments containing name in a Unix time window: (hits, total)."""
+    filters = f"created_at_i>{int(since)}"
+    if until is not None:
+        filters += f",created_at_i<={int(until)}"
     query = urlencode(dict(query=name, tags="(story,comment)", hitsPerPage=HITS, typoTolerance="false",
-                           numericFilters=f"created_at_i>{int(since)}"))
+                           numericFilters=filters))
     with urlopen("https://hn.algolia.com/api/v1/search_by_date?" + query, timeout=10) as r:
         data = json.loads(r.read(5_000_000))
     hits = data["hits"]
     if not isinstance(hits, list) or len(hits) > HITS:
         raise ValueError("Unexpected result")
-    return hits, int(data.get("nbHits") or len(hits))
+    nb_hits = data["nbHits"]
+    if type(nb_hits) is not int:
+        raise ValueError("Unexpected result")
+    return hits, nb_hits
 
 
 def _plain(html):
@@ -95,10 +120,10 @@ def passage(body, name, limit=EXCERPT_MAX, lead=LEAD):
 
 
 def _post(hit):
-    """A feed item for one Algolia hit, or None when it is malformed."""
-    key = str(hit.get("objectID", ""))
-    if not re.fullmatch("[0-9]{1,16}", key) or not isinstance(hit.get("created_at_i"), int):
-        return None
+    """A feed item for one Algolia hit; ValueError when it is malformed."""
+    key = hit.get("objectID")
+    if not isinstance(key, str) or not re.fullmatch("[0-9]{1,16}", key) or type(hit.get("created_at_i")) is not int:
+        raise ValueError("Unexpected result")
     story = hit.get("title")
     if story:
         title, body, kind = story.strip(), _plain(hit.get("story_text")), "Story"
@@ -107,7 +132,7 @@ def _post(hit):
     post = dict(id="hn:" + key, title=title, platform="Hacker News", community=kind,
                 url="https://news.ycombinator.com/item?id=" + key,
                 posted=datetime.fromtimestamp(hit["created_at_i"], timezone.utc).isoformat(),
-                body=body, text=f"{story or ''} {body}", matched=[])
+                body=body, text=f"{story or ''} {body}", matched=[], about={})
     if isinstance(hit.get("author"), str) and re.fullmatch(r"[\w-]{1,40}", hit["author"]):
         post["author"] = hit["author"]
     # Algolia reports points and comment counts for stories only; comments leave both unset.
@@ -116,35 +141,99 @@ def _post(hit):
     return post
 
 
+def _tally_moods(result):
+    """Recompute product and all_competitors mood counts from post about entries."""
+    by_name = {p["name"]: _empty_moods() for p in result["products"]}
+    all_moods = _empty_moods()
+    own_name = result["products"][0]["name"] if result["products"] else None
+    for post in result["posts"]:
+        first_rival = None
+        for name in post["matched"]:
+            mood = post["about"][name]["mood"]
+            by_name[name][mood] += 1
+            if first_rival is None and name != own_name:
+                first_rival = name
+        if first_rival is not None:
+            all_moods[post["about"][first_rival]["mood"]] += 1
+    for product in result["products"]:
+        product["moods"] = by_name[product["name"]]
+    result["all_competitors"]["moods"] = all_moods
+
+
 def collect(brand, competitors, fetch=search, now=None):
-    """Counts and share per name, and competitor posts newest first."""
-    since = (now or time.time()) - WINDOW_DAYS * 86400
-    counts, posts = [], {}
-    for name in [brand, *_other_competitors(brand, competitors)]:
+    """Per-product totals, all_competitors summary, and matching posts newest first."""
+    now = time.time() if now is None else now
+    since = now - WINDOW_DAYS * 86400
+    prev_since = since - WINDOW_DAYS * 86400
+    rivals = _other_competitors(brand, competitors)
+    names = [brand, *rivals]
+
+    posts, counts, capped = {}, {}, {}
+    for name in names:
         hits, total = fetch(name, since)
-        found = 0
+        seen_ids = set()
         for hit in hits:
             post = _post(hit)
-            if post is None or not mentions(name, post["text"]):
+            if not mentions(name, post["text"]):
                 continue
-            found += 1
-            if name == brand:
+            pid = post["id"]
+            if pid in seen_ids:
                 continue
-            post = posts.setdefault(post["id"], post)
-            if name not in post["matched"]:
-                post["matched"].append(name)
-        counts.append(dict(name=name, brand=name == brand, count=found, capped=total > len(hits)))
-    total = sum(c["count"] for c in counts)
-    for c in counts:
-        c["share"] = round(100 * c["count"] / total, 1) if total else 0.0
+            seen_ids.add(pid)
+            stored = posts.setdefault(pid, post)
+            stored["matched"].append(name)
+            # Show the passage from this search hit that names the product.
+            stored["about"][name] = dict(mood="neutral", by="rules", excerpt=passage(post["body"], name))
+        counts[name] = len(seen_ids)
+        capped[name] = total > len(hits)
+
+    prev_counts, prev_capped, prev_failed, prev_rival_ids = {}, {}, set(), set()
+    for idx, name in enumerate(names):
+        try:
+            hits, total = fetch(name, prev_since, since)
+            seen_ids = set()
+            for hit in hits:
+                post = _post(hit)
+                if not mentions(name, post["text"]):
+                    continue
+                seen_ids.add(post["id"])
+        except FETCH_ERRORS:
+            prev_failed.add(name)
+            continue
+        prev_counts[name] = len(seen_ids)
+        prev_capped[name] = total > len(hits)
+        if idx > 0:
+            prev_rival_ids.update(seen_ids)
+
+    total_count = sum(counts[n] for n in names)
+    products = []
+    for idx, name in enumerate(names):
+        product = dict(
+            name=name,
+            own=idx == 0,
+            count=counts[name],
+            capped=capped[name],
+            share=(100 * counts[name] / total_count) if total_count else 0.0,
+            moods=_empty_moods(),
+        )
+        if not capped[name] and name not in prev_failed and not prev_capped[name]:
+            product["change"] = counts[name] - prev_counts[name]
+        products.append(product)
+
     ordered = sorted(posts.values(), key=lambda p: p["posted"], reverse=True)
-    items = ordered[:FEED_MAX]
-    for item in items:
-        # Show the passage that names the competitor, so the reader can judge the mention.
-        item["excerpt"] = passage(item.pop("body"), item["matched"][0])
-        del item["text"]
-    partial = len(ordered) > FEED_MAX or any(c["capped"] for c in counts if not c["brand"])
-    return dict(counts=counts, items=items, partial=partial)
+    for post in ordered:
+        post.pop("body", None)
+        post.pop("text", None)
+
+    rival_set = set(rivals)
+    rival_count = sum(1 for p in ordered if any(n in rival_set for n in p["matched"]))
+    all_comp = dict(count=rival_count, capped=any(capped[n] for n in rivals), moods=_empty_moods())
+    if rivals and all("change" in p for p in products[1:]):
+        all_comp["change"] = rival_count - len(prev_rival_ids)
+
+    result = dict(products=products, all_competitors=all_comp, posts=ordered)
+    _tally_moods(result)
+    return result
 
 
 TONES = ("positive", "neutral", "negative")
@@ -173,33 +262,69 @@ def tone_by_rules(text, name):
     return "positive" if score > 0 else "negative" if score < 0 else "neutral"
 
 
-def tone_by_model(model, items):
-    """Labels from the model for every item, keyed by id; raises ModelError or ValueError on unusable output."""
-    posts = [{"id": i["id"], "product": i["matched"][0], "text": f"{i['title']}. {i['excerpt']}"[:TONE_CHARS]}
-             for i in items]
-    reply = model.complete(TONE_SYSTEM, json.dumps(posts), max_tokens=4000)
+def tone_by_model(model, pairs):
+    """Labels from the model for (post, name) pairs, keyed by batch index string."""
+    items = [
+        {"id": str(idx), "product": name,
+         "text": f"{post['title']}. {post['about'][name]['excerpt']}"[:TONE_CHARS]}
+        for idx, (post, name) in enumerate(pairs)
+    ]
+    reply = model.complete(TONE_SYSTEM, json.dumps(items), max_tokens=4000)
     found = re.search(r"\{.*\}", reply, re.S)
     labels = json.loads(found.group(0)) if found else None
     if not isinstance(labels, dict):
         raise ValueError("Expected an object of labels")
-    return {key: value for key, value in labels.items() if value in TONES}
+    valid = {str(idx) for idx in range(len(pairs))}
+    return {key: value for key, value in labels.items() if key in valid and value in TONES}
 
 
-def label_tones(items, model=None):
-    """Set tone and tone_by on each item: the model when it answers, rules otherwise."""
+def label_moods(result, model=None, judged=None, lock=None, now=None):
+    """Set mood and by on each post's about[name], reusing and updating judged per (post_id, _name_key(name))."""
+    now = time.time() if now is None else now
+    cutoff = datetime.fromtimestamp(now - WINDOW_DAYS * 86400, timezone.utc)
+    pairs = [(post, name) for post in result["posts"] for name in post["matched"]]
+    known = {}
+    if judged is not None:
+        def read_known():
+            for k in [k for k, (_, posted) in judged.items() if datetime.fromisoformat(posted) <= cutoff]:
+                del judged[k]
+            return {k: v[0] for k, v in judged.items()}
+        if lock is not None:
+            with lock:
+                known = read_known()
+        else:
+            known = read_known()
+    missing = [(post, name) for post, name in pairs if (post["id"], _name_key(name)) not in known]
+    batch = missing[:JUDGE_MAX]
     labels = {}
-    if model is not None and items:
+    if model is not None and batch:
         try:
-            labels = tone_by_model(model, items)
+            labels = tone_by_model(model, batch)
         except (ModelError, ValueError):
             labels = {}
-    for item in items:
-        if item["id"] in labels:
-            item["tone"], item["tone_by"] = labels[item["id"]], "ai"
+    fresh = {}
+    for idx, (post, name) in enumerate(batch):
+        label = labels.get(str(idx))
+        if label in TONES:
+            fresh[(post["id"], _name_key(name))] = (label, post["posted"])
+    if fresh:
+        known.update({k: v[0] for k, v in fresh.items()})
+        if judged is not None:
+            if lock is not None:
+                with lock:
+                    judged.update(fresh)
+            else:
+                judged.update(fresh)
+    for post, name in pairs:
+        about = post["about"][name]
+        key = (post["id"], _name_key(name))
+        if key in known:
+            about["mood"], about["by"] = known[key], "ai"
         else:
-            item["tone"] = tone_by_rules(f"{item['title']}. {item['excerpt']}", item["matched"][0])
-            item["tone_by"] = "rules"
-    return items
+            about["mood"] = tone_by_rules(f"{post['title']}. {about['excerpt']}", name)
+            about["by"] = "rules"
+    _tally_moods(result)
+    return result
 
 
 class Competitors:
@@ -237,42 +362,57 @@ class Competitors:
 class Signals:
     """Per-account cache of collected signals, refreshed in a background thread."""
 
-    def __init__(self, fetch=search, ttl=TTL, background=True, model=None):
-        self.fetch, self.ttl, self.background, self.model = fetch, ttl, background, model
-        self.cache, self.lock = {}, Lock()
+    def __init__(self, fetch=search, ttl=TTL, background=True, model=None, retry_ttl=RETRY_TTL):
+        self.fetch, self.ttl, self.retry_ttl = fetch, ttl, retry_ttl
+        self.background, self.model = background, model
+        self.cache, self.judged, self.lock = {}, {}, Lock()
 
     def get(self, account, brand, competitors):
         competitors = _other_competitors(brand, competitors)
         key = (brand, tuple(competitors))
+        judged = None
         with self.lock:
             entry = self.cache.get(account)
             if entry is None or entry["key"] != key:
                 entry = self.cache[account] = dict(key=key, state="pending", checked=None, result=None,
-                                                   running=False, at=0.0)
-            due = time.monotonic() - entry["at"] >= self.ttl or entry["checked"] is None
+                                                   running=False, at=0.0, fails=0, seen=False)
+            if entry["checked"] is None:
+                due = True
+            elif entry["result"] is None:
+                due = ((entry["fails"] == 1 and entry["seen"])
+                       or time.monotonic() - entry["at"] >= min(self.ttl, self.retry_ttl))
+            else:
+                due = time.monotonic() - entry["at"] >= self.ttl
             start = due and not entry["running"]
             if start:
                 entry["running"] = True
+                judged = self.judged.setdefault(account, {})
         if start:
             if self.background:
-                Thread(target=self._run, args=(account, entry, brand, competitors), daemon=True).start()
+                Thread(target=self._run, args=(entry, judged, brand, competitors), daemon=True).start()
             else:
-                self._run(account, entry, brand, competitors)
+                self._run(entry, judged, brand, competitors)
         with self.lock:
-            result = entry["result"] or dict(counts=[], items=[], partial=False)
+            if entry["state"] == "unavailable" and not entry["running"]:
+                entry["seen"] = True
+            result = entry["result"] or _empty_result()
             return dict(brand=brand, competitors=list(competitors), window_days=WINDOW_DAYS,
                         state=entry["state"], checked=entry["checked"], refreshing=entry["running"], **result)
 
-    def _run(self, account, entry, brand, competitors):
+    def _run(self, entry, judged, brand, competitors):
+        now = time.time()
         try:
-            result, state = collect(brand, competitors, self.fetch), "ready"
-            label_tones(result["items"], self.model)
-        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            result = collect(brand, competitors, self.fetch, now=now)
+            label_moods(result, self.model, judged=judged, lock=self.lock, now=now)
+            state = "ready"
+        except FETCH_ERRORS:
             result, state = entry["result"], "unavailable" if entry["result"] is None else "stale"
         with self.lock:
+            fails = 0 if state == "ready" else entry["fails"] + 1
             entry.update(result=result, state=state, running=False, at=time.monotonic(),
-                         checked=datetime.now(timezone.utc).isoformat())
+                         checked=datetime.now(timezone.utc).isoformat(), fails=fails, seen=False)
 
     def forget(self, account):
         with self.lock:
             self.cache.pop(account, None)
+            self.judged.pop(account, None)

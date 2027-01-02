@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, expect, sync_playwright
 
-from e2e import EMAIL, PASSWORD, POSTS, ROOT, fetch_page, launch, make_model, source
+from e2e import EMAIL, PASSWORD, POSTS, ROOT, emailed_code, fetch_page, launch, make_model, source
 
 from discover.__main__ import handler
 from discover.auth import Auth
@@ -42,7 +42,7 @@ class FixtureServer(ThreadingHTTPServer):
             super().handle_error(request, client_address)
 
 
-def no_mentions(_name, _since):
+def no_mentions(_name, _since, _until=None):
     return [], 0
 
 
@@ -90,7 +90,7 @@ def audit_screen(page, base, path):
     elif path == "/product":
         styled_field(page.get_by_label("Name", exact=True))
     elif path == "/signals":
-        expect(page.get_by_role("heading", name="Competitor mentions", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="Mentions", exact=True)).to_be_visible()
     elif path == "/settings":
         styled_field(page.get_by_label("Current password", exact=True))
     elif path == "/billing":
@@ -100,7 +100,7 @@ def audit_screen(page, base, path):
 
 def sign_up(page, base, mailer, check):
     response = page.goto(base + "/login")
-    expect(heading(page, "Sign in to earsburning")).to_be_visible()
+    expect(heading(page, "Welcome back")).to_be_visible()
 
     def audit_login():
         assert response is not None and response.ok, "Could not serve /login"
@@ -109,18 +109,25 @@ def sign_up(page, base, mailer, check):
         no_style_elements(page)
 
     check("criteria 2, 19 /login", audit_login)
-    page.get_by_role("link", name="Create an account").click()
+    page.get_by_role("link", name="Sign up", exact=True).click()
     expect(page).to_have_url(base + "/signup")
+    expect(heading(page, "Create your account")).to_be_visible()
     page.get_by_label("Email", exact=True).fill(EMAIL)
-    page.get_by_label("Password", exact=True).fill(PASSWORD)
     check("criteria 2, 19 /signup", lambda: no_style_elements(page))
     page.get_by_role("button", name="Continue", exact=True).click()
-    expect(page).to_have_url(base + "/verify")
+    expect(page).to_have_url(re.compile(r"/verify(?:\?|$)"))
+    expect(heading(page, "Check your email")).to_be_visible()
     code = page.get_by_label("Email code, 6 digits")
     expect(code).to_be_visible()
     check("criteria 2, 19 /verify", lambda: no_style_elements(page))
-    assert len(mailer.sent) == 1 and mailer.sent[0][0] == EMAIL, "Expected one local email code"
-    code.fill(mailer.sent[0][1])
+    assert len(mailer.messages) == 1 and mailer.messages[0][1] == EMAIL, "Expected one local email code"
+    code.fill(emailed_code(mailer, EMAIL))
+    expect(page).to_have_url(re.compile(r"/signup(?:\?|$)"))
+    expect(heading(page, "Set your password")).to_be_visible()
+    page.get_by_label("Password", exact=True).fill(PASSWORD)
+    page.get_by_label("Confirm password", exact=True).fill(PASSWORD)
+    check("criteria 2, 19 /signup password step", lambda: no_style_elements(page))
+    page.get_by_role("button", name="Create account", exact=True).click()
     expect(page).to_have_url(base + "/onboarding")
     expect(heading(page, "Welcome to earsburning")).to_be_visible()
     url = page.get_by_label("Product URL", exact=True)
@@ -136,6 +143,34 @@ def sign_up(page, base, mailer, check):
     check("criteria 2, 19 /onboarding competitors step", lambda: no_style_elements(page))
     page.get_by_role("button", name="Save and start my feed", exact=True).click()
     expect(page).to_have_url(base + "/feed")
+
+
+def audit_failed_reload(page, base):
+    """A saved competitor list survives a failed reload and is what the next save extends (#54)."""
+    signals_url = base + "/api/discover/signals"
+    page.goto(base + "/signals")
+    expect(page.get_by_role("heading", name="Mentions", exact=True)).to_be_visible()
+    manage = page.get_by_role("button", name=re.compile("competitors", re.IGNORECASE)).first
+    dialog = page.get_by_role("dialog", name="Manage competitors")
+
+    def save(name):
+        manage.click()
+        dialog.get_by_label("Competitor name", exact=True).fill(name)
+        with page.expect_response(lambda r: r.url == base + "/api/discover/competitors") as response:
+            dialog.get_by_role("button", name="Save changes", exact=True).click()
+        assert response.value.ok, f"Saving {name} returned {response.value.status}"
+        expect(dialog).to_be_hidden()
+        return response.value.request.post_data_json["competitors"]
+
+    page.route(signals_url, lambda route: route.abort())
+    try:
+        first = save("Alpha")
+        second = save("Beta")
+    finally:
+        page.unroute(signals_url)
+    assert second == [*first, "Beta"], f"Second save sent {second} after saving {first}"
+    stored = page.request.get(signals_url).json()["competitors"]
+    assert stored == second, f"Server holds {stored}, expected {second}"
 
 
 def check_link(page, base, trigger_selector, menu_selector, name, path, click_type, options):
@@ -209,6 +244,7 @@ def run(browser, base, mailer, check, failures):
             return
         for path in SCREEN_HEADINGS:
             check(f"criteria 2, 19 {path}", lambda: audit_screen(page, base, path))
+        check("competitors saved while the reload fails (#54)", lambda: audit_failed_reload(page, base))
 
         modifier = "Meta" if sys.platform == "darwin" else "Control"
         modifier_label = "Cmd" if modifier == "Meta" else "Ctrl"

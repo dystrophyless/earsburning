@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { SegmentedControl } from "./affect/segmented-control";
 
-export interface TabItem<T extends string> { id: T; label: string; count?: number }
+export interface TabItem<T extends string> { id: T; label: string; count?: number | string }
 
 const stopPointer = (event: PointerEvent<HTMLDivElement>) => event.stopPropagation();
 const tapSlop = 8;

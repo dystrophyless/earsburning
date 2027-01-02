@@ -1,254 +1,156 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AppLink, Button, buttonClass, Card, EmptyState, IconButton, Notice, MARK_COLORS, PostCard, Skeleton, Tabs, TextField, Tray, TrayHead, useFeedback } from "@ds";
-import { ChoiceMenu, Hint } from "@ds/ui/ChoiceMenu";
-import { api, ApiError, type SignalCount, type SignalPost, type Signals, type Tone } from "../api";
+import { Button, IconButton, Notice, TextField, useFeedback } from "@ds";
+import { api, ApiError, type SignalPost, type SignalProduct, type Signals, type SignalTotals } from "../api";
 import { minutesSince } from "../feed-model";
+import {
+  BrandSignalsView,
+  type BrandSignalsViewProps,
+  type MentionTotals,
+  type ProductSignals,
+  type SignalMention,
+} from "../views/BrandSignalsView";
 
 const PENDING_POLL = 3000;
 const READY_POLL = 5 * 60000;
-const ALL = "";
-const SHOWN = 3;
 const MAX = 15;
-const TONE_LABEL: Record<Tone, string> = { positive: "Positive", neutral: "Neutral", negative: "Negative" };
-type ToneFilter = "all" | Tone;
-type MentionSort = "latest" | "oldest";
 
-type Load = { status: "loading" } | { status: "no-product" } | { status: "error"; message: string } | { status: "ok"; data: Signals };
+type Load =
+  | { status: "loading" }
+  | { status: "no-product" }
+  | { status: "error"; message: string }
+  | { status: "ok"; data: Signals; pollFailed: boolean; message?: string };
 
-/** Brand Signals: mentions of the founder's product next to its competitors, then posts that name a competitor. */
+function toTotals(t: SignalTotals): MentionTotals {
+  return {
+    count: t.count,
+    lowerBound: t.capped,
+    ...(t.change !== undefined ? { change: t.change } : {}),
+    moods: t.moods,
+  };
+}
+
+function toProduct(p: SignalProduct): ProductSignals {
+  return {
+    ...toTotals(p),
+    name: p.name,
+    own: p.own,
+    share: p.share,
+  };
+}
+
+function toMention(p: SignalPost): SignalMention {
+  return {
+    id: p.id,
+    title: p.title,
+    platform: p.platform,
+    community: p.community,
+    author: p.author,
+    url: p.url,
+    minutes: minutesSince(p.posted),
+    reactions: p.reactions,
+    responses: p.responses,
+    matched: p.matched,
+    about: p.about,
+  };
+}
+
+/** Brand Signals: mentions of the founder's product next to its competitors, with mood and change. */
 export function SignalsScreen() {
   const { toast } = useFeedback();
   const [load, setLoad] = useState<Load>({ status: "loading" });
-  const [filter, setFilter] = useState<string>(ALL);
-  const [tone, setTone] = useState<ToneFilter>("all");
-  const [sort, setSort] = useState<MentionSort>("latest");
   const [managing, setManaging] = useState(false);
+  // The list the server confirmed on save, until a newer GET returns results for it.
+  const [savedCompetitors, setSavedCompetitors] = useState<string[]>();
+  const requestIdRef = useRef(0);
 
   const fetchSignals = useCallback(async () => {
+    const id = ++requestIdRef.current;
     try {
-      setLoad({ status: "ok", data: await api.signals() });
+      const data = await api.signals();
+      if (id !== requestIdRef.current) return;
+      setSavedCompetitors(undefined);
+      setLoad({ status: "ok", data, pollFailed: false });
     } catch (e) {
+      if (id !== requestIdRef.current) return;
       if (e instanceof ApiError && e.status === 404) setLoad({ status: "no-product" });
-      else if (!(e instanceof ApiError && (e.status === 401 || e.status === 403)))
-        setLoad((l) => (l.status === "ok" ? l : { status: "error", message: e instanceof Error ? e.message : String(e) }));
+      else if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) {
+        const message = e instanceof Error ? e.message : String(e);
+        setLoad((l) => (l.status === "ok"
+          ? { ...l, pollFailed: true, message }
+          : { status: "error", message }));
+      }
     }
   }, []);
 
-  useEffect(() => { void fetchSignals(); }, [fetchSignals]);
+  useEffect(() => {
+    void fetchSignals();
+    return () => { requestIdRef.current += 1; };
+  }, [fetchSignals]);
+
   const data = load.status === "ok" ? load.data : undefined;
   const busy = data?.state === "pending" || data?.refreshing;
   useEffect(() => {
     if (!data) return;
     const timer = window.setTimeout(() => void fetchSignals(), busy ? PENDING_POLL : READY_POLL);
     return () => window.clearTimeout(timer);
-  }, [data, busy, fetchSignals]);
+  }, [load, data, busy, fetchSignals]);
 
-  const head = (
-    <header className="feed-head">
-      <div className="signals-head">
-        <h1 className="t-h3">Brand Signals</h1>
-        {data && <Button variant="ghost" onClick={() => setManaging(true)}>Manage competitors</Button>}
-      </div>
-      {data?.state === "stale" && (
-        <Notice tone="neutral" icon="alert" title="Sources couldn't be reached.">Showing results from the last successful check.</Notice>
-      )}
-    </header>
+  const mapped = useMemo(() => {
+    if (!data) return undefined;
+    return {
+      brand: data.brand,
+      products: data.products.map(toProduct),
+      allCompetitors: toTotals(data.all_competitors),
+      posts: data.posts.map(toMention),
+    };
+  }, [data]);
+
+  const onRetry = useCallback(() => { void fetchSignals(); }, [fetchSignals]);
+  const onManageCompetitors = useMemo(
+    () => (data ? () => setManaging(true) : undefined),
+    [data],
   );
 
-  let body;
-  if (load.status === "loading" || data?.state === "pending") {
-    body = (
-      <div className="feed-loading">
-        <p className="t-meta" role="status">Looking for mentions…</p>
-        <div className="signals-compare-skeleton" aria-hidden="true"><Skeleton width="30%" /><Skeleton /><Skeleton width="85%" /><Skeleton width="60%" /></div>
-        {[0, 1].map((i) => (
-          <div className="post post-skeleton" key={i} aria-hidden="true">
-            <Skeleton width="40%" /><Skeleton width="85%" height={18} /><Skeleton /><Skeleton width="70%" />
-          </div>
-        ))}
-      </div>
-    );
+  let viewProps: BrandSignalsViewProps;
+  if (load.status === "loading") {
+    viewProps = { status: "loading", onRetry, onManageCompetitors };
   } else if (load.status === "no-product") {
-    body = (
-      <EmptyState title="Set up your product first." icon="settings"
-        actions={<AppLink className={buttonClass({ variant: "primary" })} href="/product">Set up product</AppLink>}>
-        Brand Signals compares your product with its competitors.
-      </EmptyState>
-    );
-  } else if (load.status === "error" || !data) {
-    body = (
-      <EmptyState title="Couldn't load Brand Signals." icon="alert" actions={<Button onClick={() => void fetchSignals()}>Try again</Button>}>
-        {load.status === "error" ? load.message : ""}
-      </EmptyState>
-    );
-  } else if (data.state === "unavailable") {
-    body = (
-      <EmptyState title="Sources couldn't be reached." icon="alert" actions={<Button onClick={() => void fetchSignals()}>Check again</Button>}>
-        We'll try again in 15 minutes.
-      </EmptyState>
-    );
-  } else if (data.competitors.length === 0) {
-    body = (
-      <EmptyState title="Who should we compare you with?" icon="search"
-        actions={<Button variant="primary" onClick={() => setManaging(true)}>Add competitors</Button>}>
-        Add the products buyers compare with {data.brand}.
-      </EmptyState>
-    );
+    viewProps = { status: "no-product", onRetry };
+  } else if (load.status === "error") {
+    viewProps = { status: "error", message: load.message, onRetry };
+  } else if (load.data.state === "pending") {
+    viewProps = load.pollFailed
+      ? { status: "error", message: load.message, onRetry }
+      : { status: "loading", onRetry, onManageCompetitors };
+  } else if (load.data.state === "unavailable") {
+    viewProps = { status: "unavailable", onRetry, onManageCompetitors };
   } else {
-    body = (
-      <div className="signals-body">
-        <MentionComparison counts={data.counts} competitors={data.competitors} />
-        <Mentions data={data} filter={data.competitors.includes(filter) ? filter : ALL} onFilter={setFilter}
-          tone={tone} onTone={setTone} sort={sort} onSort={setSort} />
-      </div>
-    );
+    viewProps = {
+      status: "ready",
+      stale: load.data.state === "stale" || load.pollFailed,
+      brand: mapped!.brand,
+      products: mapped!.products,
+      allCompetitors: mapped!.allCompetitors,
+      posts: mapped!.posts,
+      onRetry,
+      onManageCompetitors,
+    };
   }
 
   return (
-    <div className="feed signals">
-      {head}
-      {body}
+    <>
+      <BrandSignalsView {...viewProps} />
       {managing && data && (
-        <CompetitorsDialog brand={data.brand} value={data.competitors} onClose={() => setManaging(false)}
+        <CompetitorsDialog brand={data.brand} value={savedCompetitors ?? data.competitors} onClose={() => setManaging(false)}
           onSave={async (next) => {
-            await api.saveCompetitors(next);
-            if (!next.includes(filter)) setFilter(ALL);
+            const { competitors } = await api.saveCompetitors(next);
+            setSavedCompetitors(competitors);
             toast({ text: "Competitors saved. Looking for mentions…" });
             await fetchSignals();
           }} />
       )}
-    </div>
+    </>
   );
-}
-
-/** Your product first, then competitors by count with bars proportional to share. */
-function MentionComparison({ counts, competitors }: { counts: SignalCount[]; competitors: string[] }) {
-  const [all, setAll] = useState(false);
-  const brand = counts.find((c) => c.brand);
-  const rivals = counts.filter((c) => !c.brand).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  const shown = all ? rivals : rivals.slice(0, SHOWN);
-  const capped = counts.some((c) => c.capped);
-  const hasMentions = counts.some((c) => c.count > 0);
-  const row = (c: SignalCount) => (
-    <li key={c.name} className={`signals-row${c.brand ? " is-brand" : ""}`}>
-      <span className="signals-name t-body">
-        <span className={`signals-dot${c.brand ? "" : ` bar-${colorOf(competitors, c.name)}`}`} aria-hidden="true" />
-        <span>{c.name}{c.brand && <><wbr /><span className="signals-owner t-meta"> (you)</span></>}</span>
-      </span>
-      <span className="signals-num tnum">{c.count}{c.capped ? "+" : ""}<span className="visually-hidden"> mentions</span></span>
-      <span className="signals-num tnum">{hasMentions ? `${c.share.toFixed(1)}%` : "—"}<span className="visually-hidden"> share</span></span>
-      <span className="signals-bar" aria-hidden="true">
-        <span className={c.brand ? undefined : `bar-${colorOf(competitors, c.name)}`} style={{ width: `${c.share}%` }} />
-      </span>
-    </li>
-  );
-  return (
-    <Tray aria-labelledby="signals-share">
-      <TrayHead>
-        <h2 className="t-title" id="signals-share">Share of voice</h2>
-        <span className="t-meta signals-period">Last 30 days</span>
-      </TrayHead>
-      <Card>
-        <div className="signals-row signals-cols t-meta" aria-hidden="true">
-          <span>Product</span><span className="signals-num">Mentions</span>
-          <span className="signals-num">{capped ? "Share of counted" : "Share"}</span>
-        </div>
-        <ul className="signals-rows">
-          {brand && row(brand)}
-          {shown.map(row)}
-        </ul>
-        {rivals.length > SHOWN && (
-          <Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
-            {all ? "Show fewer competitors" : `Show all ${rivals.length} competitors`}
-          </Button>
-        )}
-        {capped && <p className="t-meta signals-note">Some results are limited. Actual counts may be higher.</p>}
-      </Card>
-    </Tray>
-  );
-}
-
-function Mentions({ data, filter, onFilter, tone, onTone, sort, onSort }: {
-  data: Signals; filter: string; onFilter: (f: string) => void; tone: ToneFilter; onTone: (t: ToneFilter) => void;
-  sort: MentionSort; onSort: (s: MentionSort) => void;
-}) {
-  const section = useRef<HTMLElement>(null);
-  const byName = useMemo(() => {
-    const unique = new Map(data.items.map((post) => [post.id, post]));
-    return [...unique.values()].filter((post) => filter === ALL || post.matched.includes(filter));
-  }, [data.items, filter]);
-  const count = (t: Tone) => byName.filter((p) => p.tone === t).length;
-  const posts = byName.filter((p) => tone === "all" || p.tone === tone).sort((a, b) => {
-    const chronological = Date.parse(a.posted) - Date.parse(b.posted);
-    return (sort === "oldest" ? chronological : -chronological) || a.id.localeCompare(b.id);
-  });
-  const scope = filter === ALL ? (data.competitors.length === 1 ? data.competitors[0] : "your competitors") : filter;
-  const marks = marksFor(data.competitors, filter === ALL ? data.competitors : [filter]);
-  return (
-    <section className="signals-mentions" ref={section} aria-labelledby="signals-feed">
-      <h2 className="t-title" id="signals-feed">Competitor mentions</h2>
-      <div className="feed-controls">
-        <Tabs idPrefix="tone" label="Mention tone" value={tone} onChange={onTone} items={[
-          { id: "all", label: "All", count: byName.length },
-          { id: "positive", label: "Positive", count: count("positive") },
-          { id: "neutral", label: "Neutral", count: count("neutral") },
-          { id: "negative", label: "Negative", count: count("negative") },
-        ]} />
-        <div className="feed-tools">
-          {data.competitors.length > 1 && (
-            <ChoiceMenu bounded label="Filter by competitor" value={filter} onChange={onFilter} options={[
-              { id: ALL, label: "All competitors" },
-              ...[...data.competitors].sort((a, b) => a.localeCompare(b)).map((c) => ({ id: c, label: c })),
-            ]} />
-          )}
-          <ChoiceMenu bounded label="Sort mentions" value={sort} onChange={onSort} options={[
-            { id: "latest", label: "Latest first" }, { id: "oldest", label: "Oldest first" },
-          ]} />
-        </div>
-      </div>
-      <div className="signals-results">
-        {data.partial && <p className="t-meta signals-scope">Filters and sorting apply to the latest {data.items.length} posts.</p>}
-        <div id="tone-panel" role="tabpanel" aria-labelledby={`tone-tab-${tone}`} tabIndex={posts.length ? undefined : 0}>
-          {posts.length ? (
-            <div className="posts">{posts.map((p) => <MentionPost key={p.id} p={p} marks={marks} />)}</div>
-          ) : !data.items.length ? (
-            <EmptyState headingLevel={3} title={`No competitor mentions in the last ${data.window_days} days.`} />
-          ) : !byName.length ? (
-            <EmptyState headingLevel={3} title={`No mentions of ${filter} in these results.`}
-              actions={<Button onClick={() => {
-                onFilter(ALL);
-                section.current?.querySelector<HTMLButtonElement>(".feed-tools .choice-trigger")?.focus();
-              }}>Show all competitors</Button>} />
-          ) : tone !== "all" && (
-            <EmptyState headingLevel={3} title={`No ${TONE_LABEL[tone].toLowerCase()} mentions of ${scope}.`}
-              actions={<Button onClick={() => {
-                onTone("all");
-                section.current?.querySelector<HTMLButtonElement>("#tone-tab-all")?.focus();
-              }}>Show all tones</Button>} />
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/** A competitor keeps its colour by its place in the list, in the bars and in highlighted names. */
-const colorOf = (competitors: string[], name: string) => Math.max(0, competitors.indexOf(name)) % MARK_COLORS;
-const marksFor = (competitors: string[], names: string[]) => names.map((name) => ({ name, color: colorOf(competitors, name) }));
-
-function MentionPost({ p, marks }: { p: SignalPost; marks: { name: string; color: number }[] }) {
-  const c = {
-    id: p.id, title: p.title, platform: p.platform, community: p.community, author: p.author, url: p.url,
-    post: p.excerpt ? [p.excerpt] : [],
-    metrics: { minutes: minutesSince(p.posted), reactions: p.reactions, responses: p.responses },
-  };
-  const how = p.tone_by === "ai" ? "Judged by AI" : "Estimated from wording";
-  const badge = (
-    <Hint className={`metric tone tone-${p.tone}`} text={`${how}: ${TONE_LABEL[p.tone].toLowerCase()} about ${p.matched[0]}.`}>
-      {p.matched.length > 1 ? `${TONE_LABEL[p.tone]} · ${p.matched[0]}` : TONE_LABEL[p.tone]}
-    </Hint>
-  );
-  return <PostCard c={c} badge={badge} marks={marks} />;
 }
 
 const PHONE = "(max-width: 599.98px)";

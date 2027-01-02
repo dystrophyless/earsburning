@@ -185,7 +185,7 @@ dialog.project-settings .score-presets {
   .feed-controls .tab { flex: auto; justify-content: center; padding: 0 var(--space-xs); gap: var(--space-xs); font-size: var(--type-label-size); }
   .topbar { gap: var(--space-sm); }
   .feed-tools { width: 100%; justify-content: space-between; gap: var(--space-xs); }
-  .feed-tools .button, .feed-tools .choice-trigger { font-size: var(--type-label-size); padding-inline: var(--space-xs); gap: var(--space-xs); }
+  .feed-tools .button:not(:where(.signals-mentions *)), .feed-tools .choice-trigger:not(:where(.signals-mentions *)) { font-size: var(--type-label-size); padding-inline: var(--space-xs); gap: var(--space-xs); }
   .feed-title { justify-content: space-between; }
   .post-foot .post-actions { margin-top: var(--space-sm); }
   .topbar .product-select { max-width: 44vw; }
