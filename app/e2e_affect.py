@@ -145,6 +145,34 @@ def sign_up(page, base, mailer, check):
     expect(page).to_have_url(base + "/feed")
 
 
+def audit_failed_reload(page, base):
+    """A saved competitor list survives a failed reload and is what the next save extends (#54)."""
+    signals_url = base + "/api/discover/signals"
+    page.goto(base + "/signals")
+    expect(page.get_by_role("heading", name="Mentions", exact=True)).to_be_visible()
+    manage = page.get_by_role("button", name=re.compile("competitors", re.IGNORECASE)).first
+    dialog = page.get_by_role("dialog", name="Manage competitors")
+
+    def save(name):
+        manage.click()
+        dialog.get_by_label("Competitor name", exact=True).fill(name)
+        with page.expect_response(lambda r: r.url == base + "/api/discover/competitors") as response:
+            dialog.get_by_role("button", name="Save changes", exact=True).click()
+        assert response.value.ok, f"Saving {name} returned {response.value.status}"
+        expect(dialog).to_be_hidden()
+        return response.value.request.post_data_json["competitors"]
+
+    page.route(signals_url, lambda route: route.abort())
+    try:
+        first = save("Alpha")
+        second = save("Beta")
+    finally:
+        page.unroute(signals_url)
+    assert second == [*first, "Beta"], f"Second save sent {second} after saving {first}"
+    stored = page.request.get(signals_url).json()["competitors"]
+    assert stored == second, f"Server holds {stored}, expected {second}"
+
+
 def check_link(page, base, trigger_selector, menu_selector, name, path, click_type, options):
     page.goto(base + "/feed")
     expect(page).to_have_url(base + "/feed")
@@ -216,6 +244,7 @@ def run(browser, base, mailer, check, failures):
             return
         for path in SCREEN_HEADINGS:
             check(f"criteria 2, 19 {path}", lambda: audit_screen(page, base, path))
+        check("competitors saved while the reload fails (#54)", lambda: audit_failed_reload(page, base))
 
         modifier = "Meta" if sys.platform == "darwin" else "Control"
         modifier_label = "Cmd" if modifier == "Meta" else "Ctrl"

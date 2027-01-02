@@ -59,6 +59,8 @@ export function SignalsScreen() {
   const { toast } = useFeedback();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [managing, setManaging] = useState(false);
+  // The list the server confirmed on save, until a newer GET returns results for it.
+  const [savedCompetitors, setSavedCompetitors] = useState<string[]>();
   const requestIdRef = useRef(0);
 
   const fetchSignals = useCallback(async () => {
@@ -66,6 +68,7 @@ export function SignalsScreen() {
     try {
       const data = await api.signals();
       if (id !== requestIdRef.current) return;
+      setSavedCompetitors(undefined);
       setLoad({ status: "ok", data, pollFailed: false });
     } catch (e) {
       if (id !== requestIdRef.current) return;
@@ -138,9 +141,10 @@ export function SignalsScreen() {
     <>
       <BrandSignalsView {...viewProps} />
       {managing && data && (
-        <CompetitorsDialog brand={data.brand} value={data.competitors} onClose={() => setManaging(false)}
+        <CompetitorsDialog brand={data.brand} value={savedCompetitors ?? data.competitors} onClose={() => setManaging(false)}
           onSave={async (next) => {
-            await api.saveCompetitors(next);
+            const { competitors } = await api.saveCompetitors(next);
+            setSavedCompetitors(competitors);
             toast({ text: "Competitors saved. Looking for mentions…" });
             await fetchSignals();
           }} />
